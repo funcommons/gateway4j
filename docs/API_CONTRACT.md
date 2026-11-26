@@ -292,7 +292,23 @@
 
 删除路由（仅 DRAFT/OFFLINE 状态可删除）。**需携带 Idempotency-Key**
 
+> **S13-B2 删除级联**：删除时连带**逻辑删除**该路由的分发条件行、插件绑定行
+>（既有行为）、**SCG 谓词行（gw_route_predicate）、过滤器行（gw_route_filter）与
+> 画布行（gw_route_canvas）**——不再留孤儿行。已发布不可删、被其它分发路由引用
+> 不可删的既有规则不变。`POST /v1/routes/bulk-delete` 与画布「应用到路由树」的
+> 删除分支复用同一条删除逻辑，级联自然覆盖。
+
 **响应 data**：null
+
+#### 4.4.1 POST /v1/routes/{id}/duplicate
+
+深复制路由为新 DRAFT 路由（route_name 原名 + `_copy`，冲突追加 `_2`/`_3`…）。
+**需携带 Idempotency-Key**（审计 `DUPLICATE_ROUTE`）。
+
+> **S13-B2 复制连带**：除基础字段、分发条件、插件绑定、tags、environment 外，
+> 连带复制 **metadata** 与 **SCG 谓词/过滤器定义串**（相对顺序保持，副本行
+> sort_order 从 0 重建；已逻辑删除的行不进副本）——副本发布后 Host 限制等
+> 与源路由一致。画布不复制（无持久化画布时按路由树即时推导）。
 
 ### 4.5 POST /v1/routes/{id}/publish
 
@@ -1077,6 +1093,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 ## 14. 路由导入导出接口（V1.3.0 新增）
 
 > 路由包自包含：引用关系用 route_name（route_key）和 plugin_id 字符串，不含雪花 ID，可跨环境导入。
+> **S13-B2 起包内节点携带 SCG 三字段** `predicates[]` / `filters[]` / `metadata`
+>（导出整包批量装载——恰好两条 IN 查询，含嵌套子路由；旧包无该字段 = 无，导入完全兼容）。
 
 ### 14.1 GET /v1/routes/export
 
@@ -1101,6 +1119,9 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
       "route_type": "DISPATCH",
       "path": "/api/hello",
       "sort_order": 0,
+      "predicates": ["Host=**.example.com", "Method=GET,POST"],
+      "filters": ["AddRequestHeader=X-Foo, bar"],
+      "metadata": "{\"team\":\"pay\"}",
       "conditions": [
         { "condition_type": "HEADER", "operator": "EQ", "condition_key": "X-Version",
           "condition_value": "v2", "target_route_key": "test-backend", "priority": 0 }
@@ -1108,11 +1129,20 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
       "plugins": [
         { "plugin_id": "jwt", "binding_config": "{}", "sort_order": 0 }
       ],
-      "children": []
+      "children": [
+        { "route_name": "test-backend", "route_type": "BACKEND", "path": "/api/hello",
+          "predicates": [], "filters": ["StripPrefix=1"], "metadata": "{}",
+          "conditions": null, "plugins": [], "children": [] }
+      ]
     }
   ]
 }
 ```
+
+> **S13-B2 节点新字段**：`predicates` = SCG 原生谓词定义串（`Path=` 已抽取至 `path`
+> 不重复出现，按 sort_order→id 有序，无则空数组）；`filters` = SCG 原生 filter 定义串
+>（同口径）；`metadata` = `gw_route.metadata` 落库值原样带出（**JSON 字符串**，内容为
+> JSON 对象）。子路由（children 内）同样带出。
 
 ### 14.2 POST /v1/routes/import
 
@@ -1124,6 +1154,13 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 |---|---|---|---|
 | data | Object | 是 | 导出的路由包 JSON |
 | strategy | String | 是 | 冲突策略：SKIP（同名跳过）/ OVERWRITE（同名覆盖）/ ERROR（同名报错） |
+
+> **S13-B2 SCG 字段导入口径**（与 batch/PATCH 同一校验器）：
+> - 包内节点 `predicates` 出现 `Path=` 时，**它是 path 的唯一真相源**（抽取落 `gw_route.path`，Path= 本身不落谓词行）；
+> - 节点同时携带 `path` 且与 Path= 抽取结果**不一致 → `10100` 整单拒收**（不静默二选一；预检 §14.3 先行报出）；
+> - 新建路由的谓词/过滤器按声明顺序落行（sort_order 从 0）；`metadata` 缺省 `{}`；
+> - OVERWRITE 命中既有路由时谓词/过滤器**整体替换**（删旧插新）；包内无 `path` 且无 `Path=` 时既有 path 定向置 NULL；
+> - 旧包（三字段缺省 null = 无）：不写 SCG 行、metadata 落 `{}`，SKIP/OVERWRITE/ERROR 语义不变。
 
 **响应 data**：
 
@@ -1150,6 +1187,21 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | missing_plugins | Array<String> | 引用但不存在的 plugin_id |
 | missing_targets | Array<String> | 条件引用但不存在的 target_route_key |
 | cycle_warnings | Array<String> | 导入后会形成循环的警告 |
+| invalid_definitions | Array<String> | **S13-B2 新增**：SCG 定义串结构校验不通过的**可读条目**（含路由名）——超长（≤500）/ 多个 Path= / `path` 与 `Path=` 不一致等；口径与正式导入完全一致，非空 → `is_valid=false`。空白定义串按 batch/PATCH 同口径清洗丢弃，不作为错误 |
+
+### 14.4 导入快照与回滚（POST /v1/routes/import/snapshot、POST /v1/routes/import/rollback）
+
+`POST /v1/routes/import/snapshot` 把当前全量路由序列化存档（返回 `{snapshot_id, route_count}`）；
+`POST /v1/routes/import/rollback` 事务内清空当前路由数据（路由/条件/绑定/画布）后按快照恢复
+（返回 `{restored:N}`）。**均需携带 Idempotency-Key**（30/min 限流护栏）。
+
+> **S13-B2 快照携带 SCG**：快照内每条路由新增 `predicates[]`、`filters[]`（定义串，
+> 按 sort_order→id 有序；建快照整表批量装载——恰好两条 IN 查询）与 `metadata`
+>（JSON 字符串，即 `gw_route.metadata` 落库值原样进快照）；
+> 回滚按快照原顺序还原（sort_order 从 0 重建，相对顺序 = SCG 声明顺序语义），
+> metadata 还原到 `gw_route.metadata`。
+> **旧快照兼容口径**：无这三个字段的旧快照（反序列化为 null）回滚时**不写任何 SCG 行**、
+> metadata 归一缺省 `{}`——与 S13-B2 之前的行为完全一致。
 
 ---
 

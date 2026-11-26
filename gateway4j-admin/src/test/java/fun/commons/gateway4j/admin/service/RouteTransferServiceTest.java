@@ -28,14 +28,40 @@ class RouteTransferServiceTest {
     @Mock private RouteConditionMapper conditionMapper;
     @Mock private RoutePluginBindingMapper bindingMapper;
     @Mock private PluginMapper pluginMapper;
+    @Mock private fun.commons.gateway4j.common.mapper.RoutePredicateMapper predicateMapper;
+    @Mock private fun.commons.gateway4j.common.mapper.RouteFilterMapper filterMapper;
+    @Mock private fun.commons.gateway4j.admin.mapper.RouteCanvasMapper canvasMapper;
 
     private RouteTransferService transferService;
+    private RouteScgService routeScgService;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        // S13-B2：SCG 读写模型用真实实例（mock 仅是其依赖的 mapper）——
+        // 导出批量装载 N+1 钉（mapper 调用次数）只有在真装载服务下才可验证
+        routeScgService = new RouteScgService(predicateMapper, filterMapper);
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(
+                fun.commons.gateway4j.common.model.RoutePredicate.class) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                    fun.commons.gateway4j.common.model.RoutePredicate.class);
+        }
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(
+                fun.commons.gateway4j.common.model.RouteFilter.class) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                    fun.commons.gateway4j.common.model.RouteFilter.class);
+        }
         transferService = new RouteTransferService(routeService, conditionMapper, bindingMapper,
-                pluginMapper, new RouteValidator());
+                pluginMapper, routeScgService, new RouteValidator());
+        // 插行成功为缺省口径
+        org.mockito.Mockito.when(predicateMapper.insert(
+                any(fun.commons.gateway4j.common.model.RoutePredicate.class))).thenReturn(1);
+        org.mockito.Mockito.when(filterMapper.insert(
+                any(fun.commons.gateway4j.common.model.RouteFilter.class))).thenReturn(1);
     }
 
     // ==================== 导出 ====================
@@ -426,5 +452,308 @@ class RouteTransferServiceTest {
         RoutePackage pkg = transferService.exportRoutes(null, null, "staging");
         assertEquals("staging", pkg.environment());
         assertTrue(pkg.routes().isEmpty());
+    }
+
+    // ==================== S13-B2：路由包携带 SCG 谓词/过滤器/metadata ====================
+
+    /** 导出带出谓词/过滤器/metadata，嵌套子路由（children 内）同样带出且有序。 */
+    @Test
+    void exportCarriesPredicatesFiltersMetadataForNestedChildren() {
+        Route parent = Route.builder().id(1L).routeName("p").routeType("DISPATCH")
+                .metadata("{\"team\":\"pay\"}").build();
+        Route child = Route.builder().id(2L).routeName("c").routeType("BACKEND")
+                .parentRouteId(1L).path("/api/c").metadata("{\"gray\":true}").build();
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(parent, child));
+        when(routeService.listByIds(anyCollection())).thenReturn(List.of(parent, child));
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                fun.commons.gateway4j.common.model.RoutePredicate.builder()
+                        .id(30L).routeId(1L).definition("Method=GET,POST").sortOrder(1).build(),
+                fun.commons.gateway4j.common.model.RoutePredicate.builder()
+                        .id(20L).routeId(1L).definition("Host=api.example.com").sortOrder(0).build(),
+                fun.commons.gateway4j.common.model.RoutePredicate.builder()
+                        .id(40L).routeId(2L).definition("Cookie=session,^v1$").sortOrder(0).build()));
+        when(filterMapper.selectList(any())).thenReturn(List.of(
+                fun.commons.gateway4j.common.model.RouteFilter.builder()
+                        .id(50L).routeId(2L).definition("StripPrefix=1").sortOrder(0).build()));
+
+        RoutePackage pkg = transferService.exportRoutes(List.of(1L, 2L), null);
+
+        RoutePackage.RouteNode parentNode = pkg.routes().stream()
+                .filter(n -> "p".equals(n.routeName())).findFirst().orElseThrow();
+        assertEquals(List.of("Host=api.example.com", "Method=GET,POST"), parentNode.predicates(),
+                "父节点谓词带出且按 sort_order 有序");
+        assertEquals(List.of(), parentNode.filters(), "无行节点 filters 为空数组");
+        assertEquals("{\"team\":\"pay\"}", parentNode.metadata(), "metadata 随节点带出");
+
+        assertEquals(1, parentNode.children().size());
+        RoutePackage.RouteNode childNode = parentNode.children().get(0);
+        assertEquals(List.of("Cookie=session,^v1$"), childNode.predicates(),
+                "嵌套子路由的谓词同样带出");
+        assertEquals(List.of("StripPrefix=1"), childNode.filters());
+        assertEquals("{\"gray\":true}", childNode.metadata());
+    }
+
+    /** N+1 钉（票面要求）：整包路由（含嵌套子路由）一次批量装载——谓词/过滤器各恰好一条 IN 查询。 */
+    @Test
+    void exportLoadsDefinitionsInExactlyTwoQueriesRegardlessOfRouteCount() {
+        java.util.List<Route> routes = new java.util.ArrayList<>();
+        for (long i = 1; i <= 5; i++) {
+            Route r = Route.builder().id(i).routeName("r" + i).routeType("BACKEND")
+                    .path("/r" + i).upstreamUrl("http://r" + i).sortOrder((int) i).build();
+            routes.add(r);
+        }
+        when(routeService.listRoutes(null, null, null)).thenReturn(routes);
+        when(routeService.listByIds(anySet())).thenReturn(routes);
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(predicateMapper.selectList(any())).thenReturn(List.of());
+        when(filterMapper.selectList(any())).thenReturn(List.of());
+
+        transferService.exportRoutes(null, null);
+
+        verify(predicateMapper, times(1)).selectList(any());
+        verify(filterMapper, times(1)).selectList(any());
+    }
+
+    /** 导入新建路由：predicates 里的 Path= 是 path 的真相源（抽取落 gw_route.path），谓词/过滤器落行（sort_order 从 0）。 */
+    @Test
+    void importCreatesRouteWithPredicatesFiltersAndExtractedPath() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "scg1", "BACKEND", null, "http://a:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of("Path=/api/scg1", "Host=api.example.com"),
+                List.of("StripPrefix=1"),
+                "{\"team\":\"pay\"}");
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+        when(routeService.save(any(Route.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Route.class).setId(400L);
+            return true;
+        });
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "SKIP");
+        assertEquals(1, result.get("created"));
+
+        org.mockito.ArgumentCaptor<Route> routeCap = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).save(routeCap.capture());
+        assertEquals("/api/scg1", routeCap.getValue().getPath(),
+                "包内 predicates 出现 Path= 时以它为 path 的真相源（不静默二选一：不一致已在预检/导入拒收）");
+        assertEquals("{\"team\":\"pay\"}", routeCap.getValue().getMetadata());
+
+        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RoutePredicate> predCap =
+                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RoutePredicate.class);
+        verify(predicateMapper, times(1)).insert(predCap.capture());
+        assertEquals(400L, predCap.getAllValues().get(0).getRouteId());
+        assertEquals("Host=api.example.com", predCap.getAllValues().get(0).getDefinition(),
+                "Path= 抽取后不落行（由 path 生成唯一 Path 谓词），剩余谓词落行");
+        assertEquals(0, predCap.getAllValues().get(0).getSortOrder());
+
+        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RouteFilter> filterCap =
+                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RouteFilter.class);
+        verify(filterMapper, times(1)).insert(filterCap.capture());
+        assertEquals("StripPrefix=1", filterCap.getAllValues().get(0).getDefinition());
+        assertEquals(0, filterCap.getAllValues().get(0).getSortOrder());
+    }
+
+    /** 旧包（无 predicates/filters/metadata 字段）导入：path 以包内 path 为准、metadata 缺省 {}、不写 SCG 行。 */
+    @Test
+    void importLegacyPackageWithoutScgWritesNoScgRows() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "legacy", "BACKEND", "/api/l", "http://l:8080", 0, null, List.of(), List.of(), List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+        when(routeService.save(any(Route.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Route.class).setId(401L);
+            return true;
+        });
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "SKIP");
+        assertEquals(1, result.get("created"));
+
+        org.mockito.ArgumentCaptor<Route> routeCap = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).save(routeCap.capture());
+        assertEquals("/api/l", routeCap.getValue().getPath());
+        assertEquals("{}", routeCap.getValue().getMetadata(), "metadata 缺省 {}");
+        verify(predicateMapper, never()).insert(any(fun.commons.gateway4j.common.model.RoutePredicate.class));
+        verify(filterMapper, never()).insert(any(fun.commons.gateway4j.common.model.RouteFilter.class));
+    }
+
+    /** OVERWRITE 命中既有路由：谓词/过滤器整体替换（删旧插新），Path= 重写 path。 */
+    @Test
+    void importOverwriteReplacesPredicatesFiltersAndRewritesPath() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/new", "http://new:8080", 1, null,
+                List.of(), List.of(), List.of(),
+                List.of("Path=/api/new", "Method=POST"),
+                List.of("StripPrefix=1"),
+                "{\"v\":2}");
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        Route existing = Route.builder().id(50L).routeName("b1").path("/api/old").build();
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(existing);
+        when(routeService.updateById(any(Route.class))).thenReturn(true);
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "OVERWRITE");
+        assertEquals(1, result.get("updated"));
+
+        assertEquals("/api/new", existing.getPath(), "Path= 抽取重写 path");
+        assertEquals("{\"v\":2}", existing.getMetadata(), "metadata 整体替换");
+
+        verify(predicateMapper, times(1)).delete(any(LambdaQueryWrapper.class));
+        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RoutePredicate> predCap =
+                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RoutePredicate.class);
+        verify(predicateMapper, times(1)).insert(predCap.capture());
+        assertEquals(50L, predCap.getAllValues().get(0).getRouteId());
+        assertEquals("Method=POST", predCap.getAllValues().get(0).getDefinition());
+        assertEquals(0, predCap.getAllValues().get(0).getSortOrder());
+
+        verify(filterMapper, times(1)).delete(any(LambdaQueryWrapper.class));
+        verify(filterMapper, times(1)).insert(any(fun.commons.gateway4j.common.model.RouteFilter.class));
+    }
+
+    /**
+     * OVERWRITE 且包内无 Path=（如纯 Host 路由）：path 必须真正清 NULL——
+     * MyBatis-Plus updateById（NOT_NULL 策略）会跳过 null 列（S13-B1 前车之鉴），
+     * 必须走定向 set-null 更新（routeService.clearPath）。
+     */
+    @Test
+    void importOverwriteWithoutPathPredicateClearsExistingPathViaTargetedUpdate() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", null, "http://new:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of("Host=api.example.com"), List.of(), null);
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        Route existing = Route.builder().id(50L).routeName("b1").path("/api/old").build();
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(existing);
+        when(routeService.updateById(any(Route.class))).thenReturn(true);
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        transferService.importRoutes(pkg, "OVERWRITE");
+
+        assertNull(existing.getPath(), "包内无 path 且无 Path= → 内存实体 path 清 null");
+        // 真库 path 残留由定向 set-null 更新兜底（NOT_NULL 策略前车之鉴）
+        verify(routeService).clearPath(50L);
+    }
+
+    /** 包内 path 与 Path= 不一致 → 正式导入整单拒收（10100），不落任何路由。 */
+    @Test
+    void importRejectsPathConflictingWithPathPredicate() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "bad", "BACKEND", "/api/other", "http://a:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of("Path=/api/scg"), List.of(), null);
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        fun.commons.framework4j.web.ApiException ex =
+                assertThrows(fun.commons.framework4j.web.ApiException.class,
+                        () -> transferService.importRoutes(pkg, "SKIP"));
+        assertEquals(10100, ex.getCode());
+        assertTrue(ex.getMessage().contains("bad"), "错误文案须含路由名，实际: " + ex.getMessage());
+        verify(routeService, never()).save(any(Route.class));
+        verify(predicateMapper, never()).insert(
+                any(fun.commons.gateway4j.common.model.RoutePredicate.class));
+    }
+
+    /** 预检报出坏定义（超长 / path 与 Path= 不一致），条目可读、is_valid=false、干净路由不受牵连。 */
+    @Test
+    void validateReportsInvalidDefinitions() {
+        String tooLong = "Header=x," + "a".repeat(500);
+        RoutePackage.RouteNode overlong = new RoutePackage.RouteNode(
+                "over", "BACKEND", "/api/over", "http://o:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of(tooLong), List.of(), null);
+        RoutePackage.RouteNode mismatch = new RoutePackage.RouteNode(
+                "clash", "BACKEND", "/api/other", "http://c:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of("Path=/api/scg"), List.of(), null);
+        RoutePackage.RouteNode clean = new RoutePackage.RouteNode(
+                "clean", "BACKEND", "/api/clean", "http://ok:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of("Host=ok.example.com"), List.of(), null);
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(overlong, mismatch, clean));
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+
+        Map<String, Object> result = transferService.validateImport(pkg);
+
+        assertEquals(false, result.get("is_valid"), "坏定义必须让预检不通过");
+        List<?> invalidDefs = (List<?>) result.get("invalid_definitions");
+        assertEquals(2, invalidDefs.size(), "两条坏定义各报一条，干净路由不受牵连");
+        assertTrue(invalidDefs.get(0).toString().contains("over"), "条目须可读（含路由名）: " + invalidDefs.get(0));
+        assertTrue(invalidDefs.get(0).toString().contains("超长"));
+        assertTrue(invalidDefs.get(1).toString().contains("clash"), "条目须可读（含路由名）: " + invalidDefs.get(1));
+    }
+
+    /** 预检干净包：invalid_definitions 为空数组且 is_valid 不受影响（既有四类结果保持）。 */
+    @Test
+    void validateCleanPackageHasEmptyInvalidDefinitions() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/a", "http://a:8080", 0, null, List.of(), List.of(), List.of());
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+
+        Map<String, Object> result = transferService.validateImport(new RoutePackage("1.0", 0L, List.of(node)));
+        assertEquals(true, result.get("is_valid"));
+        assertEquals(List.of(), result.get("invalid_definitions"));
+    }
+
+    /**
+     * 预检<b>收集式</b>（V 审读补票）：同一节点上的全部结构问题一次报全、互不遮蔽——
+     * 每条坏定义串各报一条、path 与 Path= 不一致也报，用户不该改一处再跑一次才发现下一处。
+     */
+    @Test
+    void validateCollectsAllProblemsOfOneNodeNotOnlyTheFirst() {
+        String overlongPredicate = "Header=x," + "a".repeat(500);
+        String overlongFilter = "Header=y," + "b".repeat(500);
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "multi", "BACKEND", "/api/other", "http://m:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of(overlongPredicate, "Path=/api/scg"),
+                List.of(overlongFilter),
+                null);
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+
+        Map<String, Object> result = transferService.validateImport(new RoutePackage("1.0", 0L, List.of(node)));
+
+        assertEquals(false, result.get("is_valid"));
+        List<?> invalidDefs = (List<?>) result.get("invalid_definitions");
+        assertEquals(3, invalidDefs.size(), "三条问题须全部报出（超长谓词 + path≠Path= 不一致 + 超长 filter），实际: "
+                + invalidDefs);
+        assertTrue(invalidDefs.get(0).toString().contains("multi") && invalidDefs.get(0).toString().contains("超长"),
+                "第 1 条 = 超长谓词，可读含路由名: " + invalidDefs.get(0));
+        assertTrue(invalidDefs.get(1).toString().contains("multi")
+                        && invalidDefs.get(1).toString().contains("不一致"),
+                "第 2 条 = path 与 Path= 不一致: " + invalidDefs.get(1));
+        assertTrue(invalidDefs.get(2).toString().contains("multi") && invalidDefs.get(2).toString().contains("超长"),
+                "第 3 条 = 超长 filter: " + invalidDefs.get(2));
+    }
+
+    /** 正式导入保持 fail-fast：多问题节点仍 10100 整单拒收、零落库（首条错误信息照旧）。 */
+    @Test
+    void importMultiProblemNodeStillFailsFastWith10100AndZeroWrites() {
+        String overlongPredicate = "Header=x," + "a".repeat(500);
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "multi", "BACKEND", "/api/other", "http://m:8080", 0, null,
+                List.of(), List.of(), List.of(),
+                List.of(overlongPredicate, "Path=/api/scg"),
+                List.of(), null);
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        fun.commons.framework4j.web.ApiException ex =
+                assertThrows(fun.commons.framework4j.web.ApiException.class,
+                        () -> transferService.importRoutes(pkg, "SKIP"));
+        assertEquals(10100, ex.getCode());
+        assertTrue(ex.getMessage().contains("超长"), "首条问题（列表序第一个）照旧报出: " + ex.getMessage());
+        verify(routeService, never()).save(any(Route.class));
+        verify(predicateMapper, never()).insert(
+                any(fun.commons.gateway4j.common.model.RoutePredicate.class));
+        verify(filterMapper, never()).insert(
+                any(fun.commons.gateway4j.common.model.RouteFilter.class));
     }
 }

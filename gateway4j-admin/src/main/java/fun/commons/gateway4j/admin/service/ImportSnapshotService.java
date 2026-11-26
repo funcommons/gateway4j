@@ -35,6 +35,12 @@ import java.util.Map;
  * 当前路由数据（路由/条件/绑定/画布级联）后按快照恢复。
  * 快照为自包含 JSON：路由引用父路由/条件目标用 route_name（不依赖雪花 ID），
  * 绑定用 plugin_id（数值主键），可完整还原 route+condition+binding 及状态。
+ * <p>
+ * S13-B2：快照携带 SCG 谓词/过滤器定义串与 metadata——建快照经
+ * {@link RouteScgService#loadDefinitionsByRoute} 批量装载（恰好两条 IN 查询，禁 N+1）；
+ * 回滚按快照原顺序还原（sort_order 从 0 重建，相对顺序 = SCG 声明顺序语义）。
+ * <b>旧快照兼容口径</b>：无 predicates/filters/metadata 字段的旧快照（反序列化为
+ * null）回滚时<b>不写任何 SCG 行</b>、metadata 归一缺省 "{}"——旧行为完全不变。
  */
 @Service
 public class ImportSnapshotService {
@@ -47,6 +53,8 @@ public class ImportSnapshotService {
     private final RouteCanvasMapper canvasMapper;
     private final PluginMapper pluginMapper;
     private final ApplicationEventPublisher eventPublisher;
+    /** S13-B2：SCG 谓词/过滤器批量装载（建快照）与删旧插新还原（回滚）。 */
+    private final RouteScgService routeScgService;
 
     public ImportSnapshotService(ImportSnapshotMapper snapshotMapper,
                                  RouteService routeService,
@@ -55,7 +63,8 @@ public class ImportSnapshotService {
                                  RoutePluginBindingMapper bindingMapper,
                                  RouteCanvasMapper canvasMapper,
                                  PluginMapper pluginMapper,
-                                 ApplicationEventPublisher eventPublisher) {
+                                 ApplicationEventPublisher eventPublisher,
+                                 RouteScgService routeScgService) {
         this.snapshotMapper = snapshotMapper;
         this.routeService = routeService;
         this.routeMapper = routeMapper;
@@ -64,19 +73,40 @@ public class ImportSnapshotService {
         this.canvasMapper = canvasMapper;
         this.pluginMapper = pluginMapper;
         this.eventPublisher = eventPublisher;
+        this.routeScgService = routeScgService;
     }
 
     // ==================== 快照 JSON 结构（内部格式，JsonUtils 序列化） ====================
 
     public record SnapshotPackage(String version, Long exportedAt, List<SnapshotRoute> routes) {}
 
+    /**
+     * S13-B2：追加 predicates/filters/metadata 三个组件（record 追加，旧快照 JSON 缺
+     * 字段反序列化为 null）。旧 12 参构造为存量调用方兼容入口：SCG 三字段缺省 = 无
+     *（旧快照语义，回滚不写 SCG 行）。
+     */
     public record SnapshotRoute(String routeName, String routeType, String path, String upstreamUrl,
                                 String status, Integer sortOrder, String remark, String tags,
                                 String parentRouteName,
                                 /** P2-2 多环境（T5）：快照原路由环境；旧快照（V1.4.2 前）反序列化为 null → 回滚落 default。 */
                                 String environment,
                                 List<SnapshotCondition> conditions,
-                                List<SnapshotBinding> bindings) {}
+                                List<SnapshotBinding> bindings,
+                                /** S13-B2：SCG 原生谓词定义串（有序）；旧快照 null = 无 → 回滚不写 SCG 行。 */
+                                List<String> predicates,
+                                /** S13-B2：SCG 原生 filter 定义串（有序）；旧快照 null = 无 → 回滚不写 SCG 行。 */
+                                List<String> filters,
+                                /** S13-B2：gw_route.metadata JSON 字符串；旧快照 null → 回滚落缺省 {}。 */
+                                String metadata) {
+        /** 旧 12 参构造（存量调用方兼容）：predicates/filters/metadata 缺省 = 无（旧快照语义）。 */
+        public SnapshotRoute(String routeName, String routeType, String path, String upstreamUrl,
+                             String status, Integer sortOrder, String remark, String tags,
+                             String parentRouteName, String environment,
+                             List<SnapshotCondition> conditions, List<SnapshotBinding> bindings) {
+            this(routeName, routeType, path, upstreamUrl, status, sortOrder, remark, tags,
+                    parentRouteName, environment, conditions, bindings, null, null, null);
+        }
+    }
 
     public record SnapshotCondition(String conditionType, String operator, String conditionKey,
                                     String conditionValue, String targetRouteName, Integer priority) {}
@@ -101,6 +131,9 @@ public class ImportSnapshotService {
         for (RoutePluginBinding b : bindingMapper.selectList(null)) {
             bindByRoute.computeIfAbsent(b.getRouteId(), k -> new ArrayList<>()).add(b);
         }
+        // S13-B2：SCG 谓词/过滤器整表批量装载（恰好两条 IN 查询，禁 N+1）
+        Map<Long, RouteScgService.ScgDefinitions> scgByRoute =
+                routeScgService.loadDefinitionsByRoute(nameById.keySet());
 
         List<SnapshotRoute> nodes = new ArrayList<>();
         for (Route r : routes) {
@@ -114,11 +147,14 @@ public class ImportSnapshotService {
             for (RoutePluginBinding b : bindByRoute.getOrDefault(r.getId(), List.of())) {
                 binds.add(new SnapshotBinding(b.getPluginId(), b.getBindingConfig(), b.getSortOrder()));
             }
+            // S13-B2：谓词/过滤器定义串（组内 sort_order→id 有序）与 metadata 进快照
+            RouteScgService.ScgDefinitions scg =
+                    scgByRoute.getOrDefault(r.getId(), RouteScgService.ScgDefinitions.EMPTY);
             nodes.add(new SnapshotRoute(r.getRouteName(), r.getRouteType(), r.getPath(),
                     r.getUpstreamUrl(), r.getStatus(), r.getSortOrder(), r.getRemark(),
                     r.getTags(), r.getParentRouteId() != null ? nameById.get(r.getParentRouteId()) : null,
                     r.getEnvironment(),
-                    conds, binds));
+                    conds, binds, scg.predicates(), scg.filters(), r.getMetadata()));
         }
 
         SnapshotPackage pkg = new SnapshotPackage("1.1", System.currentTimeMillis(), nodes);
@@ -151,11 +187,13 @@ public class ImportSnapshotService {
         List<SnapshotRoute> all = pkg != null && pkg.routes() != null ? pkg.routes() : List.of();
 
         // 级联清空当前路由数据（物理删除：逻辑删除会让 route_name 唯一索引外的
-        // 历史数据堆积，且回滚语义即“恢复到快照时点”）
+        // 历史数据堆积，且回滚语义即“恢复到快照时点”）。S13-B2：谓词/filter 两表
+        // 同样全表硬删——路由重建为新 id，旧 id 行若只逻辑删会以活行永久留库成孤儿。
         bindingMapper.deleteAllHard();
         conditionMapper.deleteAllHard();
         canvasMapper.deleteAllHard();
         routeMapper.deleteAllHard();
+        routeScgService.deleteAllHard();
 
         // 恢复路由主体：父路由先建；悬空父引用兜底置空，保证有限轮收敛
         Map<String, Long> idByName = new HashMap<>();
@@ -238,6 +276,15 @@ public class ImportSnapshotService {
                             .build());
                 }
             }
+            // S13-B2：还原 SCG 谓词/过滤器行（删旧插新、sort_order 从 0，相对顺序 = 快照
+            // 声明顺序）。旧快照兼容口径：predicates/filters 为 null（旧快照无该字段）
+            // → 不写任何 SCG 行，与 S13-B2 之前的行为完全一致。
+            if (sr.predicates() != null) {
+                routeScgService.replacePredicates(routeId, sr.predicates());
+            }
+            if (sr.filters() != null) {
+                routeScgService.replaceFilters(routeId, sr.filters());
+            }
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -256,6 +303,8 @@ public class ImportSnapshotService {
                 .sortOrder(sr.sortOrder() != null ? sr.sortOrder() : 0)
                 .remark(sr.remark())
                 .tags(sr.tags())
+                // S13-B2：还原快照 metadata；旧快照无该字段（null）→ 缺省 "{}"
+                .metadata(sr.metadata() != null ? sr.metadata() : "{}")
                 // T5（P2-2 遗留）：回滚还原快照原路由环境；旧快照无 environment 字段
                 // （反序列化为 null）时归一 default，与迁移前存量行为一致
                 .environment(Route.environmentOr(sr.environment()))

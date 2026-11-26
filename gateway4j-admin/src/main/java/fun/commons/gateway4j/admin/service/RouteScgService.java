@@ -39,9 +39,9 @@ import java.util.Objects;
  *       删旧插新（PATCH 携带即替换、未携带不动），落库失败 10605 与 batch 同口径。</li>
  * </ul>
  *
- * <p>设计预留：S13-B2 将往本服务继续加 复制/删除/导出 等以「路由 + SCG 定义串」
- * 为单元的管理面方法，读写都收拢在同一个读写模型里（避免散落各 Service 重复
- * 摸这两张表）。</p>
+ * <p>S13-B2 落地：复制连带（{@link #copyDefinitions}）与删除级联
+ * （{@link #deleteDefinitions}）也收拢在本服务——以「路由 + SCG 定义串」为单元的
+ * 管理面读写不散落各 Service 重复摸这两张表。</p>
  */
 @Service
 public class RouteScgService {
@@ -200,5 +200,50 @@ public class RouteScgService {
                 throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "filter 落库失败：" + definition);
             }
         }
+    }
+
+    // ==================== S13-B2：复制连带 / 删除级联 ====================
+
+    /**
+     * S13-B2 复制连带：把源路由的谓词与 filter 定义串复制到目标路由上。
+     *
+     * <p>经 {@link #loadDefinitionsByRoute}（selectList，MyBatis-Plus @TableLogic 在
+     * SQL 层自动剔除 is_deleted=1 的行 → <b>已逻辑删除的行不进副本</b>）按
+     * sort_order→id 有序读出后插到目标路由，新行 sort_order 从 0 重建——
+     * <b>相对顺序保持</b>（= SCG 数组声明顺序语义）。源路由无行 → 零插行。
+     * 调用方（RouteService.duplicateRoute）已在事务内。</p>
+     */
+    @Transactional
+    public void copyDefinitions(Long sourceRouteId, Long targetRouteId) {
+        ScgDefinitions defs = loadDefinitionsByRoute(List.of(sourceRouteId))
+                .getOrDefault(sourceRouteId, ScgDefinitions.EMPTY);
+        insertPredicates(targetRouteId, defs.predicates());
+        insertFilters(targetRouteId, defs.filters());
+    }
+
+    /**
+     * S13-B2 删除级联：逻辑删除某路由的全部谓词行与 filter 行
+     *（{@code delete} 走 @TableLogic → UPDATE is_deleted=1，与 conditions/bindings
+     * 既有删除同口径）。画布行不归本服务（gw_route_canvas 由 RouteService 级联）。
+     * 调用方（RouteService.deleteRoute）已在事务内。
+     */
+    public void deleteDefinitions(Long routeId) {
+        predicateMapper.delete(new LambdaQueryWrapper<RoutePredicate>()
+                .eq(RoutePredicate::getRouteId, routeId));
+        filterMapper.delete(new LambdaQueryWrapper<RouteFilter>()
+                .eq(RouteFilter::getRouteId, routeId));
+    }
+
+    /**
+     * S13-B2：物理删除<b>全量</b>谓词行与 filter 行（两表各一条 {@code DELETE FROM}，
+     * 走各自 mapper 的 {@code deleteAllHard()}）。仅导入回滚事务内使用——回滚把路由
+     * 全量硬删后按快照重建为<b>新雪花 id</b>，旧 id 下的谓词/filter 行若只做逻辑删
+     * 会以 {@code is_deleted=0} 的活行永久留库成孤儿（界面上看不见却一直占表），
+     * 故与 conditions/bindings/canvas/route 四表一样全表硬删。
+     * 调用方（ImportSnapshotService.rollback）已在事务内。
+     */
+    public void deleteAllHard() {
+        predicateMapper.deleteAllHard();
+        filterMapper.deleteAllHard();
     }
 }

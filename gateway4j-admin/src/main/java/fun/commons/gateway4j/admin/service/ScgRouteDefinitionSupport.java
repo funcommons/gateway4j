@@ -165,6 +165,78 @@ public class ScgRouteDefinitionSupport {
         }
     }
 
+    // ==================== S13-B2：收集式结构校验（预检全量报出，与抛错式同一份规则） ====================
+
+    /**
+     * 一个节点 SCG 定义的<b>收集式</b>校验结果。
+     *
+     * <ul>
+     *   <li>{@code problems}：全部结构问题（按发现顺序，可读文案含路由名）——合法时为空；</li>
+     *   <li>{@code predicates}/{@code filters}：清洗后的定义串（Path= 已抽取不落行）；</li>
+     *   <li>{@code path}：Path= 抽取结果（无 Path= 且包内无 path = null）。</li>
+     * </ul>
+     * 仅当 {@code problems} 为空时后三者可用于落库；非空时调用方不得采用。
+     */
+    public record NodeDefinitionReport(List<String> problems,
+                                       List<String> predicates,
+                                       List<String> filters,
+                                       String path) {}
+
+    /**
+     * 收集式结构校验（S13-B2 预检专用，正式导入的 {@code resolveNodeScg} 亦经本方法
+     * 取首条问题拒收 → <b>两条路径共用同一份判定规则，不复制逻辑防漂移</b>）。
+     *
+     * <p>判定规则与抛错式入口（{@link #sanitizeDefinitions}/{@link #requireDefinitionLength}/
+     * {@link #extractPath}）逐字一致——逐条定义串单独过同一套校验器并 catch
+     * {@code ApiException} 记为一条问题，因此<b>一次列出该节点全部问题、互不遮蔽</b>：
+     * 每条坏定义串（超长 / 多 pattern / 空值 / 含空白 / 不以 / 开头 / 多个 Path=）各一条、
+     * {@code packagePath} 与 Path= 抽取结果不一致一条。清洗口径同抛错式：空白串丢弃，
+     * 不是问题。</p>
+     */
+    public NodeDefinitionReport checkDefinitions(String routeLabel, List<String> rawPredicates,
+                                                 List<String> rawFilters, String packagePath) {
+        List<String> problems = new ArrayList<>();
+        List<String> predicates = sanitizeDefinitions(rawPredicates);
+        List<String> validPredicates = new ArrayList<>();
+        String path = null;
+        for (String definition : predicates) {
+            List<String> single = new ArrayList<>(List.of(definition));
+            try {
+                requireDefinitionLength(routeLabel, definition, "谓词");
+                PathExtraction extraction = extractPath(routeLabel, single);
+                if (extraction.path() != null) {
+                    if (path != null) {
+                        // 单条形态下逐条校验不会触发 extractPath 的「多 Path=」分支，这里等义补上
+                        problems.add("路由 " + routeLabel + " 只允许一个 Path= 谓词"
+                                + "（gw_route.path 为单值列）：(" + PATH_PREDICATE_PREFIX + path
+                                + ") 与 (" + definition + ")");
+                    } else {
+                        path = extraction.path();
+                    }
+                } else {
+                    validPredicates.addAll(single);
+                }
+            } catch (ApiException e) {
+                problems.add(e.getMessage() != null ? e.getMessage() : String.valueOf(e));
+            }
+        }
+        if (packagePath != null && path != null && !packagePath.equals(path)) {
+            problems.add("路由 " + routeLabel + " 的 path 与 Path= 谓词同时携带且不一致："
+                    + packagePath + " ≠ " + path + "（Path= 是 path 的唯一真相源，请修正后重新导入）");
+        }
+        List<String> filters = sanitizeDefinitions(rawFilters);
+        List<String> validFilters = new ArrayList<>();
+        for (String definition : filters) {
+            try {
+                requireDefinitionLength(routeLabel, definition, "filter");
+                validFilters.add(definition);
+            } catch (ApiException e) {
+                problems.add(e.getMessage() != null ? e.getMessage() : String.valueOf(e));
+            }
+        }
+        return new NodeDefinitionReport(problems, validPredicates, validFilters, path);
+    }
+
     /**
      * PATCH metadata 解析（S13-B1）：须为 JSON object——接受 JSON 对象，或「内容为
      * JSON object 的 JSON 字符串」（前端文本框回填场景）；其余（数组/数字/非 JSON

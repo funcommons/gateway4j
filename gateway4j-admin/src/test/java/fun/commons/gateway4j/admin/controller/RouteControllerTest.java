@@ -661,6 +661,77 @@ class RouteControllerTest {
         assertEquals(List.of(), captor.getValue().getPredicates());
     }
 
+    // ==================== S13-B2：DISPATCH 去 path 护栏 ====================
+
+    /**
+     * S13-B2 护栏：PATCH 若会让一条 DISPATCH 路由的 path 变成 null（去掉 Path= 谓词），
+     * 拒收 10100——分发路由没有路径时永远无法命中。BACKEND 允许无 Path（下一用例）。
+     */
+    @Test
+    void patchRemovingPathFromDispatchRouteRejected10100() {
+        Route dispatch = Route.builder().id(1L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").build();
+        when(routeService.getById(1L)).thenReturn(dispatch);
+
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of("Host=api.example.com"), null, null);
+
+        ApiException ex = assertThrows(ApiException.class, () -> controller.updateRoute(1L, request));
+        assertEquals(ApiCode.PARAM_ERROR.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("分发路由"), ex.getMessage());
+        verify(routeService, never()).updateRouteWithBindings(any(), any(), any());
+    }
+
+    /** DISPATCH 携带 predicates=[]（全清谓词，path 亦变 null）同样拒收。 */
+    @Test
+    void patchClearingAllPredicatesOnDispatchRouteRejected10100() {
+        Route dispatch = Route.builder().id(1L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").build();
+        when(routeService.getById(1L)).thenReturn(dispatch);
+
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of(), null, null);
+
+        ApiException ex = assertThrows(ApiException.class, () -> controller.updateRoute(1L, request));
+        assertEquals(ApiCode.PARAM_ERROR.getCode(), ex.getCode());
+        verify(routeService, never()).updateRouteWithBindings(any(), any(), any());
+    }
+
+    /** DISPATCH 携带带 Path= 的 predicates（path 有归属）→ 放行。 */
+    @Test
+    void patchDispatchWithPathPredicateAllowed() {
+        Route dispatch = Route.builder().id(1L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").build();
+        when(routeService.getById(1L)).thenReturn(dispatch);
+
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of("Path=/api/**", "Host=api.example.com"), null, null);
+
+        controller.updateRoute(1L, request);
+        verify(routeService).updateRouteWithBindings(any(Route.class), isNull(), isNull());
+    }
+
+    /** BACKEND 无 Path=（path 落 null）→ 允许（SCG 原生语义：不限路径，靠 Host 等谓词命中）。 */
+    @Test
+    void patchRemovingPathFromBackendRouteAllowed() {
+        Route backend = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/api/**").build();
+        when(routeService.getById(1L)).thenReturn(backend);
+
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of("Host=api.example.com"), null, null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertNull(captor.getValue().getPath(), "BACKEND 允许无 Path=（path 显式清除）");
+    }
+
     /** path 与 Path= 同时携带且不一致 → 10100，文案说清「路径请只通过 Path= 谓词表达」。 */
     @Test
     void patchPathConflictingWithPathPredicateRejected10100() {

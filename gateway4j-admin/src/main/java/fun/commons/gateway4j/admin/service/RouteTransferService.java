@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
@@ -28,6 +29,15 @@ import java.util.stream.Collectors;
  * 路由配置导入导出。导出包自包含：引用关系用 route_name（route_key）和
  * plugin_id 字符串，不含雪花 ID，可跨环境导入。
  */
+/**
+ * 路由配置导入导出。导出包自包含：引用关系用 route_name（route_key）和
+ * plugin_id 字符串，不含雪花 ID，可跨环境导入。
+ *
+ * <p>S13-B2：路由包携带 SCG 谓词/过滤器/metadata——导出经
+ * {@link RouteScgService#loadDefinitionsByRoute} <b>整包批量装载</b>（恰好两条 IN
+ * 查询，禁 N+1，含嵌套子路由）；导入写回（Path= 是 path 的唯一真相源，
+ * 与 batch/PATCH 同口径；path 与 Path= 不一致整单拒收，不静默二选一）。</p>
+ */
 @Service
 public class RouteTransferService {
 
@@ -35,17 +45,23 @@ public class RouteTransferService {
     private final RouteConditionMapper conditionMapper;
     private final RoutePluginBindingMapper bindingMapper;
     private final PluginMapper pluginMapper;
+    private final RouteScgService routeScgService;
     private final RouteValidator routeValidator;
+
+    /** S13-B2：与 batch/PATCH 同一实例化方式的结构校验器（结构级拒收 10100）。 */
+    private final ScgRouteDefinitionSupport scgSupport = new ScgRouteDefinitionSupport();
 
     public RouteTransferService(RouteService routeService,
                                 RouteConditionMapper conditionMapper,
                                 RoutePluginBindingMapper bindingMapper,
                                 PluginMapper pluginMapper,
+                                RouteScgService routeScgService,
                                 RouteValidator routeValidator) {
         this.routeService = routeService;
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.pluginMapper = pluginMapper;
+        this.routeScgService = routeScgService;
         this.routeValidator = routeValidator;
     }
 
@@ -95,6 +111,10 @@ public class RouteTransferService {
         Map<Long, List<RoutePluginBinding>> bindByRoute = bindings.stream()
                 .collect(Collectors.groupingBy(RoutePluginBinding::getRouteId));
 
+        // S13-B2：SCG 谓词/过滤器整包批量装载（恰好两条 IN 查询，禁 N+1；含嵌套子路由）
+        Map<Long, RouteScgService.ScgDefinitions> scgByRoute =
+                routeScgService.loadDefinitionsByRoute(includeIds);
+
         Map<Long, Plugin> pluginById = new HashMap<>();
         List<Long> pluginIds = bindings.stream().map(RoutePluginBinding::getPluginId).distinct().toList();
         if (!pluginIds.isEmpty()) {
@@ -115,7 +135,7 @@ public class RouteTransferService {
                 b.getSortOrder() != null ? b.getSortOrder() : 0));
 
         List<RoutePackage.RouteNode> nodes = roots.stream()
-                .map(r -> toNode(r, childrenMap, condByRoute, bindByRoute, pluginById, nameById))
+                .map(r -> toNode(r, childrenMap, condByRoute, bindByRoute, pluginById, nameById, scgByRoute))
                 .toList();
         // 环境指纹：请求显式指定 environment 时以其为准（筛选结果必然同环境）；
         // 否则按所选路由去重——单环境取该值，混合环境 "mixed"。
@@ -150,7 +170,8 @@ public class RouteTransferService {
                                           Map<Long, List<RouteCondition>> condByRoute,
                                           Map<Long, List<RoutePluginBinding>> bindByRoute,
                                           Map<Long, Plugin> pluginById,
-                                          Map<Long, String> nameById) {
+                                          Map<Long, String> nameById,
+                                          Map<Long, RouteScgService.ScgDefinitions> scgByRoute) {
         List<RoutePackage.ConditionNode> condNodes = condByRoute.getOrDefault(route.getId(), List.of())
                 .stream()
                 .map(c -> new RoutePackage.ConditionNode(
@@ -170,12 +191,16 @@ public class RouteTransferService {
 
         List<RoutePackage.RouteNode> childNodes = childrenMap.getOrDefault(route.getId(), List.of())
                 .stream()
-                .map(c -> toNode(c, childrenMap, condByRoute, bindByRoute, pluginById, nameById))
+                .map(c -> toNode(c, childrenMap, condByRoute, bindByRoute, pluginById, nameById, scgByRoute))
                 .toList();
 
+        // S13-B2：谓词/过滤器定义串（组内 sort_order→id 有序；无行为空数组）+ metadata 随节点带出
+        RouteScgService.ScgDefinitions scg =
+                scgByRoute.getOrDefault(route.getId(), RouteScgService.ScgDefinitions.EMPTY);
         return new RoutePackage.RouteNode(
                 route.getRouteName(), route.getRouteType(), route.getPath(), route.getUpstreamUrl(),
-                route.getSortOrder(), route.getRemark(), condNodes, pluginNodes, childNodes);
+                route.getSortOrder(), route.getRemark(), condNodes, pluginNodes, childNodes,
+                scg.predicates(), scg.filters(), route.getMetadata());
     }
 
     // ==================== 导入 ====================
@@ -190,6 +215,14 @@ public class RouteTransferService {
      * 冲突比对收敛在目标环境内——同 environment 内同名即冲突（SKIP/OVERWRITE/ERROR
      * 语义不变），环境不同即视为新增（对应 (environment, route_name) 联合唯一索引）。
      * 新建路由落目标环境；OVERWRITE 命中的既有路由不改变其环境。
+     *
+     * <p>S13-B2：包内 SCG 谓词/过滤器/metadata 一并落库——写库前对每个节点做结构
+     * 解析（{@link #resolveNodeScg}，坏定义 / path 与 Path= 不一致 → 10100
+     * <b>整单拒收</b>，不静默二选一）。新建路由按抽取结果落 path（无 Path= 且包内
+     * 无 path → path 落 null）、metadata 缺省 {}、谓词/过滤器按声明顺序落行
+     *（sort_order 从 0）；OVERWRITE 命中既有路由时谓词/过滤器<b>整体替换</b>，
+     * 包内无 path 且无 Path= 时经 {@link RouteService#clearPath} 定向置 NULL
+     *（updateById 的 NOT_NULL 策略跳过 null 列）。旧包（字段 null = 无）不写 SCG 行。</p>
      */
     @Transactional
     public Map<String, Object> importRoutes(RoutePackage pkg, String strategy, String targetEnvironment) {
@@ -204,6 +237,12 @@ public class RouteTransferService {
         List<RoutePackage.RouteNode> flat = new ArrayList<>();
         flatten(pkg.routes(), null, flat);
 
+        // S13-B2：写库前解析全部节点的 SCG 定义（结构坏 → 10100 整单拒收，不留半成品）
+        Map<RoutePackage.RouteNode, NodeScg> scgByNode = new LinkedHashMap<>();
+        for (RoutePackage.RouteNode node : flat) {
+            scgByNode.put(node, resolveNodeScg(node));
+        }
+
         int created = 0, updated = 0, skipped = 0;
         List<Map<String, Object>> errors = new ArrayList<>();
         Map<String, Long> idByName = new HashMap<>();
@@ -211,10 +250,12 @@ public class RouteTransferService {
         // 第一遍：建/改路由主体（仅在目标环境内比对同名）
         for (RoutePackage.RouteNode node : flat) {
             Route existing = findByNameInEnv(node.routeName(), targetEnv);
+            NodeScg scg = scgByNode.get(node);
             try {
                 if (existing == null) {
-                    Route route = buildRoute(node, targetEnv);
+                    Route route = buildRoute(node, scg, targetEnv);
                     routeService.save(route);
+                    wireScgDefinitions(route.getId(), node, scg);
                     idByName.put(node.routeName(), route.getId());
                     created++;
                 } else if ("SKIP".equals(strategy)) {
@@ -223,9 +264,15 @@ public class RouteTransferService {
                 } else if ("ERROR".equals(strategy)) {
                     errors.add(Map.of("route_name", node.routeName(), "message", "同名路由已存在"));
                 } else { // OVERWRITE
-                    applyNode(existing, node);
+                    applyNode(existing, node, scg);
                     routeService.updateById(existing);
                     clearChildren(existing.getId());
+                    wireScgDefinitions(existing.getId(), node, scg);
+                    // NOT_NULL 策略会跳过 updateById 里的 null path（S13-B1 前车之鉴）——
+                    // 包内无 path 且无 Path= 时走定向 set-null 更新真正写 NULL
+                    if (scg.path() == null) {
+                        routeService.clearPath(existing.getId());
+                    }
                     idByName.put(node.routeName(), existing.getId());
                     updated++;
                 }
@@ -314,6 +361,10 @@ public class RouteTransferService {
      * 预检（P2-2 多环境）：返回体新增 {@code environment}（目标环境，缺省 default）
      * 与 {@code package_environment}（包内指纹，旧包为 default）；conflicts 按
      * 目标环境内同名比对——环境不同的同名路由不冲突，将按新增处理。
+     *
+     * <p>S13-B2：新增 {@code invalid_definitions}——包内 SCG 定义串的结构校验结果
+     *（空/超长/多个 Path= / {@code path} 与 {@code Path=} 不一致等，口径与正式导入
+     * 完全一致），每条为可读文案（含路由名）；非空 → is_valid=false。</p>
      */
     public Map<String, Object> validateImport(RoutePackage pkg, String targetEnvironment) {
         String targetEnv = RouteService.normalizeEnvironment(targetEnvironment);
@@ -321,13 +372,15 @@ public class RouteTransferService {
         List<String> missingPlugins = new ArrayList<>();
         List<String> missingTargets = new ArrayList<>();
         List<String> cycleWarnings = new ArrayList<>();
+        List<String> invalidDefinitions = new ArrayList<>();
 
         if (pkg == null || pkg.routes() == null) {
             return Map.of("is_valid", false, "conflicts", conflicts,
                     "missing_plugins", missingPlugins, "missing_targets", missingTargets,
                     "environment", targetEnv,
                     "package_environment", packageEnvironmentOf(pkg),
-                    "cycle_warnings", List.of("导入包为空"));
+                    "cycle_warnings", List.of("导入包为空"),
+                    "invalid_definitions", List.of());
         }
 
         List<RoutePackage.RouteNode> flat = new ArrayList<>();
@@ -339,6 +392,12 @@ public class RouteTransferService {
             if (findByNameInEnv(node.routeName(), targetEnv) != null) {
                 conflicts.add(node.routeName());
             }
+            // S13-B2：SCG 定义串结构校验（与正式导入同一解析器 → 预检结果 = 导入行为）；
+            // 收集式——同一节点全部问题一次报全、互不遮蔽（fail-fast 只在正式导入侧）
+            String label = node.routeName() == null ? "?" : node.routeName();
+            ScgRouteDefinitionSupport.NodeDefinitionReport report = scgSupport.checkDefinitions(
+                    label, node.predicates(), node.filters(), node.path());
+            invalidDefinitions.addAll(report.problems());
             if (node.plugins() != null) {
                 for (RoutePackage.PluginNode p : node.plugins()) {
                     if (findPluginByPid(p.pluginId()) == null && !missingPlugins.contains(p.pluginId())) {
@@ -385,7 +444,8 @@ public class RouteTransferService {
             }
         }
 
-        boolean valid = missingPlugins.isEmpty() && missingTargets.isEmpty() && cycleWarnings.isEmpty();
+        boolean valid = missingPlugins.isEmpty() && missingTargets.isEmpty()
+                && cycleWarnings.isEmpty() && invalidDefinitions.isEmpty();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("is_valid", valid);
         result.put("environment", targetEnv);
@@ -394,6 +454,7 @@ public class RouteTransferService {
         result.put("missing_plugins", missingPlugins);
         result.put("missing_targets", missingTargets);
         result.put("cycle_warnings", cycleWarnings);
+        result.put("invalid_definitions", invalidDefinitions);
         return result;
     }
 
@@ -443,28 +504,73 @@ public class RouteTransferService {
                 .collect(Collectors.toMap(Plugin::getPluginId, p -> p, (a, b) -> a));
     }
 
-    private Route buildRoute(RoutePackage.RouteNode node, String environment) {
+    private Route buildRoute(RoutePackage.RouteNode node, NodeScg scg, String environment) {
         return Route.builder()
                 .routeName(node.routeName())
                 .routeType(node.routeType())
-                .path(node.path())
+                // S13-B2：包内 predicates 带 Path= 时它是 path 的真相源（解析时已校验一致性）
+                .path(scg.path())
                 .upstreamUrl(node.upstreamUrl())
                 .sortOrder(node.sortOrder() != null ? node.sortOrder() : 0)
                 .remark(node.remark())
+                // S13-B2：metadata 缺省 {}（旧包/未携带 → JSONB 缺省，不以 null 覆盖）
+                .metadata(node.metadata() != null ? node.metadata() : "{}")
                 // P2-2 多环境：新建路由落目标环境（旧包/缺省参数 = default）
                 .environment(environment)
                 .status("DRAFT")
                 .build();
     }
 
-    private void applyNode(Route existing, RoutePackage.RouteNode node) {
+    private void applyNode(Route existing, RoutePackage.RouteNode node, NodeScg scg) {
         existing.setRouteType(node.routeType());
-        existing.setPath(node.path());
+        existing.setPath(scg.path());
         existing.setUpstreamUrl(node.upstreamUrl());
         if (node.sortOrder() != null) existing.setSortOrder(node.sortOrder());
         if (node.remark() != null) existing.setRemark(node.remark());
+        // S13-B2：metadata 携带即整体替换（旧包 null = 无 → 既有值不动）
+        if (node.metadata() != null) existing.setMetadata(node.metadata());
         // 注意：OVERWRITE 不改变既有路由的 environment（环境迁移不走导入通道）
         existing.setStatus("DRAFT");
+    }
+
+    // ==================== S13-B2：包内 SCG 定义解析与落库 ====================
+
+    /**
+     * 一个节点的 SCG 定义解析结果：落库 path（Path= 抽取优先）、清洗后的谓词与
+     * filter 定义串。
+     */
+    private record NodeScg(String path, List<String> predicates, List<String> filters) {}
+
+    /**
+     * 解析节点内的 SCG 定义串（<b>fail-fast</b>：与预检共用
+     * {@link ScgRouteDefinitionSupport#checkDefinitions} 同一份判定规则，取首条问题
+     * 10100 整单拒收、零落库——首条错误信息与预检对应条目逐字一致）。
+     * 旧包（predicates/filters 为 null）→ 全空、path 取包内 path。
+     */
+    private NodeScg resolveNodeScg(RoutePackage.RouteNode node) {
+        String label = node.routeName() == null ? "?" : node.routeName();
+        ScgRouteDefinitionSupport.NodeDefinitionReport report =
+                scgSupport.checkDefinitions(label, node.predicates(), node.filters(), node.path());
+        if (!report.problems().isEmpty()) {
+            throw ScgRouteDefinitionSupport.paramError(report.problems().get(0));
+        }
+        // 无 Path= 时 path 取包内 path（旧包形态）；有 Path= 时报告里的即真相源
+        String path = report.path() != null ? report.path() : node.path();
+        return new NodeScg(path, report.predicates(), report.filters());
+    }
+
+    /**
+     * 把节点的谓词/过滤器定义串落到路由上（新建 = 插行；OVERWRITE = 删旧插新整体替换，
+     * 复用 PATCH 的 {@code replacePredicates}/{@code replaceFilters}，sort_order 从 0）。
+     * 旧包（字段 null = 无）不动既有 SCG 行。
+     */
+    private void wireScgDefinitions(Long routeId, RoutePackage.RouteNode node, NodeScg scg) {
+        if (node.predicates() != null) {
+            routeScgService.replacePredicates(routeId, scg.predicates());
+        }
+        if (node.filters() != null) {
+            routeScgService.replaceFilters(routeId, scg.filters());
+        }
     }
 
     private void clearChildren(Long routeId) {

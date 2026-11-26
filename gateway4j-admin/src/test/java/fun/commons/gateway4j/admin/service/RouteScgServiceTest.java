@@ -251,4 +251,87 @@ class RouteScgServiceTest {
                 () -> service.replacePredicates(5L, List.of("Host=a")));
         assertEquals(ErrorCode.CONFIG_SYNC_FAILED.code(), ex.getCode());
     }
+
+    // ==================== S13-B2：复制连带（读旧路由 → 插新路由，保持顺序） ====================
+
+    /**
+     * copyDefinitions：按 sort_order→id 有序读源路由行，插到目标路由上且 sort_order
+     * 从 0 重建（相对顺序保持 = SCG 数组声明顺序语义）。
+     */
+    @Test
+    void copyDefinitionsCopiesRowsInOrderToTargetRoute() {
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                predicate(30L, 1L, "Method=GET,POST", 1),
+                predicate(20L, 1L, "Host=api.example.com", 0)));
+        when(filterMapper.selectList(any())).thenReturn(List.of(
+                filter(40L, 1L, "StripPrefix=1", 0)));
+
+        service.copyDefinitions(1L, 2L);
+
+        ArgumentCaptor<RoutePredicate> predCap = ArgumentCaptor.forClass(RoutePredicate.class);
+        verify(predicateMapper, times(2)).insert(predCap.capture());
+        assertEquals(2L, predCap.getAllValues().get(0).getRouteId(), "复制目标 = 新路由");
+        assertEquals("Host=api.example.com", predCap.getAllValues().get(0).getDefinition());
+        assertEquals(0, predCap.getAllValues().get(0).getSortOrder(), "sort_order 从 0 重建");
+        assertEquals("Method=GET,POST", predCap.getAllValues().get(1).getDefinition());
+        assertEquals(1, predCap.getAllValues().get(1).getSortOrder(), "相对顺序保持");
+
+        ArgumentCaptor<RouteFilter> filterCap = ArgumentCaptor.forClass(RouteFilter.class);
+        verify(filterMapper, times(1)).insert(filterCap.capture());
+        assertEquals(2L, filterCap.getAllValues().get(0).getRouteId());
+        assertEquals("StripPrefix=1", filterCap.getAllValues().get(0).getDefinition());
+        assertEquals(0, filterCap.getAllValues().get(0).getSortOrder());
+    }
+
+    /**
+     * 复制只带「活行」：行只经 selectList 读出（生产环境 MyBatis-Plus @TableLogic 在
+     * SQL 层自动过滤 is_deleted=1 的行，mock 层以「只返回活行」模拟同一口径），
+     * 已逻辑删除的行不进副本。
+     */
+    @Test
+    void copyDefinitionsOnlyCarriesLiveRowsViaSelectList() {
+        // 逻辑删除行（is_deleted=1）在真库不会出现在 selectList 结果里——mock 只给活行
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                predicate(20L, 1L, "Host=api.example.com", 0)));
+        when(filterMapper.selectList(any())).thenReturn(List.of());
+
+        service.copyDefinitions(1L, 2L);
+
+        verify(predicateMapper, times(1)).selectList(any());
+        verify(predicateMapper, times(1)).insert(any(RoutePredicate.class));
+        verify(filterMapper, times(1)).selectList(any());
+        verify(filterMapper, never()).insert(any(RouteFilter.class));
+    }
+
+    /** 源路由无 SCG 行 → 复制零插行（不炸、不插空行）。 */
+    @Test
+    void copyDefinitionsWithoutSourceRowsInsertsNothing() {
+        when(predicateMapper.selectList(any())).thenReturn(List.of());
+        when(filterMapper.selectList(any())).thenReturn(List.of());
+
+        assertDoesNotThrow(() -> service.copyDefinitions(1L, 2L));
+
+        verify(predicateMapper, never()).insert(any(RoutePredicate.class));
+        verify(filterMapper, never()).insert(any(RouteFilter.class));
+    }
+
+    // ==================== S13-B2：删除级联（逻辑删该路由的谓词/过滤器行） ====================
+
+    /** deleteDefinitions：谓词与过滤器两表各一次按 route_id 删除（@TableLogic → 逻辑删）。 */
+    @Test
+    void deleteDefinitionsDeletesPredicateAndFilterRowsByRouteId() {
+        service.deleteDefinitions(7L);
+
+        ArgumentCaptor<LambdaQueryWrapper<RoutePredicate>> predCap =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(predicateMapper, times(1)).delete(predCap.capture());
+        assertTrue(predCap.getValue().getSqlSegment().contains("route_id"),
+                "谓词删除须钉在 route_id 上，实际: " + predCap.getValue().getSqlSegment());
+
+        ArgumentCaptor<LambdaQueryWrapper<RouteFilter>> filterCap =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(filterMapper, times(1)).delete(filterCap.capture());
+        assertTrue(filterCap.getValue().getSqlSegment().contains("route_id"),
+                "过滤器删除须钉在 route_id 上，实际: " + filterCap.getValue().getSqlSegment());
+    }
 }

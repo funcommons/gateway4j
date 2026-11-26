@@ -3,12 +3,14 @@ package fun.commons.gateway4j.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import fun.commons.gateway4j.admin.mapper.RouteCanvasMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.model.Route;
+import fun.commons.gateway4j.common.model.RouteCanvas;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.common.model.Plugin;
@@ -36,6 +38,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private final RouteVersionService routeVersionService;
     /** S13-B1：SCG 谓词/过滤器装载与整体替换（读写模型收拢在该服务，禁 N+1）。 */
     private final RouteScgService routeScgService;
+    /** S13-B2：删除级联画布行（gw_route_canvas 只读写在 RouteCanvasService，删除经 mapper 避免循环依赖）。 */
+    private final RouteCanvasMapper canvasMapper;
 
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
@@ -43,7 +47,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                         @Lazy PluginService pluginService,
                         ApplicationEventPublisher eventPublisher,
                         RouteVersionService routeVersionService,
-                        RouteScgService routeScgService) {
+                        RouteScgService routeScgService,
+                        RouteCanvasMapper canvasMapper) {
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.routeValidator = routeValidator;
@@ -51,6 +56,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         this.eventPublisher = eventPublisher;
         this.routeVersionService = routeVersionService;
         this.routeScgService = routeScgService;
+        this.canvasMapper = canvasMapper;
     }
 
     private void publishRouteChange(Long routeId, Long version, String changeType) {
@@ -291,9 +297,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         // 部分字段 Route 实体调 updateById 的路径误清 path；不改全局 update-strategy、
         // 不给 Route.path 加 updateStrategy=ALWAYS（同理防误清，见票面约束）。
         if (route.getPredicates() != null && route.getPath() == null) {
-            update(new LambdaUpdateWrapper<Route>()
-                    .eq(Route::getId, route.getId())
-                    .set(Route::getPath, null));
+            clearPath(route.getId());
         }
         // S13-B1：SCG 谓词/过滤器整体替换（删旧插新；null = 请求未携带，谓词与 filter
         // 原样不动）。空列表 = 清空（删旧插零行）。与主更新同一事务。
@@ -392,6 +396,29 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         routeScgService.fillDefinitions(route);
     }
 
+    /**
+     * S13-B2：把 {@code gw_route.path} 真正置 NULL 的定向更新
+     *（{@code LambdaUpdateWrapper.set(path, null)}）。MyBatis-Plus 默认更新策略
+     * NOT_NULL 会把 null 字段排除在 UPDATE 语句外（updateById 静默跳过 null 列，
+     * S13-B1 V 实播真库踩过）——「路由不该再有 path」的清除语义必须走本方法。
+     * 现有调用方：PATCH 携带 predicates 且无 Path=（本类）；导入 OVERWRITE 包内
+     * 无 path 且无 Path=（RouteTransferService）。
+     */
+    public void clearPath(Long routeId) {
+        update(new LambdaUpdateWrapper<Route>()
+                .eq(Route::getId, routeId)
+                .set(Route::getPath, null));
+    }
+
+    /**
+     * 删除路由（仅 DRAFT/OFFLINE；已发布不可删、被其它分发路由引用不可删——既有规则）。
+     * <p>S13-B2 删除级联：条件行、插件绑定行（既有处理）之外，连带<b>逻辑删除</b>该路由的
+     * 谓词行（gw_route_predicate）、filter 行（gw_route_filter，经
+     * {@link RouteScgService#deleteDefinitions}）与画布行（gw_route_canvas，
+     * @TableLogic → UPDATE is_deleted=1），不再留孤儿行。
+     * 批量删除（POST /v1/routes/bulk-delete）与画布「应用到路由树」的删除分支都复用本方法，
+     * 级联自然覆盖。</p>
+     */
     @Transactional
     public void deleteRoute(Long routeId) {
         Route existing = getById(routeId);
@@ -413,6 +440,10 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 .eq(RouteCondition::getRouteId, routeId));
         bindingMapper.delete(new LambdaQueryWrapper<RoutePluginBinding>()
                 .eq(RoutePluginBinding::getRouteId, routeId));
+        // S13-B2 删除级联：谓词/filter 行（SCG 读写模型收拢在 RouteScgService）+ 画布行
+        routeScgService.deleteDefinitions(routeId);
+        canvasMapper.delete(new LambdaQueryWrapper<RouteCanvas>()
+                .eq(RouteCanvas::getRouteId, routeId));
         publishRouteChange(routeId, existing.getConfigVersion(), "DELETE");
     }
 
@@ -574,6 +605,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     /**
      * 深复制路由（含 conditions/bindings/tags，不含画布）为新 DRAFT 路由。
      * route_name 原名 + "_copy" 截断到 50；命中唯一索引时追加 _2/_3… 兜底。
+     * <p>S13-B2 复制连带：metadata 一并复制（null 落缺省 "{}"），谓词与 filter 行经
+     * {@link RouteScgService#copyDefinitions} 连带复制（相对顺序保持，已逻辑删除的行
+     * 不进副本）——否则副本一旦发布，Host 限制等全部消失（S13 巡检实测缺陷）。</p>
      */
     @Transactional
     public Route duplicateRoute(Long routeId) {
@@ -590,6 +624,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 .sortOrder(source.getSortOrder())
                 .remark(source.getRemark())
                 .tags(source.getTags())
+                // S13-B2 复制连带：metadata 一并复制（null = 存量行缺列 → 落缺省 {}）
+                .metadata(source.getMetadata() != null ? source.getMetadata() : "{}")
                 // P2-2 多环境：副本留在源路由的环境内（否则 default 会与源环境同名冲突）
                 .environment(source.getEnvironment())
                 .build();
@@ -616,6 +652,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                     .bindingConfig(binding.getBindingConfig() != null ? binding.getBindingConfig() : "{}")
                     .build());
         }
+        // S13-B2 复制连带：谓词 + filter 行复制到副本（相对顺序保持，sort_order 从 0 重建）
+        routeScgService.copyDefinitions(routeId, copy.getId());
         publishRouteChange(copy.getId(), copy.getConfigVersion(), "CREATE");
         return copy;
     }

@@ -245,7 +245,9 @@ public class RouteController {
      *       Path= 是 path 的唯一真相源：抽取结果写回 patch.path（无 Path= 落 null，
      *       服务层据此显式清除既有 path）；请求同时携带 path 且与抽取结果不一致 →
      *       10100「路径请只通过 Path= 谓词表达」；只带 path 不带 predicates 维持现状
-     *       （只改 path，谓词不动）。携带 [] = 谓词清空。</li>
+     *       （只改 path，谓词不动）。携带 [] = 谓词清空。S13-B2 护栏：抽取结果为 null
+     *       且目标是 DISPATCH 路由 → 10100 拒收（分发路由没有路径时永远无法命中；
+     *       BACKEND 允许无 Path=，SCG 原生语义）。</li>
      *   <li><b>filters</b>：清洗 + 长度校验，与 batch 同口径；写入侧不做语义校验
      *       （未知过滤器名由引擎装配期兜底）。</li>
      *   <li><b>metadata</b>：须为 JSON object（接受 JSON 对象或内容为对象的 JSON
@@ -266,6 +268,18 @@ public class RouteController {
                 throw ScgRouteDefinitionSupport.paramError("路径请只通过 Path= 谓词表达"
                         + "（path 与 Path= 同时携带且不一致：" + request.path()
                         + " ≠ " + extraction.path() + "）");
+            }
+            // S13-B2 护栏：DISPATCH 路由的 path 不可被 PATCH 变成 null（去掉 Path= 谓词）
+            // ——分发路由没有路径时永远无法命中。BACKEND 允许无 Path=（SCG 原生语义：
+            // 只靠 Host 等谓词匹配）。path 为 null 且请求未携 path 的情形已被上面的
+            // 一致性校验拦下，能走到这里的 null 即「无 Path=」。
+            if (extraction.path() == null) {
+                Route current = routeService.getById(routeId);
+                if (current != null && "DISPATCH".equals(current.getRouteType())) {
+                    throw ScgRouteDefinitionSupport.paramError("路由 " + routeLabel
+                            + " 是分发路由：去掉 Path= 谓词后没有匹配路径，永远无法命中，"
+                            + "拒收（分发路由的路径必须由 Path= 谓词表达）");
+                }
             }
             // Path= 是 path 的唯一真相源：抽取结果（含 null = 无 Path=）写回 patch.path
             patch.setPath(extraction.path());

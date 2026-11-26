@@ -40,6 +40,7 @@ class RouteServiceTest {
     @Mock private RouteVersionService routeVersionService;
     @Mock private RoutePredicateMapper predicateMapper;
     @Mock private RouteFilterMapper filterMapper;
+    @Mock private fun.commons.gateway4j.admin.mapper.RouteCanvasMapper canvasMapper;
 
     private RouteService routeService;
 
@@ -52,7 +53,7 @@ class RouteServiceTest {
         // 列表树/详情的 N+1 钉（mapper 调用次数）只有在真装载服务下才可验证
         RouteScgService routeScgService = new RouteScgService(predicateMapper, filterMapper);
         routeService = new RouteService(conditionMapper, bindingMapper, routeValidator, pluginService,
-                eventPublisher, routeVersionService, routeScgService);
+                eventPublisher, routeVersionService, routeScgService, canvasMapper);
         setBaseMapper(routeService, routeMapper);
 
         // 纯单测无 MyBatis-Plus 启动流程：手动注册 Route 的 TableInfo，
@@ -66,6 +67,7 @@ class RouteServiceTest {
         }
         initTableInfo(RoutePredicate.class);
         initTableInfo(RouteFilter.class);
+        initTableInfo(fun.commons.gateway4j.common.model.RouteCanvas.class);
 
         testRoute = Route.builder()
                 .id(1L).routeName("test-route").routeType("BACKEND")
@@ -309,6 +311,57 @@ class RouteServiceTest {
         verify(bindingMapper).delete(any(LambdaQueryWrapper.class));
     }
 
+    // ==================== S13-B2：删除级联（谓词/过滤器/画布三类行） ====================
+
+    /**
+     * S13-B2 删除级联：deleteRoute 连带逻辑删除该路由的谓词行、过滤器行、画布行
+     * （conditions/bindings 既有处理保持；三类行都钉在 route_id 上，@TableLogic → 逻辑删）。
+     */
+    @Test
+    void deleteRouteCascadesPredicateFilterAndCanvasRows() {
+        when(routeMapper.selectById(1L)).thenReturn(testRoute);
+        when(conditionMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+        when(routeMapper.deleteById(1L)).thenReturn(1);
+
+        routeService.deleteRoute(1L);
+
+        org.mockito.ArgumentCaptor<LambdaQueryWrapper<RoutePredicate>> predCap =
+                org.mockito.ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(predicateMapper, times(1)).delete(predCap.capture());
+        assertTrue(predCap.getValue().getSqlSegment().contains("route_id"),
+                "谓词行删除须钉在 route_id 上，实际: " + predCap.getValue().getSqlSegment());
+
+        org.mockito.ArgumentCaptor<LambdaQueryWrapper<RouteFilter>> filterCap =
+                org.mockito.ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(filterMapper, times(1)).delete(filterCap.capture());
+        assertTrue(filterCap.getValue().getSqlSegment().contains("route_id"),
+                "过滤器行删除须钉在 route_id 上，实际: " + filterCap.getValue().getSqlSegment());
+
+        org.mockito.ArgumentCaptor<LambdaQueryWrapper<fun.commons.gateway4j.common.model.RouteCanvas>> canvasCap =
+                org.mockito.ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(canvasMapper, times(1)).delete(canvasCap.capture());
+        assertTrue(canvasCap.getValue().getSqlSegment().contains("route_id"),
+                "画布行删除须钉在 route_id 上，实际: " + canvasCap.getValue().getSqlSegment());
+
+        // 既有处理不回归：conditions 与 bindings 照删
+        verify(conditionMapper).delete(any(LambdaQueryWrapper.class));
+        verify(bindingMapper).delete(any(LambdaQueryWrapper.class));
+    }
+
+    /** 删除级联不越界：被其它分发路由引用（既有规则）仍拒删，且不发生任何级联删除。 */
+    @Test
+    void deleteRouteReferencedStillRejectedWithoutCascade() {
+        when(routeMapper.selectById(1L)).thenReturn(testRoute);
+        when(conditionMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(2L);
+
+        assertThrows(BusinessException.class, () -> routeService.deleteRoute(1L));
+
+        verify(routeMapper, never()).deleteById(anyLong());
+        verify(predicateMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(filterMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(canvasMapper, never()).delete(any(LambdaQueryWrapper.class));
+    }
+
     @Test
     void deleteRouteReferencedByOthersThrows() {
         when(routeMapper.selectById(1L)).thenReturn(testRoute);
@@ -535,6 +588,82 @@ class RouteServiceTest {
         Route copy = routeService.duplicateRoute(1L);
 
         assertEquals("staging", copy.getEnvironment(), "副本留在源路由环境内");
+    }
+
+    // ==================== S13-B2：复制连带（谓词/过滤器/metadata） ====================
+
+    /**
+     * S13-B2 复制连带：duplicateRoute 连带复制谓词、过滤器（保持 sort_order→id 相对
+     * 顺序，新行 sort_order 从 0 重建）与 metadata——否则副本一旦发布，Host 限制等
+     * 全部消失（实测缺陷）。
+     */
+    @Test
+    void duplicateRouteCopiesPredicatesFiltersAndMetadata() {
+        Route source = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/api").upstreamUrl("http://api").status("DRAFT")
+                .metadata("{\"team\":\"pay\"}").build();
+        when(routeMapper.selectById(1L)).thenReturn(source);
+        when(routeMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+        when(routeMapper.insert(any(Route.class))).thenAnswer(invocation -> {
+            Route r = invocation.getArgument(0);
+            r.setId(210L);
+            return 1;
+        });
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                RoutePredicate.builder().id(30L).routeId(1L).definition("Method=GET,POST").sortOrder(1).build(),
+                RoutePredicate.builder().id(20L).routeId(1L).definition("Host=api.example.com").sortOrder(0).build()));
+        when(filterMapper.selectList(any())).thenReturn(List.of(
+                RouteFilter.builder().id(40L).routeId(1L).definition("StripPrefix=1").sortOrder(0).build()));
+
+        Route copy = routeService.duplicateRoute(1L);
+
+        assertEquals("{\"team\":\"pay\"}", copy.getMetadata(), "metadata 连带复制");
+
+        org.mockito.ArgumentCaptor<RoutePredicate> predCap =
+                org.mockito.ArgumentCaptor.forClass(RoutePredicate.class);
+        verify(predicateMapper, times(2)).insert(predCap.capture());
+        assertEquals(210L, predCap.getAllValues().get(0).getRouteId(), "复制挂到副本路由上");
+        assertEquals("Host=api.example.com", predCap.getAllValues().get(0).getDefinition(),
+                "sort_order 0 的谓词在前（相对顺序保持）");
+        assertEquals(0, predCap.getAllValues().get(0).getSortOrder());
+        assertEquals("Method=GET,POST", predCap.getAllValues().get(1).getDefinition());
+        assertEquals(1, predCap.getAllValues().get(1).getSortOrder(), "sort_order 从 0 重建");
+
+        org.mockito.ArgumentCaptor<RouteFilter> filterCap =
+                org.mockito.ArgumentCaptor.forClass(RouteFilter.class);
+        verify(filterMapper, times(1)).insert(filterCap.capture());
+        assertEquals(210L, filterCap.getAllValues().get(0).getRouteId());
+        assertEquals("StripPrefix=1", filterCap.getAllValues().get(0).getDefinition());
+        assertEquals(0, filterCap.getAllValues().get(0).getSortOrder());
+    }
+
+    /** 源路由 metadata 为 null（存量行）→ 副本落缺省 "{}"（不得以 null 覆盖 JSONB 缺省）。 */
+    @Test
+    void duplicateRouteNullMetadataDefaultsToObject() {
+        Route source = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/api").upstreamUrl("http://api").build();
+        source.setMetadata(null);
+        when(routeMapper.selectById(1L)).thenReturn(source);
+        when(routeMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+        when(routeMapper.insert(any(Route.class))).thenAnswer(invocation -> {
+            Route r = invocation.getArgument(0);
+            r.setId(211L);
+            return 1;
+        });
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(predicateMapper.selectList(any())).thenReturn(List.of());
+        when(filterMapper.selectList(any())).thenReturn(List.of());
+
+        routeService.duplicateRoute(1L);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeMapper).insert(captor.capture());
+        assertEquals("{}", captor.getValue().getMetadata(), "null metadata 落缺省 {}");
+        verify(predicateMapper, never()).insert(any(RoutePredicate.class));
+        verify(filterMapper, never()).insert(any(RouteFilter.class));
     }
 
     @Test

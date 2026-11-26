@@ -36,19 +36,44 @@ class ImportSnapshotServiceTest {
     @Mock private RouteCanvasMapper canvasMapper;
     @Mock private PluginMapper pluginMapper;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private fun.commons.gateway4j.common.mapper.RoutePredicateMapper predicateMapper;
+    @Mock private fun.commons.gateway4j.common.mapper.RouteFilterMapper filterMapper;
 
     private ImportSnapshotService service;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        // S13-B2：SCG 读写模型用真实实例（mock 仅是其依赖的 mapper）——
+        // 建快照批量装载 N+1 钉（mapper 调用次数）只有在真装载服务下才可验证
+        fun.commons.gateway4j.admin.service.RouteScgService routeScgService =
+                new fun.commons.gateway4j.admin.service.RouteScgService(predicateMapper, filterMapper);
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(
+                fun.commons.gateway4j.common.model.RoutePredicate.class) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                    fun.commons.gateway4j.common.model.RoutePredicate.class);
+        }
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(
+                fun.commons.gateway4j.common.model.RouteFilter.class) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                    fun.commons.gateway4j.common.model.RouteFilter.class);
+        }
         service = new ImportSnapshotService(snapshotMapper, routeService, routeMapper,
-                conditionMapper, bindingMapper, canvasMapper, pluginMapper, eventPublisher);
+                conditionMapper, bindingMapper, canvasMapper, pluginMapper, eventPublisher,
+                routeScgService);
         when(routeService.save(any(Route.class))).thenAnswer(invocation -> {
             Route r = invocation.getArgument(0);
             r.setId(900L);
             return true;
         });
+        when(predicateMapper.insert(
+                any(fun.commons.gateway4j.common.model.RoutePredicate.class))).thenReturn(1);
+        when(filterMapper.insert(
+                any(fun.commons.gateway4j.common.model.RouteFilter.class))).thenReturn(1);
     }
 
     private ImportSnapshot snapshotOf(String json) {
@@ -100,5 +125,122 @@ class ImportSnapshotServiceTest {
         when(snapshotMapper.selectById(404L)).thenReturn(null);
         assertThrows(fun.commons.gateway4j.common.exception.BusinessException.class,
                 () -> service.rollback(404L));
+    }
+
+    // ==================== S13-B2：快照携带 SCG 谓词/过滤器/metadata ====================
+
+    /**
+     * 快照 → 回滚往返保真：建快照批量装载谓词/过滤器（含 metadata），序列化进快照；
+     * 回滚按原顺序还原（sort_order 从 0 重建，相对顺序 = SCG 声明顺序语义）。
+     */
+    @Test
+    void snapshotRoundTripCarriesPredicatesFiltersAndMetadata() {
+        Route route = Route.builder().id(700L).routeName("api").routeType("BACKEND")
+                .path("/api").upstreamUrl("http://api").status("DRAFT").sortOrder(0)
+                .metadata("{\"team\":\"pay\"}").build();
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                fun.commons.gateway4j.common.model.RoutePredicate.builder()
+                        .id(30L).routeId(700L).definition("Method=GET,POST").sortOrder(1).build(),
+                fun.commons.gateway4j.common.model.RoutePredicate.builder()
+                        .id(20L).routeId(700L).definition("Host=api.example.com").sortOrder(0).build()));
+        when(filterMapper.selectList(any())).thenReturn(List.of(
+                fun.commons.gateway4j.common.model.RouteFilter.builder()
+                        .id(40L).routeId(700L).definition("StripPrefix=1").sortOrder(0).build()));
+
+        service.createSnapshot();
+
+        org.mockito.ArgumentCaptor<ImportSnapshot> snapCap =
+                org.mockito.ArgumentCaptor.forClass(ImportSnapshot.class);
+        verify(snapshotMapper).insert(snapCap.capture());
+        String json = snapCap.getAllValues().get(0).getSnapshotData();
+        assertTrue(json.contains("Host=api.example.com"), "快照 JSON 须携带谓词定义串: " + json);
+        assertTrue(json.contains("StripPrefix=1"), "快照 JSON 须携带 filter 定义串");
+        assertTrue(json.contains("predicates") && json.contains("filters") && json.contains("metadata"),
+                "快照 JSON 须携带 SCG 三字段: " + json);
+        assertTrue(json.contains("team"), "metadata 内容进快照: " + json);
+
+        // 建快照恰好两条 IN 查询（禁 N+1）
+        verify(predicateMapper, times(1)).selectList(any());
+        verify(filterMapper, times(1)).selectList(any());
+
+        // 回滚还原
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
+        Map<String, Object> result = service.rollback(1L);
+        assertEquals(1, result.get("restored"));
+
+        org.mockito.ArgumentCaptor<Route> routeCap = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).save(routeCap.capture());
+        assertEquals("{\"team\":\"pay\"}", routeCap.getValue().getMetadata(), "metadata 回滚还原");
+
+        verify(predicateMapper, times(1)).delete(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class));
+        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RoutePredicate> predCap =
+                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RoutePredicate.class);
+        verify(predicateMapper, times(2)).insert(predCap.capture());
+        assertEquals("Host=api.example.com", predCap.getAllValues().get(0).getDefinition(),
+                "回滚按快照原顺序还原（sort_order 0 在前）");
+        assertEquals(0, predCap.getAllValues().get(0).getSortOrder());
+        assertEquals("Method=GET,POST", predCap.getAllValues().get(1).getDefinition());
+        assertEquals(1, predCap.getAllValues().get(1).getSortOrder());
+
+        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RouteFilter> filterCap =
+                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RouteFilter.class);
+        verify(filterMapper, times(1)).insert(filterCap.capture());
+        assertEquals("StripPrefix=1", filterCap.getAllValues().get(0).getDefinition());
+    }
+
+    /**
+     * 旧快照兼容口径（票面钉子）：无 predicates/filters/metadata 字段的旧快照回滚
+     * 不炸、不写 SCG 行、metadata 归一 {}。
+     */
+    @Test
+    void rollbackLegacySnapshotWithoutScgFieldsLeavesScgTablesUntouched() {
+        String legacyJson = "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":["
+                + "{\"routeName\":\"legacy\",\"routeType\":\"BACKEND\",\"path\":\"/legacy\","
+                + "\"upstreamUrl\":\"http://legacy\",\"status\":\"DRAFT\",\"sortOrder\":0,"
+                + "\"parentRouteName\":null,\"conditions\":null,\"bindings\":null}]}";
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(legacyJson));
+
+        Map<String, Object> result = service.rollback(1L);
+
+        assertEquals(1, result.get("restored"));
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).save(captor.capture());
+        assertEquals("{}", captor.getValue().getMetadata(), "旧快照缺 metadata → 缺省 {}");
+        verify(predicateMapper, never())
+                .delete(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class));
+        verify(predicateMapper, never())
+                .insert(any(fun.commons.gateway4j.common.model.RoutePredicate.class));
+        verify(filterMapper, never())
+                .delete(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class));
+        verify(filterMapper, never())
+                .insert(any(fun.commons.gateway4j.common.model.RouteFilter.class));
+    }
+
+    /**
+     * S13-B2 回滚硬删钉（V 审读补票）：回滚把路由全量硬删后按快照重建为<b>新雪花 id</b>
+     * ——谓词表与过滤器表必须与 conditions/bindings/canvas/route 一起<b>全表硬删</b>
+     *（{@code DELETE FROM}），否则回滚前旧 id 下的 SCG 行以 {@code is_deleted=0} 的
+     * 活行永久留库成孤儿（界面上看不见却一直占表，比删除不级联更隐蔽）。
+     * 六个 mapper 的 {@code deleteAllHard()} 均被调用、各恰好一次；真库端到端
+     * （含「库里无指向旧路由 id 的 SCG 活行」断言）由 admin-boot 的
+     * RouteScgRollbackSnapshotSmokeTest 兜底。
+     */
+    @Test
+    void rollbackHardDeletesAllSixTablesIncludingPredicateAndFilter() {
+        String json = "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":["
+                + "{\"routeName\":\"api\",\"routeType\":\"BACKEND\",\"path\":\"/api\","
+                + "\"upstreamUrl\":\"http://api\",\"status\":\"DRAFT\",\"sortOrder\":0,"
+                + "\"parentRouteName\":null,\"conditions\":null,\"bindings\":null}]}";
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
+
+        service.rollback(1L);
+
+        verify(routeMapper, times(1)).deleteAllHard();
+        verify(conditionMapper, times(1)).deleteAllHard();
+        verify(bindingMapper, times(1)).deleteAllHard();
+        verify(canvasMapper, times(1)).deleteAllHard();
+        verify(predicateMapper, times(1)).deleteAllHard();
+        verify(filterMapper, times(1)).deleteAllHard();
     }
 }
