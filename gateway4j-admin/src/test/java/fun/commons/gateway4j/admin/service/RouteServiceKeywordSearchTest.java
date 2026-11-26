@@ -81,6 +81,8 @@ class RouteServiceKeywordSearchTest {
     @Mock private PluginService pluginService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private RouteVersionService routeVersionService;
+    @Mock private fun.commons.gateway4j.common.mapper.RoutePredicateMapper predicateMapper;
+    @Mock private fun.commons.gateway4j.common.mapper.RouteFilterMapper filterMapper;
 
     private RouteService routeService;
 
@@ -91,8 +93,10 @@ class RouteServiceKeywordSearchTest {
     @BeforeEach
     void setUp() throws Exception {
         MockitoAnnotations.openMocks(this);
+        // S13-B1：装载服务用真实实例（mock 仅是其依赖的两个 mapper，缺省返回空列表）
+        RouteScgService routeScgService = new RouteScgService(predicateMapper, filterMapper);
         routeService = new RouteService(conditionMapper, bindingMapper, routeValidator, pluginService,
-                eventPublisher, routeVersionService);
+                eventPublisher, routeVersionService, routeScgService);
         setBaseMapper(routeService, routeMapper);
 
         // 纯单测无 MyBatis-Plus 启动流程：手动注册 Route 的 TableInfo（RouteServiceTest 同款，

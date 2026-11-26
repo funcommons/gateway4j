@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
@@ -33,19 +34,23 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private final PluginService pluginService;
     private final ApplicationEventPublisher eventPublisher;
     private final RouteVersionService routeVersionService;
+    /** S13-B1：SCG 谓词/过滤器装载与整体替换（读写模型收拢在该服务，禁 N+1）。 */
+    private final RouteScgService routeScgService;
 
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
                         RouteValidator routeValidator,
                         @Lazy PluginService pluginService,
                         ApplicationEventPublisher eventPublisher,
-                        RouteVersionService routeVersionService) {
+                        RouteVersionService routeVersionService,
+                        RouteScgService routeScgService) {
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.routeValidator = routeValidator;
         this.pluginService = pluginService;
         this.eventPublisher = eventPublisher;
         this.routeVersionService = routeVersionService;
+        this.routeScgService = routeScgService;
     }
 
     private void publishRouteChange(Long routeId, Long version, String changeType) {
@@ -108,6 +113,11 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         // S7-5：keyword 不下推 SQL——LIKE(route_name) 会漏 path 命中（搜索域 = route_name OR
         // path），改为全量拉取后内存过滤；查询数与 keyword 空时完全一致（零新增查询）。
         List<Route> all = listRoutes(routeType, status, null, tag, environment);
+        // S13-B1：整页路由 id 批量装载谓词与过滤器（恰好两条 IN 查询）后分发到各节点
+        // ——禁 N+1（每节点一查在路由树页必炸；RouteServiceTest 钉死调用次数不随路由数增长）
+        Map<Long, RouteScgService.ScgDefinitions> scgDefsByRoute = routeScgService
+                .loadDefinitionsByRoute(all.stream().map(Route::getId)
+                        .filter(java.util.Objects::nonNull).toList());
         Map<Long, List<RoutePluginBinding>> bindingsByRoute = new HashMap<>();
         for (RoutePluginBinding b : bindingMapper.selectList(null)) {
             bindingsByRoute.computeIfAbsent(b.getRouteId(), k -> new ArrayList<>()).add(b);
@@ -129,7 +139,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             for (Route r : all) {
                 if (matchesKeyword(r, keyword)) {
                     // childrenMap 传空 Map：平铺行无嵌套 children
-                    flat.add(toTreeNode(r, Map.of(), bindingsByRoute, pluginMap));
+                    flat.add(toTreeNode(r, Map.of(), bindingsByRoute, pluginMap, scgDefsByRoute));
                 }
             }
             return flat;
@@ -145,7 +155,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         }
         List<Map<String, Object>> tree = new ArrayList<>();
         for (Route root : roots) {
-            tree.add(toTreeNode(root, childrenMap, bindingsByRoute, pluginMap));
+            tree.add(toTreeNode(root, childrenMap, bindingsByRoute, pluginMap, scgDefsByRoute));
         }
         return tree;
     }
@@ -162,13 +172,19 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
 
     private Map<String, Object> toTreeNode(Route route, Map<Long, List<Route>> childrenMap,
                                            Map<Long, List<RoutePluginBinding>> bindingsByRoute,
-                                           Map<Long, Plugin> pluginMap) {
+                                           Map<Long, Plugin> pluginMap,
+                                           Map<Long, RouteScgService.ScgDefinitions> scgDefsByRoute) {
         Map<String, Object> node = new LinkedHashMap<>();
         node.put("id", String.valueOf(route.getId()));
         node.put("route_name", route.getRouteName());
         node.put("route_type", route.getRouteType());
         node.put("path", route.getPath());
         node.put("upstream_url", route.getUpstreamUrl());
+        // S13-B1：SCG 谓词/过滤器定义串随节点带出（批量装载自 scgDefsByRoute，无行为空数组）
+        RouteScgService.ScgDefinitions scgDefs =
+                scgDefsByRoute.getOrDefault(route.getId(), RouteScgService.ScgDefinitions.EMPTY);
+        node.put("predicates", scgDefs.predicates());
+        node.put("filters", scgDefs.filters());
         node.put("status", route.getStatus());
         node.put("sort_order", route.getSortOrder());
         node.put("remark", route.getRemark());
@@ -197,7 +213,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
 
         List<Map<String, Object>> children = new ArrayList<>();
         for (Route child : childrenMap.getOrDefault(route.getId(), List.of())) {
-            children.add(toTreeNode(child, childrenMap, bindingsByRoute, pluginMap));
+            children.add(toTreeNode(child, childrenMap, bindingsByRoute, pluginMap, scgDefsByRoute));
         }
         node.put("children", children);
         return node;
@@ -268,6 +284,25 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         // 从入参拷到 existing（null = 请求未携带，不覆盖既有值），其余一律维持 DB 现值。
         applyPatchableFields(existing, route);
         updateById(existing);
+        // S13-B1 缺陷修复（V 实播真库抓到）：MyBatis-Plus 默认更新策略 NOT_NULL，
+        // updateById 会跳过 null 字段——「携带 predicates 且无 Path=」的显式清除语义
+        // 只落在内存实体上，真库 path 残留旧值。补一条定向 set-null UPDATE 才真正写 NULL。
+        // 只在此精确条件下触发（携带 predicates 且抽取结果为 null），避免给其它以
+        // 部分字段 Route 实体调 updateById 的路径误清 path；不改全局 update-strategy、
+        // 不给 Route.path 加 updateStrategy=ALWAYS（同理防误清，见票面约束）。
+        if (route.getPredicates() != null && route.getPath() == null) {
+            update(new LambdaUpdateWrapper<Route>()
+                    .eq(Route::getId, route.getId())
+                    .set(Route::getPath, null));
+        }
+        // S13-B1：SCG 谓词/过滤器整体替换（删旧插新；null = 请求未携带，谓词与 filter
+        // 原样不动）。空列表 = 清空（删旧插零行）。与主更新同一事务。
+        if (route.getPredicates() != null) {
+            routeScgService.replacePredicates(route.getId(), route.getPredicates());
+        }
+        if (route.getFilters() != null) {
+            routeScgService.replaceFilters(route.getId(), route.getFilters());
+        }
         if (conditions != null) {
             conditionMapper.delete(new LambdaQueryWrapper<RouteCondition>()
                     .eq(RouteCondition::getRouteId, route.getId()));
@@ -303,10 +338,16 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     /**
      * PATCH 可修改字段白名单拷贝：把入参中非 null 的字段覆盖到既有实体上。
      * <p>
-     * 只收 route_name/path/upstream_url/parent_route_id/sort_order/remark/tags/environment
-     * —— status 只经 publish/offline 端点变更、route_type 创建后不可改、config_version
-     * 只由乐观锁与发布流水推进，均不得经 PATCH 传入（入参里即便携带 @Builder.Default
-     * 的默认值也会被忽略）。environment 携带时校验白名单（P2-2），缺省不动既有环境。
+     * 只收 route_name/path/upstream_url/parent_route_id/sort_order/remark/tags/environment/
+     * metadata —— status 只经 publish/offline 端点变更、route_type 创建后不可改、
+     * config_version 只由乐观锁与发布流水推进，均不得经 PATCH 传入（入参里即便携带
+     * @Builder.Default 的默认值也会被忽略）。environment 携带时校验白名单（P2-2），
+     * 缺省不动既有环境。
+     * <p>
+     * S13-B1：path 特例——携带 predicates（瞬态字段，控制器已做完 Path= 抽取与
+     * 「path 与 Path= 一致性」校验）时 Path= 谓词是 path 的唯一真相源：patch.path
+     * 为 null 即「无 Path=」，<b>显式清除</b>既有 path（SCG 原生语义），不套
+     * 「null = 未携带不动」规则。metadata 携带即覆盖（控制器已解析为紧凑 JSON 串）。
      */
     private void applyPatchableFields(Route target, Route patch) {
         if (patch.getRouteName() != null) {
@@ -314,6 +355,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         }
         if (patch.getPath() != null) {
             target.setPath(patch.getPath());
+        } else if (patch.getPredicates() != null) {
+            // S13-B1：携带 predicates 且无 Path= → path 落 null（唯一真相源，显式清除）
+            target.setPath(null);
         }
         if (patch.getUpstreamUrl() != null) {
             target.setUpstreamUrl(patch.getUpstreamUrl());
@@ -333,6 +377,19 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         if (patch.getEnvironment() != null) {
             target.setEnvironment(normalizeEnvironment(patch.getEnvironment()));
         }
+        if (patch.getMetadata() != null) {
+            target.setMetadata(patch.getMetadata());
+        }
+    }
+
+    /**
+     * S13-B1：给 Route 实体填充 SCG 谓词与 filter 定义串（{@code predicates}/
+     * {@code filters} 瞬态字段）——详情 GET /v1/routes/{id} 与 PATCH 响应消费；
+     * 其它返回 Route 的端点不调用（字段保持 null）。批量装载见
+     * {@link RouteScgService#loadDefinitionsByRoute}（两条 IN 查询，禁 N+1）。
+     */
+    public void fillScgDefinitions(Route route) {
+        routeScgService.fillDefinitions(route);
     }
 
     @Transactional

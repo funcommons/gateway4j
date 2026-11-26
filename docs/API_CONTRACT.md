@@ -178,6 +178,8 @@
 | route_type | String | DISPATCH/BACKEND |
 | path | String | 匹配路径 |
 | upstream_url | String | 后端地址 |
+| predicates | Array&lt;String&gt; | **S13-B1 新增**：SCG 原生谓词定义串（`Host=api.example.com`…；`Path=` 已抽取至 `path` 不重复出现），按 sort_order→id 有序；无则空数组 |
+| filters | Array&lt;String&gt; | **S13-B1 新增**：SCG 原生过滤器定义串（`AddRequestHeader=X-Foo, bar`…），按 sort_order→id 有序；无则空数组 |
 | status | String | 状态 |
 | sort_order | Integer | 排序 |
 | remark | String | 描述 |
@@ -198,6 +200,8 @@
 | route_type | String | DISPATCH/BACKEND |
 | path | String | 匹配路径 |
 | upstream_url | String | 后端地址 |
+| predicates | Array&lt;String&gt; | **S13-B1 新增**：SCG 原生谓词定义串（同上表口径，有序）。**仅路由详情 `GET /v1/routes/{id}` 与 PATCH 响应带出**；其它返回路由对象的端点不填充（null，不出现在响应里） |
+| filters | Array&lt;String&gt; | **S13-B1 新增**：SCG 原生过滤器定义串（同上表口径，有序）。带出范围同 predicates |
 | status | String | 状态 |
 | sort_order | Integer | 排序 |
 | remark | String | 描述 |
@@ -270,12 +274,19 @@
 缺省 = 不校验（兼容旧调用）；携带且 ≠ 当前 `config_version` → `10402 路由已被他人修改，请刷新后重试`。
 画布「应用到路由树」（POST /v1/routes/{id}/canvas/apply）走 diff 流，豁免不校验。
 
-> **PATCH 字段语义（2026-10-29 修复）**：`null`/未携带 = 不修改该项（load-modify-save +
-> 显式字段白名单）。此前 PATCH 只改 `remark` 会把 `status` 静默重置为 DRAFT、并把
-> `sort_order`/`tags`/`config_version` 踩成默认值——已修复；`status`/`route_type`/
-> `config_version` 不经 PATCH 变更（status 只经 publish/offline 端点流转）。
+**S13-B1 新增可选字段**（SCG 谓词/过滤器/元数据改写，校验口径同 §19.1；未携带 = 不改既有值）：
 
-**响应 data**：路由对象
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| predicates | Array&lt;String&gt; | 否 | SCG 原生**谓词**定义串列表。未携带 = 谓词不动；**携带 = 整体替换**（删旧插新，`[]` 即清空）。携带时 `Path=` 谓词是 `path` 的**唯一真相源**：抽取结果写回 `gw_route.path`（无 `Path=` 则落 null 清除既有值）；若同时携带 `path` 且与抽取结果不一致 → `10100 路径请只通过 Path= 谓词表达`。只带 `path` 不带 `predicates` 维持现状（只改 path，谓词不动）。结构校验同 §19.1.3/§19.1.4（去空白丢空串、≤500、最多一个 `Path=`、多 pattern 拒收） |
+| filters | Array&lt;String&gt; | 否 | SCG 原生**过滤器**定义串列表。未携带 = 不动；携带 = 整体替换。结构校验同 §19.1.1（非空、≤500、去空白丢空串）；写入侧不做语义校验（未知过滤器名由引擎装配期兜底，语义校验见后续批） |
+| metadata | Object&#124;String | 否 | 自由元数据 → `gw_route.metadata`（JSONB）。须为 JSON object（接受 JSON 对象或「内容为 JSON object 的 JSON 字符串」），落紧凑 JSON 串；非法 → `10100`。未携带 = 不动 |
+| sort_order | Integer | 否 | 排序值下限同步放宽为 **0**（SCG order 缺省 0、§19.1 batch 缺省即 0、种子路由也有 0） |
+
+> 已发布（PUBLISHED）路由不可改的既有规则不变：携带 `predicates`/`filters`/`metadata`
+> 的 PATCH 打在已发布路由上仍在任何写入前整单拒收。
+
+**响应 data**：路由对象（**S13-B1 起带填充后的 `predicates`/`filters`**，口径见 §4.1 路由对象）
 
 ### 4.4 DELETE /v1/routes/{id}
 

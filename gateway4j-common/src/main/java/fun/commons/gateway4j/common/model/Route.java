@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.common.model;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import fun.commons.gateway4j.common.util.JsonbTypeHandler;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 @Data
 @Builder(toBuilder = true)
@@ -82,4 +84,20 @@ public class Route {
 
     @TableLogic
     private Integer isDeleted;
+
+    /**
+     * S13-B1：SCG 原生谓词定义串（{@code gw_route_predicate.definition}，按
+     * sort_order→id 有序）——管理面读模型瞬态字段：路由详情 GET /v1/routes/{id}、
+     * PATCH 响应由 admin 侧装载服务（RouteScgService）填充；列表树节点随
+     * {@code Map} 另行携带。非落库列，其它返回 Route 的端点不填充（保持 null，
+     * NON_NULL 序列化不出现在响应里——既有端点零变化）。
+     */
+    @TableField(exist = false)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<String> predicates;
+
+    /** S13-B1：SCG 原生 filter 定义串（{@code gw_route_filter.definition}，口径同 {@link #predicates}）。 */
+    @TableField(exist = false)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<String> filters;
 }

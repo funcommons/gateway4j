@@ -1,5 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.ImportSnapshotService;
 import fun.commons.gateway4j.admin.service.RouteBatchService;
@@ -592,5 +594,215 @@ class RouteControllerTest {
         Map<String, Object> result = controller.rollbackImport(new RouteController.RollbackRequest(1L));
         assertEquals(3, result.get("restored"));
         verify(importSnapshotService).rollback(1L);
+    }
+
+    // ==================== S13-B1：详情可见 + PATCH 可改（SCG 谓词/过滤器/metadata） ====================
+
+    /**
+     * S13-B1：详情 GET /v1/routes/{id} 的 Route 实体带出 predicates/filters——
+     * 控制器在 getById 后必须调用装载填充（真实填充语义在 RouteServiceTest 钉）。
+     */
+    @Test
+    void getRouteFillsPredicatesAndFilters() {
+        Route route = Route.builder().id(1L).routeName("test").routeType("BACKEND").build();
+        when(routeService.getById(1L)).thenReturn(route);
+
+        controller.getRoute(1L);
+
+        verify(routeService).fillScgDefinitions(route);
+    }
+
+    /** PATCH 携带 predicates：Path= 抽取落 path（唯一真相源）、剩余谓词传服务层整体替换。 */
+    @Test
+    void patchWithPredicatesExtractsPathAsTruthSource() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of("Path=/api/**", "Host=api.example.com"), null, null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        Route patch = captor.getValue();
+        assertEquals("/api/**", patch.getPath(), "Path= 抽取结果写回 gw_route.path");
+        assertEquals(List.of("Host=api.example.com"), patch.getPredicates(),
+                "剩余谓词（不含 Path=）传服务层整体替换");
+        assertNull(patch.getFilters(), "未携带 filters = 不改既有值");
+        assertNull(patch.getMetadata(), "未携带 metadata = 不改既有值");
+    }
+
+    /** PATCH 携带 predicates 但无 Path= → path 传 null（服务层显式清除既有 path）。 */
+    @Test
+    void patchPredicatesWithoutPathPredicateCarriesNullPath() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of("Host=api.example.com"), null, null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertNull(captor.getValue().getPath(), "无 Path= 时抽取结果为 null → 显式清除");
+        assertEquals(List.of("Host=api.example.com"), captor.getValue().getPredicates());
+    }
+
+    /** PATCH 携带 predicates=[] → 谓词整体替换为空（删旧插零行）且 path 清除。 */
+    @Test
+    void patchEmptyPredicatesListCarriesEmptyListAndNullPath() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                List.of(), null, null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertNull(captor.getValue().getPath());
+        assertEquals(List.of(), captor.getValue().getPredicates());
+    }
+
+    /** path 与 Path= 同时携带且不一致 → 10100，文案说清「路径请只通过 Path= 谓词表达」。 */
+    @Test
+    void patchPathConflictingWithPathPredicateRejected10100() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, "/other/**", null, null, null, null, null, null, null, null, null, null,
+                List.of("Path=/api/**"), null, null);
+
+        ApiException ex = assertThrows(ApiException.class, () -> controller.updateRoute(1L, request));
+        assertEquals(ApiCode.PARAM_ERROR.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("Path="), ex.getMessage());
+        assertTrue(ex.getMessage().contains("路径请只通过"), ex.getMessage());
+        verify(routeService, never()).updateRouteWithBindings(any(), any(), any());
+    }
+
+    /** 只带 path 不带 predicates → 维持现状（只改 path，谓词不动）。 */
+    @Test
+    void patchOnlyPathDoesNotTouchPredicates() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, "/new/**", null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertEquals("/new/**", captor.getValue().getPath());
+        assertNull(captor.getValue().getPredicates(), "未携带 predicates = 谓词不动");
+        assertNull(captor.getValue().getFilters());
+    }
+
+    /** PATCH filters：去空白、丢空串与 null，与 batch 同口径。 */
+    @Test
+    void patchFiltersCarriedSanitizedAndTrimmed() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, java.util.Arrays.asList("  StripPrefix=1  ", "  ", null, "AddRequestHeader=X-Foo, bar"),
+                null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertEquals(List.of("StripPrefix=1", "AddRequestHeader=X-Foo, bar"), captor.getValue().getFilters());
+        assertNull(captor.getValue().getPredicates());
+    }
+
+    /** PATCH filters 定义串超长（>500，DDL VARCHAR(500)）→ 10100。 */
+    @Test
+    void patchOverlongFilterRejected10100() {
+        String tooLong = "Header=x," + "a".repeat(500);
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, List.of(tooLong), null);
+
+        ApiException ex = assertThrows(ApiException.class, () -> controller.updateRoute(1L, request));
+        assertEquals(ApiCode.PARAM_ERROR.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("超长"), ex.getMessage());
+        verify(routeService, never()).updateRouteWithBindings(any(), any(), any());
+    }
+
+    /** PATCH metadata：JSON 对象 → 紧凑 JSON 字符串落 Route.metadata。 */
+    @Test
+    void patchMetadataObjectAcceptedAsCompactJson() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode metadata =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"k\":\"v\",\"n\":1}");
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, metadata);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertEquals("{\"k\":\"v\",\"n\":1}", captor.getValue().getMetadata());
+    }
+
+    /** PATCH metadata：内容为 JSON object 的 JSON 字符串同样接受（紧凑落库）。 */
+    @Test
+    void patchMetadataJsonStringOfObjectAccepted() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode metadata =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree("\"{\\\"k\\\":\\\"v\\\"}\"");
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, metadata);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertEquals("{\"k\":\"v\"}", captor.getValue().getMetadata());
+    }
+
+    /** PATCH metadata：非 JSON object（数组/数字/非 JSON 文本）→ 10100。 */
+    @Test
+    void patchMetadataNonObjectRejected10100() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (com.fasterxml.jackson.databind.JsonNode bad : List.of(
+                om.readTree("[1,2]"), om.readTree("42"), om.readTree("\"not-json\""))) {
+            RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                    null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, bad);
+            ApiException ex = assertThrows(ApiException.class, () -> controller.updateRoute(1L, request),
+                    "非法 metadata 必须拒收：" + bad);
+            assertEquals(ApiCode.PARAM_ERROR.getCode(), ex.getCode());
+            assertTrue(ex.getMessage().contains("JSON 对象"), ex.getMessage());
+        }
+        verify(routeService, never()).updateRouteWithBindings(any(), any(), any());
+    }
+
+    /** PATCH metadata：JSON null = 未携带 → 不改既有值（传给服务层的实体 metadata 保持 null）。 */
+    @Test
+    void patchMetadataAbsentLeavesExistingUntouched() {
+        RouteController.RouteUpdateRequest request = new RouteController.RouteUpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null);
+
+        controller.updateRoute(1L, request);
+
+        org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
+        verify(routeService).updateRouteWithBindings(captor.capture(), isNull(), isNull());
+        assertNull(captor.getValue().getMetadata(), "未携带 metadata → 服务层不动既有值");
+    }
+
+    /** sortOrder 的 @Min(1) 放宽为 @Min(0)（SCG order 缺省 0、batch 缺省即 0、种子路由也有 0）。 */
+    @Test
+    void patchSortOrderZeroAcceptedWithinBeanValidation() {
+        jakarta.validation.Validator validator =
+                jakarta.validation.Validation.buildDefaultValidatorFactory().getValidator();
+
+        RouteController.RouteUpdateRequest zero = new RouteController.RouteUpdateRequest(
+                null, null, null, null, 0, null, null, null, null, null, null, null,
+                null, null, null);
+        var violations = validator.validate(zero);
+        assertTrue(violations.isEmpty(),
+                "sortOrder=0 须合法（SCG order 缺省 0），违规: " + violations);
+
+        RouteController.RouteUpdateRequest negative = new RouteController.RouteUpdateRequest(
+                null, null, null, null, -1, null, null, null, null, null, null, null,
+                null, null, null);
+        var negatives = validator.validate(negative);
+        assertEquals(1, negatives.size());
+        assertEquals("sortOrder", negatives.iterator().next().getPropertyPath().toString());
+        assertEquals("排序值最小为 0", negatives.iterator().next().getMessage(), "Bean Validation 文案同步");
     }
 }

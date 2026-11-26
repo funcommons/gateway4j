@@ -2,12 +2,16 @@ package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
+import fun.commons.gateway4j.common.mapper.RouteFilterMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
+import fun.commons.gateway4j.common.mapper.RoutePredicateMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import fun.commons.gateway4j.common.model.RouteFilter;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
+import fun.commons.gateway4j.common.model.RoutePredicate;
 import fun.commons.gateway4j.engine.route.validator.RouteValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,7 +20,10 @@ import org.mockito.MockitoAnnotations;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.lang.reflect.Field;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -31,6 +38,8 @@ class RouteServiceTest {
     @Mock private PluginService pluginService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private RouteVersionService routeVersionService;
+    @Mock private RoutePredicateMapper predicateMapper;
+    @Mock private RouteFilterMapper filterMapper;
 
     private RouteService routeService;
 
@@ -39,8 +48,11 @@ class RouteServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         MockitoAnnotations.openMocks(this);
+        // S13-B1：装载服务用真实实例（mock 仅是其依赖的两个 mapper）——
+        // 列表树/详情的 N+1 钉（mapper 调用次数）只有在真装载服务下才可验证
+        RouteScgService routeScgService = new RouteScgService(predicateMapper, filterMapper);
         routeService = new RouteService(conditionMapper, bindingMapper, routeValidator, pluginService,
-                eventPublisher, routeVersionService);
+                eventPublisher, routeVersionService, routeScgService);
         setBaseMapper(routeService, routeMapper);
 
         // 纯单测无 MyBatis-Plus 启动流程：手动注册 Route 的 TableInfo，
@@ -52,11 +64,25 @@ class RouteServiceTest {
                             new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
                     Route.class);
         }
+        initTableInfo(RoutePredicate.class);
+        initTableInfo(RouteFilter.class);
 
         testRoute = Route.builder()
                 .id(1L).routeName("test-route").routeType("BACKEND")
                 .path("/api/users").upstreamUrl("http://users:8080")
                 .status("DRAFT").sortOrder(0).build();
+
+        // 装载服务的插行成功为缺省口径（个别用例再自行覆盖为失败）
+        when(predicateMapper.insert(any(RoutePredicate.class))).thenReturn(1);
+        when(filterMapper.insert(any(RouteFilter.class))).thenReturn(1);
+    }
+
+    private void initTableInfo(Class<?> entity) {
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(entity) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""), entity);
+        }
     }
 
     private void setBaseMapper(Object service, Object mapper) throws Exception {
@@ -516,5 +542,299 @@ class RouteServiceTest {
         assertEquals("default", RouteService.normalizeEnvironment(null));
         assertEquals("default", RouteService.normalizeEnvironment("  "));
         assertEquals("prod", RouteService.normalizeEnvironment(" prod "));
+    }
+
+    // ==================== S13-B1：SCG 谓词/过滤器读写模型（详情/列表可见 + PATCH 可改） ====================
+
+    /** 列表树每个节点（含子路由）带 predicates/filters 定义串数组，组内 sort_order→id 有序。 */
+    @Test
+    void listRouteTreeNodesCarryPredicatesAndFilters() {
+        Route root = Route.builder().id(1L).routeName("root").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://a").status("DRAFT").sortOrder(0).build();
+        Route child = Route.builder().id(2L).routeName("child").routeType("BACKEND")
+                .path("/api/b/**").upstreamUrl("http://b").status("DRAFT")
+                .sortOrder(1).parentRouteId(1L).build();
+        when(routeMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(root, child));
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                RoutePredicate.builder().id(30L).routeId(1L).definition("Method=GET").sortOrder(1).build(),
+                RoutePredicate.builder().id(20L).routeId(1L).definition("Host=api.example.com").sortOrder(0).build(),
+                RoutePredicate.builder().id(40L).routeId(2L).definition("Cookie=session,^v1$").sortOrder(0).build()));
+        when(filterMapper.selectList(any())).thenReturn(List.of(
+                RouteFilter.builder().id(50L).routeId(1L).definition("StripPrefix=1").sortOrder(0).build()));
+
+        List<Map<String, Object>> tree = routeService.listRouteTree(null, null, null, null, null);
+
+        assertEquals(1, tree.size());
+        assertEquals(List.of("Host=api.example.com", "Method=GET"), tree.get(0).get("predicates"),
+                "根节点谓词须带出且有序");
+        assertEquals(List.of("StripPrefix=1"), tree.get(0).get("filters"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> children = (List<Map<String, Object>>) tree.get(0).get("children");
+        assertEquals(List.of("Cookie=session,^v1$"), children.get(0).get("predicates"),
+                "子路由节点同样带出谓词");
+        assertEquals(List.of(), children.get(0).get("filters"), "无行路由为空数组（非 null）");
+    }
+
+    /**
+     * N+1 钉（票面要求）：路由数从 1 涨到 5，谓词/过滤器 mapper 的 selectList 调用次数
+     * 不变（恒为各 1 次——整页 id 批量装载一次）。
+     */
+    @Test
+    void listRouteTreeDefinitionQueryCountConstantRegardlessOfRouteCount() {
+        List<Route> fiveRoutes = LongStream.rangeClosed(1, 5)
+                .mapToObj(i -> Route.builder().id(i).routeName("r" + i).routeType("BACKEND")
+                        .path("/r" + i).upstreamUrl("http://r" + i).status("DRAFT").sortOrder((int) i).build())
+                .toList();
+        when(routeMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(fiveRoutes);
+
+        routeService.listRouteTree(null, null, null, null, null);
+        verify(predicateMapper, times(1)).selectList(any());
+        verify(filterMapper, times(1)).selectList(any());
+
+        // 5 → 1：调用次数不变
+        clearInvocations(predicateMapper, filterMapper);
+        Route single = Route.builder().id(1L).routeName("r1").routeType("BACKEND")
+                .path("/r1").upstreamUrl("http://r1").status("DRAFT").sortOrder(0).build();
+        when(routeMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(single));
+        routeService.listRouteTree(null, null, null, null, null);
+        verify(predicateMapper, times(1)).selectList(any());
+        verify(filterMapper, times(1)).selectList(any());
+    }
+
+    /** 空列表页：不发起谓词/过滤器装载查询（空入参安全）。 */
+    @Test
+    void listRouteTreeWithoutRoutesSkipsDefinitionQueries() {
+        when(routeMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+
+        routeService.listRouteTree(null, null, null, null, null);
+
+        verify(predicateMapper, never()).selectList(any());
+        verify(filterMapper, never()).selectList(any());
+    }
+
+    /** PATCH 携带 predicates（控制器已抽取完 Path=）→ 整体替换谓词行；无 Path= → path 显式落 null。 */
+    @Test
+    void patchCarryingPredicatesReplacesRowsAndClearsPathWhenExtractedPathNull() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/old").upstreamUrl("http://old").status("DRAFT").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        // 控制器已抽取：predicates 只剩非 Path= 谓词；无 Path= → 抽取结果 path = null（显式清除）
+        patch.setPath(null);
+        patch.setPredicates(List.of("Host=api.example.com"));
+        routeService.updateRouteWithBindings(patch, null, null);
+
+        assertNull(existing.getPath(), "携带 predicates 且无 Path= 时 path 须显式清除（Path= 是唯一真相源）");
+        // V 实播缺陷回归钉：内存置 null 不够——updateById（NOT_NULL 策略）真库跳过 null，
+        // 必须补显式 set-null 定向更新（形态断言见下一用例）
+        verify(routeMapper, times(1)).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(predicateMapper, times(1)).delete(any(LambdaQueryWrapper.class));
+        org.mockito.ArgumentCaptor<RoutePredicate> cap =
+                org.mockito.ArgumentCaptor.forClass(RoutePredicate.class);
+        verify(predicateMapper, times(1)).insert(cap.capture());
+        assertEquals("Host=api.example.com", cap.getValue().getDefinition());
+        assertEquals(0, cap.getValue().getSortOrder());
+        verify(filterMapper, never()).delete(any(LambdaQueryWrapper.class));
+    }
+
+    /** PATCH 携带 predicates 且抽取结果非 null → 写回 gw_route.path，且无需定向 set-null 更新。 */
+    @Test
+    void patchCarryingPredicatesWritesExtractedPath() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/old").upstreamUrl("http://old").status("DRAFT").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        patch.setPath("/api/**");
+        patch.setPredicates(List.of("Host=api.example.com"));
+        routeService.updateRouteWithBindings(patch, null, null);
+
+        assertEquals("/api/**", existing.getPath());
+        verify(routeMapper, never()).update(any(), any());
+        verify(predicateMapper, times(1)).delete(any(LambdaQueryWrapper.class));
+    }
+
+    /**
+     * V 实播真库缺陷回归钉（防 NOT_NULL 坑）：「携带 predicates 且无 Path=」的清空
+     * 必须走<b>显式 set-null 的定向更新</b>（LambdaUpdateWrapper SET path = null），
+     * 不能只靠 updateById——MyBatis-Plus 默认更新策略 NOT_NULL 会把 null 字段排除在
+     * UPDATE 语句外（mock updateById 探不到，真库 path 残留旧值）。本用例在 mock 层
+     * 钉死调用形态：SET 子句显式含 path 列、绑定的参数值就是 null、且只发一条；
+     * 真库端到端落 NULL 由 admin-boot 的 RouteScgPatchPathNullSmokeTest 兜底。
+     */
+    @Test
+    void patchPredicatesWithoutPathPredicateIssuesExplicitSetNullTargetedUpdate() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/vb1/**").upstreamUrl("http://vb1").status("DRAFT").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        patch.setPath(null); // 控制器抽取结果：predicates 不带 Path= → path = null
+        patch.setPredicates(List.of("Header=X-T, acme"));
+        routeService.updateRouteWithBindings(patch, null, null);
+
+        org.mockito.ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Route>> cap =
+                org.mockito.ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(routeMapper, times(1)).update(isNull(), cap.capture());
+        @SuppressWarnings("unchecked")
+        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Route> wrapper =
+                (com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Route>) cap.getValue();
+
+        String sqlSet = wrapper.getSqlSet();
+        assertNotNull(sqlSet, "定向更新必须带 SET 子句");
+        assertTrue(sqlSet.contains("path"), "SET 子句必须显式含 path 列，实际: " + sqlSet);
+        // MP 3.5.15 的 WHERE 条件参数在 getSqlSegment() 物化时才注册进参数表（SET 参数
+        // 则是 eager）——先物化再断言，避免惰性注册导致误报
+        String sqlSegment = wrapper.getSqlSegment();
+        assertTrue(sqlSegment.contains("id ="), "定向更新必须钉在 id 上，实际: " + sqlSegment);
+        Collection<Object> params = wrapper.getParamNameValuePairs().values();
+        assertTrue(params.contains(null), "set 进去的必须就是 null（真库才落 NULL）: " + params);
+        assertTrue(params.contains(1L), "定向更新必须钉在该路由行上（id=1）: " + params);
+    }
+
+    /** 只改 path / 其它字段（不带 predicates/filters）→ 谓词与 filter 行原样不动。 */
+    @Test
+    void patchWithoutScgFieldsLeavesPredicateAndFilterRowsUntouched() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/old").upstreamUrl("http://old").status("DRAFT").metadata("{}").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        patch.setPath("/new");
+        routeService.updateRouteWithBindings(patch, null, null);
+
+        assertEquals("/new", existing.getPath());
+        verify(routeMapper, never()).update(any(), any());
+        verify(predicateMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(predicateMapper, never()).insert(any(RoutePredicate.class));
+        verify(filterMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(filterMapper, never()).insert(any(RouteFilter.class));
+    }
+
+    /** PATCH 携带 filters → 整体替换 filter 行（删旧插新，定义串原样）。 */
+    @Test
+    void patchCarryingFiltersReplacesRowsVerbatim() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/a").upstreamUrl("http://old").status("DRAFT").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        patch.setFilters(List.of("AddRequestHeader=X-Foo, bar", "StripPrefix=1"));
+        routeService.updateRouteWithBindings(patch, null, null);
+
+        verify(filterMapper, times(1)).delete(any(LambdaQueryWrapper.class));
+        org.mockito.ArgumentCaptor<RouteFilter> cap =
+                org.mockito.ArgumentCaptor.forClass(RouteFilter.class);
+        verify(filterMapper, times(2)).insert(cap.capture());
+        assertEquals("AddRequestHeader=X-Foo, bar", cap.getAllValues().get(0).getDefinition());
+        assertEquals(1, cap.getAllValues().get(1).getSortOrder());
+    }
+
+    /** PATCH 携带 metadata → 白名单拷贝覆盖既有值；未携带 → 既有值不动。 */
+    @Test
+    void patchMetadataCopiedOnlyWhenCarried() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/a").upstreamUrl("http://old").status("DRAFT").metadata("{\"old\":1}").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        patch.setMetadata("{\"new\":2}");
+        routeService.updateRouteWithBindings(patch, null, null);
+        assertEquals("{\"new\":2}", existing.getMetadata());
+
+        Route patch2 = new Route();
+        patch2.setId(1L);
+        patch2.setStatus(null);
+        patch2.setSortOrder(null);
+        patch2.setTags(null);
+        patch2.setConfigVersion(null);
+        patch2.setEnvironment(null);
+        patch2.setMetadata(null); // 控制器契约：未携带 = null（抵消 @Builder.Default 的 "{}"）
+        patch2.setRemark("只改备注");
+        routeService.updateRouteWithBindings(patch2, null, null);
+        assertEquals("{\"new\":2}", existing.getMetadata(), "未携带 metadata 不得被覆盖");
+    }
+
+    /** 已发布路由仍拒收：即使携带 predicates/filters，也不得发生任何写入。 */
+    @Test
+    void publishedRoutePatchWithScgFieldsStillRejectedBeforeAnyWrite() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/a").upstreamUrl("http://a").status("PUBLISHED").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+
+        Route patch = new Route();
+        patch.setId(1L);
+        patch.setStatus(null);
+        patch.setSortOrder(null);
+        patch.setTags(null);
+        patch.setConfigVersion(null);
+        patch.setEnvironment(null);
+        patch.setPredicates(List.of("Host=api.example.com"));
+        patch.setFilters(List.of("StripPrefix=1"));
+        assertThrows(BusinessException.class, () -> routeService.updateRouteWithBindings(patch, null, null));
+
+        verify(routeMapper, never()).updateById(any(Route.class));
+        verify(predicateMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(predicateMapper, never()).insert(any(RoutePredicate.class));
+        verify(filterMapper, never()).delete(any(LambdaQueryWrapper.class));
+    }
+
+    /** 详情带出且有序：fillScgDefinitions 把 sort_order→id 有序的定义串填进瞬态字段。 */
+    @Test
+    void fillScgDefinitionsFillsOrderedDefinitionsOnRoute() {
+        when(predicateMapper.selectList(any())).thenReturn(List.of(
+                RoutePredicate.builder().id(20L).routeId(9L).definition("Method=POST").sortOrder(1).build(),
+                RoutePredicate.builder().id(10L).routeId(9L).definition("Host=api.example.com").sortOrder(0).build()));
+        when(filterMapper.selectList(any())).thenReturn(List.of(
+                RouteFilter.builder().id(30L).routeId(9L).definition("StripPrefix=1").sortOrder(0).build()));
+
+        Route detail = Route.builder().id(9L).routeName("detail_demo").build();
+        routeService.fillScgDefinitions(detail);
+
+        assertEquals(List.of("Host=api.example.com", "Method=POST"), detail.getPredicates());
+        assertEquals(List.of("StripPrefix=1"), detail.getFilters());
     }
 }

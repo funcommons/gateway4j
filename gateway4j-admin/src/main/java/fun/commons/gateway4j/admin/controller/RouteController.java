@@ -18,6 +18,7 @@ import fun.commons.gateway4j.admin.service.RouteCanvasService;
 import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
+import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
 import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
@@ -60,6 +61,12 @@ public class RouteController {
     private final RouteVersionService routeVersionService;
     private final ConfigSyncStatusService configSyncStatusService;
     private final RouteBatchService routeBatchService;
+
+    /**
+     * S13-B1：SCG 定义串共享结构校验器（无状态；与 RouteBatchService 同一实例化方式，
+     * batch 与 PATCH 两条写路径共用同一套口径，不给存量构造器添参数）。
+     */
+    private final ScgRouteDefinitionSupport scgSupport = new ScgRouteDefinitionSupport();
 
     @Autowired
     public RouteController(RouteService routeService, RouteCanvasService routeCanvasService,
@@ -112,6 +119,9 @@ public class RouteController {
         if (route == null) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
+        // S13-B1：详情带出 SCG 谓词与 filter 定义串（Route.predicates/filters 瞬态字段，
+        // 装载收拢在 RouteScgService；其它返回 Route 的端点不填充、字段保持 null）
+        routeService.fillScgDefinitions(route);
         return route;
     }
 
@@ -200,6 +210,10 @@ public class RouteController {
         route.setSortOrder(null);
         route.setTags(null);
         route.setConfigVersion(null);
+        // S13-B1：metadata 同为 @Builder.Default 字段（new Route() 时已带 "{}"）——
+        // 不置 null 会让每次 PATCH 都把既有 metadata 踩成 "{}"（MyBatis-Plus 只跳过 null）。
+        // 归一后的值由 applyScgDefinitionPatch 在请求确实携带时写回。
+        route.setMetadata(null);
         if (request.routeName() != null) route.setRouteName(request.routeName());
         if (request.path() != null) route.setPath(request.path());
         if (request.upstreamUrl() != null) route.setUpstreamUrl(request.upstreamUrl());
@@ -211,9 +225,62 @@ public class RouteController {
         // Route 的 @Builder.Default 字段在 new Route() 时已带 "default"，不置 null
         // 会让 updateById 把既有环境踩回 default（MyBatis-Plus 只跳过 null 字段）。
         route.setEnvironment(request.environment());
+        // S13-B1：可选 predicates/filters/metadata 改写（null = 未携带不动；携带 = 整体
+        // 替换）。校验与 Path= 抽取在此前置拒收（10100，与 batch 同口径），归一结果
+        // 挂 patch 实体由服务层在同一事务里替换落库。
+        applyScgDefinitionPatch(id, route, request);
         routeService.updateRouteWithBindings(route, request.conditions(),
                 toBindings(request.bindings(), request.pluginIds()));
-        return routeService.getById(id);
+        Route updated = routeService.getById(id);
+        // S13-B1：PATCH 响应带填充后的 predicates/filters
+        routeService.fillScgDefinitions(updated);
+        return updated;
+    }
+
+    /**
+     * S13-B1：PATCH 的 SCG 定义串归一（结构校验前置拒收，口径 = batch 的
+     * {@link ScgRouteDefinitionSupport}，10100）：
+     * <ul>
+     *   <li><b>predicates</b>：清洗（去空白丢空串）→ 长度校验 → Path= 抽取。携带时
+     *       Path= 是 path 的唯一真相源：抽取结果写回 patch.path（无 Path= 落 null，
+     *       服务层据此显式清除既有 path）；请求同时携带 path 且与抽取结果不一致 →
+     *       10100「路径请只通过 Path= 谓词表达」；只带 path 不带 predicates 维持现状
+     *       （只改 path，谓词不动）。携带 [] = 谓词清空。</li>
+     *   <li><b>filters</b>：清洗 + 长度校验，与 batch 同口径；写入侧不做语义校验
+     *       （未知过滤器名由引擎装配期兜底）。</li>
+     *   <li><b>metadata</b>：须为 JSON object（接受 JSON 对象或内容为对象的 JSON
+     *       字符串）→ 紧凑 JSON 串；非法 → 10100。</li>
+     * </ul>
+     */
+    private void applyScgDefinitionPatch(Long routeId, Route patch, RouteUpdateRequest request) {
+        // 错误文案的路由标识：PATCH 时点无现成路由名（避免为文案多查一次库），用 id 表述
+        String routeLabel = String.valueOf(routeId);
+        if (request.predicates() != null) {
+            List<String> predicates = scgSupport.sanitizeDefinitions(request.predicates());
+            for (String definition : predicates) {
+                scgSupport.requireDefinitionLength(routeLabel, definition, "谓词");
+            }
+            ScgRouteDefinitionSupport.PathExtraction extraction =
+                    scgSupport.extractPath(routeLabel, predicates);
+            if (request.path() != null && !request.path().equals(extraction.path())) {
+                throw ScgRouteDefinitionSupport.paramError("路径请只通过 Path= 谓词表达"
+                        + "（path 与 Path= 同时携带且不一致：" + request.path()
+                        + " ≠ " + extraction.path() + "）");
+            }
+            // Path= 是 path 的唯一真相源：抽取结果（含 null = 无 Path=）写回 patch.path
+            patch.setPath(extraction.path());
+            patch.setPredicates(extraction.remainingPredicates());
+        }
+        if (request.filters() != null) {
+            List<String> filters = scgSupport.sanitizeDefinitions(request.filters());
+            for (String definition : filters) {
+                scgSupport.requireDefinitionLength(routeLabel, definition, "filter");
+            }
+            patch.setFilters(filters);
+        }
+        if (request.metadata() != null) {
+            patch.setMetadata(scgSupport.parseMetadataObject(request.metadata()));
+        }
     }
 
     private List<RouteService.BindingInput> toBindings(List<BindingRequest> bindings, List<Long> pluginIds) {
@@ -534,6 +601,15 @@ public class RouteController {
             List<BindingRequest> bindings
     ) {}
 
+    /**
+     * PATCH 路由请求体（所有字段可选，null = 未携带不改既有值）。
+     *
+     * <p>S13-B1 新增可选 {@code predicates}/{@code filters}/{@code metadata}
+     * （SCG 谓词/过滤器定义串与 JSONB 元数据的改写入口；校验口径 = batch，
+     * 见 {@link ScgRouteDefinitionSupport} 与 {@code RouteBatchService}）；
+     * {@code sortOrder} 的 {@code @Min} 同步放宽为 0（SCG order 缺省 0、batch
+     * 缺省即 0、种子路由也有 0）。</p>
+     */
     public record RouteUpdateRequest(
             @Pattern(regexp = "^[a-zA-Z0-9_]{2,50}$", message = "路由名称须为 2-50 位字母、数字或下划线")
             String routeName,
@@ -542,7 +618,7 @@ public class RouteController {
             @Pattern(regexp = "^https?://\\S+$", message = "上游地址须为 http:// 或 https:// 开头的 URL")
             String upstreamUrl,
             Long parentRouteId,
-            @Min(value = 1, message = "排序值最小为 1")
+            @Min(value = 0, message = "排序值最小为 0")
             @Max(value = 9999, message = "排序值最大为 9999")
             Integer sortOrder,
             @Size(max = 200, message = "备注最长 200 字符")
@@ -555,8 +631,36 @@ public class RouteController {
             List<Long> pluginIds,
             List<BindingRequest> bindings,
             /** P1-5 乐观锁：可缺省 = 不校验；携带且 ≠ 当前 config_version → 10402。 */
-            Long expectedVersion
-    ) {}
+            Long expectedVersion,
+            /**
+             * S13-B1：SCG 原生谓词定义串列表。未携带（null）= 谓词不动；携带 = 整体替换
+             * （删旧插新，[] 即清空）。携带时 Path= 谓词是 path 的唯一真相源：抽取结果写回
+             * gw_route.path（无 Path= 落 null）；同时携带 path 且与抽取结果不一致 → 10100。
+             */
+            List<String> predicates,
+            /**
+             * S13-B1：SCG 原生 filter 定义串列表。未携带 = 不动；携带 = 整体替换。结构校验
+             * 与 batch 同口径（去空白丢空串、≤500），写入侧不做语义校验（引擎装配期兜底）。
+             */
+            List<String> filters,
+            /**
+             * S13-B1：元数据（JSONB gw_route.metadata）。须为 JSON object（接受 JSON 对象
+             * 或内容为 JSON 对象的 JSON 字符串），落紧凑 JSON 串；非法 → 10100。未携带 = 不动。
+             */
+            JsonNode metadata
+    ) {
+        /**
+         * 旧 12 参构造（存量调用方兼容，同 BulkIdsRequest 旧参构造风格）：
+         * SCG 谓词/过滤器与 metadata 缺省 = 未携带（不改既有值）。
+         */
+        public RouteUpdateRequest(String routeName, String path, String upstreamUrl, Long parentRouteId,
+                                  Integer sortOrder, String remark, String tags, String environment,
+                                  List<RouteCondition> conditions, List<Long> pluginIds,
+                                  List<BindingRequest> bindings, Long expectedVersion) {
+            this(routeName, path, upstreamUrl, parentRouteId, sortOrder, remark, tags, environment,
+                    conditions, pluginIds, bindings, expectedVersion, null, null, null);
+        }
+    }
 
     public record BindingRequest(Long pluginId, String bindingConfig) {}
 
