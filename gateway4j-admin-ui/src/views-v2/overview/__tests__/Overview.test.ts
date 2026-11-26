@@ -257,16 +257,18 @@ describe('v2 overview — 拓扑画布（固定坐标 SVG：客户端→网关�
   })
 })
 
-describe('v2 overview — snapshot 兜底提示条', () => {
-  it('任一路由 source=snapshot → 顶部 overview-source-hint（S6 契约：凡 snapshot 即提示，不等 quantile_fallback）', async () => {
+describe('v2 overview — snapshot 指标源状态点（S13-U1：全宽横幅收成紧凑状态标识）', () => {
+  it('任一路由 source=snapshot → overview-source-hint 状态点（S6 契约不变：凡 snapshot 即提示，不等 quantile_fallback）', async () => {
     mocks.fetchTrafficSummary.mockResolvedValue(defaultTraffic().map((r) => ({ ...r, source: 'snapshot' })))
     const { wrapper } = await factory()
     const hint = one(wrapper, 'overview-source-hint')
     expect(hint.exists()).toBe(true)
-    expect(hint.text()).toContain(t('v2.overview.snapshotHint'))
+    expect(hint.text()).toContain(t('v2.metrics.sourceBadge'))
+    // S13-U1：不再是全宽横幅形态（hint-banner 类退场）
+    expect(hint.classes()).not.toContain('hint-banner')
   })
 
-  it('全部 source=prometheus → 不出现提示条', async () => {
+  it('全部 source=prometheus → 不出现状态点', async () => {
     const { wrapper } = await factory()
     expect(one(wrapper, 'overview-source-hint').exists()).toBe(false)
   })
@@ -304,11 +306,13 @@ describe('v2 overview — 右栏：待处理 / 实时事件 / 上游健康', () 
     expect(items[2].text()).toContain('可可')
   })
 
-  it('audit 拉取失败 → 事件区显示 eventsEmpty，页面不崩', async () => {
+  it('audit 拉取失败 → 事件区 events-error + 重试（S13-U1：不再渲染成「暂无事件」空态），页面不崩', async () => {
     mocks.listAuditLogs.mockRejectedValue(new Error('audit down'))
     const { wrapper } = await factory()
     await flushPromises()
-    expect(one(wrapper, 'events-card').text()).toContain(t('v2.overview.eventsEmpty'))
+    expect(one(wrapper, 'events-card').text()).toContain(t('v2.overview.eventsLoadFailed'))
+    expect(one(wrapper, 'events-error-retry').exists()).toBe(true)
+    expect(one(wrapper, 'events-card').text()).not.toContain(t('v2.overview.eventsEmpty'))
     expect(one(wrapper, 'topo-node-gateway').exists()).toBe(true)
   })
 

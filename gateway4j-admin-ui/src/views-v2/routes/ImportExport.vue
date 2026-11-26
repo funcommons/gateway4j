@@ -6,10 +6,8 @@
       <span>{{ t('v2.importExport.readonlyHint') }}</span>
     </div>
     <!-- Load error bar: page-root level, visible on every tab; reload success clears it (v2 ruling 3) -->
-    <div v-if="loadError" class="imp-hint is-danger" role="alert" data-testid="imp-load-error">
-      <i class="ri-error-warning-line" aria-hidden="true"></i>
-      <span>{{ loadError }}</span>
-    </div>
+    <!-- S13-U1: load-failure bar gains a retry button (was reload-the-whole-page only) -->
+    <LoadErrorBar v-if="loadError" testid="imp-load-error" :message="loadError" @retry="loadRoutes" />
     <!-- Action error bar: page-root level; every action clears it before running (v2 ruling 3) -->
     <div v-if="actionError" class="imp-hint is-danger" role="alert" data-testid="imp-action-error">
       <i class="ri-error-warning-line" aria-hidden="true"></i>
@@ -353,6 +351,7 @@ import {
   FcTabsPanel,
   toast
 } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 
 const { t } = useI18n()
 const env = useEnvironmentStore()

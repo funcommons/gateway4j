@@ -68,7 +68,10 @@
             </button>
           </div>
         </div>
-        <p v-if="!selectedRouteId" class="route-empty" data-testid="chn-route-empty" role="status">{{ t('v2.chain.routeSelectEmpty') }}</p>
+        <!-- S13-U1: route-list failure inside route scope is explicit with retry
+             (was silent routes=[] with only the "select a route" hint left) -->
+        <LoadErrorBar v-if="routesLoadFailed" testid="chn-routes-error" message-key="v2.chain.routesLoadFailed" class="rp-error" @retry="loadRouteOptions" />
+        <p v-if="!selectedRouteId && !routesLoadFailed" class="route-empty" data-testid="chn-route-empty" role="status">{{ t('v2.chain.routeSelectEmpty') }}</p>
         <p class="join-hint" data-testid="chn-join-hint" role="note">
           <FcIcon name="ri-git-branch-line" :size="13" />
           <span>{{ t('v2.chain.routeJoinHint') }}</span>
@@ -265,6 +268,7 @@ import { useRouter } from 'vue-router'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import { FcButton, FcDialog, FcIcon, FcInput, FcSection, FcSkeleton, FcSwitch, FcTag } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
 import {
   listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, sortGlobalPlugins, createPlugin, getRuntimeStatus,
@@ -468,16 +472,27 @@ const filteredRoutes = computed(() => {
   return routes.value.filter((r) => r.route_name?.toLowerCase().includes(q) || r.path?.toLowerCase().includes(q))
 })
 
-/** 进入路由级 scope：路由清单只在首次进入时拉取（全局 scope 不发请求） */
+/** S13-U1：路由级作用域的路由清单加载失败旗标（chn-routes-error + 重试） */
+const routesLoadFailed = ref(false)
+
+/** 进入路由级 scope：路由清单只在首次进入时拉取（全局 scope 不发请求；失败 routesLoaded
+ * 仍 false —— chn-scope-route-count 数量未知不造数契约不变，S13-U1 起另出 chn-routes-error） */
 async function enterRouteScope() {
   if (scope.value === 'route') return
   scope.value = 'route'
   if (routesLoaded.value) return
+  await loadRouteOptions()
+}
+
+/** 路由清单拉取（enterRouteScope 首拉 + chn-routes-retry 重试共用一份） */
+async function loadRouteOptions() {
+  routesLoadFailed.value = false
   try {
     routes.value = (await listRoutes()) ?? []
     routesLoaded.value = true
   } catch {
     routes.value = []
+    routesLoadFailed.value = true
   }
 }
 

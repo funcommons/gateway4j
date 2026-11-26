@@ -368,16 +368,17 @@ describe('U8 — 分支指标位（null → —）', () => {
   })
 })
 
-describe('U9 — snapshot 提示条（凡 snapshot 即提示，同 S6 宽松口径）', () => {
-  it("source='snapshot' → tree-source-hint 出现", async () => {
+describe('U9 — snapshot 指标源状态点（凡 snapshot 即提示，同 S6 宽松口径；S13-U1 收成紧凑状态点）', () => {
+  it("source='snapshot' → tree-source-hint 状态点出现（紧凑形态，非 hint-banner 横幅）", async () => {
     mocks.fetchDecisionTree.mockResolvedValue(defaultTree({ source: 'snapshot' }))
     const { wrapper } = await factory()
     const hint = one(wrapper, 'tree-source-hint')
     expect(hint.exists()).toBe(true)
-    expect(hint.text()).toContain(t('v2.tree.snapshotHint'))
+    expect(hint.text()).toContain(t('v2.metrics.sourceBadge'))
+    expect(hint.classes()).not.toContain('hint-banner')
   })
 
-  it("source='prometheus' → 不出现提示条", async () => {
+  it("source='prometheus' → 不出现状态点", async () => {
     const { wrapper } = await factory()
     expect(one(wrapper, 'tree-source-hint').exists()).toBe(false)
   })

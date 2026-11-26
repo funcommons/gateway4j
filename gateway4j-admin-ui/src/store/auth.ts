@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { getToken, setToken, setOnTokenRefresh } from '@/api/http'
+import { getToken, setToken, setOnTokenRefresh, withRefreshRetry, markKickedIfNotOnLogin } from '@/api/http'
 import { login, refreshToken as doRefresh, listPermissions } from '@/api/auth'
 import type { LoginResponse } from '@/api/auth'
 
@@ -52,24 +52,41 @@ export const useAuthStore = defineStore('auth', {
       this.passwordStale = false
       try { sessionStorage.setItem(PWD_CHANGED_KEY, '1') } catch { /* 隐私模式等场景静默 */ }
     },
+    /**
+     * S13-U1（主 agent 审查补充）：会话恢复的刷新调用复用 api/http.ts 的
+     * withRefreshRetry（与拦截器刷新周期同一套分类与退避）—— 后端瞬时故障恰最爱发生在
+     * 「空闲后第一次加载」，用户按 F5 不再被静默登出：瞬时（5xx / 网络错误 / 非鉴权业务码
+     * 如 10001）退避重试至多再加 2 次；确定性鉴权失败（刷新请求本身 401 / 10200 / 10201 /
+     * 10205）立即登出；重试耗尽才登出，且与拦截器同口径：不在登录页就置 KICKED_KEY，
+     * 登录页给出「登录状态已失效」可见提示（守卫按 isLogin 走 SPA 重定向，无需硬跳）。
+     * 无存量 refresh token：维持现状直接登出、不置旗标（未记住登录的正常会话终点，
+     * 非故障踢出，提示反而噪音）。listPermissions 维持原有静默容忍。
+     */
     async init() {
       if (!this.token || this.user) return
       const refresh = getRefreshToken()
       if (!refresh) { this.logout(); return }
       this.remember = !!localStorage.getItem('gw4j_refresh')
+      const r = await withRefreshRetry(async () => (await doRefresh(refresh)) as unknown as LoginResponse)
+      if (!r) {
+        this.logout()
+        markKickedIfNotOnLogin()
+        return
+      }
       try {
-        const r = (await doRefresh(refresh)) as unknown as LoginResponse
         this.token = r.access_token
         this.user = { id: r.user_id, username: r.username, real_name: r.real_name, roles: r.roles ?? [] }
         this.applyPasswordStale((r as any).password_stale)
         setToken(r.access_token)
         setRefreshToken(r.refresh_token, this.remember)
-        try {
-          this.permissions = await listPermissions()
-        } catch { /* allow missing */ }
       } catch {
+        // 刷新成功但本地落库失败（隐私模式等）：与旧口径一致按登出处理，不置旗标
         this.logout()
+        return
       }
+      try {
+        this.permissions = await listPermissions()
+      } catch { /* allow missing */ }
     },
     async doLogin(username: string, password: string, remember = true) {
       const r = (await login(username, password)) as unknown as LoginResponse
@@ -110,17 +127,16 @@ export const useAuthStore = defineStore('auth', {
   }
 })
 
+// S13-U1：刷新回调契约升级 —— 失败【上抛】而非吞成 null，api/http.ts 的刷新周期据此
+// 区分「瞬时故障（5xx / 10001 等）→ 退避重试」与「确定性鉴权失败（401 / 10200 / 10201 /
+// 10205）→ 立即登出」；无存量 refresh token 仍返回 null（确定性，不重试）。
 setOnTokenRefresh(async () => {
   const refresh = getRefreshToken()
   if (!refresh) return null
-  try {
-    const r = (await doRefresh(refresh)) as unknown as LoginResponse
-    const auth = useAuthStore()
-    auth.token = r.access_token
-    setToken(r.access_token)
-    setRefreshToken(r.refresh_token, auth.remember)
-    return r.access_token
-  } catch {
-    return null
-  }
+  const r = (await doRefresh(refresh)) as unknown as LoginResponse
+  const auth = useAuthStore()
+  auth.token = r.access_token
+  setToken(r.access_token)
+  setRefreshToken(r.refresh_token, auth.remember)
+  return r.access_token
 })

@@ -20,11 +20,9 @@
         </div>
       </div>
 
-      <!-- Snapshot fallback hint: shown whenever source=snapshot (same loose rule as S6) -->
-      <div v-if="tree?.source === 'snapshot'" class="hint-banner is-warn" data-testid="tree-source-hint" role="status">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.tree.snapshotHint') }}</span>
-      </div>
+      <!-- Snapshot fallback hint: shown whenever source=snapshot (same loose rule as S6).
+           S13-U1: full-width banner collapsed into a compact source badge (detail in popover) -->
+      <MetricSourceBadge v-if="tree?.source === 'snapshot'" testid="tree-source-hint" class="tree-src-badge" />
 
       <FcSkeleton v-if="loading" variant="text" :rows="8" />
 
@@ -84,6 +82,7 @@ import { computed, defineComponent, h, onMounted, ref, type PropType, type VNode
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton } from '@/components'
+import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { fetchDecisionTree } from '@/api/v2'
 import type { DecisionTreeBranch, DecisionTreeCondition, DecisionTreePayload } from '@/api/v2'
 import { BusinessError } from '@/api/http'

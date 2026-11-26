@@ -3,6 +3,8 @@
     <FcSectionCard width="420" class="auth-card">
       <h2 class="title">{{ t('auth.title') }}</h2>
       <p class="subtitle">{{ t('auth.welcome') }}</p>
+      <!-- S13-U1：被登出可见提示（http.ts 登出前置 sessionStorage 旗标，挂载消费、用后即清） -->
+      <p v-if="kicked" class="auth-error" data-testid="auth-kicked" role="alert">{{ t('auth.sessionExpired') }}</p>
       <el-form :model="form" :rules="rules" label-width="0" size="large" @keydown.enter.prevent="submit">
         <FcFormItem prop="username">
           <FcInput v-model="form.username" :placeholder="t('auth.username')" clearable maxlength="50">
@@ -31,11 +33,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { FcSectionCard, FcFormItem, FcInput, FcButton, FcIcon, FcCheckbox } from '@/components'
 import { useAuthStore } from '@/store/auth'
+import { KICKED_KEY } from '@/api/http'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -46,6 +49,18 @@ const form = ref({ username: '', password: '' })
 const remember = ref(true)
 const loading = ref(false)
 const error = ref('')
+
+// S13-U1：被登出可见提示。http.ts 刷新重试耗尽/确定性失败登出时（不在 /login）置
+// sessionStorage KICKED_KEY；这里消费成一行行内提示并立即清除（刷新不再复活）。
+const kicked = ref(false)
+onMounted(() => {
+  try {
+    if (sessionStorage.getItem(KICKED_KEY) === '1') {
+      sessionStorage.removeItem(KICKED_KEY)
+      kicked.value = true
+    }
+  } catch { /* 隐私模式等场景静默 */ }
+})
 
 const rules = {
   username: [{ required: true, message: () => t('auth.username'), trigger: 'blur' }],

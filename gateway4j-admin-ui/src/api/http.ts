@@ -170,15 +170,91 @@ let _refreshPromise: Promise<string | null> | null = null
 /** refresh 端点路径：其自身的 401 不得再进刷新流程（见下方拦截器内注释） */
 const REFRESH_PATH = '/v1/auth/refresh'
 
+// ===== S13-U1：刷新失败的瞬时/确定性区分与退避重试 =====
+// 现状痛点（2026-11-25 实拍）：后端偶发瞬时故障（HTTP 500 / 信封 10001 系统繁忙）时，
+// 用户被直接登出、表单内容全丢。裁决：
+//  - 瞬时故障（5xx / 网络错误与超时 / 非鉴权类业务码如 10001）→ 重试，最多再加 2 次，
+//    退避约 800ms / 1600ms；期间保持单飞（并发 401 共享同一次刷新周期，见 runRefreshCycle）。
+//  - 确定性鉴权失败（刷新请求本身 401 / 10200 未登录 / 10201 已过期 / 10205 他处登录）
+//    → 维持现状立即登出，不重试空耗。
+//  - 重试耗尽才登出；登出前不在登录页 → 置 KICKED_KEY（Login 页消费成可见提示）。
+/** 确定性鉴权失败的业务码集合（命中即不重试） */
+export const AUTH_REFRESH_FAILURE_CODES = [10200, 10201, 10205]
+/** 瞬时失败重试退避（ms）：第 1 次失败后 ~800ms 重试，再 ~1600ms 重试最后一次 */
+export const REFRESH_RETRY_DELAYS_MS = [800, 1600]
+/** 被登出原因旗标（sessionStorage）：Login 页挂载时消费成可见提示，用后即清 */
+export const KICKED_KEY = 'gw4j_kicked'
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/** 刷新失败分类：确定性鉴权失败（不重试）/ 其余一律按瞬时故障重试 */
+function isDeterministicAuthFailure(err: unknown): boolean {
+  if (err instanceof BusinessError) return AUTH_REFRESH_FAILURE_CODES.includes(err.code)
+  // 无信封裸 HTTP 401（拦截器兜底 Error 上挂 status）：同为鉴权类失败
+  return (err as { status?: number } | null)?.status === 401
+}
+
+/**
+ * S13-U1（主 agent 审查补充）：刷新类调用的统一重试外壳 —— 拦截器的刷新周期与
+ * store/auth.ts 的 init() 会话恢复【共用同一份分类与退避】，不复制第二份。
+ * fn 成功返回非 null 即透传；fn 返回 null（如无存量 refresh token）按确定性失败处理；
+ * 抛错按 isDeterministicAuthFailure 分类：确定性 → 立即放弃；瞬时（HTTP 5xx / 网络错误
+ * 与超时 / 非鉴权类业务码如 10001）→ 退避 REFRESH_RETRY_DELAYS_MS 重试；耗尽返回 null
+ * （不抛），由调用方决定登出口径。
+ */
+export async function withRefreshRetry<T>(fn: () => Promise<T | null>): Promise<T | null> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await fn()
+      if (r == null) return null
+      return r
+    } catch (e) {
+      const exhausted = attempt >= REFRESH_RETRY_DELAYS_MS.length
+      if (exhausted || isDeterministicAuthFailure(e)) return null
+      await sleep(REFRESH_RETRY_DELAYS_MS[attempt])
+    }
+  }
+}
+
+/**
+ * 一次完整刷新周期：首发 + 至多 2 次退避重试。任何时刻只有一个周期在飞
+ * （tryRefreshToken 的 _refreshPromise 单飞去重），并发 401 全部等待同一个周期，
+ * 周期内部的重试不会放大成 N 份。回调契约（store/auth.ts）：成功返回新 token，
+ * 失败抛错（原「吞错返 null」契约随本票改为上抛以便分类）；返回 null = 无存量
+ * refresh token，按确定性失败处理。耗尽 / 确定性失败 → resolve null（调用方登出）。
+ */
+async function runRefreshCycle(): Promise<string | null> {
+  if (!_onTokenRefresh) return null
+  const fn = _onTokenRefresh
+  return withRefreshRetry(() => fn())
+}
+
 async function tryRefreshToken(): Promise<string | null> {
   if (_isRefreshing && _refreshPromise) return _refreshPromise
-  if (!_onTokenRefresh) return null
   _isRefreshing = true
-  _refreshPromise = _onTokenRefresh().finally(() => {
+  _refreshPromise = runRefreshCycle().finally(() => {
     _isRefreshing = false
     _refreshPromise = null
   })
   return _refreshPromise
+}
+
+/** S13-U1（主 agent 审查补充）：不在登录页时置「被登出」可见提示旗标；导航交给调用方
+ * （拦截器 location.href 硬跳 / 路由守卫按 isLogin 走 SPA 重定向），旗标由 Login 页消费。 */
+export function markKickedIfNotOnLogin() {
+  if (location.pathname.startsWith('/login')) return
+  try {
+    sessionStorage.setItem(KICKED_KEY, '1')
+  } catch { /* 隐私模式等场景静默 */ }
+}
+
+/** 登出兜底：清 token；不在登录页时置可见提示旗标并跳登录页 */
+function logoutToLogin() {
+  setToken(null)
+  markKickedIfNotOnLogin()
+  if (!location.pathname.startsWith('/login')) {
+    location.href = '/login'
+  }
 }
 
 http.interceptors.request.use((cfg: InternalAxiosRequestConfig) => {
@@ -216,10 +292,7 @@ http.interceptors.response.use(
         originalConfig.headers.set('Authorization', `Bearer ${newToken}`)
         return http.request(originalConfig)
       }
-      setToken(null)
-      if (!location.pathname.startsWith('/login')) {
-        location.href = '/login'
-      }
+      logoutToLogin()
     }
     const status: number = err?.response?.status ?? 0
     const data = err?.response?.data
@@ -231,7 +304,10 @@ http.interceptors.response.use(
     // HTTP 层错误 (无业务信封): 5xx 或原始报文特征 → 兜底文案, 不透出原始报文
     const rawMsg = (typeof data?.message === 'string' && data.message) || err?.message || 'Request failed'
     const msg = status >= 500 || RAW_MESSAGE_PATTERN.test(rawMsg) ? GENERIC_ERROR_MESSAGE : rawMsg
-    return Promise.reject(new Error(msg))
+    // S13-U1：无信封错误上挂 status（刷新失败分类需要识别裸 401；对既有 reject 形态零改动）
+    const plain = new Error(msg)
+    if (status) (plain as Error & { status?: number }).status = status
+    return Promise.reject(plain)
   }
 )
 

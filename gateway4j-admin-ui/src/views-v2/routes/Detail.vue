@@ -21,11 +21,8 @@
       <!-- Route missing: BusinessError 10601 primary / 10400 compat, DecisionTree contract -->
       <FcEmpty v-else-if="notFound" data-testid="dtl-not-found" type="empty" :title="t('v2.detail.notFound')" />
 
-      <!-- Tree load failed (non not-found): error bar only, the page never crashes -->
-      <div v-else-if="loadFailed" class="hint-banner is-error" data-testid="dtl-error" role="alert">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.detail.errorLoad') }}</span>
-      </div>
+      <!-- Tree load failed (non not-found): error bar + retry (S13-U1), the page never crashes -->
+      <LoadErrorBar v-else-if="loadFailed" testid="dtl-error" message-key="v2.detail.errorLoad" @retry="loadAll" />
 
       <!-- 375 viewport: horizontal scroll lives inside this container, the body is never stretched -->
       <div v-else class="dtl-scroll" data-testid="dtl-scroll">
@@ -122,15 +119,10 @@
 
         <!-- four charts (hand-drawn SVG, per-source independent degradation) -->
         <div class="dtl-charts" data-testid="dtl-charts">
-          <div v-if="tsFailed" class="hint-banner is-error" data-testid="dtl-charts-error" role="alert">
-            <FcIcon name="ri-error-warning-line" :size="14" />
-            <span>{{ t('v2.detail.errorCharts') }}</span>
-          </div>
-          <!-- keyed on the timeseries source only (contract: header gets no second hint) -->
-          <div v-if="showSnapshotHint" class="hint-banner is-warn" data-testid="dtl-snapshot-hint" role="status">
-            <FcIcon name="ri-error-warning-line" :size="14" />
-            <span>{{ t('v2.detail.snapshotHint') }}</span>
-          </div>
+          <LoadErrorBar v-if="tsFailed" testid="dtl-charts-error" message-key="v2.detail.errorCharts" @retry="refresh" />
+          <!-- keyed on the timeseries source only (contract: header gets no second hint).
+               S13-U1: full-width banner collapsed into a compact source badge (detail in popover) -->
+          <MetricSourceBadge v-if="showSnapshotHint" testid="dtl-snapshot-hint" class="dtl-src-badge" />
           <div class="dtl-charts-row">
             <div class="dtl-card" data-testid="dtl-chart-qps">
               <div class="dtl-card-h"><b>{{ t('v2.detail.qpsTitle') }}</b></div>
@@ -203,10 +195,7 @@
         <div class="dtl-bottom">
           <div class="dtl-card" data-testid="dtl-history">
             <div class="dtl-card-h"><b>{{ t('v2.detail.historyTitle') }}</b></div>
-            <div v-if="versionsFailed" class="hint-banner is-error" data-testid="dtl-history-error" role="alert">
-              <FcIcon name="ri-error-warning-line" :size="14" />
-              <span>{{ t('v2.detail.errorHistory') }}</span>
-            </div>
+            <LoadErrorBar v-if="versionsFailed" testid="dtl-history-error" message-key="v2.detail.errorHistory" @retry="reloadVersions" />
             <div v-else-if="versions.length" class="dtl-tl">
               <div
                 v-for="(v, i) in versions"
@@ -247,10 +236,7 @@
           <!-- operation log: audit data source, labelled honestly (never poses as hit logs) -->
           <div class="dtl-card" data-testid="dtl-audit">
             <div class="dtl-card-h"><b>{{ t('v2.detail.auditTitle') }}</b></div>
-            <div v-if="auditFailed" class="hint-banner is-error" data-testid="dtl-audit-error" role="alert">
-              <FcIcon name="ri-error-warning-line" :size="14" />
-              <span>{{ t('v2.detail.errorAudit') }}</span>
-            </div>
+            <LoadErrorBar v-if="auditFailed" testid="dtl-audit-error" message-key="v2.detail.errorAudit" @retry="reloadAudit" />
             <template v-else>
               <div v-for="a in auditLogs" :key="a.id" class="dtl-audit-row" :data-testid="`dtl-audit-row-${a.id}`">
                 <span class="dtl-mono dtl-audit-action">{{ a.action }}</span>
@@ -261,6 +247,8 @@
             </template>
           </div>
 
+          <!-- S13-U1: lazy diff load failure is explicit (was silent diff=null, button click dead-ended) -->
+          <LoadErrorBar v-if="diffFailed" testid="dtl-diff-error" message-key="v2.detail.errorDiff" @retry="retryDiff" />
           <!-- lazy diff card: only mounted after clicking a version's view-diff button -->
           <div v-if="diff" class="dtl-card dtl-span" data-testid="dtl-diff">
             <div class="dtl-card-h"><b>{{ t('v2.detail.diffTitle') }}</b></div>
@@ -289,11 +277,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, FcTag } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
+import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus } from '@/api/routes'
 import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus } from '@/api/routes'
 import RouteEditForm from './RouteEditForm.vue'
 import { fetchTrafficSummary, fetchRouteTimeseries, type RouteTrafficSummaryItem } from '@/api/v2'
-import { listAuditLogs, type AuditLogItem, type TimeseriesResponse } from '@/api/misc'
+import { listAuditLogs, type AuditLogItem, type AuditLogPage, type TimeseriesResponse } from '@/api/misc'
 import { BusinessError } from '@/api/http'
 import { usePermission } from '@/composables/usePermission'
 
@@ -394,22 +384,41 @@ async function loadAll() {
 
   applyTraffic(trafficRes)
   applyTimeseries(tsRes)
+  applyVersions(verRes)
+  applyAudit(auditRes)
+  loading.value = false
+}
 
-  if (verRes.status === 'fulfilled') {
-    versions.value = Array.isArray(verRes.value) ? verRes.value : []
+/** 变更历史分区级重拉（dtl-history-error 重试入口，S13-U1；loadAll 与手动重试共用） */
+async function reloadVersions() {
+  const [res] = await Promise.allSettled([getRouteVersions(routeId.value)])
+  applyVersions(res)
+}
+
+/** 操作记录分区级重拉（dtl-audit-error 重试入口，S13-U1；loadAll 与手动重试共用） */
+async function reloadAudit() {
+  const [res] = await Promise.allSettled([listAuditLogs({ target: routeId.value, page: 1, pageSize: AUDIT_PAGE_SIZE })])
+  applyAudit(res)
+}
+
+function applyVersions(res: PromiseSettledResult<RouteVersionDto[]>) {
+  if (res.status === 'fulfilled') {
+    versions.value = Array.isArray(res.value) ? res.value : []
     versionsFailed.value = false
   } else {
     versions.value = []
     versionsFailed.value = true
   }
-  if (auditRes.status === 'fulfilled') {
-    auditLogs.value = auditRes.value?.records ?? []
+}
+
+function applyAudit(res: PromiseSettledResult<AuditLogPage>) {
+  if (res.status === 'fulfilled') {
+    auditLogs.value = res.value?.records ?? []
     auditFailed.value = false
   } else {
     auditLogs.value = []
     auditFailed.value = true
   }
-  loading.value = false
 }
 
 /** 手动刷新（侦察结论 ⑥：不做轮询）：重发 traffic + timeseries 两源 + 同步角标再查一次 */
@@ -675,16 +684,29 @@ function prevVersionOf(i: number): string | null {
   return versions.value[i + 1]?.config_version ?? null
 }
 
+/** 最近一次 diff 请求的版本序号（S13-U1 重试入口用；diffFailed 期间 dtl-diff-error 常驻） */
+const lastDiffIndex = ref(-1)
+const diffFailed = ref(false)
+
 async function viewDiff(i: number) {
   const to = versions.value[i]?.config_version
   const from = prevVersionOf(i)
   if (!to || !from) return
+  lastDiffIndex.value = i
+  diffFailed.value = false
   try {
     const rows = await getRouteVersionDiff(routeId.value, from, to)
     diff.value = { rows: Array.isArray(rows) ? rows : [] }
+    diffFailed.value = false
   } catch {
     diff.value = null
+    diffFailed.value = true
   }
+}
+
+/** dtl-diff-error 重试：重发最近一次版本的 diff 请求 */
+function retryDiff() {
+  if (lastDiffIndex.value >= 0) void viewDiff(lastDiffIndex.value)
 }
 
 /** changeType 全枚举映射（CREATE/PUBLISH/OFFLINE），未知值原文直出 */

@@ -70,9 +70,11 @@ describe('auth store — init (rehydration)', () => {
     expect(s.permissions[0].permission_code).toBe('route:read')
   })
 
-  it('clears token and logs out on rehydration failure', async () => {
+  it('clears token and logs out on deterministic rehydration failure (S13-U1: 401-class = no retry)', async () => {
     localStorageMock.setItem('gw4j_refresh', 'BAD_RT')
-    vi.mocked(authApi.refreshToken).mockRejectedValue(new Error('401'))
+    // S13-U1: 刷新失败分类落地后，确定性鉴权失败（裸 status=401）立即登出不重试；
+    // 瞬时失败（无 status 的普通 Error）走 800/1600ms 退避重试，见 auth.init-retry.test.ts
+    vi.mocked(authApi.refreshToken).mockRejectedValue(Object.assign(new Error('401'), { status: 401 }))
 
     const s = useAuthStore()
     s.token = 'EXPIRED_T'

@@ -49,7 +49,9 @@
                 <b class="dbg-rp-name">{{ r.route_name }}</b>
                 <span v-if="r.path" class="dbg-rp-path">{{ r.path }}</span>
               </button>
-              <p v-if="routesFailed" class="dbg-rp-note" role="alert">{{ t('v2.debug.routeLoadFailed') }}</p>
+              <!-- S13-U1: route-list load failure is explicit with retry; the
+                   "no route selected" hint must not render alongside it -->
+              <LoadErrorBar v-if="routesFailed" testid="dbg-routes-error" message-key="v2.debug.routeLoadFailed" class="dbg-rp-error" @retry="loadRoutes" />
               <p v-else-if="!selectedRouteId" class="dbg-rp-note" data-testid="dbg-route-empty" role="status">
                 {{ t('v2.debug.routeSelectEmpty') }}
               </p>
@@ -234,6 +236,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcButton, FcIcon, FcInput, FcSection, toast } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { debugReplay, type DebugReplayPayload, type DebugReplayResult, type DebugSimulate } from '@/api/debug'
 import { listRoutes, type RouteNode } from '@/api/routes'
 import { BusinessError } from '@/api/http'

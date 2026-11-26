@@ -186,10 +186,8 @@
                  load keeps the rest of the form fully usable) -->
             <div v-if="isDispatch" class="ref-paths" data-testid="ref-paths">
               <b class="ref-paths-title">{{ t('v2.edit.pathsTitle') }}</b>
-              <div v-if="pathsError" class="ref-banner is-warn" data-testid="ref-paths-error" role="status">
-                <FcIcon name="ri-error-warning-line" :size="14" />
-                <span class="ref-banner-text">{{ pathsError }}</span>
-              </div>
+              <!-- S13-U1: children load failure gains a retry (was a warn note only) -->
+              <LoadErrorBar v-if="pathsError" testid="ref-paths-error" :message="pathsError" @retry="loadChildren" />
               <div
                 v-for="(r, i) in pathRows"
                 :key="r.id || `new-${i}`"
@@ -506,6 +504,7 @@ import { DEFAULT_ENV } from '@/utils/environment'
 import {
   FcButton, FcDialog, FcFormDraftBanner, FcIcon, FcInput, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, toast
 } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getRoute, listRoutes, updateRoute, validateRoute, listBindings, getPluginChain } from '@/api/routes'
 import { listBuiltinTypes } from '@/api/plugins'
 import { BusinessError, mapFieldErrors } from '@/api/http'
@@ -622,6 +621,30 @@ const regexCondsByTarget = ref<Map<string, ConditionRow>>(new Map())
 /** 本次会话被删的回显行 id（保存末尾 deleteRoute，在父路由保存之后） */
 let removedChildIds: string[] = []
 const pathsError = ref('')
+
+/**
+ * S13-U1：路径映射行重拉（装载期与 ref-paths-retry 重试共用一份）。
+ * 竞态守卫：捕获进入时刻的 loadEpoch，期间一旦有新装载（++loadEpoch）即丢弃本次结果，
+ * 与 load() 的装载守卫同口径；失败只挂 pathsError，表单其余照常（含保存）。
+ */
+async function loadChildren() {
+  const my = loadEpoch
+  pathsError.value = ''
+  try {
+    const children = await fetchRouteChildren(props.routeId)
+    if (my !== loadEpoch) return
+    const regexTake = takeRegexConditions(
+      conditions.value as ConditionRow[],
+      new Set(children.map((c) => String(c.id ?? '')))
+    )
+    conditions.value = regexTake.rows as EditCondition[]
+    regexCondsByTarget.value = regexTake.byTarget
+    pathRows.value = children.map((ch) => buildPathRow(ch, regexTake.byTarget.get(String(ch.id ?? '')) ?? null))
+  } catch {
+    if (my !== loadEpoch) return
+    pathsError.value = t('v2.edit.pathsLoadFailed')
+  }
+}
 let newPathRowSeq = 0
 
 const canEditRoute = computed(() => canEdit('route'))
@@ -794,20 +817,7 @@ async function load() {
     conditions.value = hostTake.rows as EditCondition[]
     domainCond.value = hostTake.host
     domain.value = hostTake.host ? String(hostTake.host.condition_value ?? '') : ''
-    try {
-      const children = await fetchRouteChildren(routeId)
-      if (my !== loadEpoch) return
-      const regexTake = takeRegexConditions(
-        conditions.value as ConditionRow[],
-        new Set(children.map((c) => String(c.id ?? '')))
-      )
-      conditions.value = regexTake.rows as EditCondition[]
-      regexCondsByTarget.value = regexTake.byTarget
-      pathRows.value = children.map((ch) => buildPathRow(ch, regexTake.byTarget.get(String(ch.id ?? '')) ?? null))
-    } catch {
-      if (my !== loadEpoch) return
-      pathsError.value = t('v2.edit.pathsLoadFailed')
-    }
+    await loadChildren()
   }
 
   loading.value = false

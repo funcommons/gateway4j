@@ -508,15 +508,16 @@ describe('v2 monitor — KPI 5 卡（Σhits / Σqps / 均值P95 / 错误率 / Σ
   })
 })
 
-describe('v2 monitor — snapshot 提示条（凡 source=snapshot 即显，宽松口径勿回退）', () => {
-  it('s3 source=snapshot → mon-source-hint 出现', async () => {
+describe('v2 monitor — snapshot 指标源状态点（S13-U1：全宽横幅收成紧凑状态标识，宽松口径不变）', () => {
+  it('s3 source=snapshot → mon-source-hint 状态点出现（紧凑形态，非 hint-banner 横幅）', async () => {
     const { wrapper } = await factory()
     const hint = one(wrapper, 'mon-source-hint')
     expect(hint.exists()).toBe(true)
-    expect(hint.text()).toContain(t('v2.monitor.snapshotHint'))
+    expect(hint.text()).toContain(t('v2.metrics.sourceBadge'))
+    expect(hint.classes()).not.toContain('hint-banner')
   })
 
-  it('全部 source=prometheus → 不出现提示条', async () => {
+  it('全部 source=prometheus → 不出现状态点', async () => {
     mocks.fetchTrafficSummary.mockResolvedValue(defaultTraffic().map((r) => ({ ...r, source: 'prometheus' })))
     const { wrapper } = await factory()
     expect(one(wrapper, 'mon-source-hint').exists()).toBe(false)
@@ -643,10 +644,12 @@ describe('v2 monitor — 分区独立降级（traffic-summary 源失败）', () 
     expect(one(wrapper, 'mon-kpi-qps').text()).toContain('—')
     expect(one(wrapper, 'mon-kpi-p95').text()).toContain('—')
     expect(one(wrapper, 'mon-kpi-error').text()).toContain('—')
-    expect(one(wrapper, 'mon-slow-empty').exists()).toBe(true)
+    // S13-U1：失败不得同显「暂无」空态（mon-error + 重试已如实降级），空态退位
+    expect(one(wrapper, 'mon-slow-empty').exists()).toBe(false)
     expect(one(wrapper, 'mon-slow-row-s1').exists()).toBe(false)
-    expect(one(wrapper, 'mon-donut-empty').exists()).toBe(true)
+    expect(one(wrapper, 'mon-donut-empty').exists()).toBe(false)
     expect(one(wrapper, 'mon-ring').exists()).toBe(false)
+    expect(one(wrapper, 'mon-error-retry').exists()).toBe(true)
     // listRouteStatus 区独立可用
     expect(one(wrapper, 'mon-up-row-s1').exists()).toBe(true)
     expect(one(wrapper, 'mon-up-pbar').attributes('style')).toContain('67%')
@@ -946,8 +949,10 @@ describe('v2 monitor P4b-2b — 降级无混布与 source 徽标（网关级无�
     expect(err.exists(), '缺 mon-ts-error 错误条').toBe(true)
     expect(err.text()).toContain(t('v2.monitor.tsLoadFailed'))
     expect(one(wrapper, 'mon-page').exists()).toBe(true)
-    expect(one(wrapper, 'mon-chart-qps').text()).toContain(t('v2.monitor.chartEmpty'))
-    expect(one(wrapper, 'mon-chart-latency').text()).toContain(t('v2.monitor.chartEmpty'))
+    // S13-U1：失败不得同显「暂无时序数据」空态（错误条 + 重试已如实降级），空态退位
+    expect(one(wrapper, 'mon-chart-qps').text()).not.toContain(t('v2.monitor.chartEmpty'))
+    expect(one(wrapper, 'mon-chart-latency').text()).not.toContain(t('v2.monitor.chartEmpty'))
+    expect(one(wrapper, 'mon-ts-error-retry').exists()).toBe(true)
     expect(one(wrapper, 'mon-kpi-peak').text()).toContain('—')
     expect(one(wrapper, 'mon-ts-source').exists()).toBe(false)
     expect(one(wrapper, 'mon-quantile-fallback').exists()).toBe(false)

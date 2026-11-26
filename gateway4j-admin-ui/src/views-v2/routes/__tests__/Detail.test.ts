@@ -474,12 +474,13 @@ describe('V7 — 四联图：调用参数 + QPS 线 / 延迟双线 / 错误率�
     expect(byTestid(wrapper, 'dtl-snapshot-hint').exists()).toBe(false)
   })
 
-  it("source='snapshot'（点缺 p50）→ dtl-snapshot-hint（snapshotHint）+ 延迟降级单 p95 线", async () => {
+  it("source='snapshot'（点缺 p50）→ dtl-snapshot-hint 状态点（S13-U1 紧凑形态）+ 延迟降级单 p95 线", async () => {
     mocks.fetchRouteTimeseries.mockResolvedValue(makeTimeseries('snapshot'))
     const { wrapper } = await factory()
     const hint = byTestid(wrapper, 'dtl-snapshot-hint')
     expect(hint.exists()).toBe(true)
-    expect(hint.text()).toContain(t('v2.detail.snapshotHint'))
+    expect(hint.text()).toContain(t('v2.metrics.sourceBadge'))
+    expect(hint.classes()).not.toContain('hint-banner')
     expect(drawnLines(wrapper, 'dtl-chart-latency').length).toBe(1)
     expect(byTestid(wrapper, 'dtl-chart-qps').exists()).toBe(true)
   })

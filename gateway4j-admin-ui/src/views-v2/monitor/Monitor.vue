@@ -31,16 +31,12 @@
           <span>{{ t('v2.monitor.autoRefresh') }}</span>
         </label>
       </div>
-      <!-- Snapshot fallback hint: shown whenever ANY row reports source=snapshot (S3/S6 lenient rule) -->
-      <div v-if="showSnapshotHint" class="hint-banner is-warn" data-testid="mon-source-hint" role="status">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.monitor.snapshotHint') }}</span>
-      </div>
-      <!-- Traffic metrics load failure: global banner; traffic-fed zones degrade, upstream zone stays live -->
-      <div v-if="trafficFailed" class="hint-banner is-error" data-testid="mon-error" role="alert">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.monitor.loadFailed') }}</span>
-      </div>
+      <!-- Snapshot fallback hint: shown whenever ANY row reports source=snapshot (S3/S6 lenient rule).
+           S13-U1: full-width banner collapsed into a compact source badge (detail in popover); the
+           monitor page keeps it inside the persistent stream bar instead of a dedicated banner row -->
+      <MetricSourceBadge v-if="showSnapshotHint" testid="mon-source-hint" class="mon-src-badge" />
+      <!-- Traffic metrics load failure: error bar + retry; traffic-fed zones degrade, upstream zone stays live -->
+      <LoadErrorBar v-if="trafficFailed" testid="mon-error" message-key="v2.monitor.loadFailed" @retry="loadTraffic" />
 
       <!-- KPI row: 5 aggregate cards -->
       <div class="kpi-grid">
@@ -54,10 +50,7 @@
       <div class="mon-card" data-testid="mon-upstream-card">
         <div class="mon-card-h"><b>{{ t('v2.monitor.upstreamTitle') }}</b></div>
         <div class="mon-card-b">
-          <div v-if="statusFailed" class="hint-banner is-error" data-testid="mon-upstream-error" role="alert">
-            <FcIcon name="ri-error-warning-line" :size="14" />
-            <span>{{ t('v2.monitor.upstreamFailed') }}</span>
-          </div>
+          <LoadErrorBar v-if="statusFailed" testid="mon-upstream-error" message-key="v2.monitor.upstreamFailed" @retry="loadStatus" />
           <template v-else>
             <div v-for="r in upRows" :key="r.id" class="up-row" :data-testid='"mon-up-row-" + r.id'>
               <span class="mon-dot" :data-state="r.state" aria-hidden="true"></span>
@@ -106,7 +99,8 @@
               <i v-if="r.barPct" class="slow-bar-fill" :class="r.cls" :data-testid='"mon-slow-pbar-" + r.id' :style="{ width: r.barPct }"></i>
             </span>
           </div>
-          <span v-if="!slowRows.length" class="mon-empty" data-testid="mon-slow-empty">{{ t('v2.monitor.slowEmpty') }}</span>
+          <!-- S13-U1: no empty-state copy when traffic failed (mon-error + retry already degrade it) -->
+          <span v-if="!trafficFailed && !slowRows.length" class="mon-empty" data-testid="mon-slow-empty">{{ t('v2.monitor.slowEmpty') }}</span>
         </div>
       </div>
 
@@ -134,7 +128,8 @@
               </div>
             </div>
           </div>
-          <span v-else class="mon-empty" data-testid="mon-donut-empty">{{ t('v2.monitor.donutEmpty') }}</span>
+          <!-- S13-U1: no empty-state copy when traffic failed (mon-error + retry already degrade it) -->
+          <span v-else-if="!trafficFailed" class="mon-empty" data-testid="mon-donut-empty">{{ t('v2.monitor.donutEmpty') }}</span>
         </div>
       </div>
 
@@ -142,10 +137,7 @@
            Gateway level has NO legacy route-scoped endpoint to fall back to — failure is a
            banner + empty charts + peak dash, no hybrid legacy source. -->
       <div class="ts-zone">
-        <div v-if="tsFailed" class="hint-banner is-error" data-testid="mon-ts-error" role="alert">
-          <FcIcon name="ri-error-warning-line" :size="14" />
-          <span>{{ t('v2.monitor.tsLoadFailed') }}</span>
-        </div>
+        <LoadErrorBar v-if="tsFailed" testid="mon-ts-error" message-key="v2.monitor.tsLoadFailed" @retry="loadTimeseries" />
         <div v-if="tsQuantileFallback" class="hint-banner is-warn" data-testid="mon-quantile-fallback" role="status">
           <FcIcon name="ri-error-warning-line" :size="14" />
           <span>{{ t('v2.monitor.quantileFallbackHint') }}</span>
@@ -177,7 +169,8 @@
                 <path class="ts-area" :d="qpsArea" fill="currentColor" />
                 <polyline class="ts-line is-primary" :points="qpsPointsStr" />
               </svg>
-              <span v-else class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
+              <!-- S13-U1: no empty-state copy when ts failed (mon-ts-error + retry already degrade it) -->
+              <span v-else-if="!tsFailed" class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
             </div>
           </div>
           <!-- Latency quantile chart: p50/p95/p99 three lines (Detail scaling precedent);
@@ -199,7 +192,7 @@
                 <line class="ts-grid" x1="0" y1="90" x2="320" y2="90" />
                 <polyline v-for="q in quantileLines" :key="q.attr" class="ts-line" :class="q.cls" :data-quantile="q.attr" :points="q.points" />
               </svg>
-              <span v-else class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
+              <span v-else-if="!tsFailed" class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
             </div>
           </div>
         </div>
@@ -213,6 +206,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { FcIcon, FcSection, FcSegmented, FcSwitch } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
+import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { useMonitorStream, type MonitorStreamMetrics } from '@/composables/useMonitorStream'
 import {
   fetchTrafficSummary, fetchGatewayTimeseries,
@@ -623,6 +618,7 @@ onUnmounted(() => {
   background: var(--app-bg-muted); border: 1px solid var(--app-border-extra-light);
 }
 .mon-stream-title { font-weight: 600; color: var(--app-text); }
+.mon-src-badge { margin-left: auto; }
 .mon-stream-state {
   display: inline-flex; align-items: center; padding: 2px 8px;
   border-radius: var(--app-radius-full); color: var(--app-text-secondary);

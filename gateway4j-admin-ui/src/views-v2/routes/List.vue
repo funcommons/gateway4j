@@ -6,11 +6,10 @@
         <FcIcon name="ri-error-warning-line" :size="14" />
         <span>{{ t('v2.routes.snapshotFallback') }}</span>
       </div>
-      <!-- 流量指标加载失败：错误条出现，路由行仍渲染，流量列 — -->
-      <div v-if="summaryFailed" class="hint-banner is-error" data-testid="traffic-error" role="alert">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.routes.trafficLoadFailed') }}</span>
-      </div>
+      <!-- 流量指标加载失败：错误条 + 重试（S13-U1），路由行仍渲染，流量列 — -->
+      <LoadErrorBar v-if="summaryFailed" testid="traffic-error" message-key="v2.routes.trafficLoadFailed" @retry="reload" />
+      <!-- 路由树加载失败：错误条 + 重试（S13-U1 显式化——此前静默 rows=[] 渲染成「暂无路由」空态） -->
+      <LoadErrorBar v-if="routesFailed" testid="routes-error" message-key="v2.routes.routeLoadFailed" @retry="reload" />
 
       <FcFilterBar>
         <FcSegmented v-model="statusFilter" :options="segOptions" size="sm" />
@@ -253,7 +252,8 @@
           </tbody>
         </table>
       </div>
-      <FcEmpty v-else data-testid="route-empty" type="empty" :title="t('v2.routes.empty')" />
+      <!-- S13-U1：树加载失败时不得渲染「暂无路由」空态（routes-error + 重试已如实降级） -->
+      <FcEmpty v-else-if="!routesFailed" data-testid="route-empty" type="empty" :title="t('v2.routes.empty')" />
     </FcSection>
 
     <!-- OPT-3 批量失败明细：页根级（不随批量条/选择清空退场），只收后端拒绝项，保留到下次批量启动 -->
@@ -316,6 +316,7 @@ import {
   type BulkResult,
   type RouteNode
 } from '@/api/routes'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { envelope } from '@/api/http'
 import { fetchRouteTimeseries, fetchTrafficSummary, type RouteTrafficSummaryItem } from '@/api/v2'
 import { usePermission } from '@/composables/usePermission'
@@ -351,6 +352,8 @@ const loading = ref(true)
 const rows = ref<DisplayRow[]>([])
 const summaries = ref<RouteTrafficSummaryItem[]>([])
 const summaryFailed = ref(false)
+/** S13-U1：路由树源加载失败旗标（此前静默 rows=[] →「暂无路由」空态误导） */
+const routesFailed = ref(false)
 const statusFilter = ref<string>('ALL')
 const keyword = ref('')
 const expanded = reactive(new Set<string>())
@@ -511,6 +514,7 @@ async function reload() {
   loading.value = true
   const [routeRes, trafficRes] = await Promise.allSettled([listRoutes(), fetchTrafficSummary()])
   rows.value = routeRes.status === 'fulfilled' ? flattenTree(routeRes.value) : []
+  routesFailed.value = routeRes.status === 'rejected'
   if (trafficRes.status === 'fulfilled') {
     summaries.value = trafficRes.value
     summaryFailed.value = false

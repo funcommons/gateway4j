@@ -276,7 +276,9 @@
           </tbody>
         </table>
       </div>
-      <div v-if="auditRows.length === 0" class="set-empty" data-testid="set-audit-empty">
+      <!-- S13-U1: audit load failure is explicit with retry; empty state yields -->
+      <LoadErrorBar v-if="auditFailed" testid="set-audit-error" message-key="v2.settings.auditLoadFailed" @retry="loadAuditPage" />
+      <div v-if="!auditFailed && auditRows.length === 0" class="set-empty" data-testid="set-audit-empty">
         <FcEmpty type="empty" :title="t('v2.settings.auditEmpty')" />
       </div>
       <div class="set-pager" data-testid="set-audit-pagination">
@@ -311,6 +313,7 @@ import {
   FcButton, FcDatePicker, FcEmpty, FcIcon, FcInput, FcPagination, FcSelect,
   FcSkeleton, FcTabsPanel, toast
 } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getDict, getConfig, saveConfig, listChanges, listAuditLogs } from '@/api/misc'
 import type { AuditLogItem, AuditLogQuery } from '@/api/misc'
 import { mapFieldErrors } from '@/api/http'
@@ -568,6 +571,8 @@ function changeStatusText(status: string): string {
 
 // —— audit 审计日志分区（信封分页；筛选变化重置回第 1 页）——
 const auditRows = ref<AuditLogItem[]>([])
+/** S13-U1：审计日志加载失败旗标（set-audit-error + 重试） */
+const auditFailed = ref(false)
 const auditTotal = ref(0)
 const auditPage = ref(1)
 const auditPageSize = ref(20)
@@ -598,9 +603,12 @@ async function loadAuditPage() {
     auditRows.value = page?.records ?? []
     // total Long→String 契约：字符串到达时 Number() 兜底（非字符串拼接）
     auditTotal.value = Number(page?.total ?? 0) || 0
+    auditFailed.value = false
   } catch {
+    // S13-U1：失败显式化（set-audit-error + 重试），不再静默渲染成「暂无日志」空态
     auditRows.value = []
     auditTotal.value = 0
+    auditFailed.value = true
   }
 }
 

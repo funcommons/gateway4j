@@ -35,6 +35,7 @@ export default {
     success: '操作成功',
     failed: '操作失败',
     loadFailed: '加载失败',
+    retry: '重试',
     saveFailed: '保存失败',
     actionFailed: '操作失败',
     sortFailed: '排序失败',
@@ -86,6 +87,7 @@ export default {
     pwdNewPlaceholder: '请输入新密码',
     pwdConfirm: '确认新密码',
     pwdConfirmPlaceholder: '请再次输入新密码',
+    sessionExpired: '登录状态已失效，请重新登录',
     pwdMismatch: '两次输入的密码不一致',
     pwdRequired: '请输入新密码',
     pwdChanged: '密码已修改'
@@ -286,6 +288,15 @@ export default {
   },
   // UI v2 (docs/ui-v2/实施契约.md): 侧栏五组 + 页面标题 + 顶栏入口 + 占位文案
   v2: {
+    // S13-U1：指标源未接入状态点（4 页共用：总览/路由详情/决策树/监控）。
+    // 仓库无可链接的 Prometheus 文档锚点（仅 TECHNICAL_DESIGN 架构图与 API_CONTRACT
+    // 可选 env 提及），故指引只给文字、不造链接。
+    metrics: {
+      sourceBadge: '指标源：未接入',
+      sourceTitle: 'Prometheus 指标源未接入',
+      sourceDesc: '当前展示发布快照兜底数据，实时指标（QPS / P95 / 错误率）暂不可用。',
+      sourceGuide: '接入方式：部署 Prometheus 并配置抓取网关指标端点后，页面将自动切换为实时指标，无需改动本页。'
+    },
     nav: {
       group: {
         overview: '总览',
@@ -384,6 +395,8 @@ export default {
       prototype: '对应原型: prototype-v2/{file}'
     },
     overview: {
+      topoLoadFailed: '拓扑加载失败，画布仅显示客户端与网关固定节点',
+      eventsLoadFailed: '实时事件加载失败',
       kpiRequests: '近 24h 请求',
       kpiQps: '当前 QPS',
       kpiP95: '平均 P95',
@@ -455,6 +468,7 @@ export default {
       streamRequests: '请求总量'
     },
     routes: {
+      routeLoadFailed: '路由列表加载失败',
       create: '新建路由',
       statusPublished: '已发布',
       statusDraft: '草稿',
@@ -604,6 +618,7 @@ export default {
       summarySep: ':'
     },
     publish: {
+      errorDiff: '版本对比加载失败',
       title: '发布与版本',
       versionTimeline: '版本时间线',
       current: '当前',
@@ -629,6 +644,7 @@ export default {
     detail: {
       notFound: '路由不存在或已被删除',
       errorLoad: '页面数据加载失败',
+      errorDiff: '版本对比加载失败',
       childCount: '{n} 条后置',
       pluginCount: '{n} 个插件',
       hitsLabel: '近 24h 命中',
@@ -732,6 +748,7 @@ export default {
     },
     // S10a：插件链编排（v2.chain.* 34 key，与 en-US 严格同步；泳道=执行顺序，缺口不造数）
     chain: {
+      routesLoadFailed: '路由清单加载失败',
       subtitle: '请求按「全局前置 → 路由前置 → 转发 → 路由后置 → 全局后置」顺序穿过每一环 —— 拖 ⠿ 调顺序，开关即时启停',
       scopeGlobal: '全局',
       scopeRoute: '路由级',
@@ -1157,6 +1174,7 @@ export default {
       saveSuccess: '保存成功',
       saveFailed: '保存失败',
       loadFailed: '加载失败',
+      auditLoadFailed: '审计日志加载失败',
       ruleTokenExpiryRange: '访问令牌有效期须在 1-720 小时之间',
       ruleRefreshExpiryRange: '刷新令牌有效期须在 1-365 天之间',
       dirtyBanner: '有未保存的更改',

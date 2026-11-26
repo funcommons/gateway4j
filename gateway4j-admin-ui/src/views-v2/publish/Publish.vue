@@ -14,10 +14,7 @@
 <template>
   <div class="pub-page" data-testid="pub-page">
     <FcSection>
-      <div v-if="versionsFailed" class="hint-banner is-error" data-testid="pub-error" role="alert">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.publish.errorLoad') }}</span>
-      </div>
+      <LoadErrorBar v-if="versionsFailed" testid="pub-error" message-key="v2.publish.errorLoad" @retry="loadVersions" />
 
       <div class="pub-head">
         <h1 class="pub-title">{{ t('v2.publish.title') }}</h1>
@@ -115,6 +112,9 @@
             </div>
           </FcSectionCard>
 
+          <!-- S13-U1：diff 懒加载失败显式化（此前静默 diff=null，点「查看 diff」无反馈） -->
+          <LoadErrorBar v-if="diffFailed" testid="pub-diff-error" message-key="v2.publish.errorDiff" @retry="retryDiff" />
+
           <div class="pub-main-grid">
             <!-- diff 卡：点时间线「查看 diff」后出现；from = 前一版本 -->
             <FcSectionCard v-if="diff" padding="sm" shadow="sm" data-testid="pub-diff-card">
@@ -191,6 +191,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { FcButton, FcIcon, FcInput, FcSection, FcSectionCard } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { listRoutes, publishRoute, getRouteVersions, getRouteVersionDiff } from '@/api/routes'
 import type { RouteNode, RouteVersionDto, RouteVersionDiffRow } from '@/api/routes'
 import { fetchTrafficSummary } from '@/api/v2'
@@ -298,16 +299,29 @@ function prevVersionOf(i: number): string | null {
   return versions.value[i + 1]?.config_version ?? null
 }
 
+/** 最近一次 diff 请求的版本序号（S13-U1 重试入口用；diffFailed 期间 pub-diff-error 常驻） */
+const lastDiffIndex = ref(-1)
+const diffFailed = ref(false)
+
 async function viewDiffAt(i: number) {
   const to = versions.value[i]?.config_version
   const from = prevVersionOf(i)
   if (!to || !from) return
+  lastDiffIndex.value = i
+  diffFailed.value = false
   try {
     const rows = await getRouteVersionDiff(routeId.value, from, to)
     diff.value = { from, to, rows: Array.isArray(rows) ? rows : [] }
+    diffFailed.value = false
   } catch {
     diff.value = null
+    diffFailed.value = true
   }
+}
+
+/** pub-diff-error 重试：重发最近一次版本的 diff 请求 */
+function retryDiff() {
+  if (lastDiffIndex.value >= 0) void viewDiffAt(lastDiffIndex.value)
 }
 
 async function onPublish() {

@@ -38,6 +38,7 @@ export default {
     success: 'Success',
     failed: 'Failed',
     loadFailed: 'Load failed',
+    retry: 'Retry',
     saveFailed: 'Save failed',
     actionFailed: 'Action failed',
     sortFailed: 'Sort failed',
@@ -89,6 +90,7 @@ export default {
     pwdNewPlaceholder: 'Enter new password',
     pwdConfirm: 'Confirm new password',
     pwdConfirmPlaceholder: 'Enter new password again',
+    sessionExpired: 'Your session has expired. Please sign in again',
     pwdMismatch: 'Passwords do not match',
     pwdRequired: 'Please enter the new password',
     pwdChanged: 'Password changed'
@@ -289,6 +291,15 @@ export default {
   },
   // UI v2 (docs/ui-v2/contract): sidebar groups + page titles + topbar entry + placeholder copy
   v2: {
+    // S13-U1: compact "metrics source not connected" badge shared by 4 pages
+    // (overview / route detail / decision tree / monitor). The repo has no
+    // linkable Prometheus doc anchor, so the guide is text-only — no fabricated links.
+    metrics: {
+      sourceBadge: 'Metrics source: not connected',
+      sourceTitle: 'Prometheus is not connected',
+      sourceDesc: 'Published snapshot fallback data is shown; live metrics (QPS / P95 / error rate) are unavailable.',
+      sourceGuide: 'To connect: deploy Prometheus and configure it to scrape the gateway metrics endpoint. Pages switch to live metrics automatically — no change needed here.'
+    },
     nav: {
       group: {
         overview: 'Overview',
@@ -387,6 +398,8 @@ export default {
       prototype: 'Reference prototype: prototype-v2/{file}'
     },
     overview: {
+      topoLoadFailed: 'Topology failed to load — the canvas only shows the fixed client and gateway nodes',
+      eventsLoadFailed: 'Failed to load recent events',
       kpiRequests: 'Requests (24h)',
       kpiQps: 'Current QPS',
       kpiP95: 'Avg P95',
@@ -458,6 +471,7 @@ export default {
       streamRequests: 'Total requests'
     },
     routes: {
+      routeLoadFailed: 'Failed to load the route list',
       create: 'New route',
       statusPublished: 'Published',
       statusDraft: 'Draft',
@@ -607,6 +621,7 @@ export default {
       summarySep: ':'
     },
     publish: {
+      errorDiff: 'Failed to load the version diff',
       title: 'Publish & Versions',
       versionTimeline: 'Version timeline',
       current: 'Current',
@@ -632,6 +647,7 @@ export default {
     detail: {
       notFound: 'Route not found or deleted',
       errorLoad: 'Failed to load route data',
+      errorDiff: 'Failed to load the version diff',
       childCount: '{n} backend routes',
       pluginCount: '{n} plugins',
       hitsLabel: 'Hits (24h)',
@@ -735,6 +751,7 @@ export default {
     },
     // S10a: plugin chain (v2.chain.* 34 keys kept strictly in sync with zh-CN; lanes = execution order, no invented metrics)
     chain: {
+      routesLoadFailed: 'Failed to load the route list',
       subtitle: 'Requests pass through each hop in order: global pre → route pre → forward → route post → global post. Drag to reorder; toggles apply instantly.',
       scopeGlobal: 'Global',
       scopeRoute: 'Route-level',
@@ -1161,6 +1178,7 @@ export default {
       saveSuccess: 'Saved successfully',
       saveFailed: 'Failed to save',
       loadFailed: 'Failed to load',
+      auditLoadFailed: 'Failed to load audit logs',
       ruleTokenExpiryRange: 'Access token expiry must be between 1 and 720 hours',
       ruleRefreshExpiryRange: 'Refresh token expiry must be between 1 and 365 days',
       dirtyBanner: 'You have unsaved changes',

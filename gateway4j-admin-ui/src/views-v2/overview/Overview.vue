@@ -1,16 +1,13 @@
 <template>
   <div class="v2-overview">
     <FcSection>
-      <!-- 快照兜底提示条：凡任一路由 source=snapshot 即提示（S6 契约比 S3 宽松，不等 quantile_fallback，勿回退） -->
-      <div v-if="showSnapshotHint" class="hint-banner is-warn" data-testid="overview-source-hint" role="status">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.overview.snapshotHint') }}</span>
+      <!-- 快照兜底提示条：凡任一路由 source=snapshot 即提示（S6 契约比 S3 宽松，不等 quantile_fallback，勿回退）。
+           S13-U1：全宽横幅收成紧凑状态点（说明与接入指引在 FcPopover 展开层） -->
+      <div v-if="showSnapshotHint" class="ov-src-row">
+        <MetricSourceBadge testid="overview-source-hint" />
       </div>
-      <!-- traffic-summary 加载失败：错误条 + KPI 全 —；拓扑/事件独立拉取互不拖垮 -->
-      <div v-if="trafficFailed" class="hint-banner is-error" data-testid="overview-error" role="alert">
-        <FcIcon name="ri-error-warning-line" :size="14" />
-        <span>{{ t('v2.overview.loadFailed') }}</span>
-      </div>
+      <!-- traffic-summary 加载失败：错误条 + 重试 + KPI 全 —；拓扑/事件独立拉取互不拖垮（S13-U1） -->
+      <LoadErrorBar v-if="trafficFailed" testid="overview-error" message-key="v2.overview.loadFailed" @retry="loadTraffic" />
 
       <!-- KPI 4 卡：Σhits 缩写 / Σqps 取整 / 非 null P95 均值 / 上游可达占比 -->
       <div class="kpi-grid">
@@ -27,6 +24,8 @@
             <b>{{ t('v2.overview.canvasTitle') }}</b>
             <span class="ov-card-hint">{{ t('v2.overview.canvasHint') }}</span>
           </div>
+          <!-- S13-U1：拓扑加载失败显式化（不再静默吞错只画 client→gw 两节点） -->
+          <LoadErrorBar v-if="topoFailed" testid="topo-error" message-key="v2.overview.topoLoadFailed" @retry="loadTopology" />
           <div class="topo-scroll">
             <div class="topo-viewport" :style="{ height: `${canvasH}px`, minWidth: `${canvasW}px` }">
               <div class="topo-dots" aria-hidden="true"></div>
@@ -92,19 +91,22 @@
                   <span>{{ t('v2.overview.pendingUpstream', { n: pendingUpstreamN }) }}</span>
                 </div>
               </template>
-              <span v-else class="ov-empty">{{ t('v2.overview.pendingEmpty') }}</span>
+              <!-- S13-U1：traffic 失败时不得渲染「暂无待处理事项」空态（overview-error 已如实降级） -->
+              <span v-else-if="!trafficFailed" class="ov-empty">{{ t('v2.overview.pendingEmpty') }}</span>
             </div>
           </div>
 
           <div class="ov-card" data-testid="events-card">
             <div class="ov-card-h"><b>{{ t('v2.overview.eventsTitle') }}</b></div>
             <div class="ov-card-b">
+              <!-- S13-U1：事件加载失败显式化，失败时不再渲染「暂无事件」空态 -->
+              <LoadErrorBar v-if="eventsFailed" testid="events-error" message-key="v2.overview.eventsLoadFailed" @retry="loadEvents" />
               <div v-for="ev in events" :key="ev.id" class="event-item" data-testid="event-item">
                 <!-- action 英文码原文直出（S6-T：audit 无事件源映射文案） -->
                 <span class="event-action">{{ ev.action }}</span>
                 <span class="event-meta">{{ ev.actor }} · {{ fmtTime(ev.created_at) }}</span>
               </div>
-              <span v-if="!events.length" class="ov-empty">{{ t('v2.overview.eventsEmpty') }}</span>
+              <span v-if="!eventsFailed && !events.length" class="ov-empty">{{ t('v2.overview.eventsEmpty') }}</span>
             </div>
           </div>
 
@@ -122,7 +124,7 @@
               <div v-if="upTotal > 0" class="pbar-track" aria-hidden="true">
                 <i class="pbar-fill" data-testid="upstream-pbar" :style="{ width: upstreamPct }"></i>
               </div>
-              <span v-if="!upstreamRows.length" class="ov-empty">{{ t('v2.routes.placeholder') }}</span>
+              <span v-if="!trafficFailed && !upstreamRows.length" class="ov-empty">{{ t('v2.routes.placeholder') }}</span>
             </div>
           </div>
         </div>
@@ -136,6 +138,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { FcIcon, FcSection } from '@/components'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
+import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUpstream } from '@/api/v2'
 import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type AuditLogItem } from '@/api/misc'
 
@@ -152,7 +156,9 @@ const traffic = ref<RouteTrafficSummaryItem[]>([])
 const trafficFailed = ref(false)
 const topoNodes = ref<TopologyNode[]>([])
 const topoEdges = ref<TopologyEdge[]>([])
+const topoFailed = ref(false)
 const events = ref<AuditLogItem[]>([])
+const eventsFailed = ref(false)
 
 onMounted(() => {
   void loadTraffic()
@@ -171,25 +177,29 @@ async function loadTraffic() {
   }
 }
 
-/** 画布拓扑；失败降级为只剩固定 client/gateway 节点 */
+/** 画布拓扑；失败 → topo-error 错误条 + 重试（S13-U1 显式化），画布仍渲染固定节点 */
 async function loadTopology() {
   try {
     const res = await getTopology()
     topoNodes.value = res?.nodes ?? []
     topoEdges.value = res?.edges ?? []
+    topoFailed.value = false
   } catch {
     topoNodes.value = []
     topoEdges.value = []
+    topoFailed.value = true
   }
 }
 
-/** 实时事件：前端按 created_at 倒序取 5；失败 → eventsEmpty 不崩 */
+/** 实时事件：前端按 created_at 倒序取 5；失败 → events-error + 重试，不再渲染成「暂无事件」（S13-U1） */
 async function loadEvents() {
   try {
     const page = await listAuditLogs({ page: 1, pageSize: 5 })
     events.value = [...(page?.records ?? [])].sort((a, b) => eventTs(b.created_at) - eventTs(a.created_at)).slice(0, 5)
+    eventsFailed.value = false
   } catch {
     events.value = []
+    eventsFailed.value = true
   }
 }
 
@@ -462,6 +472,10 @@ const edges = computed<LaidEdge[]>(() => {
     background: color-mix(in srgb, var(--app-color-danger) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--app-color-danger) 30%, transparent);
   }
+}
+
+.ov-src-row {
+  margin-bottom: 12px;
 }
 
 /* —— KPI 4 卡 —— */
