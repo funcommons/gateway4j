@@ -9,6 +9,7 @@ import fun.commons.gateway4j.engine.plugin.runtime.PluginInstanceRegistry;
 import fun.commons.gateway4j.engine.route.dispatcher.RouteDispatcher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -27,9 +28,21 @@ import org.springframework.context.annotation.Configuration;
  * 类加载安全的原理：本类自身的签名只引用 engine 内类型（在 admin 类路径上存在），
  * Java 惰性解析保证不触发 DispatchRoutingFilter/PluginExecutionFilter 的加载
  * （它们的接口才是缺失的 GlobalFilter）。</p>
+ *
+ * <p><b>S13-B3 部署实跑教训（第二道门）</b>：admin-boot 为 scg-capabilities /
+ * scg-validate 补了 spring-cloud-gateway-server 裸 jar 之后，上面的
+ * {@code @ConditionalOnClass} 在 admin 上下文<b>翻真</b>——这个类原本就是靠
+ * 「admin 无 SCG 类」来整体跳过的，条件一真就会装配数据面桥接过滤器
+ * （DispatchRoutingFilter 还依赖只有 gateway-boot 才有的 ConfigService →
+ * Unsatisfied dependency，上下文起不来）。所以再加属性门
+ * {@code gateway4j.engine.data-plane.enabled}（缺省 true，gateway-boot 行为零变化）：
+ * 管理端 JVM 在 yml 里显式关掉——本 JVM 只做诊断，不装配数据面 SCG 桥接过滤器；
+ * 同住本类的 {@link InFlightRequestTracker} / {@link PluginExecutionStats} 随之不在
+ * admin 创建（admin 全模块零注入点，已核实）。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnClass(name = "org.springframework.cloud.gateway.filter.GlobalFilter")
+@ConditionalOnProperty(prefix = "gateway4j.engine.data-plane", name = "enabled", matchIfMissing = true)
 public class GatewayFilterBeansConfiguration {
 
     @Bean

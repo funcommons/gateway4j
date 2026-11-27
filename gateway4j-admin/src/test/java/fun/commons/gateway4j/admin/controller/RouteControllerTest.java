@@ -13,6 +13,8 @@ import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
 import fun.commons.gateway4j.admin.service.RouteVersionService;
+import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
+import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.exception.CyclicReferenceException;
@@ -50,6 +52,8 @@ class RouteControllerTest {
     @Mock private RouteVersionService routeVersionService;
     @Mock private ConfigSyncStatusService configSyncStatusService;
     @Mock private RouteBatchService routeBatchService;
+    @Mock private ScgDiagnoseService scgDiagnoseService;
+    @Mock private ShadowCheckService shadowCheckService;
     @InjectMocks private RouteController controller;
 
     @Test
@@ -58,6 +62,85 @@ class RouteControllerTest {
         List<Map<String, Object>> result = controller.listRoutes(null, null, null, null, null);
         assertNotNull(result);
         verify(routeService).listRouteTree(null, null, null, null, null);
+    }
+
+    // ==================== S13-B3：SCG 诊断能力 ====================
+
+    /** 列表树节点补 shadow_warnings（attach 委托 ShadowCheckService，逻辑单源）。 */
+    @Test
+    void listRoutesAttachesShadowWarnings() {
+        List<Map<String, Object>> tree = new java.util.ArrayList<>(List.of(new java.util.LinkedHashMap<>()));
+        when(routeService.listRouteTree(null, null, null, null, null)).thenReturn(tree);
+
+        controller.listRoutes(null, null, null, null, null);
+        verify(shadowCheckService).attachToTree(tree);
+    }
+
+    /** 详情回填 shadow_warnings：仅已发布 BACKEND 路由非空，其余由服务给空数组。 */
+    @Test
+    void getRouteFillsScgDefinitionsAndShadowWarnings() {
+        Route route = Route.builder().id(1L).routeName("test").routeType("BACKEND").status("PUBLISHED").build();
+        when(routeService.getById(1L)).thenReturn(route);
+        List<Map<String, Object>> warnings = List.of(Map.of(
+                "route_id", "2", "route_name", "旧路由", "path", "/api/**",
+                "route_type", "DISPATCH", "level", "certain", "message", "会先接走"));
+        when(shadowCheckService.warningsForRoute(route)).thenReturn(warnings);
+
+        Route result = controller.getRoute(1L);
+
+        assertEquals(warnings, result.getShadowWarnings());
+        verify(routeService).fillScgDefinitions(route);
+        verify(shadowCheckService).warningsForRoute(route);
+    }
+
+    /** scg-capabilities：委托 ScgDiagnoseService 并回 ApiResponse 信封。 */
+    @Test
+    void scgCapabilitiesDelegatesAndEnvelops() {
+        Map<String, Object> capabilities = Map.of(
+                "degraded", false,
+                "predicates", List.of(Map.of("name", "Host", "supported", true)),
+                "filters", List.of(Map.of("name", "CircuitBreaker", "supported", false)));
+        when(scgDiagnoseService.capabilities()).thenReturn(capabilities);
+
+        var response = controller.scgCapabilities();
+        assertTrue(response.isSuccess());
+        assertEquals(capabilities, response.getData());
+        verify(scgDiagnoseService).capabilities();
+    }
+
+    /** scg-validate：委托 ScgDiagnoseService（入参逐字段映射）。 */
+    @Test
+    void scgValidateDelegatesAndEnvelops() {
+        Map<String, Object> data = Map.of("degraded", false, "results", List.of());
+        when(scgDiagnoseService.validate(any(ScgDiagnoseService.ValidateRequest.class))).thenReturn(data);
+
+        RouteController.ScgValidateRequest request =
+                new RouteController.ScgValidateRequest(List.of("Method=GET"), List.of("Retry=x"));
+        var response = controller.scgValidate(request);
+        assertTrue(response.isSuccess());
+        assertEquals(data, response.getData());
+        org.mockito.ArgumentCaptor<ScgDiagnoseService.ValidateRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(ScgDiagnoseService.ValidateRequest.class);
+        verify(scgDiagnoseService).validate(captor.capture());
+        assertEquals(List.of("Method=GET"), captor.getValue().predicates());
+        assertEquals(List.of("Retry=x"), captor.getValue().filters());
+    }
+
+    /** scg-shadow-check：委托 ShadowCheckService，出参包 {warnings:[...]} 信封。 */
+    @Test
+    void scgShadowCheckDelegatesAndWrapsWarnings() {
+        List<Map<String, Object>> warnings = List.of(Map.of(
+                "route_id", "3", "route_name", "网关入口", "path", "/api/**",
+                "route_type", "DISPATCH", "level", "certain", "message", "会先接走"));
+        when(shadowCheckService.check(1L, "/api/user/**", "BACKEND", 2, "prod", 3L))
+                .thenReturn(warnings);
+
+        RouteController.ScgShadowCheckRequest request =
+                new RouteController.ScgShadowCheckRequest(1L, "/api/user/**", "BACKEND", 2, "prod", 3L);
+        var response = controller.scgShadowCheck(request);
+        assertTrue(response.isSuccess());
+        assertEquals(warnings, response.getData().get("warnings"));
+        verify(shadowCheckService).check(1L, "/api/user/**", "BACKEND", 2, "prod", 3L);
     }
 
     @Test

@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder(toBuilder = true)
@@ -100,4 +101,15 @@ public class Route {
     @TableField(exist = false)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<String> filters;
+
+    /**
+     * S13-B3：遮蔽诊断告警（每条 {route_id, route_name, path, route_type, level,
+     * message}）——路由详情 GET /v1/routes/{id} 由 admin 侧 ShadowCheckService 填充，
+     * <b>仅已发布 BACKEND 路由非空</b>（DISPATCH 与草稿为空数组，键恒存在）；列表树
+     * 节点随 {@code Map} 另行携带。非落库列，其它返回 Route 的端点不填充（保持 null，
+     * NON_NULL 序列化不出现在响应里——既有端点零变化）。
+     */
+    @TableField(exist = false)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<Map<String, Object>> shadowWarnings;
 }

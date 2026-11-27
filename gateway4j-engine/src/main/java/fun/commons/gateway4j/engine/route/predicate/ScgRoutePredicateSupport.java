@@ -20,6 +20,7 @@ import org.springframework.cloud.gateway.handler.predicate.QueryRoutePredicateFa
 import org.springframework.cloud.gateway.handler.predicate.RemoteAddrRoutePredicateFactory;
 import org.springframework.cloud.gateway.handler.predicate.RoutePredicateFactory;
 import org.springframework.cloud.gateway.handler.predicate.XForwardedRemoteAddrRoutePredicateFactory;
+import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
 import org.springframework.cloud.gateway.support.ConfigurationService;
 import org.springframework.cloud.gateway.support.StringToZonedDateTimeConverter;
 import org.springframework.core.convert.ConversionService;
@@ -177,41 +178,80 @@ public class ScgRoutePredicateSupport {
      *       + WARN（与 SCG「路由加载失败 → 不注册」效果等价）。</li>
      * </ul>
      *
+     * <p>S13-B3 起：判定段抽入 {@link #diagnose}，与 {@link #check} 共用（build*
+     * 对外语义与日志逐字不变）。</p>
+     *
      * @throws IllegalArgumentException 未知谓词名或无法识别的语法
      */
     public AsyncPredicate<ServerWebExchange> buildPredicate(String definition) {
         if (definition == null || definition.isBlank()) {
             throw new IllegalArgumentException("blank SCG route predicate definition");
         }
-        String text = definition.trim();
+        Diagnosis diagnosis = diagnose(definition.trim());
+        if (diagnosis.kind() == Kind.UNKNOWN) {
+            throw new IllegalArgumentException(diagnosis.reasonText());
+        }
+        if (diagnosis.kind() == Kind.INVALID) {
+            return neverMatch(definition, diagnosis.reasonText());
+        }
+        return applyConfig(diagnosis.factory(), diagnosis.config());
+    }
 
+    /** 应用 SCG 原生谓词（bind 成功后的 config 直通 applyAsync，与原 applyFactory 同段）。 */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static AsyncPredicate<ServerWebExchange> applyConfig(RoutePredicateFactory<?> factory,
+                                                                 Object config) {
+        return ((RoutePredicateFactory) factory).applyAsync(config);
+    }
+
+    // ==================== S13-B3：无副作用 check（与 build* 共用判定段） ====================
+
+    /** 判定失败的两类：UNKNOWN = 名字不在支持名单；INVALID = 名字支持但参数坏。 */
+    private enum Kind { UNKNOWN, INVALID, OK }
+
+    /** 判定失败的细分原因码（{@link #describe} 据此给中文一句话）。 */
+    private enum Reason { NO_ARG, UNPARSABLE, UNKNOWN_NAME, SPEL, NORMALIZE, MISSING_ARG, BIND }
+
+    /**
+     * 判定段共用结果：build*（抛 IAE / neverMatch+WARN / applyAsync）与 check*
+     * （UNKNOWN / INVALID 中文 message / OK）都只消费这一个结果，判定逻辑单一来源。
+     */
+    private record Diagnosis(Kind kind, Reason reason, String reasonText, String name,
+                             RoutePredicateFactory<?> factory, Object config) {}
+
+    /**
+     * 与 {@code buildPredicate} 逐字同判定的判定段：<b>只读、无副作用</b>——不打
+     * WARN（neverMatch 不在此处）、不缓存、不注册；绑定（{@link #bind}）只发生一次，
+     * 成功时 config 直接供 {@code applyAsync} 复用。
+     */
+    private Diagnosis diagnose(String text) {
         // 1) SCG 原生 shortcut 解析（name=value + 逗号切参）
         PredicateDefinition parsed;
         try {
             parsed = new PredicateDefinition(text);
         } catch (RuntimeException e) {
-            // 语法坏（无 '=' 等）：若名字仍可恢复且是已知谓词 → 缺参（恒不匹配，
-            // 对齐 SCG「路由加载失败 → 不注册」）；否则格式非法 → 跳过该谓词。
+            // 语法坏（无 '=' 等）：若名字仍可恢复且是已知谓词 → 缺参；否则名字不可知。
             String recovered = recoverName(text);
             if (factories.containsKey(recovered)) {
-                return neverMatch(definition,
-                        "no argument for SCG route predicate '" + recovered + "'");
+                return new Diagnosis(Kind.INVALID, Reason.NO_ARG,
+                        "no argument for SCG route predicate '" + recovered + "'", recovered, null, null);
             }
-            throw new IllegalArgumentException(
-                    "unparsable SCG route predicate definition: " + definition, e);
+            return new Diagnosis(Kind.UNKNOWN, Reason.UNPARSABLE,
+                    "unparsable SCG route predicate definition: " + text, recovered, null, null);
         }
         String name = parsed.getName() == null ? "" : parsed.getName().trim();
         RoutePredicateFactory<?> factory = factories.get(name);
         if (factory == null) {
-            throw new IllegalArgumentException("unknown SCG route predicate: '" + name
-                    + "' (supported: " + factories.keySet() + ")");
+            return new Diagnosis(Kind.UNKNOWN, Reason.UNKNOWN_NAME,
+                    "unknown SCG route predicate: '" + name + "' (supported: " + factories.keySet() + ")",
+                    name, null, null);
         }
 
         // 2) 禁止 SpEL：定义串来自数据库，不接受 #{...} 求值（fail-closed）
         for (String arg : parsed.getArgs().values()) {
             if (arg != null && arg.trim().startsWith("#{")) {
-                return neverMatch(definition,
-                        "SpEL expression is not allowed in a route predicate definition");
+                return new Diagnosis(Kind.INVALID, Reason.SPEL,
+                        "SpEL expression is not allowed in a route predicate definition", name, factory, null);
             }
         }
 
@@ -220,17 +260,78 @@ public class ScgRoutePredicateSupport {
         try {
             normalized = factory.shortcutType().normalize(parsed.getArgs(), factory, spelParser, null);
         } catch (RuntimeException e) {
-            return neverMatch(definition, "cannot be normalized: " + e.getMessage());
+            return new Diagnosis(Kind.INVALID, Reason.NORMALIZE,
+                    "cannot be normalized: " + e.getMessage(), name, factory, null);
         }
 
         // 4) 必填参数齐备（对齐 SCG Config 上的 @NotEmpty/@NotNull 约束所覆盖的同名字段）
         String incomplete = findIncompleteArgument(factory, normalized);
         if (incomplete != null) {
-            return neverMatch(definition, "missing required argument '" + incomplete + "'");
+            return new Diagnosis(Kind.INVALID, Reason.MISSING_ARG,
+                    "missing required argument '" + incomplete + "'", name, factory, normalized);
         }
 
-        // 5) 绑定 Config + 应用 SCG 原生谓词
-        return applyFactory(factory, normalized, parsed, definition);
+        // 5) 绑定 Config（绑定失败 = 参数值非法，如 After=not-a-date）
+        Object config;
+        try {
+            config = bind(factory, normalized, parsed);
+        } catch (Exception e) {
+            return new Diagnosis(Kind.INVALID, Reason.BIND,
+                    "cannot be bound: " + e.getMessage(), name, factory, null);
+        }
+        return new Diagnosis(Kind.OK, null, null, name, factory, config);
+    }
+
+    /**
+     * S13-B3：无副作用诊断一条谓词定义串——<b>不打 WARN、不缓存、不注册</b>，
+     * 与 {@link #buildPredicate} 共用同一段判定（见 {@link #diagnose}）。
+     *
+     * <p>状态口径：OK = 名字在支持名单且参数齐备可绑定；UNKNOWN = 名字不在支持名单
+     * （{@code suggestion} 给编辑距离最近的支持名）；INVALID = 名字支持但参数坏
+     * （{@code message} 中文一句话），空白串同为 INVALID。</p>
+     */
+    public ScgDefinitionCheck check(String definition) {
+        if (definition == null || definition.isBlank()) {
+            return ScgDefinitionCheck.invalid(definition == null ? "" : definition, "",
+                    "谓词定义串为空（空白不是合法的谓词定义）");
+        }
+        String text = definition.trim();
+        Diagnosis diagnosis = diagnose(text);
+        String name = diagnosis.name() == null ? "" : diagnosis.name();
+        return switch (diagnosis.kind()) {
+            case OK -> ScgDefinitionCheck.ok(definition, name);
+            case UNKNOWN -> ScgDefinitionCheck.unknown(definition, name,
+                    "未知的谓词名「" + name + "」（不在引擎支持名单）", supportedPredicateNames());
+            case INVALID -> ScgDefinitionCheck.invalid(definition, name,
+                    describe(diagnosis.reason(), diagnosis.reasonText(), name));
+        };
+    }
+
+    /** 判定失败原因码 → 中文一句话（带具体原因，供管理面 scg-validate 展示）。 */
+    private static String describe(Reason reason, String reasonText, String name) {
+        return switch (reason) {
+            case NO_ARG -> "谓词「" + name + "」缺少参数（定义串须形如 Name=参数，不能只有名字）";
+            case UNPARSABLE -> "谓词定义串无法解析（没有可恢复的谓词名）";
+            case SPEL -> "谓词定义串不允许 SpEL 表达式（#{...}）";
+            case NORMALIZE -> "谓词参数无法归一化：" + afterPrefix(reasonText, "cannot be normalized: ");
+            case MISSING_ARG -> "谓词缺少必填参数「" + quoted(reasonText) + "」"
+                    + "（对齐 SCG Config 的 @NotEmpty/@NotNull 约束）";
+            case BIND -> "谓词参数值非法，绑定配置失败：" + afterPrefix(reasonText, "cannot be bound: ");
+            default -> "谓词定义串非法";
+        };
+    }
+
+    /** 取「reasonText」里单引号包裹的首个字段名（missing required argument 'x'）。 */
+    private static String quoted(String reasonText) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("'([^']+)'")
+                .matcher(reasonText == null ? "" : reasonText);
+        return matcher.find() ? matcher.group(1) : "";
+    }
+
+    /** 去掉英文原因前缀，保留细节（cannot be bound: xxx → xxx）。 */
+    private static String afterPrefix(String reasonText, String prefix) {
+        String text = reasonText == null ? "" : reasonText;
+        return text.startsWith(prefix) ? text.substring(prefix.length()) : text;
     }
 
     /**
@@ -319,20 +420,6 @@ public class ScgRoutePredicateSupport {
             return array.length == 0;
         }
         return false;
-    }
-
-    private <C> AsyncPredicate<ServerWebExchange> applyFactory(RoutePredicateFactory<C> factory,
-                                                               Map<String, Object> normalized,
-                                                               PredicateDefinition parsed,
-                                                               String definition) {
-        C config;
-        try {
-            config = bind(factory, normalized, parsed);
-        } catch (Exception e) {
-            // 参数值非法（如 After=not-a-date）→ SCG 侧同样是路由加载失败 → 不注册
-            return neverMatch(definition, "cannot be bound: " + e.getMessage());
-        }
-        return factory.applyAsync(config);
     }
 
     /**

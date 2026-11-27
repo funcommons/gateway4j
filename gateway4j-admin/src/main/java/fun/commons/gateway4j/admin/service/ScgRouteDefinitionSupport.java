@@ -97,25 +97,46 @@ public class ScgRouteDefinitionSupport {
     }
 
     private String validatePathPattern(String routeLabel, String rawPattern) {
+        String problem = pathPatternProblem(rawPattern);
+        if (problem != null) {
+            throw paramError("路由 " + routeLabel + " " + problem);
+        }
+        return rawPattern.trim();
+    }
+
+    /**
+     * S13-B3：Path= 值的规则校验（诊断用，无路由上下文）——与 {@link #extractPath}
+     * 内的 {@code validatePathPattern} <b>同一份规则</b>（单一事实源，不另写正则）。
+     * 非法抛 10100 {@link #paramError}，文案为「路由 X 」之后的那段（如
+     * 「的 Path= 谓词值不能为空」）。合法时静默返回。
+     */
+    public void requirePathPattern(String rawPattern) {
+        String problem = pathPatternProblem(rawPattern);
+        if (problem != null) {
+            throw paramError(problem);
+        }
+    }
+
+    /** Path= 值规则（裸文案，以「的 Path= 谓词…」开头）：null = 合法。 */
+    static String pathPatternProblem(String rawPattern) {
         String pattern = rawPattern.trim();
         if (pattern.isEmpty()) {
-            throw paramError("路由 " + routeLabel + " 的 Path= 谓词值不能为空");
+            return "的 Path= 谓词值不能为空";
         }
         if (pattern.contains(",")) {
-            throw paramError("路由 " + routeLabel + " 的 Path= 谓词不支持多 pattern"
-                    + "（Path=/a,/b 形态，gw_route.path 为单值列）：" + pattern);
+            return "的 Path= 谓词不支持多 pattern"
+                    + "（Path=/a,/b 形态，gw_route.path 为单值列）：" + pattern;
         }
         if (pattern.matches(".*\\s.*")) {
-            throw paramError("路由 " + routeLabel + " 的 Path= 谓词值不能含空白字符：" + pattern);
+            return "的 Path= 谓词值不能含空白字符：" + pattern;
         }
         if (!pattern.startsWith("/")) {
-            throw paramError("路由 " + routeLabel + " 的 Path= 谓词值须以 / 开头：" + pattern);
+            return "的 Path= 谓词值须以 / 开头：" + pattern;
         }
         if (pattern.length() > MAX_PATH_LENGTH) {
-            throw paramError("路由 " + routeLabel + " 的 Path= 谓词值超长（≤" + MAX_PATH_LENGTH
-                    + " 与 DDL 一致）");
+            return "的 Path= 谓词值超长（≤" + MAX_PATH_LENGTH + " 与 DDL 一致）";
         }
-        return pattern;
+        return null;
     }
 
     /**

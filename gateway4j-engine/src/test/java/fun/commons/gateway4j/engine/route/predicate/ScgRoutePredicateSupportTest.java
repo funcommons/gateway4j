@@ -21,8 +21,12 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
+import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -198,6 +202,115 @@ class ScgRoutePredicateSupportTest {
         AsyncPredicate<ServerWebExchange> cookie = withScg.buildPredicate("Cookie=session,^v1$");
         assertTrue(matches(cookie, MockServerHttpRequest.get("/x").cookie(new HttpCookie("session", "v1"))));
         assertFalse(matches(cookie, MockServerHttpRequest.get("/x").cookie(new HttpCookie("session", "v2"))));
+    }
+
+    // ------------------------------------------------------------------
+    // S13-B3：无副作用 check（OK / UNKNOWN+建议 / UNKNOWN 无近名 / INVALID / 空白）
+    // ------------------------------------------------------------------
+
+    /** OK：名字在支持名单且参数齐备。 */
+    @Test
+    void checkReturnsOkForValidPredicate() {
+        ScgDefinitionCheck check = support.check("Host=**.example.com");
+
+        assertEquals(ScgDefinitionCheck.Status.OK, check.status());
+        assertEquals("Host", check.name());
+        assertNull(check.message());
+        assertNull(check.suggestion());
+    }
+
+    /** UNKNOWN：名字不在名单 → suggestion 给编辑距离最近的支持名（Hst → Host）。 */
+    @Test
+    void checkUnknownNameSuggestsNearestSupportedName() {
+        ScgDefinitionCheck check = support.check("Hst=**.example.com");
+
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, check.status());
+        assertEquals("Hst", check.name());
+        assertEquals("Host", check.suggestion());
+    }
+
+    /** UNKNOWN 无近名（距离 > 2）→ suggestion 为 null，不瞎建议。 */
+    @Test
+    void checkUnknownNameWithoutNearCandidateOmitsSuggestion() {
+        ScgDefinitionCheck check = support.check("Zzzzzqqq=1");
+
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, check.status());
+        assertNull(check.suggestion());
+    }
+
+    /** INVALID：已知谓词缺必填参数 → message 中文一句话带原因。 */
+    @Test
+    void checkInvalidWhenKnownPredicateMissesRequiredArgument() {
+        ScgDefinitionCheck check = support.check("Cookie=session");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertEquals("Cookie", check.name());
+        assertTrue(check.message().contains("regexp"),
+                "message 应点出缺失字段： " + check.message());
+    }
+
+    /** INVALID：参数值非法（After=not-a-date）。 */
+    @Test
+    void checkInvalidWhenValueIllegal() {
+        ScgDefinitionCheck check = support.check("After=not-a-date");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertEquals("After", check.name());
+        assertNotNull(check.message());
+    }
+
+    /** 空白串 → INVALID，message 说明为空。 */
+    @Test
+    void checkBlankDefinitionIsInvalidWithEmptyMessage() {
+        ScgDefinitionCheck check = support.check("   ");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertTrue(check.message().contains("空"), check.message());
+    }
+
+    /** SpEL → INVALID（fail-closed 口径与 build 一致）。 */
+    @Test
+    void checkInvalidWhenSpelPresent() {
+        ScgDefinitionCheck check = support.check("Header=X-User,#{T(java.lang.Runtime)}");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+    }
+
+    /** check 不打 WARN、无副作用（与 buildPredicates 的 WARN 跳过日志形成对照）。 */
+    @Test
+    void checkDoesNotLogWarnings() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(ScgRoutePredicateSupport.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            support.check("Cookie=session");
+            support.check("Zzz=1");
+            support.check("   ");
+            support.check("Method=GET");
+            long warnings = appender.list.stream()
+                    .filter(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                    .count();
+            assertEquals(0, warnings, "check 不得打 WARN");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    /** check 与 build 同判定的对照：build 的既有语义（本文件其余用例）不被 check 改写。 */
+    @Test
+    void checkDoesNotChangeBuildBehavior() {
+        // check 跑一轮各类坏串后，buildPredicates 仍按既有语义跳过未知名、恒不匹配坏参
+        support.check("Zzz=1");
+        support.check("Cookie=session");
+        List<AsyncPredicate<ServerWebExchange>> predicates = support.buildPredicates(
+                List.of("Zzz=1", "Cookie=session", "Method=GET"));
+        assertEquals(2, predicates.size());
+        assertFalse(matches(predicates.get(0), MockServerHttpRequest.get("/x")
+                .cookie(new HttpCookie("session", "v1"))));
+        assertTrue(matches(predicates.get(1), MockServerHttpRequest.get("/x")));
     }
 
     // ------------------------------------------------------------------

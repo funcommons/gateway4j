@@ -29,6 +29,20 @@
             <groupId>fun.commons</groupId>
             <artifactId>gateway4j-common</artifactId>
         </dependency>
+        <!-- S13-B3：SCG 诊断能力（scg-capabilities / scg-validate）需要在管理端 JVM 直接
+             装配引擎支持类（ScgRoutePredicateSupport / ScgRouteFilterSupport）。上面
+             gateway4j-admin 依赖里的 exclusion（spring-cloud-starter-gateway）把整个
+             SCG 栈从本 fat jar 剔掉了；这里把「裸 server jar」补回来——只要工厂类，
+             不要 starter 背后的 reactor-netty / 路由刷新 / Netty 服务端。裸 jar 自带的
+             GatewayAutoConfiguration 由 application.yml 的
+             spring.cloud.gateway.server.webflux.enabled=false 显式关闸（其
+             @ConditionalOnClass(DispatcherHandler) 在本 classpath 为真，不关闸会在
+             Servlet 上下文里装配 Reactive 网关 autoconfig）。 -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-gateway-server</artifactId>
+            <version>${spring-cloud-gateway.version}</version>
+        </dependency>
 
         <!-- framework4j SDK (全套, Servlet 环境) -->
         <dependency>

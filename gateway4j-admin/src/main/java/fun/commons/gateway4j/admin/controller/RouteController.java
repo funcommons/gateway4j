@@ -18,7 +18,9 @@ import fun.commons.gateway4j.admin.service.RouteCanvasService;
 import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
+import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
 import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
+import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
@@ -61,6 +63,10 @@ public class RouteController {
     private final RouteVersionService routeVersionService;
     private final ConfigSyncStatusService configSyncStatusService;
     private final RouteBatchService routeBatchService;
+    /** S13-B3：SCG 能力清单/定义串校验（引擎支持类缺席时降级 degraded，不假装空数据）。 */
+    private final ScgDiagnoseService scgDiagnoseService;
+    /** S13-B3：遮蔽诊断（scg-shadow-check 与列表/详情 shadow_warnings 逻辑单源）。 */
+    private final ShadowCheckService shadowCheckService;
 
     /**
      * S13-B1：SCG 定义串共享结构校验器（无状态；与 RouteBatchService 同一实例化方式，
@@ -77,7 +83,9 @@ public class RouteController {
                            RouteEnvironmentDiffService routeEnvironmentDiffService,
                            RouteVersionService routeVersionService,
                            ConfigSyncStatusService configSyncStatusService,
-                           RouteBatchService routeBatchService) {
+                           RouteBatchService routeBatchService,
+                           ScgDiagnoseService scgDiagnoseService,
+                           ShadowCheckService shadowCheckService) {
         this.routeService = routeService;
         this.routeCanvasService = routeCanvasService;
         this.routeCanvasApplyService = routeCanvasApplyService;
@@ -88,9 +96,12 @@ public class RouteController {
         this.routeVersionService = routeVersionService;
         this.configSyncStatusService = configSyncStatusService;
         this.routeBatchService = routeBatchService;
+        this.scgDiagnoseService = scgDiagnoseService;
+        this.shadowCheckService = shadowCheckService;
     }
 
-    /** 旧 8 参构造（存量调用方兼容，同 ImportRequest/BulkIdsRequest 旧参构造风格）：同步状态服务缺省 null。 */
+    /** 旧 8 参构造（存量调用方兼容，同 ImportRequest/BulkIdsRequest 旧参构造风格）：
+     * 同步状态/batch/SCG 诊断/遮蔽诊断服务缺省 null（对应能力在本实例上不可用）。 */
     public RouteController(RouteService routeService, RouteCanvasService routeCanvasService,
                            RouteCanvasApplyService routeCanvasApplyService,
                            RouteBindingService routeBindingService,
@@ -100,7 +111,7 @@ public class RouteController {
                            RouteVersionService routeVersionService) {
         this(routeService, routeCanvasService, routeCanvasApplyService, routeBindingService,
                 routeTransferService, importSnapshotService, routeEnvironmentDiffService,
-                routeVersionService, null, null);
+                routeVersionService, null, null, null, null);
     }
 
     @GetMapping
@@ -109,7 +120,13 @@ public class RouteController {
                                                 @RequestParam(required = false) String keyword,
                                                 @RequestParam(required = false) String tag,
                                                 @RequestParam(required = false) String environment) {
-        return routeService.listRouteTree(routeType, status, keyword, tag, environment);
+        List<Map<String, Object>> tree = routeService.listRouteTree(routeType, status, keyword, tag, environment);
+        // S13-B3：树节点补 shadow_warnings（键恒存在；已发布 BACKEND 才非空）。
+        // null 容忍：旧 12 参构造（测试桩）不带该服务时跳过，其余行为不变。
+        if (shadowCheckService != null) {
+            shadowCheckService.attachToTree(tree);
+        }
+        return tree;
     }
 
     /** 路由详情（修复 D3：前端编辑回显依赖此接口）。 */
@@ -122,6 +139,11 @@ public class RouteController {
         // S13-B1：详情带出 SCG 谓词与 filter 定义串（Route.predicates/filters 瞬态字段，
         // 装载收拢在 RouteScgService；其它返回 Route 的端点不填充、字段保持 null）
         routeService.fillScgDefinitions(route);
+        // S13-B3：详情补 shadow_warnings（仅已发布 BACKEND 非空，其余空数组、键恒存在；
+        // 旧构造（测试桩）不带该服务时跳过）
+        if (shadowCheckService != null) {
+            route.setShadowWarnings(shadowCheckService.warningsForRoute(route));
+        }
         return route;
     }
 
@@ -344,6 +366,51 @@ public class RouteController {
         routeService.offlineRoute(id, resolveActor());
         return routeService.getById(id);
     }
+
+    // ==================== S13-B3：SCG 诊断能力（能力清单 / 定义串校验 / 遮蔽检查） ====================
+
+    /**
+     * SCG 能力清单：supported=true 名单取自引擎支持类，并上「SCG 自带但本仓不收」的
+     * 工厂（supported=false + reason + alternative 指向本仓等价插件）。本 JVM 无 SCG
+     * classpath 时 degraded=true（不假装空数据是事实）。
+     */
+    @GetMapping("/scg-capabilities")
+    public ApiResponse<Map<String, Object>> scgCapabilities() {
+        return ApiResponse.success(scgDiagnoseService.capabilities());
+    }
+
+    /** 批量校验 SCG 定义串（逐条 OK/UNKNOWN/INVALID/UNSUPPORTED，顺序与入参一致）。 */
+    @PostMapping("/scg-validate")
+    public ApiResponse<Map<String, Object>> scgValidate(
+            @RequestBody ScgValidateRequest request) {
+        return ApiResponse.success(scgDiagnoseService.validate(
+                new ScgDiagnoseService.ValidateRequest(request.predicates(), request.filters())));
+    }
+
+    /**
+     * 遮蔽检查：route_id（已存路由）与草稿字段（path/route_type/order/environment/
+     * parent_route_id）可同时给，以库存路由为底、草稿字段覆盖对应值。
+     * parent_route_id（可选）：未保存草稿若打算挂在某分发路由下，前端会带上——
+     * 该分发路由及其祖先不参与遮蔽判定（子路由经父接住是设计，不是遮蔽）。
+     * 只读诊断，不改仲裁行为。
+     */
+    @PostMapping("/scg-shadow-check")
+    public ApiResponse<Map<String, Object>> scgShadowCheck(
+            @RequestBody ScgShadowCheckRequest request) {
+        List<Map<String, Object>> warnings = shadowCheckService.check(request.routeId(),
+                request.path(), request.routeType(), request.order(), request.environment(),
+                request.parentRouteId());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("warnings", warnings);
+        return ApiResponse.success(data);
+    }
+
+    /** scg-validate 入参。 */
+    public record ScgValidateRequest(List<String> predicates, List<String> filters) {}
+
+    /** scg-shadow-check 入参（route_id 与草稿字段二选一或组合；parent_route_id 见上）。 */
+    public record ScgShadowCheckRequest(Long routeId, String path, String routeType,
+                                        Integer order, String environment, Long parentRouteId) {}
 
     // ==================== 契约 §4 S5a：路由版本快照 ====================
 

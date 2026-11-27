@@ -1,5 +1,6 @@
 package fun.commons.gateway4j.engine.route.filter;
 
+import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
@@ -21,6 +22,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -185,6 +188,119 @@ class ScgRouteFilterSupportTest {
         AtomicReference<ServerWebExchange> stripped = new AtomicReference<>();
         strip.filter(exchange(MockServerHttpRequest.get("/api/user")), chain(stripped::set)).block();
         assertEquals("/user", stripped.get().getRequest().getPath().value());
+    }
+
+    // ------------------------------------------------------------------
+    // S13-B3：无副作用 check（OK / UNKNOWN+建议 / UNKNOWN 无近名 / INVALID / 空白）
+    // ------------------------------------------------------------------
+
+    /** OK：名字在支持名单且参数齐备（含 routeId 注入路径，如 Retry）。 */
+    @Test
+    void checkReturnsOkForValidFilter() {
+        ScgDefinitionCheck check = support.check("RewritePath=/a/(?<s>.*), /$\\{s}", "route-1");
+
+        assertEquals(ScgDefinitionCheck.Status.OK, check.status());
+        assertEquals("RewritePath", check.name());
+        assertNull(check.message());
+        assertNull(check.suggestion());
+    }
+
+    /** OK：无参的合法 filter（裸名，SCG 合法用法）不按缺参拒。 */
+    @Test
+    void checkBareKnownFilterWithoutArgsIsOk() {
+        assertEquals(ScgDefinitionCheck.Status.OK, support.check("PreserveHostHeader", "1").status());
+    }
+
+    /** UNKNOWN：SCG 自带但本仓不收的名字（CircuitBreaker）在引擎侧也是 UNKNOWN。 */
+    @Test
+    void checkNotCollectedFactoryNameIsUnknown() {
+        ScgDefinitionCheck check = support.check("CircuitBreaker=myCb", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, check.status());
+        assertEquals("CircuitBreaker", check.name());
+    }
+
+    /** UNKNOWN 无近名（距离 > 2）→ suggestion 为 null。 */
+    @Test
+    void checkUnknownNameWithoutNearCandidateOmitsSuggestion() {
+        ScgDefinitionCheck check = support.check("Zzzzzqqq=1", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, check.status());
+        assertNull(check.suggestion());
+    }
+
+    /** UNKNOWN + 建议：AddRequestHeaderX 拼错 → 建议最近支持名。 */
+    @Test
+    void checkUnknownNameSuggestsNearestSupportedName() {
+        ScgDefinitionCheck check = support.check("AddRequestHeadr=X-Foo, bar", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, check.status());
+        assertEquals("AddRequestHeader", check.suggestion());
+    }
+
+    /** INVALID：已知 filter 缺必填参数（NameValueConfig 的 @NotEmpty 违约）。 */
+    @Test
+    void checkInvalidWhenKnownFilterMissesRequiredArgument() {
+        ScgDefinitionCheck check = support.check("AddRequestHeader=X-Only-Name", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertEquals("AddRequestHeader", check.name());
+        assertTrue(check.message().contains("value"), check.message());
+    }
+
+    /** INVALID：apply 期失败（SetStatus 非 3xx/合法状态码）。 */
+    @Test
+    void checkInvalidWhenValueIllegalAtApplyTime() {
+        ScgDefinitionCheck check = support.check("SetStatus=not-a-status", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertEquals("SetStatus", check.name());
+        assertNotNull(check.message());
+    }
+
+    /** 空白串 → INVALID，message 说明为空。 */
+    @Test
+    void checkBlankDefinitionIsInvalidWithEmptyMessage() {
+        ScgDefinitionCheck check = support.check("   ", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertTrue(check.message().contains("空"), check.message());
+    }
+
+    /** check 不打 WARN（对照：buildFilters 对同类坏串会各打一条 WARN）。 */
+    @Test
+    void checkDoesNotLogWarnings() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(ScgRouteFilterSupport.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            support.check("AddRequestHeader=X-Only-Name", "1");
+            support.check("Zzz=1", "1");
+            support.check("   ", "1");
+            support.check("RewritePath=/a/(?<s>.*), /$\\{s}", "1");
+            long warnings = appender.list.stream()
+                    .filter(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                    .count();
+            assertEquals(0, warnings, "check 不得打 WARN");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    /** check 与 build 同判定的对照：跑完 check 后 build 既有语义不变。 */
+    @Test
+    void checkDoesNotChangeBuildBehavior() {
+        support.check("Zzz=1", "1");
+        support.check("AddRequestHeader=X-Only-Name", "1");
+        List<GatewayFilter> filters = support.buildFilters(
+                List.of("Zzz=1", "AddRequestHeader=X-Foo, bar"), "1");
+        assertEquals(1, filters.size());
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+        filters.get(0).filter(exchange(MockServerHttpRequest.get("/x")), chain(forwarded::set)).block();
+        assertEquals("bar", forwarded.get().getRequest().getHeaders().getFirst("X-Foo"));
     }
 
     // ------------------------------------------------------------------

@@ -5,13 +5,70 @@ spring:
   application:
     name: gateway4j-admin
 
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # S13-B3 关闸开关（javap 逐个核过 4.3.1 的类级条件，依据列在各条目）：
+          # admin-boot 的 fat jar 里补了 spring-cloud-gateway-server 裸 jar（仅供 SCG
+          # 诊断能力 scg-capabilities/scg-validate 装配引擎支持类），SCG 自带的整组
+          # autoconfig 必须全部关死——本管理端永远不做数据面。SCG 类只被
+          # ScgDiagnoseConfiguration（@ConditionalOnClass 守卫 + gateway4j.engine.data-plane
+          # 属性门）按需直接 new。
+          enabled: false
+          # ↑ 挡住类级 @ConditionalOnProperty(spring.cloud.gateway.server.webflux.enabled,
+          #   matchIfMissing=true) 的四个：GatewayAutoConfiguration（另含
+          #   @ConditionalOnClass(DispatcherHandler)，在本 classpath 为真、且无
+          #   @ConditionalOnWebApplication 守卫——不关闸会在 Servlet 上下文装配 Reactive
+          #   网关整组 bean）、GatewayClassPathWarningAutoConfiguration、
+          #   GatewayMetricsAutoConfiguration、GatewayDiscoveryClientAutoConfiguration。
+          redis:
+            # GatewayRedisAutoConfiguration：类级 @ConditionalOnProperty(redis.enabled,
+            # matchIfMissing=true) + @ConditionalOnBean(ReactiveRedisTemplate)。admin 无
+            # ReactiveRedisTemplate bean（RedisAutoConfiguration 已被排除），条件本应不
+            # 过——显式关掉做双保险，不依赖 bean 存在性推理。
+            enabled: false
+          stream:
+            # GatewayStreamAutoConfiguration：类级 @ConditionalOnClass(StreamBridge)——
+            # spring-cloud-stream 不在 admin classpath，本就不激活；显式关掉（同名属性
+            # matchIfMissing=true，防将来依赖变化点亮）。
+            enabled: false
+          function:
+            # GatewayFunctionAutoConfiguration：类级 @ConditionalOnClass(FunctionCatalog)——
+            # 同上，spring-cloud-function 不在 classpath；显式关掉双保险。
+            enabled: false
+          globalcors:
+            add-to-simple-url-handler-mapping: false
+            # ↑ SimpleUrlHandlerMappingGlobalCorsAutoConfiguration：类级
+            #   @ConditionalOnClass(SimpleUrlHandlerMapping)（admin 有 spring-webmvc，为真）
+            #   + @ConditionalOnProperty(globalcors.add-to-simple-url-handler-mapping,
+            #   matchIfMissing=false)——缺省即关，显式写 false 防误配点亮。
+          filter:
+            local-response-cache:
+              # LocalResponseCacheAutoConfiguration：类级 @ConditionalOnClass({Weigher,
+              # Caffeine, CaffeineCacheManager})（Caffeine 在 admin classpath，为真）+
+              # @ConditionalOnEnabledFilter(LocalResponseCacheGatewayFilterFactory)——
+              # 该注解按 OnEnabledFilter 归一属性名 = spring.cloud.gateway.server.webflux
+              # .filter.local-response-cache.enabled（缺省 matchIfMissing=true → 条件为真，
+              # 会装配 Caffeine 缓存管理 bean）。显式关掉，整类跳过。
+              enabled: false
+
   servlet:
     multipart:
       max-file-size: 50MB
       max-request-size: 50MB
 
   autoconfigure:
-    exclude: org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration,com.alibaba.druid.spring.boot3.autoconfigure.DruidDataSourceAutoConfigure,org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+    # 逗号分隔清单（与下方原有排除同键合并——YAML 同文件多 spring: 文档同键时后者
+    # 覆盖前者，两处必须合成一条）。末位为 S13-B3 新增：
+    # GatewayNoLoadBalancerClientAutoConfiguration 是 SCG 全部 autoconfig 里唯一
+    # 「类级条件可能为真且无属性开关」的（@ConditionalOnMissingClass(ReactorLoadBalancer)
+    # + @ConditionalOnMissingBean(ReactiveLoadBalancer)——loadbalancer 不在 admin
+    # classpath，两条件都过）→ 会装配一个惰性 NoLoadBalancerClientFilter bean，排除之。
+    # 排除安全性：Boot 仅当「被排除类在当前 autoconfig 候选列表且不在 classpath」才
+    # 启动失败——将来若把 SCG 裸 jar 从 admin-boot 摘掉（诊断能力退化为 degraded），
+    # 该类随之不在候选列表，本条排除不会炸启动。
+    exclude: org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration,com.alibaba.druid.spring.boot3.autoconfigure.DruidDataSourceAutoConfigure,org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.cloud.gateway.config.GatewayNoLoadBalancerClientAutoConfiguration
 
   flyway:
     enabled: true
@@ -116,6 +173,18 @@ framework4j:
     table-name: audit_log
 
 gateway4j:
+  engine:
+    # S13-B3：engine 的 GatewayFilterBeansConfiguration（数据面 SCG 桥接过滤器
+    # DispatchRoutingFilter / PluginExecutionFilter 及同住的 InFlightRequestTracker /
+    # PluginExecutionStats）原本靠「admin 无 SCG 类」的 @ConditionalOnClass 整体跳过；
+    # admin-boot 补 SCG 裸 jar 后该条件翻真，会装配数据面过滤器（DispatchRoutingFilter
+    # 依赖只有 gateway-boot 才有的 ConfigService → 上下文起不来）。加属性门
+    # （@ConditionalOnProperty(matchIfMissing=true)，gateway-boot 行为零变化）：
+    # 本 JVM 只做诊断，不装配数据面。admin 全模块零注入 InFlightRequestTracker /
+    # PluginExecutionStats（已核实），随之不创建无影响。
+    data-plane:
+      enabled: false
+
   open-api:
     app-key: ${GATEWAY4J_OPEN_API_APP_KEY:gateway4j-open}
     # P2-9：开放 API 签名密钥外部化（生产必须覆盖 GATEWAY4J_OPEN_API_SECRET）

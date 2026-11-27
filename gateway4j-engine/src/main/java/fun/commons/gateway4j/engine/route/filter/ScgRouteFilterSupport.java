@@ -1,5 +1,6 @@
 package fun.commons.gateway4j.engine.route.filter;
 
+import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
 import fun.commons.gateway4j.engine.route.predicate.ScgRoutePredicateSupport;
 import jakarta.validation.Configuration;
 import jakarta.validation.Validation;
@@ -240,6 +241,9 @@ public class ScgRouteFilterSupport {
      *       + WARN（与 SCG「路由加载失败 → 不注册」效果等价）。</li>
      * </ul>
      *
+     * <p>S13-B3 起：判定段抽入 {@link #diagnose}，与 {@link #check} 共用（build*
+     * 对外语义与日志逐字不变）。</p>
+     *
      * @param routeId 路由 id（SCG {@code HasRouteId} Config 需要注入，如 Retry）
      * @throws IllegalArgumentException 未知 filter 名
      */
@@ -247,8 +251,39 @@ public class ScgRouteFilterSupport {
         if (definition == null || definition.isBlank()) {
             throw new IllegalArgumentException("blank SCG route filter definition");
         }
-        String text = definition.trim();
+        Diagnosis diagnosis = diagnose(definition.trim(), routeId);
+        if (diagnosis.kind() == Kind.UNKNOWN) {
+            throw new IllegalArgumentException(diagnosis.reasonText());
+        }
+        if (diagnosis.kind() == Kind.INVALID) {
+            return deny(definition, diagnosis.reasonText());
+        }
+        return diagnosis.filter();
+    }
 
+    // ==================== S13-B3：无副作用 check（与 build* 共用判定段） ====================
+
+    /** 判定失败的三类：UNKNOWN = 名字不在支持名单；INVALID = 名字支持但参数坏；OK。 */
+    private enum Kind { UNKNOWN, INVALID, OK }
+
+    /** 判定失败的细分原因码（{@link #describe} 据此给中文一句话）。 */
+    private enum Reason { NO_ARG, UNPARSABLE, UNKNOWN_NAME, SPEL, NORMALIZE, BIND, APPLY, NO_FILTER }
+
+    /**
+     * 判定段共用结果：build*（抛 IAE / deny+WARN / 返回 filter）与 check*
+     * （UNKNOWN / INVALID 中文 message / OK）都只消费这一个结果，判定逻辑单一来源。
+     * OK 时 {@code filter} 已构建（apply 无副作用、无注册）。
+     */
+    private record Diagnosis(Kind kind, Reason reason, String reasonText, String name,
+                             GatewayFilter filter) {}
+
+    /**
+     * 与 {@code buildFilter} 逐字同判定的判定段：<b>只读、无副作用</b>——不打
+     * WARN（deny 不在此处）、不缓存、不注册。绑定 + jakarta 校验失败归 BIND
+     * （与原 {@code applyFactory} 的 reason 口径一致），apply 期失败归 APPLY。
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private Diagnosis diagnose(String text, String routeId) {
         // 1) SCG 原生 shortcut 解析（name=value + 逗号切参；无 '=' 时 name-only，
         //    PreserveHostHeader/SecureHeaders/FallbackHeaders/SaveSession 等无参
         //    filter 的合法形态，不能按「缺参」拒——是否合法交给绑定+校验判定）
@@ -258,22 +293,25 @@ public class ScgRouteFilterSupport {
         } catch (RuntimeException e) {
             String recovered = ScgRoutePredicateSupport.recoverName(text);
             if (factories.containsKey(recovered)) {
-                return deny(definition, "cannot be parsed: " + e.getMessage());
+                return new Diagnosis(Kind.INVALID, Reason.NO_ARG,
+                        "cannot be parsed: " + e.getMessage(), recovered, null);
             }
-            throw new IllegalArgumentException(
-                    "unparsable SCG route filter definition: " + definition, e);
+            return new Diagnosis(Kind.UNKNOWN, Reason.UNPARSABLE,
+                    "unparsable SCG route filter definition: " + text, recovered, null);
         }
         String name = parsed.getName() == null ? "" : parsed.getName().trim();
         GatewayFilterFactory<?> factory = factories.get(name);
         if (factory == null) {
-            throw new IllegalArgumentException("unknown SCG route filter: '" + name
-                    + "' (supported: " + factories.keySet() + ")");
+            return new Diagnosis(Kind.UNKNOWN, Reason.UNKNOWN_NAME,
+                    "unknown SCG route filter: '" + name + "' (supported: " + factories.keySet() + ")",
+                    name, null);
         }
 
         // 2) 禁止 SpEL：定义串来自数据库，不接受 #{...} 求值（fail-closed）
         for (String arg : parsed.getArgs().values()) {
             if (arg != null && arg.trim().startsWith("#{")) {
-                return deny(definition, "SpEL expression is not allowed in a route filter definition");
+                return new Diagnosis(Kind.INVALID, Reason.SPEL,
+                        "SpEL expression is not allowed in a route filter definition", name, null);
             }
         }
 
@@ -282,11 +320,86 @@ public class ScgRouteFilterSupport {
         try {
             normalized = factory.shortcutType().normalize(parsed.getArgs(), factory, spelParser, null);
         } catch (RuntimeException e) {
-            return deny(definition, "cannot be normalized: " + e.getMessage());
+            return new Diagnosis(Kind.INVALID, Reason.NORMALIZE,
+                    "cannot be normalized: " + e.getMessage(), name, null);
         }
 
-        // 4) 绑定 Config + 校验 + 应用 SCG 原生 filter
-        return applyFactory(factory, normalized, parsed, definition, routeId);
+        // 4) 绑定 Config + jakarta 校验（失败口径与原 applyFactory 一致：cannot be bound）
+        Object config;
+        try {
+            config = bind(factory, normalized, parsed);
+            validateConfig(config, text);
+        } catch (Exception e) {
+            // 缺必填参数（@NotEmpty 违约）/ 参数值非法 → SCG 侧同样是路由加载失败 → 不注册
+            return new Diagnosis(Kind.INVALID, Reason.BIND,
+                    "cannot be bound: " + e.getMessage(), name, null);
+        }
+
+        // 5) 应用 SCG 原生 filter（some filters require routeId：apply 前注入，同原路径）
+        GatewayFilter gatewayFilter;
+        try {
+            if (config instanceof HasRouteId hasRouteId && routeId != null) {
+                hasRouteId.setRouteId(routeId);
+            }
+            gatewayFilter = (GatewayFilter) ((GatewayFilterFactory) factory).apply(config);
+        } catch (Exception e) {
+            // apply 期失败（如 SetStatus=not-a-status 在 apply 里 parse 抛）→ 不放行
+            return new Diagnosis(Kind.INVALID, Reason.APPLY,
+                    "cannot be applied: " + e.getMessage(), name, null);
+        }
+        if (gatewayFilter == null) {
+            return new Diagnosis(Kind.INVALID, Reason.NO_FILTER,
+                    "factory produced no filter", name, null);
+        }
+        return new Diagnosis(Kind.OK, null, null, name, gatewayFilter);
+    }
+
+    /**
+     * S13-B3：无副作用诊断一条 filter 定义串——<b>不打 WARN、不缓存、不注册</b>，
+     * 与 {@link #buildFilter} 共用同一段判定（见 {@link #diagnose}）。
+     *
+     * <p>状态口径：OK = 名字在支持名单且参数齐备、可绑定可应用；UNKNOWN = 名字不在
+     * 支持名单（{@code suggestion} 给编辑距离最近的支持名）；INVALID = 名字支持但
+     * 参数坏（{@code message} 中文一句话），空白串同为 INVALID。</p>
+     *
+     * @param definition filter 定义串
+     * @param routeId    路由 id（{@code HasRouteId} Config 注入用；可为 null）
+     */
+    public ScgDefinitionCheck check(String definition, String routeId) {
+        if (definition == null || definition.isBlank()) {
+            return ScgDefinitionCheck.invalid(definition == null ? "" : definition, "",
+                    "过滤器定义串为空（空白不是合法的过滤器定义）");
+        }
+        String text = definition.trim();
+        Diagnosis diagnosis = diagnose(text, routeId);
+        String name = diagnosis.name() == null ? "" : diagnosis.name();
+        return switch (diagnosis.kind()) {
+            case OK -> ScgDefinitionCheck.ok(definition, name);
+            case UNKNOWN -> ScgDefinitionCheck.unknown(definition, name,
+                    "未知的过滤器名「" + name + "」（不在引擎支持名单）", supportedFilterNames());
+            case INVALID -> ScgDefinitionCheck.invalid(definition, name,
+                    describe(diagnosis.reason(), diagnosis.reasonText()));
+        };
+    }
+
+    /** 判定失败原因码 → 中文一句话（带具体原因，供管理面 scg-validate 展示）。 */
+    private static String describe(Reason reason, String reasonText) {
+        return switch (reason) {
+            case NO_ARG, UNPARSABLE -> "过滤器定义串无法解析：" + afterPrefix(reasonText, "cannot be parsed: ");
+            case SPEL -> "过滤器定义串不允许 SpEL 表达式（#{...}）";
+            case NORMALIZE -> "过滤器参数无法归一化：" + afterPrefix(reasonText, "cannot be normalized: ");
+            case BIND -> "过滤器缺必填参数或参数值非法，绑定/校验失败："
+                    + afterPrefix(reasonText, "cannot be bound: ");
+            case APPLY -> "过滤器配置无法应用：" + afterPrefix(reasonText, "cannot be applied: ");
+            case NO_FILTER -> "过滤器工厂未产出过滤器";
+            default -> "过滤器定义串非法";
+        };
+    }
+
+    /** 去掉英文原因前缀，保留细节（cannot be bound: xxx → xxx）。 */
+    private static String afterPrefix(String reasonText, String prefix) {
+        String text = reasonText == null ? "" : reasonText;
+        return text.startsWith(prefix) ? text.substring(prefix.length()) : text;
     }
 
     /**
@@ -333,42 +446,6 @@ public class ScgRouteFilterSupport {
         log.warn("SCG route filter '{}' is invalid ({}): requests on the route will be denied "
                 + "with 503 (aligned with SCG: invalid filter → route not registered)", definition, reason);
         return DENY;
-    }
-
-    /**
-     * 绑定 + 应用：复刻 SCG {@code RouteDefinitionRouteLocator#loadGatewayFilters}
-     * 的装配段（{@code ConfigurationService.with(factory).name(...).properties(...).bind()}
-     * → {@code HasRouteId} 注入 routeId → {@code factory.apply(config)}）。
-     */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private GatewayFilter applyFactory(GatewayFilterFactory factory,
-                                       Map<String, Object> normalized,
-                                       FilterDefinition parsed,
-                                       String definition,
-                                       String routeId) {
-        Object config;
-        try {
-            config = bind(factory, normalized, parsed);
-            validateConfig(config, definition);
-        } catch (Exception e) {
-            // 缺必填参数（@NotEmpty 违约）/ 参数值非法 → SCG 侧同样是路由加载失败 → 不注册
-            return deny(definition, "cannot be bound: " + e.getMessage());
-        }
-        GatewayFilter gatewayFilter;
-        try {
-            // some filters require routeId（SCG loadGatewayFilters 同款：apply 前注入）
-            if (config instanceof HasRouteId hasRouteId) {
-                hasRouteId.setRouteId(routeId);
-            }
-            gatewayFilter = (GatewayFilter) factory.apply(config);
-        } catch (Exception e) {
-            // apply 期失败（如 SetStatus=not-a-status 在 apply 里 parse 抛）→ 不放行
-            return deny(definition, "cannot be applied: " + e.getMessage());
-        }
-        if (gatewayFilter == null) {
-            return deny(definition, "factory produced no filter");
-        }
-        return gatewayFilter;
     }
 
     /**
