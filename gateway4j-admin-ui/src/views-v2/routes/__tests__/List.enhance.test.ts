@@ -415,6 +415,32 @@ describe('S13-U8-D 悬停快捷操作（qa-* 按状态出现）', () => {
     expect(one(wrapper, 'qa-offline-r_ok').exists()).toBe(true)
   })
 
+  it('OFFLINE 行：edit/publish 有（后端 publishRoute 允许 DRAFT/OFFLINE，下线可直接重发布），offline 无', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('o1', { route_name: 'off_svc', status: 'OFFLINE' })])
+    const { wrapper } = await factory()
+    expect(one(wrapper, 'qa-detail-o1').exists()).toBe(true)
+    expect(one(wrapper, 'qa-try-o1').exists()).toBe(true)
+    expect(one(wrapper, 'qa-edit-o1').exists()).toBe(true)
+    expect(one(wrapper, 'qa-publish-o1').exists(), 'OFFLINE 应有悬停发布（重发布）').toBe(true)
+    expect(one(wrapper, 'qa-offline-o1').exists()).toBe(false)
+  })
+
+  it('qa-publish 对 OFFLINE 复用发布链：confirm(danger) → bulkPublishRoutes([id]) → toast + 重拉', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('o1', { route_name: 'off_svc', status: 'OFFLINE' })])
+    const { wrapper } = await factory()
+    const before = mocks.listRoutes.mock.calls.length
+    await one(wrapper, 'qa-publish-o1').trigger('click')
+    await flushPromises()
+    expect(mocks.fcConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      variant: 'danger',
+      title: expect.stringContaining(t('v2.routes.qaPublishConfirm').split('{name}')[0])
+    }))
+    expect(mocks.bulkPublishRoutes).toHaveBeenCalledTimes(1)
+    expect(mocks.bulkPublishRoutes).toHaveBeenCalledWith(['o1'])
+    expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining('off_svc'))
+    expect(mocks.listRoutes.mock.calls.length).toBeGreaterThan(before)
+  })
+
   it('CHANGING 行：仅 detail/try（写动作全不适用，与展开卡门禁同口径）', async () => {
     mocks.listRoutes.mockResolvedValue([makeNode('c1', { route_name: 'chg', status: 'CHANGING' })])
     const { wrapper } = await factory()

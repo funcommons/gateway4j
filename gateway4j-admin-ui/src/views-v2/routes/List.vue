@@ -255,7 +255,9 @@
                   <span :title="healthTitle(row)"><FcStatusBadge v-bind="healthBadge(row)" /></span>
                 </td>
                 <!-- S13-U8 悬停快捷操作：hover/focus 显现（CSS 只管视觉，DOM 恒在可断言）；
-                     门禁与展开卡 act-* 同口径：edit=DRAFT|OFFLINE、publish=DRAFT、offline=PUBLISHED、写操作全走 canEdit -->
+                     门禁与展开卡 act-* 同口径：edit=DRAFT|OFFLINE、publish=DRAFT|OFFLINE
+                     （后端 publishRoute 允许 DRAFT/OFFLINE，S13-U9 对齐；下线后可直接重发布）、
+                     offline=PUBLISHED、写操作全走 canEdit -->
                 <td class="col-qa">
                   <div class="rt-qa">
                     <FcButton variant="text" size="sm" circle :data-testid="`qa-detail-${row.id}`" :title="t('v2.routes.actDetail')" :aria-label="t('v2.routes.actDetail')" @click.stop="goDetail(row.id)">
@@ -267,7 +269,7 @@
                     <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="text" size="sm" circle :data-testid="`qa-edit-${row.id}`" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="goEdit(row.id)">
                       <FcIcon name="ri-edit-line" :size="13" />
                     </FcButton>
-                    <FcButton v-if="canEdit('route') && row.status === 'DRAFT'" variant="text" size="sm" circle :data-testid="`qa-publish-${row.id}`" :title="t('v2.routes.actPublish')" :aria-label="t('v2.routes.actPublish')" @click.stop="onQuickPublish(row)">
+                    <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="text" size="sm" circle :data-testid="`qa-publish-${row.id}`" :title="t('v2.routes.actPublish')" :aria-label="t('v2.routes.actPublish')" @click.stop="onQuickPublish(row)">
                       <FcIcon name="ri-upload-2-line" :size="13" />
                     </FcButton>
                     <FcButton v-if="canEdit('route') && row.status === 'PUBLISHED'" variant="text" size="sm" circle :data-testid="`qa-offline-${row.id}`" :title="t('v2.routes.actOffline')" :aria-label="t('v2.routes.actOffline')" @click.stop="onOffline(row)">
