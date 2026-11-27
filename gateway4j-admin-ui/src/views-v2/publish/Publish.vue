@@ -9,7 +9,18 @@
   权重数字存 condition_key（'10'），互补分支 condition_value='residual'（key 空）；residual =
   100 − Σ显式权重。无 WEIGHT 条件整卡不渲染；卡内只读（无 input/button/slider），操作归 P2/S7。
 
-  DOM 契约（data-testid，pub-*）见 __tests__/Publish.test.ts 头注释。
+  S13-U9 追加：①页头显示路由名（getRoute 实体）+ 等宽 id + 元信息胶囊（类型/环境/状态/path）；
+  getRoute 404 → 沿用 not-found 惯例（页头回落 id、不出错误条）；其它失败 → pub-head-error
+  可重试（只降级页头）。②禁用原因可见（pub-publish-disabled-reason-{i} 并列：无变更说明 /
+  状态非 DRAFT/OFFLINE（后端 publishRoute 口径 10605，实播裁决）/ 检查有失败项 /
+  检查进行中——末条只说明不阻止）。③发布前检查卡
+  pub-precheck（定义串 scgValidate + 生效条件 + 遮蔽 scgShadowCheck + 上游可达性；fail 阻止
+  发布，warn/error 仅提示；总结 pub-precheck-summary；重新检查 pub-precheck-refresh；
+  error 项行内重试 pub-precheck-{key}-retry）。旧测试 mock 面不含 getRoute/scgValidate/
+  scgShadowCheck → 三个调用全落 try/catch（缺成员 TypeError 被吞 → 降级 skipped/error，
+  同 Detail.vue loadScgDetail 铁律）。
+
+  DOM 契约（data-testid，pub-*）见 __tests__/Publish.test.ts 与 Publish.precheck.test.ts 头注释。
 -->
 <template>
   <div class="pub-page" data-testid="pub-page">
@@ -18,8 +29,22 @@
 
       <div class="pub-head">
         <h1 class="pub-title">{{ t('v2.publish.title') }}</h1>
-        <span class="pub-head-route">{{ routeId }}</span>
+        <span class="pub-head-route" :class="{ 'is-id': !routeMetaOk }" data-testid="pub-head-route">{{ headName }}</span>
+        <span v-if="routeMetaOk" class="pub-mono pub-head-id" data-testid="pub-head-id">{{ routeId }}</span>
+        <span v-if="routeMetaOk" class="pub-head-meta" data-testid="pub-head-meta">
+          <span class="pub-meta-pill" data-testid="pub-head-type">{{ typeLabel }}</span>
+          <span v-if="environmentLabel" class="pub-meta-pill pub-mono" data-testid="pub-head-env">{{ environmentLabel }}</span>
+          <span class="pub-meta-pill" data-testid="pub-head-status">{{ routeStatusLabel }}</span>
+          <span class="pub-meta-pill pub-mono" data-testid="pub-head-path">{{ metaPath || t('v2.routes.placeholder') }}</span>
+        </span>
       </div>
+      <!-- S13-U9 A：getRoute 失败（非 404）→ 页头回落显示 id + 行内可重试（U1 口径；404 走 not-found 惯例不出条） -->
+      <LoadErrorBar
+        v-if="routeMetaState === 'error'"
+        testid="pub-head-error"
+        message-key="v2.publish.errorRouteLoad"
+        @retry="loadRouteMeta"
+      />
 
       <div class="pub-grid">
         <!-- 左：版本时间线 / 空态 -->
@@ -66,8 +91,73 @@
           </div>
         </div>
 
-        <!-- 右：发布表单 + diff/影响面 + 灰度只读 -->
+        <!-- 右：发布前检查 + 发布表单 + diff/影响面 + 灰度只读 -->
         <div class="pub-main">
+          <!-- S13-U9 C：发布前检查（fail 阻止发布；warn/error 仅提示——诊断不可用 ≠ 配置有问题） -->
+          <FcSectionCard v-if="canEdit('route')" padding="sm" shadow="sm" data-testid="pub-precheck">
+            <div class="pub-card-head">
+              <b>{{ t('v2.publish.precheckTitle') }}</b>
+              <FcButton
+                class="pub-precheck-refresh"
+                variant="text"
+                size="sm"
+                data-testid="pub-precheck-refresh"
+                :disabled="precheckRunning"
+                @click="onRefreshPrecheck"
+              >
+                <FcIcon name="ri-refresh-line" :size="13" />
+                <span>{{ t('v2.publish.precheckRefresh') }}</span>
+              </FcButton>
+            </div>
+            <div v-if="precheckRunning" class="pub-precheck-hint" data-testid="pub-precheck-running">
+              {{ t('v2.publish.precheckRunning') }}
+            </div>
+            <div class="pub-precheck-list">
+              <div
+                v-for="item in checks"
+                :key="item.key"
+                class="pub-precheck-item"
+                :class="`is-${item.state}`"
+                :data-state="item.state"
+                :data-testid="`pub-precheck-${item.key}`"
+              >
+                <div class="pub-precheck-item-head">
+                  <span class="pub-precheck-dot" />
+                  <b>{{ checkLabel(item.key) }}</b>
+                  <FcButton
+                    v-if="item.state === 'error'"
+                    class="pub-precheck-item-retry"
+                    variant="text"
+                    size="sm"
+                    :data-testid="`pub-precheck-${item.key}-retry`"
+                    @click="retryCheck(item.key)"
+                  >
+                    {{ t('common.retry') }}
+                  </FcButton>
+                </div>
+                <p
+                  v-for="(line, li) in item.lines"
+                  :key="li"
+                  class="pub-precheck-line"
+                  :class="`is-${line.tone}`"
+                  :data-level="line.level"
+                  :data-testid="line.testid"
+                >
+                  <span v-if="line.level" class="pub-precheck-tag">
+                    {{ line.level === 'certain' ? t('v2.scg.u5ShadowCertain') : t('v2.scg.u5ShadowPossible') }}
+                  </span>
+                  <span>{{ line.text }}</span>
+                </p>
+              </div>
+            </div>
+            <div v-if="precheckDone && !precheckRunning" class="pub-precheck-summary" data-testid="pub-precheck-summary">
+              <span>{{ t('v2.publish.precheckSummary', checkCounts) }}</span>
+              <span v-if="checkCounts.err > 0" class="pub-precheck-unavailable" data-testid="pub-precheck-unavailable">
+                {{ t('v2.publish.precheckUnavailable', { n: checkCounts.err }) }}
+              </span>
+            </div>
+          </FcSectionCard>
+
           <FcSectionCard v-if="canEdit('route')" padding="sm" shadow="sm" data-testid="pub-publish-form">
             <div class="pub-card-head"><b>{{ t('v2.publish.changeDescription') }}</b></div>
             <div class="pub-form-row">
@@ -79,9 +169,21 @@
                 :maxlength="200"
                 :aria-label="t('v2.publish.changeDescription')"
               />
-              <FcButton variant="primary" data-testid="pub-publish-btn" :disabled="publishing || !hasDesc" @click="onPublish">
+              <FcButton variant="primary" data-testid="pub-publish-btn" :disabled="publishDisabled" @click="onPublish">
                 {{ t('v2.publish.publishNow') }}
               </FcButton>
+            </div>
+            <!-- S13-U9 B：禁用原因可见（有原因才渲染；检查进行中的说明不阻止发布，也在此列） -->
+            <div v-if="disableReasons.length" class="pub-reasons" data-testid="pub-publish-disabled-reason">
+              <span
+                v-for="(reason, i) in disableReasons"
+                :key="`${i}-${reason}`"
+                class="pub-reason"
+                :data-testid="`pub-publish-disabled-reason-${i}`"
+              >
+                <FcIcon name="ri-information-line" :size="13" />
+                <span>{{ reason }}</span>
+              </span>
             </div>
             <div v-if="publishFailed" class="hint-banner is-error" data-testid="pub-publish-error" role="alert">
               <FcIcon name="ri-error-warning-line" :size="14" />
@@ -192,9 +294,11 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { FcButton, FcIcon, FcInput, FcSection, FcSectionCard } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
-import { listRoutes, publishRoute, getRouteVersions, getRouteVersionDiff } from '@/api/routes'
-import type { RouteNode, RouteVersionDto, RouteVersionDiffRow } from '@/api/routes'
+import { BusinessError } from '@/api/http'
+import { getRoute, listRoutes, publishRoute, getRouteVersions, getRouteVersionDiff, scgValidate, scgShadowCheck } from '@/api/routes'
+import type { RouteDetail, RouteNode, RouteVersionDto, RouteVersionDiffRow, ScgValidateResult } from '@/api/routes'
 import { fetchTrafficSummary } from '@/api/v2'
+import type { RouteTrafficSummaryItem } from '@/api/v2'
 import { usePermission } from '@/composables/usePermission'
 import { usePublishSync } from '@/composables/usePublishSync'
 
@@ -205,6 +309,61 @@ const { canEdit } = usePermission()
 const sync = usePublishSync()
 
 const routeId = computed(() => String(route.params.id ?? ''))
+
+// ══ S13-U9 A：路由实体（页头名称/元信息数据源；页头失败只降级页头，不碰下方分区）══
+/** 404 判定同 Detail.vue isRouteNotFound 口径（10601 ROUTE_NOT_FOUND / 10400 兼容） */
+const ROUTE_NOT_FOUND_CODES = [10601, 10400]
+
+const routeMeta = ref<RouteDetail | null>(null)
+const routeMetaState = ref<'loading' | 'ok' | 'notfound' | 'error'>('loading')
+const routeMetaOk = computed(() => routeMetaState.value === 'ok' && !!routeMeta.value)
+/** 页头主文本：路由名；未取到实体（404 / 失败 / 装载中）回落显示 id（既有口径） */
+const headName = computed(() => (routeMetaOk.value ? routeMeta.value?.route_name : '') || routeId.value)
+
+let metaInflight: Promise<void> | null = null
+/** getRoute 取实体（页头重试与 runPrecheck 共用同一在途 promise，不重复请求） */
+function loadRouteMeta(): Promise<void> {
+  metaInflight = doLoadRouteMeta()
+  return metaInflight
+}
+
+async function doLoadRouteMeta() {
+  routeMetaState.value = 'loading'
+  try {
+    const detail = await getRoute(routeId.value)
+    routeMeta.value = detail ?? null
+    routeMetaState.value = detail ? 'ok' : 'notfound'
+    // 页头重试成功 → 重跑一轮检查（此前 definitions/effective 因「路由信息不可用」被 skip）。
+    // 首装时 runPrecheck 正在本 promise 上等，被 running 守卫挡掉，不会双跑。
+    if (detail) void runPrecheck()
+  } catch (e) {
+    routeMeta.value = null
+    routeMetaState.value = e instanceof BusinessError && ROUTE_NOT_FOUND_CODES.includes(Number(e.code))
+      ? 'notfound'
+      : 'error'
+  }
+}
+
+const typeLabel = computed(() => {
+  const rt = routeMeta.value?.route_type
+  if (rt === 'BACKEND') return t('v2.publish.metaTypeBackend')
+  if (rt === 'DISPATCH') return t('v2.publish.metaTypeDispatch')
+  return String(rt ?? '')
+})
+
+const environmentLabel = computed(() => routeMeta.value?.environment ?? '')
+const metaPath = computed(() => (routeMeta.value?.path ?? '').trim())
+const routeStatusLabel = computed(() => statusLabel(routeMeta.value?.status ?? ''))
+
+function statusLabel(s: string): string {
+  switch (s) {
+    case 'DRAFT': return t('v2.routes.statusDraft')
+    case 'PUBLISHED': return t('v2.routes.statusPublished')
+    case 'OFFLINE': return t('v2.routes.statusOffline')
+    case 'CHANGING': return t('v2.routes.statusChanging')
+    default: return s
+  }
+}
 
 // —— 版本时间线 ——
 const versions = ref<RouteVersionDto[]>([])
@@ -237,19 +396,42 @@ async function loadVersions() {
   }
 }
 
-async function loadImpact() {
+// —— 影响面 / S13-U9 检查共用的流量行 + 路由树节点 ——
+/** 本路由的 traffic-summary 行（影响面 hits 与上游可达性检查共用；失败 ≠ 缺行，分旗标记） */
+const trafficRow = ref<RouteTrafficSummaryItem | null>(null)
+const trafficFailed = ref(false)
+const treeNode = ref<RouteNode | null>(null)
+
+let trafficInflight: Promise<void> | null = null
+/** traffic-summary 单行装载（loadImpact 与 runPrecheck 共用同一在途 promise，不重复请求） */
+function loadTrafficRow(): Promise<void> {
+  if (trafficInflight) return trafficInflight
+  trafficInflight = doLoadTrafficRow().finally(() => {
+    trafficInflight = null
+  })
+  return trafficInflight
+}
+
+async function doLoadTrafficRow() {
+  trafficFailed.value = false
   try {
     const summary = await fetchTrafficSummary()
-    const item = (Array.isArray(summary) ? summary : []).find((s) => s.route_id === routeId.value)
-    trafficHits.value = item ? toNum(item.hits_24h) : null
+    trafficRow.value = (Array.isArray(summary) ? summary : []).find((s) => s.route_id === routeId.value) ?? null
   } catch {
-    trafficHits.value = null
+    trafficRow.value = null
+    trafficFailed.value = true
   }
+  trafficHits.value = trafficRow.value ? toNum(trafficRow.value.hits_24h) : null
+}
+
+async function loadImpact() {
+  await loadTrafficRow()
   try {
     const tree = await listRoutes()
-    const node = findNode(Array.isArray(tree) ? tree : [], routeId.value)
-    childCount.value = node ? (node.children?.length ?? 0) : null
+    treeNode.value = findNode(Array.isArray(tree) ? tree : [], routeId.value)
+    childCount.value = treeNode.value ? (treeNode.value.children?.length ?? 0) : null
   } catch {
+    treeNode.value = null
     childCount.value = null
   }
 }
@@ -263,9 +445,272 @@ function findNode(nodes: RouteNode[], id: string): RouteNode | null {
   return null
 }
 
+// ══ S13-U9 C：发布前检查（definitions / effective / shadow / upstream）══
+type CheckKey = 'definitions' | 'effective' | 'shadow' | 'upstream'
+type CheckState = 'pass' | 'warn' | 'fail' | 'skipped' | 'error'
+
+interface CheckLine {
+  text: string
+  tone: 'ok' | 'muted' | 'warning' | 'danger' | 'error'
+  /** 预置行级 testid（def 逐条 / shadow 逐条） */
+  testid?: string
+  /** 遮蔽告警级（渲染「确定遮蔽/可能遮蔽」标签）；非遮蔽行无 */
+  level?: 'certain' | 'possible'
+}
+
+interface CheckItem {
+  key: CheckKey
+  state: CheckState
+  lines: CheckLine[]
+}
+
+const checks = ref<CheckItem[]>([
+  { key: 'definitions', state: 'skipped', lines: [] },
+  { key: 'effective', state: 'skipped', lines: [] },
+  { key: 'shadow', state: 'skipped', lines: [] },
+  { key: 'upstream', state: 'skipped', lines: [] }
+])
+const precheckRunning = ref(false)
+const precheckDone = ref(false)
+
+const checkCounts = computed(() => ({
+  pass: checks.value.filter((c) => c.state === 'pass').length,
+  warn: checks.value.filter((c) => c.state === 'warn').length,
+  fail: checks.value.filter((c) => c.state === 'fail').length,
+  err: checks.value.filter((c) => c.state === 'error').length
+}))
+
+function itemOf(key: CheckKey): CheckItem {
+  return checks.value.find((c) => c.key === key) as CheckItem
+}
+
+function checkLabel(key: CheckKey): string {
+  switch (key) {
+    case 'definitions': return t('v2.publish.precheckItemDefs')
+    case 'effective': return t('v2.publish.precheckItemEffective')
+    case 'shadow': return t('v2.publish.precheckItemShadow')
+    default: return t('v2.publish.precheckItemUpstream')
+  }
+}
+
+/**
+ * 进页跑一轮（与 getRoute / 影响面并行启动，内部等两者落定再判）；「重新检查」复跑同一函数。
+ * 各检查只降级自己：接口失败 → 该项 error（不阻止发布，总结行如实计「不可用」）。
+ */
+async function runPrecheck() {
+  if (precheckRunning.value) return
+  precheckRunning.value = true
+  try {
+    await Promise.allSettled([metaInflight ?? loadRouteMeta(), loadTrafficRow()])
+    for (const item of checks.value) {
+      item.state = 'skipped'
+      item.lines = []
+    }
+    await Promise.allSettled([runDefsCheck(), runShadowCheck()])
+    runEffectiveCheck()
+    runUpstreamCheck()
+    precheckDone.value = true
+  } finally {
+    precheckRunning.value = false
+  }
+}
+
+function onRefreshPrecheck() {
+  void runPrecheck()
+}
+
+/** error 项行内重试：单查该项，不重跑其余三项 */
+async function retryCheck(key: CheckKey) {
+  if (key === 'definitions') await runDefsCheck()
+  else if (key === 'shadow') await runShadowCheck()
+  else if (key === 'upstream') {
+    await loadTrafficRow()
+    runUpstreamCheck()
+  }
+  precheckDone.value = true
+}
+
+/** 定义串校验：scg-validate 无副作用逐条判（Path= 由 path 字段合成，与引擎注册口径一致） */
+async function runDefsCheck() {
+  const item = itemOf('definitions')
+  const meta = routeMeta.value
+  if (!routeMetaOk.value || !meta) {
+    item.state = 'skipped'
+    item.lines = [{ text: t('v2.publish.precheckSkippedNoMeta'), tone: 'muted' }]
+    return
+  }
+  const path = (meta.path ?? '').trim()
+  const predicates = [...(path ? [`Path=${path}`] : []), ...(meta.predicates ?? [])]
+  const filters = meta.filters ?? []
+  if (!predicates.length && !filters.length) {
+    item.state = 'skipped'
+    item.lines = [{ text: t('v2.publish.precheckDefsEmpty'), tone: 'muted' }]
+    return
+  }
+  try {
+    const res = await scgValidate({ predicates, filters })
+    const results = res?.results ?? []
+    const bad = results.filter((r) => r.status !== 'OK')
+    if (!bad.length) {
+      item.state = 'pass'
+      item.lines = [{ text: t('v2.publish.precheckDefAllOk', { n: results.length }), tone: 'ok' }]
+      return
+    }
+    item.state = bad.some((r) => r.status === 'INVALID' || r.status === 'UNKNOWN') ? 'fail' : 'warn'
+    item.lines = bad.map((r, i) => defLine(r, i))
+  } catch {
+    item.state = 'error'
+    item.lines = [{ text: t('v2.publish.precheckItemError'), tone: 'error' }]
+  }
+}
+
+/** 非法/未知 → 失败行（发布后恒不匹配或被跳过）；UNSUPPORTED → 提醒行（附替代指引） */
+function defLine(r: ScgValidateResult, i: number): CheckLine {
+  let text: string
+  let tone: CheckLine['tone']
+  if (r.status === 'INVALID') {
+    text = t('v2.publish.precheckDefInvalid', { definition: r.definition })
+    tone = 'danger'
+  } else if (r.status === 'UNKNOWN') {
+    text = t('v2.publish.precheckDefUnknown', { definition: r.definition })
+    tone = 'danger'
+  } else {
+    text = t('v2.publish.precheckDefUnsupported', { definition: r.definition })
+    tone = 'warning'
+  }
+  if (r.message) text += ` ${t('v2.publish.precheckDefMsg', { msg: r.message })}`
+  if (r.suggestion) text += ` ${t('v2.publish.precheckDefSuggestion', { name: r.suggestion })}`
+  if (r.alternative) text += ` ${t('v2.publish.precheckDefAlternative', { alt: r.alternative })}`
+  return { text, tone, testid: `pub-precheck-def-${i}` }
+}
+
+/**
+ * 生效条件：BACKEND 无路径无谓词 → 引擎不注册（fail）；缺上游（fail）；
+ * DISPATCH 的匹配条件是分发条件（不在 SCG 谓词里），无 path 无谓词属常态——
+ * 按「树节点 children + 谓词」判「有没有任何条件」（拿不到树节点 → skipped 不造数）。
+ */
+function runEffectiveCheck() {
+  const item = itemOf('effective')
+  const meta = routeMeta.value
+  if (!routeMetaOk.value || !meta) {
+    item.state = 'skipped'
+    item.lines = [{ text: t('v2.publish.precheckSkippedNoMeta'), tone: 'muted' }]
+    return
+  }
+  const path = (meta.path ?? '').trim()
+  const predicates = meta.predicates ?? []
+  const isDispatch = meta.route_type === 'DISPATCH'
+  if (!path && predicates.length === 0 && !isDispatch) {
+    item.state = 'fail'
+    item.lines = [{ text: t('v2.publish.precheckEffNoMatch'), tone: 'danger' }]
+    return
+  }
+  if (!isDispatch && !(meta.upstream_url ?? '').trim()) {
+    item.state = 'fail'
+    item.lines = [{ text: t('v2.publish.precheckEffNoUpstream'), tone: 'danger' }]
+    return
+  }
+  if (isDispatch) {
+    const node = treeNode.value
+    if (!node) {
+      item.state = 'skipped'
+      item.lines = [{ text: t('v2.publish.precheckEffDispatchUnknown'), tone: 'muted' }]
+      return
+    }
+    const children = node.children?.length ?? 0
+    if (children === 0 && predicates.length === 0) {
+      item.state = 'warn'
+      item.lines = [{ text: t('v2.publish.precheckEffDispatchNoCond'), tone: 'warning' }]
+      return
+    }
+    item.state = 'pass'
+    item.lines = [{
+      text: children > 0 ? t('v2.publish.precheckEffDispatchOk', { n: children }) : t('v2.publish.precheckEffPass'),
+      tone: 'ok'
+    }]
+    return
+  }
+  item.state = 'pass'
+  item.lines = [{ text: t('v2.publish.precheckEffPass'), tone: 'ok' }]
+}
+
+/** 遮蔽检查（只读；certain/possible 都是提醒级，不阻止发布） */
+async function runShadowCheck() {
+  const item = itemOf('shadow')
+  try {
+    const res = await scgShadowCheck({ route_id: routeId.value })
+    const warnings = res?.warnings ?? []
+    if (!warnings.length) {
+      item.state = 'pass'
+      item.lines = [{ text: t('v2.publish.precheckShadowPass'), tone: 'ok' }]
+      return
+    }
+    item.state = 'warn'
+    item.lines = warnings.map((w, k) => ({
+      text: w.message,
+      tone: w.level === 'certain' ? ('danger' as const) : ('warning' as const),
+      testid: `pub-precheck-shadow-${k}`,
+      level: w.level
+    }))
+  } catch {
+    item.state = 'error'
+    item.lines = [{ text: t('v2.publish.precheckItemError'), tone: 'error' }]
+  }
+}
+
+/** 上游可达性：行缺失 / 降级 / upstream 缺 → 「未知」skipped（不提醒不阻止）；不可达 → 提醒 */
+function runUpstreamCheck() {
+  const item = itemOf('upstream')
+  if (trafficFailed.value) {
+    item.state = 'error'
+    item.lines = [{ text: t('v2.publish.precheckItemError'), tone: 'error' }]
+    return
+  }
+  const row = trafficRow.value
+  const up = row?.upstream ?? null
+  if (!row || row.degraded === true || !up || typeof up.reachable !== 'boolean') {
+    item.state = 'skipped'
+    item.lines = [{ text: t('v2.publish.precheckUpstreamUnknown'), tone: 'muted' }]
+    return
+  }
+  if (up.reachable) {
+    item.state = 'pass'
+    item.lines = [{ text: t('v2.publish.precheckUpstreamOk'), tone: 'ok' }]
+  } else {
+    item.state = 'warn'
+    item.lines = [{ text: t('v2.publish.precheckUpstreamUnreachable'), tone: 'warning' }]
+  }
+}
+
+// ══ S13-U9 B：禁用原因（多个并列；「检查进行中」只说明、不阻止）══
+const failedCheckCount = computed(() => checks.value.filter((c) => c.state === 'fail').length)
+
+const statusNotPublishable = computed(() => {
+  // 可发布 = DRAFT / OFFLINE（S13-U9 实播裁决，以后端口径为准：
+  // RouteService.publishRoute !DRAFT && !OFFLINE → 10605「仅 DRAFT/OFFLINE 状态可发布」）
+  const st = routeMeta.value?.status
+  return !!st && st !== 'DRAFT' && st !== 'OFFLINE'
+})
+
+const publishDisabled = computed(() =>
+  publishing.value || !hasDesc.value || statusNotPublishable.value || failedCheckCount.value > 0
+)
+
+const disableReasons = computed<string[]>(() => {
+  const list: string[] = []
+  if (!hasDesc.value) list.push(t('v2.publish.reasonNeedDesc'))
+  if (statusNotPublishable.value && routeMeta.value) {
+    list.push(t('v2.publish.reasonStatus', { status: statusLabel(routeMeta.value.status) }))
+  }
+  if (failedCheckCount.value > 0) list.push(t('v2.publish.reasonChecks', { n: failedCheckCount.value }))
+  if (precheckRunning.value) list.push(t('v2.publish.precheckRunning'))
+  return list
+})
+
 onMounted(() => {
   void loadVersions()
   void loadImpact()
+  void runPrecheck()
 })
 
 /** 灰度只读布局（最新版本 snapshot_data.conditions 的 WEIGHT 条件）；接口按 config_version 倒序，最新 = 首行 */
@@ -325,7 +770,7 @@ function retryDiff() {
 }
 
 async function onPublish() {
-  if (publishing.value || !hasDesc.value) return
+  if (publishDisabled.value) return
   publishing.value = true
   publishFailed.value = false
   try {
@@ -429,15 +874,41 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* 页头 + 两栏布局（时间线 | 主区；窄视口收单列，沿 S3 收口模式） */
-.pub-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.pub-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .pub-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--app-text); }
+/* S13-U9：主文本 = 路由名；未取到实体回落 id（.is-id 保留旧的小字等宽胶囊样式） */
 .pub-head-route {
-  font-family: $mono;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text);
+
+  &.is-id {
+    font-family: $mono;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--app-text-secondary);
+    padding: 2px 8px;
+    border-radius: var(--app-radius-chip);
+    background: var(--app-bg-muted);
+  }
+}
+.pub-head-id {
   font-size: 12px;
   color: var(--app-text-secondary);
+}
+.pub-head-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pub-meta-pill {
   padding: 2px 8px;
-  border-radius: var(--app-radius-chip);
+  font-size: 11.5px;
+  color: var(--app-text-secondary);
   background: var(--app-bg-muted);
+  border-radius: var(--app-radius-chip);
+  white-space: nowrap;
 }
 .pub-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; align-items: start; }
 .pub-side,
@@ -559,6 +1030,99 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 /* 发布表单 */
 .pub-form-row { display: flex; align-items: flex-start; gap: 10px; }
 .pub-desc { flex: 1; min-width: 0; }
+
+/* S13-U9 B：禁用原因并列（每条一行，info 图标 + 文案） */
+.pub-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+.pub-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-color-warning-text-on-tint);
+}
+
+/* S13-U9 C：发布前检查卡（四项，状态点 + 行级明细；配方同 hint-banner / pub-sync 的 token 染色） */
+.pub-precheck-refresh {
+  height: 24px;
+  padding: 0 8px;
+  margin-left: auto;
+}
+.pub-precheck-hint {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+.pub-precheck-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pub-precheck-item-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--app-text);
+
+  b { font-weight: 600; }
+}
+.pub-precheck-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--app-radius-full);
+  background: var(--app-text-quaternary);
+}
+.pub-precheck-item.is-pass .pub-precheck-dot { background: var(--app-color-success); }
+.pub-precheck-item.is-warn .pub-precheck-dot { background: var(--app-color-warning); }
+.pub-precheck-item.is-fail .pub-precheck-dot { background: var(--app-color-danger); }
+.pub-precheck-item.is-error .pub-precheck-dot {
+  background: color-mix(in srgb, var(--app-color-danger) 45%, transparent);
+}
+.pub-precheck-item-retry {
+  height: 22px;
+  padding: 0 6px;
+  margin-left: auto;
+}
+.pub-precheck-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 0 15px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--app-text-secondary);
+
+  &.is-danger { color: var(--app-color-danger-text-on-tint); }
+  &.is-warning { color: var(--app-color-warning-text-on-tint); }
+  &.is-error { color: var(--app-color-danger-text-on-tint); }
+  &.is-ok { color: var(--app-text-secondary); }
+}
+.pub-precheck-tag {
+  flex: none;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  border-radius: var(--app-radius-chip);
+  background: var(--app-bg-muted);
+  white-space: nowrap;
+}
+.pub-precheck-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-border-extra-light);
+  font-size: 12px;
+  color: var(--app-text);
+}
+.pub-precheck-unavailable { color: var(--app-text-secondary); }
 
 /* OPT-6 同步角标（发布成功后出现；三态染色 token-only，配方同 hint-banner / badge-current） */
 .pub-sync {
