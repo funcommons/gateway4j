@@ -29,8 +29,10 @@ import java.util.Map;
  * TTL   = 90s（key 级，探测停摆后自动过期，避免僵尸健康态）
  * </pre>
  *
- * <p><b>可达口径</b>：HTTP 应答 status &lt; 500（含 3xx/4xx——只要服务在应答即视为
- * 可达；4xx 多为鉴权/路径语义，不代表实例宕机）；连接拒绝/超时/5xx = 不可达。</p>
+ * <p><b>可达口径</b>：HEAD 应答 2xx/3xx = 可达；HEAD 应答非 2xx/3xx（405/501/5xx 等——
+ * 不少实现不支持 HEAD，HEAD 的状态码不说明实例死活）或 HEAD 抛异常 → <b>GET 兜底一次</b>，
+ * 以 GET 的应答为准：status &lt; 500 可达（含 3xx/4xx——只要服务在应答即视为可达；4xx 多为
+ * 鉴权/路径语义，不代表实例宕机），连接拒绝/超时/5xx = 不可达。</p>
  *
  * <p><b>容错</b>：调度级异常一律吞掉 + 限频日志（同因 60s 内只记一次），绝不影响
  * 管理面主流程；探测整体失败时 HASH 自然过期，前端读到 upstream=null。</p>
@@ -113,27 +115,42 @@ public class UpstreamHealthProbe {
             return;
         }
         long start = System.currentTimeMillis();
-        boolean reachable;
+        boolean reachable = probeByHead(url);
+        long latency = System.currentTimeMillis() - start;
+        writeHealth(template, String.valueOf(route.getId()), reachable, latency);
+    }
+
+    /**
+     * HEAD 探测：2xx/3xx 直接判可达；非 2xx/3xx（405/501/5xx 等——不少实现不支持
+     * HEAD，HEAD 的状态码不说明实例死活）或 HEAD 抛异常 → GET 兜底一次，以 GET 为准。
+     */
+    private boolean probeByHead(String url) {
         try {
             HttpRequest head = HttpRequest.newBuilder(URI.create(url.trim()))
                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
                     .timeout(TIMEOUT)
                     .build();
-            reachable = isReachable(httpClient.send(head, HttpResponse.BodyHandlers.discarding()));
-        } catch (Exception headFailed) {
-            // HEAD 失败 GET 兜底一次（仅 IO/5xx 失败值得兜底，语义统一从简）
-            try {
-                HttpRequest get = HttpRequest.newBuilder(URI.create(url.trim()))
-                        .GET()
-                        .timeout(TIMEOUT)
-                        .build();
-                reachable = isReachable(httpClient.send(get, HttpResponse.BodyHandlers.discarding()));
-            } catch (Exception getFailed) {
-                reachable = false;
+            int status = httpClient.send(head, HttpResponse.BodyHandlers.discarding()).statusCode();
+            if (status >= 200 && status < 400) {
+                return true;
             }
+        } catch (Exception headFailed) {
+            // IO/断连类失败也值得 GET 兜底一次（既有语义）
         }
-        long latency = System.currentTimeMillis() - start;
-        writeHealth(template, String.valueOf(route.getId()), reachable, latency);
+        return probeByGet(url);
+    }
+
+    /** GET 兜底：以 GET 的应答为准（status &lt; 500 可达，同既有口径）；再失败 = 不可达。 */
+    private boolean probeByGet(String url) {
+        try {
+            HttpRequest get = HttpRequest.newBuilder(URI.create(url.trim()))
+                    .GET()
+                    .timeout(TIMEOUT)
+                    .build();
+            return isReachable(httpClient.send(get, HttpResponse.BodyHandlers.discarding()));
+        } catch (Exception getFailed) {
+            return false;
+        }
     }
 
     private void writeHealth(StringRedisTemplate template, String routeId,
@@ -164,16 +181,25 @@ public class UpstreamHealthProbe {
      * key 不存在/Redis 拒连/坏 JSON 一律返回空 Map，绝不抛（监控接口静默降级 null）。
      */
     public Map<String, Map<String, Object>> readAll() {
+        return readAllDetailed().data();
+    }
+
+    /**
+     * 同 {@link #readAll}，但把「读数据源失败」显式带出（S13-B5 契约：降级要标
+     * {@code degraded:true}，不再静默按空）。key 不存在（探测还没跑过/已过期）不算降级；
+     * Redis 拒连/数据源缺失等异常才算（degraded=true + 中文一句话）。
+     */
+    public HealthSnapshot readAllDetailed() {
         try {
             MultiRedisManager redis = redisManagers.getIfAvailable();
             if (redis == null) {
-                return Map.of();
+                return new HealthSnapshot(Map.of(), true, "上游健康探测数据源未装配（Redis 不可用）");
             }
             Map<Object, Object> entries = redis.getStringRedisTemplate("default")
                     .opsForHash().entries(HEALTH_KEY);
             Map<String, Map<String, Object>> result = new LinkedHashMap<>();
             if (entries == null) {
-                return result;
+                return new HealthSnapshot(result, false, null);
             }
             for (Map.Entry<Object, Object> entry : entries.entrySet()) {
                 if (!(entry.getValue() instanceof String json) || json.isBlank()) {
@@ -189,10 +215,13 @@ public class UpstreamHealthProbe {
                             entry.getKey(), badRow.getMessage());
                 }
             }
-            return result;
+            return new HealthSnapshot(result, false, null);
         } catch (Exception e) {
             log.warn("[上游探测] 健康态读取失败（Redis 不可达？），按空处理: {}", e.getMessage());
-            return Map.of();
+            return new HealthSnapshot(Map.of(), true, "上游健康态读取失败（Redis 不可用），已按空处理");
         }
     }
+
+    /** 健康态读取结果：数据 + 是否降级 + 降级原因（degraded=false 时 reason 为 null）。 */
+    public record HealthSnapshot(Map<String, Map<String, Object>> data, boolean degraded, String reason) {}
 }

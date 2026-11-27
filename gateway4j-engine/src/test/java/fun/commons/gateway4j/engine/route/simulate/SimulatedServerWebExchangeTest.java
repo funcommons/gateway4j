@@ -116,11 +116,14 @@ class SimulatedServerWebExchangeTest {
         assertFalse(eval(predicates.buildPredicate("Header=X-Role, guest"), exchange));
         assertTrue(eval(predicates.buildPredicate("Cookie=session, abc"), exchange));
         assertFalse(eval(predicates.buildPredicate("Cookie=session, xyz"), exchange));
-        // 引擎事实（B4 侦察发现）：SCG 4.3.1 QueryRoutePredicateFactory.shortcutFieldOrder
-        // = [param, regexp, predicate]——第三位是 Predicate<String> 函数字段，定义串表达不了
-        // → 引擎支持类判「缺参」→ 恒不匹配。数据面真跑同病，模拟器如实呈现（不自研修正）。
-        assertFalse(eval(predicates.buildPredicate("Query=channel, app"), exchange));
-        assertFalse(eval(predicates.buildPredicate("Query=channel"), exchange));
+        // S13-B5 修正（B4 侦察发现的引擎缺陷已修）：SCG 4.3.1 Query 的
+        // shortcutFieldOrder = [param, regexp, predicate]，第三位 Predicate<String> 定义串
+        // 表达不了、SCG 自己留 null——regexp 缺省 = param 存在性匹配（test() containsKey），
+        // 不再按「缺参」恒不匹配。
+        assertTrue(eval(predicates.buildPredicate("Query=channel, app"), exchange));
+        assertFalse(eval(predicates.buildPredicate("Query=channel, other"), exchange));
+        assertTrue(eval(predicates.buildPredicate("Query=channel"), exchange), "param 存在性匹配");
+        assertFalse(eval(predicates.buildPredicate("Query=absent"), exchange));
     }
 
     @Test

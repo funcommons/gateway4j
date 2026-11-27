@@ -124,4 +124,59 @@ class ConfigSyncStatusServiceTest {
         assertEquals(true, result.get("available"));
         assertEquals(false, result.get("in_sync"));
     }
+
+    // ==================== S13-B5：降级显式标记（degraded 键恒在） ====================
+
+    /** 成功路径 → degraded=false，不带 reason。 */
+    @Test
+    void successPathIsNotDegraded() {
+        when(valueOperations.get(SYNC_KEY)).thenReturn(
+                "{\"version\":12,\"fingerprint\":\"a\",\"updated_at\":1,\"instance\":\"gw-1\"}");
+        when(pushLogMapper.selectMaxGlobalConfigVersion()).thenReturn(12L);
+
+        var result = service.readSyncStatus();
+
+        assertEquals(false, result.get("degraded"));
+        assertFalse(result.containsKey("degraded_reason"));
+    }
+
+    /** key 缺失（水位未知）= 真实事实，不算降级 → degraded=false。 */
+    @Test
+    void missingKeyIsNotDegraded() {
+        when(valueOperations.get(SYNC_KEY)).thenReturn(null);
+        when(pushLogMapper.selectMaxGlobalConfigVersion()).thenReturn(1L);
+
+        var result = service.readSyncStatus();
+
+        assertEquals(false, result.get("available"));
+        assertEquals(false, result.get("degraded"));
+    }
+
+    /** Redis 读失败 → degraded=true + 中文 reason（不含异常类名）。 */
+    @Test
+    void redisFailureMarksDegraded() {
+        when(valueOperations.get(SYNC_KEY)).thenThrow(new RedisConnectionFailureException("conn refused"));
+        when(pushLogMapper.selectMaxGlobalConfigVersion()).thenReturn(3L);
+
+        var result = service.readSyncStatus();
+
+        assertEquals(true, result.get("degraded"));
+        String reason = (String) result.get("degraded_reason");
+        assertNotNull(reason);
+        assertFalse(reason.contains("Exception"), "reason 不带内部异常类名: " + reason);
+    }
+
+    /** DB 查询失败 → degraded=true + reason（available 仍 true：水位在）。 */
+    @Test
+    void dbFailureMarksDegraded() {
+        when(valueOperations.get(SYNC_KEY)).thenReturn(
+                "{\"version\":5,\"fingerprint\":\"x\",\"updated_at\":1,\"instance\":\"gw-1\"}");
+        when(pushLogMapper.selectMaxGlobalConfigVersion()).thenThrow(new RuntimeException("db down"));
+
+        var result = service.readSyncStatus();
+
+        assertEquals(true, result.get("degraded"));
+        assertNotNull(result.get("degraded_reason"));
+        assertEquals(true, result.get("available"));
+    }
 }

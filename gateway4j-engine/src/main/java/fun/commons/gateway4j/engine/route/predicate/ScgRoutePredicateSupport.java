@@ -21,6 +21,8 @@ import org.springframework.cloud.gateway.handler.predicate.RemoteAddrRoutePredic
 import org.springframework.cloud.gateway.handler.predicate.RoutePredicateFactory;
 import org.springframework.cloud.gateway.handler.predicate.XForwardedRemoteAddrRoutePredicateFactory;
 import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import org.springframework.cloud.gateway.support.ConfigurationService;
 import org.springframework.cloud.gateway.support.StringToZonedDateTimeConverter;
 import org.springframework.core.convert.ConversionService;
@@ -34,6 +36,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 路由级 SCG 原生谓词支持（S12-1）。
@@ -99,8 +102,11 @@ public class ScgRoutePredicateSupport {
     /** SCG 自己的 ConfigurationService（可选）：走 SCG 原生 shortcut 绑定。 */
     private final ConfigurationService configurationService;
 
-    /** 内置绑定器用的转换服务（SCG 同款 ZonedDateTime 转换器 + Spring 默认转换器）。 */
+    /** 内置绑定器用的转换服务（SCG 同款 ZonedDateTime/KeyValue 转换器 + Spring 默认转换器）。 */
     private final ConversionService conversionService;
+
+    /** jakarta 校验器（SCG Config 的注解口径；provider 缺席时为 null → 跳过校验）。 */
+    private final Validator validator;
 
     private final SpelExpressionParser spelParser = new SpelExpressionParser();
 
@@ -127,6 +133,7 @@ public class ScgRoutePredicateSupport {
         this.configurationService = configurationService;
         this.factories = Map.copyOf(factories);
         this.conversionService = buildConversionService();
+        this.validator = lazyValidator();
     }
 
     /** SCG 内置谓词工厂清单（名字 = {@code RoutePredicateFactory#name()}）。 */
@@ -150,15 +157,22 @@ public class ScgRoutePredicateSupport {
     }
 
     /**
-     * 内置绑定器的转换服务：Spring 默认转换器 + SCG 自带
-     * {@link StringToZonedDateTimeConverter}（与 SCG
-     * {@code GatewayAutoConfiguration#stringToZonedDateTimeConverter} 同款：
-     * ISO-8601 时刻与 epoch 毫秒两种写法）。
+     * 内置绑定器的转换服务：Spring 默认转换器 + SCG 在
+     * {@code GatewayAutoConfiguration} 里声明的三个转换器——
+     * {@link StringToZonedDateTimeConverter}（ISO-8601 时刻与 epoch 毫秒）、
+     * {@code support.KeyValueConverter}（deprecated，String → AddRequestHeadersIfNotPresent
+     * 的 KeyValue）与 {@code support.config.KeyValueConverter}（String → config.KeyValue）。
+     * 不注册 KeyValue 转换器时，内置绑定器绑不出
+     * {@code AddRequestHeadersIfNotPresent=X-Foo:bar}（key-values 绑定失败），与网关侧
+     * （SCG ConfigurationService 带 auto-config 转换器）口径不一致。
      */
     /** 供 {@code ScgRouteFilterSupport}（S12-7a）复用的转换服务构造入口。 */
     public static ConversionService buildConversionService() {
         DefaultConversionService conversionService = new DefaultConversionService();
         conversionService.addConverter(new StringToZonedDateTimeConverter());
+        conversionService.addConverter(new org.springframework.cloud.gateway.support.KeyValueConverter());
+        conversionService.addConverter(
+                new org.springframework.cloud.gateway.support.config.KeyValueConverter());
         return conversionService;
     }
 
@@ -271,10 +285,12 @@ public class ScgRoutePredicateSupport {
                     "missing required argument '" + incomplete + "'", name, factory, normalized);
         }
 
-        // 5) 绑定 Config（绑定失败 = 参数值非法，如 After=not-a-date）
+        // 5) 绑定 Config（绑定失败 = 参数值非法，如 After=not-a-date）+ jakarta 校验
+        //    （S13-B5：@AssertTrue 跨字段校验的唯一执行点，两条绑定路径口径一致）
         Object config;
         try {
             config = bind(factory, normalized, parsed);
+            validateConfig(config);
         } catch (Exception e) {
             return new Diagnosis(Kind.INVALID, Reason.BIND,
                     "cannot be bound: " + e.getMessage(), name, factory, null);
@@ -386,23 +402,105 @@ public class ScgRoutePredicateSupport {
     }
 
     /**
-     * 必填参数齐备性检查：shortcutFieldOrder() 声明的每个字段都必须在归一化结果里
-     * 出现且非空（对齐 SCG 各 Config 上的 {@code @NotEmpty}/{@code @NotNull} 约束——
-     * 两者覆盖的是同一批字段：patterns / methods / name / regexp / sources /
-     * datetime / datetime1 / datetime2 / header / param）。
+     * 必填参数齐备性检查（S13-B5 收口）：<b>只</b>对「SCG Config 上带 jakarta 必填注解
+     * （{@code @NotEmpty}/{@code @NotNull}/{@code @NotBlank}）」的字段报缺失；其余字段的
+     * 可选性交回 SCG 自己的 Config 校验（{@link #validateConfig}，jakarta 校验为唯一判据）。
      *
-     * @return 第一个缺失/为空的字段名；全部齐备时返回 null
+     * <p>旧启发式要求 shortcutFieldOrder 每个字段都非空——比 SCG 严：SCG 4.3.1 的
+     * {@code Query} 是 {@code [param, regexp, predicate]}，第三位 {@code Predicate<String>}
+     * 在定义串里表达不了、SCG 自己留 null，可选性由 Config 的 {@code @AssertTrue isValid()}
+     * 治理（regexp 缺省 = param 存在性匹配）→ 旧启发式把一切 {@code Query=} 判成
+     * 「缺少必填参数」→ 恒不匹配。修后：Config 带跨字段校验（@AssertTrue 方法）的工厂，
+     * 未注解字段的缺失不再按缺参拒；不带跨字段校验的工厂（如 Method/Host/Cookie，SCG
+     * 对缺失字段既无注解也无校验、绑定结果在求值期会炸）仍按 gateway4j fail-closed
+     * 口径报缺参 → 恒不匹配（与「配置写错绝不放宽准入」契约一致，build* 行为逐字不变）。</p>
+     *
+     * @return 第一个缺失/为空且按口径应报缺参的字段名；全部齐备时返回 null
      */
     private static String findIncompleteArgument(RoutePredicateFactory<?> factory, Map<String, Object> normalized) {
+        Class<?> configClass = factory.getConfigClass();
+        boolean validatorGoverned = hasCrossFieldValidation(configClass);
         for (String field : factory.shortcutFieldOrder()) {
-            if (!normalized.containsKey(field)) {
+            if (normalized.containsKey(field) && !isBlankValue(normalized.get(field))) {
+                continue;
+            }
+            if (requiresArgument(configClass, field)) {
                 return field;
             }
-            if (isBlankValue(normalized.get(field))) {
+            if (!validatorGoverned) {
                 return field;
             }
+            // 校验器治理（@AssertTrue 跨字段校验，如 Query.isValid）→ 缺失合法，
+            // 是否非法交给 bind 后的 validateConfig 判定
         }
         return null;
+    }
+
+    /** jakarta 必填注解（Config 字段级）：命中才报「缺少必填参数 X」。 */
+    private static final List<Class<? extends java.lang.annotation.Annotation>> REQUIRED_ANNOTATIONS = List.of(
+            jakarta.validation.constraints.NotEmpty.class,
+            jakarta.validation.constraints.NotNull.class,
+            jakarta.validation.constraints.NotBlank.class);
+
+    /** Config 字段是否带必填注解；字段不存在（罕见）视为非必填（交给绑定/校验兜底）。 */
+    private static boolean requiresArgument(Class<?> configClass, String field) {
+        try {
+            for (java.lang.annotation.Annotation annotation
+                    : configClass.getDeclaredField(field).getAnnotations()) {
+                if (REQUIRED_ANNOTATIONS.contains(annotation.annotationType())) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (NoSuchFieldException e) {
+            return false;
+        }
+    }
+
+    /** Config 是否自带跨字段校验（jakarta {@code @AssertTrue} 方法，如 Query.isValid）。 */
+    private static boolean hasCrossFieldValidation(Class<?> configClass) {
+        for (java.lang.reflect.Method method : configClass.getMethods()) {
+            if (method.isAnnotationPresent(jakarta.validation.constraints.AssertTrue.class)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * jakarta 校验（S13-B5：SCG 生产路径由 ConfigurationService 的
+     * ValidationBindHandler 执行 Config 上的注解校验，内置绑定器无 validator →
+     * bind 后统一兜底，保证两条路径语义一致——这是 @AssertTrue 跨字段校验（如
+     * Query.isValid）的唯一执行点）。provider 缺席（validator == null）时跳过。
+     */
+    private void validateConfig(Object config) {
+        if (validator == null || config == null) {
+            return;
+        }
+        Set<jakarta.validation.ConstraintViolation<Object>> violations =
+                validator.validate(config);
+        if (!violations.isEmpty()) {
+            throw new IllegalArgumentException("config violates SCG constraints: "
+                    + violations.iterator().next().getPropertyPath() + " "
+                    + violations.iterator().next().getMessage());
+        }
+    }
+
+    /**
+     * jakarta 校验器：SCG Config（含 {@code @AssertTrue} isValid 等）的口径。
+     * provider（hibernate-validator）缺席时为 null → 跳过校验（缺参判定退化为
+     * 注解反射 + bind 失败，与「无 ValidationProvider 的 SCG」一致）。
+     */
+    private static Validator lazyValidator() {
+        try {
+            jakarta.validation.Configuration<?> configuration =
+                    Validation.byDefaultProvider().configure();
+            return configuration.buildValidatorFactory().getValidator();
+        } catch (Throwable t) {
+            log.warn("Jakarta Validation provider unavailable, SCG predicate configs will not be "
+                    + "bean-validated (missing-arg detection falls back to bind failures): {}", t.toString());
+            return null;
+        }
     }
 
     /** 归一化后的参数值是否为空（null/空白串/空集合/空数组）——filter 支持类共用。 */

@@ -47,34 +47,50 @@ public class MetricsSnapshotReader {
      * 都返回 {@link #ZERO}，绝不抛出。
      */
     public MetricsSnapshot readByPath(String path) {
+        return readByPathDetailed(path).snapshot();
+    }
+
+    /**
+     * 同 {@link #readByPath}，但把「读数据源失败」显式带出（S13-B5 契约：监控接口降级
+     * 要标 {@code degraded:true}，不再静默按空）。
+     *
+     * <p>口径：<b>真失败</b>（Redis 拒连/数据源缺失/内容非 JSON 对象）→ degraded=true +
+     * 中文一句话 reason（不含内部异常类名）；key/field 不存在、空白值 = 数据面本就没写
+     * （TTL 过期/尚未打流量）→ <b>不算降级</b>（degraded=false，ZERO 快照是真实事实）。</p>
+     */
+    public SnapshotResult readByPathDetailed(String path) {
         if (path == null || path.isBlank()) {
-            return ZERO;
+            return new SnapshotResult(ZERO, false, null);
         }
         try {
             StringRedisTemplate template = multiRedisManager.getStringRedisTemplate("default");
             Object raw = template.opsForHash().get(METRICS_SNAPSHOT_KEY, path);
             if (!(raw instanceof String json) || json.isBlank()) {
-                // TTL 过期 / 数据面尚未写入 / field 不存在 → 无快照，按 0 处理
-                return ZERO;
+                // TTL 过期 / 数据面尚未写入 / field 不存在 → 无快照，按 0 处理（非降级）
+                return new SnapshotResult(ZERO, false, null);
             }
             JsonNode node = objectMapper.readTree(json);
             if (node == null || !node.isObject()) {
                 log.warn("[指标快照] key={} field={} 内容非 JSON 对象，按 0 处理", METRICS_SNAPSHOT_KEY, path);
-                return ZERO;
+                return new SnapshotResult(ZERO, true, "指标快照内容非 JSON 对象，已按 0 处理");
             }
-            return new MetricsSnapshot(
+            return new SnapshotResult(new MetricsSnapshot(
                     node.path("total").asLong(0L),
                     node.path("errors").asLong(0L),
                     node.path("latency_ms_sum").asDouble(0d),
                     node.path("latency_count").asLong(0L),
-                    node.path("active").asLong(0L));
+                    node.path("active").asLong(0L)), false, null);
         } catch (Exception e) {
-            // Redis 连接失败 / 数据源缺失等一律按 0 处理，绝不 500
+            // Redis 连接失败 / 数据源缺失等一律按 0 处理，绝不 500；显式标记降级
             log.warn("[指标快照] 读取失败（key={} field={}），按 0 处理: {}",
                     METRICS_SNAPSHOT_KEY, path, e.getMessage());
-            return ZERO;
+            return new SnapshotResult(ZERO, true, "指标快照读取失败（Redis 不可用），已按 0 处理");
         }
     }
+
+    /** 快照读取结果：分量 + 是否降级 + 降级原因（中文一句话，degraded=false 时 reason 为 null）。 */
+    public record SnapshotResult(MetricsSnapshot snapshot, boolean degraded, String reason) {}
+
 
     /**
      * 快照分量（只读值对象）。total/errors/latency_count/active 为整数，latency_ms_sum

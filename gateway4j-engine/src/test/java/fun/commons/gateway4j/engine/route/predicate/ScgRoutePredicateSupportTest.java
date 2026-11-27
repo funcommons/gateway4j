@@ -208,6 +208,54 @@ class ScgRoutePredicateSupportTest {
     // S13-B3：无副作用 check（OK / UNKNOWN+建议 / UNKNOWN 无近名 / INVALID / 空白）
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // S13-B5：Query= 路由级谓词（SCG 4.3.1 shortcutFieldOrder=[param,regexp,predicate]，
+    // 第三位 Predicate<String> 在定义串里表达不了、SCG 自己留 null，靠 Config 的
+    // @AssertTrue isValid() 治理可选性）——旧启发式要求 shortcut 每位非空，导致
+    // 一切 Query= 恒不匹配。修后：可选性交回 SCG Config 校验，Query= 真实生效。
+    // ------------------------------------------------------------------
+
+    /** Query=color, red → check OK；对 ?color=red true、?color=baz false（regexp 口径）。 */
+    @Test
+    void queryPredicateWithRegexpChecksOkAndMatchesByRegexp() {
+        ScgDefinitionCheck check = support.check("Query=color, red");
+
+        assertEquals(ScgDefinitionCheck.Status.OK, check.status(),
+                "Query= 的 regexp/predicate 可选性由 SCG Config isValid 治理，不按缺参拒: "
+                        + check.message());
+        assertEquals("Query", check.name());
+        AsyncPredicate<ServerWebExchange> predicate = support.buildPredicate("Query=color, red");
+        assertTrue(matches(predicate, MockServerHttpRequest.get("/x").queryParam("color", "red")));
+        assertFalse(matches(predicate, MockServerHttpRequest.get("/x").queryParam("color", "baz")));
+        assertFalse(matches(predicate, MockServerHttpRequest.get("/x")));
+    }
+
+    /** Query=foo → SCG 真语义 = param 存在性匹配（isValid 允许 regexp 缺省，test() containsKey）。 */
+    @Test
+    void queryPredicateWithoutRegexpIsParamExistencePerScg() {
+        ScgDefinitionCheck check = support.check("Query=foo");
+
+        assertEquals(ScgDefinitionCheck.Status.OK, check.status(),
+                "SCG isValid 允许 Query 只有 param（存在性匹配）: " + check.message());
+        AsyncPredicate<ServerWebExchange> predicate = support.buildPredicate("Query=foo");
+        assertTrue(matches(predicate, MockServerHttpRequest.get("/x").queryParam("foo", "any")));
+        assertTrue(matches(predicate, MockServerHttpRequest.get("/x").queryParam("foo", "")));
+        assertFalse(matches(predicate, MockServerHttpRequest.get("/x")));
+    }
+
+    /** After= 带时区偏移 + ZoneId 全写法：内置绑定器经 SCG ZonedDateTime 转换器可绑定。 */
+    @Test
+    void afterPredicateAcceptsFullZonedDateTimeLiteral() {
+        ScgDefinitionCheck check = support.check("After=2020-01-01T00:00:00+08:00[Asia/Shanghai]");
+
+        assertEquals(ScgDefinitionCheck.Status.OK, check.status(),
+                "SCG stringToZonedDateTimeConverter 应注册进内置绑定器: " + check.message());
+        AsyncPredicate<ServerWebExchange> predicate =
+                support.buildPredicate("After=2020-01-01T00:00:00+08:00[Asia/Shanghai]");
+        assertTrue(matches(predicate, MockServerHttpRequest.get("/x")),
+                "2020 年早已过去 → 对现在时刻恒 true");
+    }
+
     /** OK：名字在支持名单且参数齐备。 */
     @Test
     void checkReturnsOkForValidPredicate() {

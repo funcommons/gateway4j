@@ -131,39 +131,43 @@ public class ScgDiagnoseService {
         }
         data.put("degraded", false);
         data.put("predicates", capabilityEntries(predicates.supportedPredicateNames(),
-                UNSUPPORTED_PREDICATES, UNSUPPORTED_PREDICATE_ALTERNATIVES));
+                UNSUPPORTED_PREDICATES, UNSUPPORTED_PREDICATE_ALTERNATIVES, SUPPORTED_NOTES));
+        // S13-B5：SUPPORTED_NOTES（Path=）只作用于谓词名单——filters 名单不得补入引擎
+        // 没有的 Path（scg-validate 对过滤器 Path=/x 判 UNKNOWN，名单标 supported=true 是自相矛盾）
         data.put("filters", capabilityEntries(filters.supportedFilterNames(),
-                UNSUPPORTED_FILTERS, UNSUPPORTED_FILTER_ALTERNATIVES));
+                UNSUPPORTED_FILTERS, UNSUPPORTED_FILTER_ALTERNATIVES, Map.of()));
         return data;
     }
 
     /**
      * supported 名单（true + 可选 note）+ 不收名单（false + reason + alternative?），按名字升序。
      * {@code supportedNotes} 里不在引擎名单的条目（如 Path——引擎不持 Path 工厂，但管理面
-     * 支持 Path= 且落 path 字段）作为 supported=true + note 补进行单。
+     * 支持 Path= 且落 path 字段）作为 supported=true + note 补进行单；<b>只对谓词名单生效</b>
+     * （filters 传空 Map）。
      */
     private List<Map<String, Object>> capabilityEntries(List<String> supportedNames,
                                                         Map<String, String> unsupported,
-                                                        Map<String, String> alternatives) {
+                                                        Map<String, String> alternatives,
+                                                        Map<String, String> supportedNotes) {
         List<Map<String, Object>> entries = new ArrayList<>();
         for (String name : supportedNames.stream().sorted().toList()) {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("name", name);
             entry.put("supported", true);
-            String note = SUPPORTED_NOTES.get(name);
+            String note = supportedNotes.get(name);
             if (note != null) {
                 entry.put("note", note);
             }
             entries.add(entry);
         }
-        for (String name : SUPPORTED_NOTES.keySet().stream().sorted().toList()) {
+        for (String name : supportedNotes.keySet().stream().sorted().toList()) {
             if (supportedNames.contains(name) || unsupported.containsKey(name)) {
                 continue;
             }
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("name", name);
             entry.put("supported", true);
-            entry.put("note", SUPPORTED_NOTES.get(name));
+            entry.put("note", supportedNotes.get(name));
             entries.add(entry);
         }
         for (String name : unsupported.keySet().stream().sorted().toList()) {

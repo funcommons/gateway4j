@@ -50,6 +50,9 @@ class UpstreamHealthProbeTest {
     private volatile int getStatus = 200;
     /** HEAD 请求直接断连（不发响应）——模拟"服务不支持 HEAD/半死"，逼出 GET 兜底。 */
     private volatile boolean headAbort = false;
+    /** 请求计数（S13-B5：断言「HEAD 200 不发 GET」「HEAD 405 兜底发了 GET」用）。 */
+    private volatile int headCount = 0;
+    private volatile int getCount = 0;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -61,6 +64,7 @@ class UpstreamHealthProbeTest {
         server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/", exchange -> {
             if ("HEAD".equals(exchange.getRequestMethod())) {
+                headCount++;
                 if (headAbort) {
                     exchange.close();
                     return;
@@ -69,6 +73,7 @@ class UpstreamHealthProbeTest {
                 exchange.close();
                 return;
             }
+            getCount++;
             byte[] body = String.valueOf(getStatus).getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(getStatus, body.length);
             try (OutputStream os = exchange.getResponseBody()) {
@@ -118,12 +123,49 @@ class UpstreamHealthProbeTest {
         headStatus = 404;
         probe.probeOne(stringRedisTemplate, route(1L, url()));
         assertTrue(capturedValue("1").contains("\"reachable\":true"),
-                "4xx = 服务在应答，视为可达");
+                "HEAD 404 → GET 兜底 200 → 可达");
 
         headStatus = 503;
+        getStatus = 500;
         probe.probeOne(stringRedisTemplate, route(2L, url()));
         assertTrue(capturedValue("2").contains("\"reachable\":false"),
-                "5xx = 不可达");
+                "HEAD 5xx → GET 兜底也 5xx → 不可达");
+    }
+
+    // ------------------------------------------------------------------
+    // S13-B5：HEAD 非 2xx/3xx 一律 GET 兜底，以 GET 结果为准（实测上游 GET 200 被
+    // HEAD 5xx 误标红）；HEAD 2xx/3xx 仍直接判可达、不发 GET。
+    // ------------------------------------------------------------------
+
+    @Test
+    void head405FallsBackToGet200AndIsReachable() {
+        headStatus = 405;
+        getStatus = 200;
+        probe.probeOne(stringRedisTemplate, route(11L, url()));
+
+        assertTrue(capturedValue("11").contains("\"reachable\":true"),
+                "HEAD 405（不支持 HEAD）→ GET 200 → 可达");
+        assertEquals(1, getCount, "应恰好兜底一次 GET");
+    }
+
+    @Test
+    void head500WithGet500StaysUnreachable() {
+        headStatus = 500;
+        getStatus = 500;
+        probe.probeOne(stringRedisTemplate, route(12L, url()));
+
+        assertTrue(capturedValue("12").contains("\"reachable\":false"),
+                "HEAD 500 → GET 500 → 不可达");
+    }
+
+    @Test
+    void head2xxSkipsGetFallback() {
+        headStatus = 200;
+        probe.probeOne(stringRedisTemplate, route(13L, url()));
+
+        assertTrue(capturedValue("13").contains("\"reachable\":true"),
+                "HEAD 2xx → 直接判可达");
+        assertEquals(0, getCount, "HEAD 已可达，不得发 GET");
     }
 
     @Test

@@ -178,6 +178,88 @@ class MonitorTimeseriesServiceTest {
                 "应为 range query 参数: " + totalQuery);
     }
 
+    // ==================== S13-B5：降级显式标记（degraded 键恒在） ====================
+
+    /** 快照 Redis 读失败 → degraded=true + 中文 reason，接口仍 200、data_points 照常返回。 */
+    @Test
+    void snapshotReadFailureMarksTimeseriesDegraded() {
+        MonitorTimeseriesService service = serviceWith("");
+        mockRoute();
+        when(hashOperations.get(METRICS_KEY, PATH))
+                .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("conn refused"));
+
+        Map<String, Object> result = assertDoesNotThrow(() -> service.timeseries(1L, "1h", "1m"));
+
+        assertEquals("snapshot", result.get("source"));
+        assertEquals(Boolean.TRUE, result.get("degraded"), "快照读失败必须显式标记 degraded");
+        assertNotNull(result.get("degraded_reason"));
+        assertTrue(((List<?>) result.get("data_points")).size() > 0, "降级仍返回部分数据");
+    }
+
+    /** 快照读成功 → degraded=false（键恒在）。 */
+    @Test
+    void healthySnapshotIsNotDegraded() {
+        MonitorTimeseriesService service = serviceWith("");
+        mockRoute();
+        when(hashOperations.get(METRICS_KEY, PATH))
+                .thenReturn("{\"total\":5,\"errors\":0,\"latency_ms_sum\":10.0,\"latency_count\":2,\"active\":1}");
+
+        Map<String, Object> result = service.timeseries(1L, "1h", "1m");
+
+        assertEquals(Boolean.FALSE, result.get("degraded"));
+        assertFalse(result.containsKey("degraded_reason"));
+    }
+
+    /** Prometheus 配置但拒连 → 回退快照（数据源失败一次）→ degraded=true。 */
+    @Test
+    void prometheusFallbackMarksDegraded() {
+        MonitorTimeseriesService service = serviceWith("http://localhost:1");
+        mockRoute();
+
+        Map<String, Object> result = assertDoesNotThrow(() -> service.timeseries(1L, "1h", "1m"));
+
+        assertEquals("snapshot", result.get("source"));
+        assertEquals(Boolean.TRUE, result.get("degraded"),
+                "Prometheus 失败回退快照 = 数据源降级，必须显式标记");
+        assertNotNull(result.get("degraded_reason"));
+    }
+
+    /** 网关级时序：Prometheus 拒连回退快照 → degraded=true；data_points 网格照常补齐。 */
+    @Test
+    void gatewayTimeseriesFallbackMarksDegraded() {
+        MonitorTimeseriesService service = serviceWith("http://localhost:1");
+
+        Map<String, Object> result = assertDoesNotThrow(() -> service.gatewayTimeseries("1h", "1m"));
+
+        assertEquals(Boolean.TRUE, result.get("degraded"));
+        assertNotNull(result.get("data_points"));
+    }
+
+    /** 网关级时序：未配 Prometheus 且快照读成功 → degraded=false。 */
+    @Test
+    void gatewayTimeseriesHealthySnapshotIsNotDegraded() {
+        MonitorTimeseriesService service = serviceWith("");
+        when(hashOperations.get(METRICS_KEY, "unknown"))
+                .thenReturn("{\"total\":2,\"errors\":0,\"latency_ms_sum\":4.0,\"latency_count\":2,\"active\":0}");
+
+        Map<String, Object> result = service.gatewayTimeseries("1h", "1m");
+
+        assertEquals(Boolean.FALSE, result.get("degraded"));
+    }
+
+    /** 路由详情指标（snapshotFlatPoints）：快照读失败 → degraded=true。 */
+    @Test
+    void snapshotFlatPointsMarksDegradedOnReadFailure() {
+        MonitorTimeseriesService service = serviceWith("");
+        when(hashOperations.get(METRICS_KEY, PATH))
+                .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+
+        Map<String, Object> flat = service.snapshotFlatPoints(PATH, "1h", "1m");
+
+        assertEquals(Boolean.TRUE, flat.get("degraded"));
+        assertNotNull(flat.get("degraded_reason"));
+    }
+
     private void mockRoute() {
         Route route = Route.builder().id(1L).path(PATH).build();
         when(routeService.getById(1L)).thenReturn(route);

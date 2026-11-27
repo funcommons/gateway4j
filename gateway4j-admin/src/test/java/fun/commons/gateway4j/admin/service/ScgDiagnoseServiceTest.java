@@ -100,6 +100,29 @@ class ScgDiagnoseServiceTest {
         assertNotNull(entry(filters, "RequestHeaderToRequestUri"));
     }
 
+    /**
+     * S13-B5：Path= 只属于谓词名单——SUPPORTED_NOTES 不能补进 filters（引擎根本没有
+     * Path 过滤器，scg-validate 对过滤器 Path=/x 判 UNKNOWN，名单里却出现 supported=true
+     * 的 Path = 自相矛盾）。
+     */
+    @Test
+    void pathNoteOnlyAppliesToPredicateList() {
+        Map<String, Object> data = service.capabilities();
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> predicates = (List<Map<String, Object>>) data.get("predicates");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> filters = (List<Map<String, Object>>) data.get("filters");
+
+        Map<String, Object> pathPredicate = entry(predicates, "Path");
+        assertEquals(true, pathPredicate.get("supported"));
+        assertEquals("落在路由的 path 字段：一条路由只能有一个 Path=，不支持 /a,/b 多 pattern",
+                pathPredicate.get("note"));
+        assertTrue(filters.stream().noneMatch(row -> "Path".equals(row.get("name"))),
+                "filters 名单不得含 Path（引擎无此过滤器工厂）: "
+                        + filters.stream().map(row -> row.get("name")).toList());
+    }
+
     // ==================== 2. validate ====================
 
     /** 四种状态 + 顺序与入参一致 + kind 标注（Path= 单 pattern 合法 = OK；filter UNSUPPORTED）。 */

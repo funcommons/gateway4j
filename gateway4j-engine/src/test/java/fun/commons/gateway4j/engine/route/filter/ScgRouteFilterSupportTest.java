@@ -194,6 +194,41 @@ class ScgRouteFilterSupportTest {
     // S13-B3：无副作用 check（OK / UNKNOWN+建议 / UNKNOWN 无近名 / INVALID / 空白）
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // S13-B5：内置绑定器缺 SCG 转换器 → AddRequestHeadersIfNotPresent=
+    // （KeyValueConfig: GATHER_LIST → List<String> → KeyValue[]，需要 SCG 在
+    // GatewayAutoConfiguration 注册的 KeyValueConverter）在管理端恒 INVALID
+    // （Failed to bind properties under 'key-values'）。修后与网关侧（SCG
+    // ConfigurationService 路径）口径一致。
+    // ------------------------------------------------------------------
+
+    /** AddRequestHeadersIfNotPresent=X-Foo:bar → check OK（SCG KeyValueConverter 已注册）。 */
+    @Test
+    void addRequestHeadersIfNotPresentChecksOkWithKeyValueConverter() {
+        ScgDefinitionCheck check = support.check("AddRequestHeadersIfNotPresent=X-Foo:bar", "1");
+
+        assertEquals(ScgDefinitionCheck.Status.OK, check.status(),
+                "内置绑定器应注册 SCG KeyValueConverter（与 GatewayAutoConfiguration 同源）: "
+                        + check.message());
+        assertEquals("AddRequestHeadersIfNotPresent", check.name());
+    }
+
+    /** buildFilter 得到可执行 filter：请求无 X-Foo → 被加上；已有 X-Foo → 不覆盖。 */
+    @Test
+    void addRequestHeadersIfNotPresentFilterActuallyAddsWhenAbsent() {
+        GatewayFilter filter = support.buildFilter("AddRequestHeadersIfNotPresent=X-Foo:bar", "1");
+
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+        filter.filter(exchange(MockServerHttpRequest.get("/x")), chain(forwarded::set)).block();
+        assertEquals("bar", forwarded.get().getRequest().getHeaders().getFirst("X-Foo"));
+
+        AtomicReference<ServerWebExchange> kept = new AtomicReference<>();
+        filter.filter(exchange(MockServerHttpRequest.get("/x").header("X-Foo", "original")),
+                chain(kept::set)).block();
+        assertEquals("original", kept.get().getRequest().getHeaders().getFirst("X-Foo"));
+    }
+
+
     /** OK：名字在支持名单且参数齐备（含 routeId 注入路径，如 Retry）。 */
     @Test
     void checkReturnsOkForValidFilter() {

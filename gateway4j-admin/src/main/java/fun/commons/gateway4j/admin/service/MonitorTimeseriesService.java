@@ -80,9 +80,14 @@ public class MonitorTimeseriesService {
     }
 
     /**
-     * 时序主入口。返回契约：{"source":"prometheus|snapshot","data_points":[...]}，
+     * 时序主入口。返回契约：{"source":"prometheus|snapshot","data_points":[...],
+     * "degraded":bool,"degraded_reason"?}，
      * data_points 元素 8 字段：timestamp(ISO-8601)/total_requests/error_count/error_rate/
      * avg_latency_ms/p50_latency_ms/p95_latency_ms/p99_latency_ms。
+     *
+     * <p>S13-B5：降级显式标记——Prometheus 查询失败回退快照、或快照本身读取失败
+     * （Redis 不可用）→ {@code degraded:true} + 中文一句话 reason；成功 → {@code degraded:false}
+     * （键恒在，前端按三态渲染）。quantile_fallback 是设计内退化，不算降级。</p>
      */
     public Map<String, Object> timeseries(Long routeId, String timeRange, String granularity) {
         Route route = routeService.getById(routeId);
@@ -99,15 +104,20 @@ public class MonitorTimeseriesService {
                 if (prometheusResult.getKey()) {
                     result.put("quantile_fallback", true);
                 }
+                result.put("degraded", false);
                 return result;
             } catch (Exception e) {
-                // 查询失败 → 快照回退，绝不 500
+                // 查询失败 → 快照回退，绝不 500；S13-B5：显式标记降级
                 log.warn("[指标时序] Prometheus 查询失败（url={} path={}），回退快照: {}",
                         prometheusUrl, normalized, e.getMessage());
+                result.put("source", "snapshot");
+                putSnapshotFallback(result, normalized, timeRange, granularity,
+                        true, "Prometheus 查询失败，已回退本机快照");
+                return result;
             }
         }
         result.put("source", "snapshot");
-        result.put("data_points", snapshotDataPoints(normalized, timeRange, granularity));
+        putSnapshotFallback(result, normalized, timeRange, granularity, false, null);
         return result;
     }
 
@@ -134,24 +144,33 @@ public class MonitorTimeseriesService {
                 if (prometheusResult.getKey()) {
                     result.put("quantile_fallback", true);
                 }
+                result.put("degraded", false);
                 return result;
             } catch (Exception e) {
-                // 查询失败 → 快照回退，绝不 500
+                // 查询失败 → 快照回退，绝不 500；S13-B5：显式标记降级
                 log.warn("[指标时序] 网关级 Prometheus 查询失败（url={}），回退快照: {}",
                         prometheusUrl, e.getMessage());
+                result.put("source", "snapshot");
+                putSnapshotFallback(result, normalizePath(null), timeRange, granularity,
+                        true, "Prometheus 查询失败，已回退本机快照");
+                return result;
             }
         }
         result.put("source", "snapshot");
         // 网关级无 path 输入 → normalizePath(null)="unknown"：快照兜底沿既有平铺
         // 网格口径（缺口不造数，点数仍按 pointsFor 补齐）
-        result.put("data_points", snapshotDataPoints(normalizePath(null), timeRange, granularity));
+        putSnapshotFallback(result, normalizePath(null), timeRange, granularity, false, null);
         return result;
     }
 
     // ==================== 快照兜底（原 /metrics 平铺逻辑平移） ====================
 
-    /** 路由状态条（大盘卡片）合成指标：本地注册表 + Redis 快照一次读齐。 */
-    public record PathMetrics(long total, long errors, double errorRate, long active) {}
+    /**
+     * 路由状态条（大盘卡片）合成指标：本地注册表 + Redis 快照一次读齐。
+     * S13-B5：degraded = 快照读数据源失败（Redis 不可用等，按 0 继续）。
+     */
+    public record PathMetrics(long total, long errors, double errorRate, long active,
+                              boolean degraded, String degradedReason) {}
 
     /**
      * 大盘路由状态用合成指标（P1-1：active 来自快照 active 字段，旧快照缺字段回退 0）。
@@ -161,18 +180,21 @@ public class MonitorTimeseriesService {
         double total = sample.total;
         double errors = sample.errors;
         return new PathMetrics(Math.round(total), Math.round(errors),
-                total > 0 ? errors / total : 0.0, sample.snapshot.active());
+                total > 0 ? errors / total : 0.0, sample.snapshot.active(),
+                sample.degraded, sample.degradedReason);
     }
 
     /** 本地注册表 + 单次快照读取合成的一组分量（避免每字段各读一遍 Redis）。 */
     private record PathSample(double total, double errors, double avgLatencyMs,
-                              double[] percentiles, MetricsSnapshotReader.MetricsSnapshot snapshot) {}
+                              double[] percentiles, MetricsSnapshotReader.MetricsSnapshot snapshot,
+                              boolean degraded, String degradedReason) {}
 
     private PathSample sampleByPath(String normalized) {
-        MetricsSnapshotReader.MetricsSnapshot snapshot = snapshotReader.readByPath(normalized);
+        MetricsSnapshotReader.SnapshotResult snapshotResult = snapshotReader.readByPathDetailed(normalized);
+        MetricsSnapshotReader.MetricsSnapshot snapshot = snapshotResult.snapshot();
         // 跨 JVM 兜底：本 JVM（管理台）没有流量，真实指标在数据面 JVM，由
         // MetricsSnapshotPublisher 每 5s 写入 Redis。生产中两者互斥（数据面走本地、
-        // 管理台走快照），相加无双算风险；快照不可用时返回全 0。
+        // 管理台走快照），相加无双算风险；快照不可用时返回全 0（S13-B5：degraded 显式标记）。
         double total = localCounterSum(normalized, METER_TOTAL_SUFFIX) + snapshot.total();
         double errors = localCounterSum(normalized, METER_ERRORS_SUFFIX) + snapshot.errors();
         double localTotalTime = 0;
@@ -191,7 +213,8 @@ public class MonitorTimeseriesService {
         double avgLatency = count > 0 ? totalTime / count : 0;
         // 分位数回退口径保持旧 /metrics 行为：仅用本地注册表分量（快照无分位数据）
         return new PathSample(total, errors, avgLatency,
-                latencyPercentilesByPath(normalized, localTotalTime, localCount), snapshot);
+                latencyPercentilesByPath(normalized, localTotalTime, localCount), snapshot,
+                snapshotResult.degraded(), snapshotResult.reason());
     }
 
     private double localCounterSum(String normalized, String meterSuffix) {
@@ -208,19 +231,44 @@ public class MonitorTimeseriesService {
 
     /**
      * 快照平铺：区间内每个粒度点都填同一份「当前累计值」（本地注册表 + Redis 快照
-     * 合成），timestamp 为 ISO-8601 字符串。返回 {time_range, granularity, data_points}。
+     * 合成），timestamp 为 ISO-8601 字符串。返回 {time_range, granularity, data_points,
+     * degraded, degraded_reason?}（S13-B5：快照读失败显式标记，键恒在）。
      */
     public Map<String, Object> snapshotFlatPoints(String path, String timeRange, String granularity) {
         String normalized = normalizePath(path);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("time_range", timeRange);
         result.put("granularity", granularity);
-        result.put("data_points", snapshotDataPoints(normalized, timeRange, granularity));
+        putSnapshotFallback(result, normalized, timeRange, granularity, false, null);
         return result;
     }
 
-    private List<Map<String, Object>> snapshotDataPoints(String normalized, String timeRange, String granularity) {
+    /**
+     * 快照兜底数据的统一出口：读一次快照、平铺网格并写入 degraded 键（S13-B5：
+     * {@code forceDegraded=true} 用于「Prometheus 失败回退快照」——数据源已失败一次，
+     * 数据是回退值，须如实标注）。
+     */
+    private void putSnapshotFallback(Map<String, Object> result, String normalized,
+                                     String timeRange, String granularity,
+                                     boolean forceDegraded, String forcedReason) {
         PathSample sample = sampleByPath(normalized);
+        result.put("data_points", snapshotDataPoints(sample, timeRange, granularity));
+        boolean degraded = forceDegraded || sample.degraded;
+        result.put("degraded", degraded);
+        if (degraded) {
+            result.put("degraded_reason", forceDegraded
+                    ? (sample.degraded && sample.degradedReason != null
+                            ? forcedReason + "；" + sample.degradedReason
+                            : forcedReason)
+                    : sample.degradedReason);
+        }
+    }
+
+    private List<Map<String, Object>> snapshotDataPoints(String normalized, String timeRange, String granularity) {
+        return snapshotDataPoints(sampleByPath(normalized), timeRange, granularity);
+    }
+
+    private List<Map<String, Object>> snapshotDataPoints(PathSample sample, String timeRange, String granularity) {
         double total = sample.total;
         double errors = sample.errors;
         double avgLatency = sample.avgLatencyMs;

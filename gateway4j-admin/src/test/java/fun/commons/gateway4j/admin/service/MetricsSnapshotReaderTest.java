@@ -136,4 +136,64 @@ class MetricsSnapshotReaderTest {
 
         assertEquals(0L, reader.readByPath(PATH).active());
     }
+
+    // ==================== S13-B5：降级显式标记（degraded 不再静默按空） ====================
+
+    /** Redis 读失败 → detailed 结果 degraded=true + 中文 reason（readByPath 仍按 0 降级）。 */
+    @Test
+    void detailedResultMarksDegradedOnRedisFailure() {
+        when(hashOperations.get(KEY, PATH)).thenThrow(new RedisConnectionFailureException("conn refused"));
+
+        MetricsSnapshotReader.SnapshotResult result = reader.readByPathDetailed(PATH);
+
+        assertEquals(MetricsSnapshotReader.ZERO, result.snapshot());
+        assertTrue(result.degraded(), "数据源失败必须显式标记 degraded");
+        assertNotNull(result.reason());
+        assertFalse(result.reason().contains("Exception"), "reason 不带内部异常类名: " + result.reason());
+    }
+
+    /** 数据源缺失（字符串模板抛 RedisDataSourceException）→ degraded=true。 */
+    @Test
+    void detailedResultMarksDegradedOnDatasourceMissing() {
+        reset(multiRedisManager);
+        when(multiRedisManager.getStringRedisTemplate("default"))
+                .thenThrow(new RedisDataSourceException("数据源 [default] 不存在"));
+
+        MetricsSnapshotReader.SnapshotResult result = reader.readByPathDetailed(PATH);
+
+        assertTrue(result.degraded());
+        assertNotNull(result.reason());
+    }
+
+    /** 内容非 JSON 对象 → degraded=true（数据源坏了，不是「没有数据」）。 */
+    @Test
+    void detailedResultMarksDegradedOnMalformedJson() {
+        when(hashOperations.get(KEY, PATH)).thenReturn("[1,2,3]");
+
+        assertTrue(reader.readByPathDetailed(PATH).degraded());
+    }
+
+    /** key/field 不存在（TTL 过期/数据面未写）→ degraded=false：ZERO 是真实事实，不是降级。 */
+    @Test
+    void detailedResultNotDegradedOnMissingKey() {
+        when(hashOperations.get(KEY, PATH)).thenReturn(null);
+
+        MetricsSnapshotReader.SnapshotResult result = reader.readByPathDetailed(PATH);
+
+        assertEquals(MetricsSnapshotReader.ZERO, result.snapshot());
+        assertFalse(result.degraded());
+        assertNull(result.reason());
+    }
+
+    /** 正常读出 → degraded=false。 */
+    @Test
+    void detailedResultNotDegradedOnSuccess() {
+        when(hashOperations.get(KEY, PATH)).thenReturn("{\"total\":3,\"errors\":1}");
+
+        MetricsSnapshotReader.SnapshotResult result = reader.readByPathDetailed(PATH);
+
+        assertEquals(3L, result.snapshot().total());
+        assertFalse(result.degraded());
+        assertNull(result.reason());
+    }
 }

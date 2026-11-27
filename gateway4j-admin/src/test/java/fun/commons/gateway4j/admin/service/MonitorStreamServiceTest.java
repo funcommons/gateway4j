@@ -40,9 +40,9 @@ class MonitorStreamServiceTest {
                 Route.builder().id(1L).routeName("ok").routeType("BACKEND").path("/ok").build(),
                 Route.builder().id(2L).routeName("bad").routeType("BACKEND").path("/bad").build()));
         lenient().when(timeseriesService.pathStatusMetrics("/ok"))
-                .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 0, 0.0, 0));
+                .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 0, 0.0, 0, false, null));
         lenient().when(timeseriesService.pathStatusMetrics("/bad"))
-                .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 5, 0.5, 0));
+                .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 5, 0.5, 0, false, null));
     }
 
     @Test

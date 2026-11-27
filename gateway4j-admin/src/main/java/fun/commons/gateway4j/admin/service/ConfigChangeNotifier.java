@@ -1,6 +1,5 @@
 package fun.commons.gateway4j.admin.service;
 
-import fun.commons.framework4j.accesstoken.context.TokenContext;
 import fun.commons.framework4j.redis.manager.MultiRedisManager;
 import fun.commons.gateway4j.admin.mapper.ConfigPushLogMapper;
 import fun.commons.gateway4j.common.model.ConfigPushLog;
@@ -40,11 +39,15 @@ public class ConfigChangeNotifier {
 
     private final MultiRedisManager redisManager;
     private final ConfigPushLogMapper pushLogMapper;
+    /** S13-B5：操作人归因统一走 {@link OperatorResolver}（与审计日志同一口径）。 */
+    private final OperatorResolver operatorResolver;
 
     public ConfigChangeNotifier(@Autowired(required = false) MultiRedisManager redisManager,
-                                ConfigPushLogMapper pushLogMapper) {
+                                ConfigPushLogMapper pushLogMapper,
+                                OperatorResolver operatorResolver) {
         this.redisManager = redisManager;
         this.pushLogMapper = pushLogMapper;
+        this.operatorResolver = operatorResolver;
     }
 
     /**
@@ -77,15 +80,14 @@ public class ConfigChangeNotifier {
         }
     }
 
-    /** 从 TokenContext 取当前登录名；开放 API/系统内部调用等无登录态时归为 anonymous。 */
+    /**
+     * 操作人归因（S13-B5 统一口径）：委托 {@link OperatorResolver}——登录名优先
+     * （TokenContext claims.username → 请求 Bearer JWT 自解析），开放 API HMAC 签名
+     * 调用/系统内部调用等确无登录态才归 anonymous。同时移除本类对 TokenContext 的
+     * 直接依赖（framework4j 鉴权细节收口单一来源）。
+     */
     private String resolveOperator() {
-        try {
-            Object username = TokenContext.getClaim("username");
-            return username != null && !String.valueOf(username).isBlank()
-                    ? String.valueOf(username) : "anonymous";
-        } catch (Exception e) {
-            return "anonymous";
-        }
+        return operatorResolver.resolve();
     }
 
     private String buildPayload(long version, String operator, String changedType, long at) {

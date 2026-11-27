@@ -124,6 +124,69 @@ class MonitorControllerTest {
         assertEquals(1.0 / 3.0, (double) result.get(0).get("error_rate"), 1e-9);
     }
 
+    // ==================== S13-B5：降级显式标记（degraded 键恒在） ====================
+
+    /** 快照 Redis 读失败 → 路由状态行 degraded=true + reason（行数据照常返回，不 500）。 */
+    @Test
+    void routeStatusRowMarksDegradedOnSnapshotFailure() {
+        Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
+        when(hashOperations.get(METRICS_KEY, "/api/a"))
+                .thenThrow(new RedisConnectionFailureException("conn refused"));
+
+        List<Map<String, Object>> result = assertDoesNotThrow(() -> controller.listRouteStatus(null));
+
+        assertEquals(Boolean.TRUE, result.get(0).get("degraded"));
+        assertNotNull(result.get(0).get("degraded_reason"));
+        assertFalse(((String) result.get(0).get("degraded_reason")).contains("Exception"),
+                "reason 不带内部异常类名");
+    }
+
+    /** 快照读成功 + 上游健康读成功 → 行 degraded=false（键恒在）。 */
+    @Test
+    void routeStatusRowNotDegradedWhenAllSourcesHealthy() {
+        Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
+        when(hashOperations.get(METRICS_KEY, "/api/a")).thenReturn("{\"total\":1,\"errors\":0}");
+        when(hashOperations.entries(UpstreamHealthProbe.HEALTH_KEY)).thenReturn(Map.of());
+
+        Map<String, Object> row = controller.listRouteStatus(null).get(0);
+
+        assertEquals(Boolean.FALSE, row.get("degraded"));
+        assertFalse(row.containsKey("degraded_reason"));
+    }
+
+    /** 拓扑：快照读失败 → degraded=true + reason；节点/边照常返回（保留部分数据）。 */
+    @Test
+    void topologyMarksDegradedOnSnapshotFailure() {
+        Route r1 = Route.builder().id(1L).routeName("dispatch").routeType("DISPATCH").build();
+        Route r2 = Route.builder().id(2L).routeName("backend").routeType("BACKEND").build();
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1, r2));
+        when(conditionMapper.selectList(null)).thenReturn(List.of());
+        when(hashOperations.get(any(), any())).thenThrow(new RedisConnectionFailureException("down"));
+
+        Map<String, Object> result = assertDoesNotThrow(() -> controller.getTopology());
+
+        assertEquals(2, ((List<?>) result.get("nodes")).size(), "降级不丢节点");
+        assertEquals(Boolean.TRUE, result.get("degraded"));
+        assertNotNull(result.get("degraded_reason"));
+    }
+
+    /** 路由详情指标（/routes/{id}/metrics）：快照读失败 → degraded=true + reason。 */
+    @Test
+    void routeMetricsMarksDegradedOnSnapshotFailure() {
+        Route route = Route.builder().id(1L).path("/api/a").build();
+        when(routeService.getById(1L)).thenReturn(route);
+        when(hashOperations.get(METRICS_KEY, "/api/a"))
+                .thenThrow(new RedisConnectionFailureException("down"));
+
+        Map<String, Object> result = controller.routeMetrics(1L, "1h", "1m");
+
+        assertEquals(Boolean.TRUE, result.get("degraded"));
+        assertNotNull(result.get("degraded_reason"));
+        assertTrue(((List<?>) result.get("data_points")).size() > 0);
+    }
+
     /** 本地注册表数值仍生效（单测/数据面内场景）：快照缺失时用本地 Counter 求和。 */
     @Test
     void localMeterRegistryValuesStillTakeEffect() {

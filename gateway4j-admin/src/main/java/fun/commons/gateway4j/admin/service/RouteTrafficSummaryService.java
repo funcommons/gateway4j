@@ -146,11 +146,15 @@ public class RouteTrafficSummaryService {
     /**
      * 聚合主入口。行序按 hits_24h 降序（原型「按命中量排序」），并列按 route_id 升序。
      * 除「查路由列表本身」外的任何外部依赖异常都在此吞掉降级，绝不向上抛。
+     *
+     * <p>S13-B5：行数据是 Map，降级标记落在<b>行级</b>（{@code degraded}/{@code degraded_reason}
+     * 键，非降级行也带 {@code degraded:false}）——数据源失败（快照读失败/上游健康读失败/
+     * Prometheus 部分序列失败）不再静默按空/0。</p>
      */
     public List<Map<String, Object>> summary() {
         List<Route> routes = routeService.listRoutes(null, null, null);
-        // 一次性读全上游健康态（HASH entries，内部零抛；Redis 拒连 → 空 Map → upstream=null）
-        Map<String, Map<String, Object>> upstreamHealth = upstreamHealthProbe.readAll();
+        // 一次性读全上游健康态（HASH entries，内部零抛；S13-B5：读失败显式标记，不再静默按空）
+        UpstreamHealthProbe.HealthSnapshot upstreamHealth = upstreamHealthProbe.readAllDetailed();
 
         if (timeseriesService.isPrometheusConfigured() && !prometheusUrl.isEmpty()) {
             try {
@@ -162,6 +166,22 @@ public class RouteTrafficSummaryService {
             }
         }
         return snapshotRows(routes, upstreamHealth);
+    }
+
+    /** 行级降级标记：degraded=true 时写 reason（多因以「；」连接），false 时只带键不带 reason。 */
+    private static void markDegraded(Map<String, Object> row, boolean degraded, String reason) {
+        row.put("degraded", degraded);
+        if (degraded) {
+            row.put("degraded_reason", reason);
+        }
+    }
+
+    /** 上游健康 + 行内快照两路降级原因的合并（null 段跳过；全空返回 null）。 */
+    private static String joinReasons(String left, String right) {
+        if (left == null) {
+            return right;
+        }
+        return right == null ? left : left + "；" + right;
     }
 
     // ==================== source=prometheus ====================
@@ -183,7 +203,7 @@ public class RouteTrafficSummaryService {
      * 都失败才抛出 → 由 {@link #summary()} 整表回退快照。</p>
      */
     private List<Map<String, Object>> prometheusRows(List<Route> routes,
-                                                     Map<String, Map<String, Object>> upstreamHealth)
+                                                     UpstreamHealthProbe.HealthSnapshot upstreamHealth)
             throws Exception {
         Set<String> failed = ConcurrentHashMap.newKeySet();
         CompletableFuture<Map<String, Double>> hits =
@@ -205,6 +225,10 @@ public class RouteTrafficSummaryService {
         if (failed.size() == QUERY_COUNT) {
             throw new IllegalStateException("Prometheus 全部查询失败，整表回退快照");
         }
+        // S13-B5：部分序列失败（1..4 条）= 行数据不完整 → 显式标记，不再静默按空
+        String partialReason = failed.isEmpty() ? null
+                : "Prometheus " + failed.size() + "/" + QUERY_COUNT + " 条序列查询失败，相关字段按空计";
+        String rowReason = joinReasons(partialReason, upstreamHealth.degraded() ? upstreamHealth.reason() : null);
 
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Route route : routes) {
@@ -231,9 +255,10 @@ public class RouteTrafficSummaryService {
             row.put("errors", codes[1] + codes[2]);
             row.put("status_codes", distribution);
             // 探测未覆盖（非 PUBLISHED BACKEND）/HASH 过期 → null，不报错（同 /routes/status 口径）
-            row.put("upstream", upstreamHealth.get(String.valueOf(route.getId())));
+            row.put("upstream", upstreamHealth.data().get(String.valueOf(route.getId())));
             row.put("source", "prometheus");
             row.put("quantile_fallback", p95Sec == null);
+            markDegraded(row, partialReason != null || upstreamHealth.degraded(), rowReason);
             rows.add(row);
         }
         rows.sort(this::byHitsDesc);
@@ -245,13 +270,15 @@ public class RouteTrafficSummaryService {
     /**
      * 快照兜底：逐路由读跨 JVM 快照（内部零抛，失败即全 0 基础行）。
      * 快照为累计值，无速率/分位/status 维度，相应字段按 0/null/false 降级。
+     * S13-B5：快照读失败（Redis 不可用）行级显式标记，不再静默按 0。
      */
     private List<Map<String, Object>> snapshotRows(List<Route> routes,
-                                                   Map<String, Map<String, Object>> upstreamHealth) {
+                                                   UpstreamHealthProbe.HealthSnapshot upstreamHealth) {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Route route : routes) {
             String normalized = normalizePath(route.getPath());
-            MetricsSnapshotReader.MetricsSnapshot snapshot = snapshotReader.readByPath(normalized);
+            MetricsSnapshotReader.SnapshotResult snapshotResult = snapshotReader.readByPathDetailed(normalized);
+            MetricsSnapshotReader.MetricsSnapshot snapshot = snapshotResult.snapshot();
             double avgMs = snapshot.latencyCount() > 0
                     ? snapshot.latencyMsSum() / snapshot.latencyCount() : 0d;
 
@@ -275,10 +302,13 @@ public class RouteTrafficSummaryService {
             row.put("p95_latency_ms", null);
             row.put("errors", errors);
             row.put("status_codes", distribution);
-            row.put("upstream", upstreamHealth.get(String.valueOf(route.getId())));
+            row.put("upstream", upstreamHealth.data().get(String.valueOf(route.getId())));
             row.put("source", "snapshot");
             // quantile_fallback 仅 Prometheus 模式标注 quantile 序列缺失，快照模式恒 false
             row.put("quantile_fallback", Boolean.FALSE);
+            markDegraded(row,
+                    snapshotResult.degraded() || upstreamHealth.degraded(),
+                    joinReasons(snapshotResult.reason(), upstreamHealth.degraded() ? upstreamHealth.reason() : null));
             rows.add(row);
         }
         rows.sort(this::byHitsDesc);

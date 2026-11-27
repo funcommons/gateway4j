@@ -89,7 +89,8 @@ class RouteTrafficSummaryServiceTest {
         snapshotReader = new MetricsSnapshotReader(multiRedisManager, new ObjectMapper());
         lenient().when(multiRedisManager.getStringRedisTemplate("default")).thenReturn(stringRedisTemplate);
         lenient().when(stringRedisTemplate.opsForHash()).thenReturn(hashOperations);
-        lenient().when(upstreamHealthProbe.readAll()).thenReturn(Map.of());
+        lenient().when(upstreamHealthProbe.readAllDetailed())
+                .thenReturn(new UpstreamHealthProbe.HealthSnapshot(Map.of(), false, null));
         // Prometheus 可用性判定实现方式二选一（见类注释），stub 一律 lenient 保持两端兼容
         lenient().when(timeseriesService.isPrometheusConfigured()).thenReturn(false);
     }
@@ -247,7 +248,8 @@ class RouteTrafficSummaryServiceTest {
         health.put("reachable", Boolean.TRUE);
         health.put("latency_ms", 42L);
         health.put("checked_at", 1793000000123L);
-        when(upstreamHealthProbe.readAll()).thenReturn(Map.of("1", health));
+        when(upstreamHealthProbe.readAllDetailed())
+                .thenReturn(new UpstreamHealthProbe.HealthSnapshot(Map.of("1", health), false, null));
 
         List<Map<String, Object>> rows = service("").summary();
 
@@ -267,7 +269,8 @@ class RouteTrafficSummaryServiceTest {
         health.put("reachable", Boolean.FALSE);
         health.put("latency_ms", 0L);
         health.put("checked_at", 1700000000000L);
-        when(upstreamHealthProbe.readAll()).thenReturn(Map.of(String.valueOf(bigId), health));
+        when(upstreamHealthProbe.readAllDetailed()).thenReturn(new UpstreamHealthProbe.HealthSnapshot(
+                Map.of(String.valueOf(bigId), health), false, null));
 
         Map<String, Object> row = service("").summary().get(0);
 
@@ -311,6 +314,75 @@ class RouteTrafficSummaryServiceTest {
         assertEquals(0L, codes.get("c4xx"));
         assertEquals(20L, codes.get("c5xx"));
         assertEquals(20L, a.get("errors"), "errors = c4xx + c5xx");
+    }
+
+    // ==================== S13-B5：行级降级显式标记（degraded 键恒在） ====================
+
+    /** 快照读失败（Redis 拒连）→ 行 degraded=true + 中文 reason，行数值仍返回。 */
+    @Test
+    void snapshotReadFailureMarksRowsDegraded() {
+        mockRoutes(Route.builder().id(1L).routeName("alpha").path("/api/a").status("PUBLISHED").build());
+        when(hashOperations.get(MetricsSnapshotReader.METRICS_SNAPSHOT_KEY, "/api/a"))
+                .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+
+        List<Map<String, Object>> rows = assertDoesNotThrow(() -> service("").summary());
+
+        assertEquals(Boolean.TRUE, rowByPath(rows, "/api/a").get("degraded"));
+        assertNotNull(rowByPath(rows, "/api/a").get("degraded_reason"));
+        assertEquals(0L, rowByPath(rows, "/api/a").get("hits_24h"), "降级行仍返回（按 0 继续）");
+    }
+
+    /** 上游健康态读失败 → 行 degraded=true + reason（upstream 字段为 null）。 */
+    @Test
+    void upstreamHealthReadFailureMarksRowsDegraded() {
+        mockRoutes(Route.builder().id(1L).routeName("alpha").path("/api/a").status("PUBLISHED").build());
+        snapshotFor("/api/a", "{\"total\":7,\"errors\":0,\"latency_ms_sum\":0,\"latency_count\":0}");
+        when(upstreamHealthProbe.readAllDetailed()).thenReturn(new UpstreamHealthProbe.HealthSnapshot(
+                Map.of(), true, "上游健康态读取失败（Redis 不可用），已按空处理"));
+
+        Map<String, Object> a = rowByPath(service("").summary(), "/api/a");
+
+        assertEquals(Boolean.TRUE, a.get("degraded"));
+        assertTrue(((String) a.get("degraded_reason")).contains("上游健康"), a.get("degraded_reason").toString());
+        assertNull(a.get("upstream"));
+    }
+
+    /** Prometheus 部分序列失败（非全败）→ 行 degraded=true + reason；source 仍 prometheus。 */
+    @Test
+    void prometheusPartialFailureMarksRowsDegraded() throws IOException {
+        lenient().when(timeseriesService.isPrometheusConfigured()).thenReturn(true);
+        mockRoutes(Route.builder().id(1L).routeName("alpha").path("/api/a").status("PUBLISHED").build());
+        hitsResponse = vector(vectorSeries("/api/a", "9"));
+        failFragment = "quantile="; // 仅 p95 查询 HTTP 500 → 1/5 条失败
+        startMockPrometheus();
+
+        Map<String, Object> a = rowByPath(
+                service("http://localhost:" + prometheus.getAddress().getPort()).summary(), "/api/a");
+
+        assertEquals("prometheus", a.get("source"), "部分失败不整表回退");
+        assertEquals(Boolean.TRUE, a.get("degraded"), "部分序列失败必须显式标记");
+        assertTrue(((String) a.get("degraded_reason")).contains("Prometheus"),
+                a.get("degraded_reason").toString());
+        assertNull(a.get("p95_latency_ms"));
+    }
+
+    /** 成功路径 → 行 degraded=false（键恒在，无 reason）。 */
+    @Test
+    void successRowsAreNotDegraded() throws IOException {
+        lenient().when(timeseriesService.isPrometheusConfigured()).thenReturn(true);
+        mockRoutes(Route.builder().id(1L).routeName("alpha").path("/api/a").status("PUBLISHED").build());
+        hitsResponse = vector(vectorSeries("/api/a", "9"));
+        qpsResponse = vector(vectorSeries("/api/a", "1.0"));
+        avgResponse = vector(vectorSeries("/api/a", "0.01"));
+        p95Response = vector(vectorSeries("/api/a", "0.05"));
+        statusResponse = vector(statusSeries("/api/a", "200", "9"));
+        startMockPrometheus();
+
+        Map<String, Object> a = rowByPath(
+                service("http://localhost:" + prometheus.getAddress().getPort()).summary(), "/api/a");
+
+        assertEquals(Boolean.FALSE, a.get("degraded"));
+        assertFalse(a.containsKey("degraded_reason"));
     }
 
     // ==================== fixtures ====================

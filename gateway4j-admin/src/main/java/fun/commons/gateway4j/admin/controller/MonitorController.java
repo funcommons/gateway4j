@@ -51,13 +51,11 @@ public class MonitorController {
         }
 
         // P2-6：上游主动探测健康态一次性读全（HASH entries），行内按 route_id 取
-        Map<String, Map<String, Object>> upstreamHealth = upstreamHealthProbe.readAll();
+        UpstreamHealthProbe.HealthSnapshot upstream = upstreamHealthProbe.readAllDetailed();
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (Route route : routes) {
-            Map<String, Object> status = buildStatus(route);
-            // 可选扩展字段：探测未覆盖（非 PUBLISHED BACKEND）/HASH 过期时为 null
-            status.put("upstream", upstreamHealth.get(String.valueOf(route.getId())));
+            Map<String, Object> status = buildStatus(route, upstream);
             result.add(status);
         }
         return result;
@@ -130,6 +128,11 @@ public class MonitorController {
         result.put("time_range", flat.get("time_range"));
         result.put("granularity", flat.get("granularity"));
         result.put("data_points", flat.get("data_points"));
+        // S13-B5：降级显式标记（快照读失败 → degraded:true，键恒在）
+        result.put("degraded", flat.get("degraded"));
+        if (flat.containsKey("degraded_reason")) {
+            result.put("degraded_reason", flat.get("degraded_reason"));
+        }
         return result;
     }
 
@@ -166,6 +169,11 @@ public class MonitorController {
         return ApiResponse.success(timeseriesService.gatewayTimeseries(timeRange, granularity));
     }
 
+    /**
+     * 拓扑（S13-B5）：节点 status 的合成指标来自本地注册表 + Redis 快照；快照读失败
+     * （Redis 不可用）不再静默按 0——响应带 {@code degraded:true} + 中文一句话 reason，
+     * 节点/边照常返回（尽量保留已拿到的部分数据）。
+     */
     @GetMapping("/topology")
     public Map<String, Object> getTopology() {
         List<Route> routes = routeService.listRoutes(null, null, null);
@@ -176,13 +184,20 @@ public class MonitorController {
             routeMap.put(route.getId(), route);
         }
 
+        boolean degraded = false;
+        String degradedReason = null;
         List<Map<String, Object>> nodes = new ArrayList<>();
         for (Route route : routes) {
+            MonitorTimeseriesService.PathMetrics metrics = timeseriesService.pathStatusMetrics(route.getPath());
+            if (metrics.degraded()) {
+                degraded = true;
+                degradedReason = metrics.degradedReason();
+            }
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("id", String.valueOf(route.getId()));
             node.put("name", route.getRouteName());
             node.put("type", route.getRouteType());
-            node.put("status", healthStatus(route));
+            node.put("status", metrics.total() > 0 && metrics.errorRate() > 0.05 ? "ERROR" : "HEALTHY");
             nodes.add(node);
         }
 
@@ -200,10 +215,22 @@ public class MonitorController {
             }
         }
 
-        return Map.of("nodes", nodes, "edges", edges);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("nodes", nodes);
+        result.put("edges", edges);
+        result.put("degraded", degraded);
+        if (degraded) {
+            result.put("degraded_reason", degradedReason);
+        }
+        return result;
     }
 
-    private Map<String, Object> buildStatus(Route route) {
+    /**
+     * 路由状态行（S13-B5）：行级 {@code degraded}/{@code degraded_reason} ——合成指标的
+     * 快照分量读失败（Redis 不可用）/上游健康态读失败时置 true，不再静默按 0/空。
+     * upstream 字段口径不变（探测未覆盖/未跑 → null）。
+     */
+    private Map<String, Object> buildStatus(Route route, UpstreamHealthProbe.HealthSnapshot upstream) {
         MonitorTimeseriesService.PathMetrics metrics = timeseriesService.pathStatusMetrics(route.getPath());
 
         Map<String, Object> status = new LinkedHashMap<>();
@@ -216,15 +243,18 @@ public class MonitorController {
         status.put("total_requests", metrics.total());
         status.put("error_count", metrics.errors());
         status.put("error_rate", metrics.errorRate());
-        return status;
-    }
-
-    private String healthStatus(Route route) {
-        MonitorTimeseriesService.PathMetrics metrics = timeseriesService.pathStatusMetrics(route.getPath());
-        if (metrics.total() > 0 && metrics.errorRate() > 0.05) {
-            return "ERROR";
+        // S13-B5：降级显式标记（快照读失败 或 上游健康读失败；键恒在，degraded=false 表示可信）
+        boolean degraded = metrics.degraded() || (upstream != null && upstream.degraded());
+        status.put("degraded", degraded);
+        if (degraded) {
+            status.put("degraded_reason", metrics.degraded() && metrics.degradedReason() != null
+                    ? (upstream != null && upstream.degraded() && upstream.reason() != null
+                            ? metrics.degradedReason() + "；" + upstream.reason()
+                            : metrics.degradedReason())
+                    : (upstream != null ? upstream.reason() : null));
         }
-        return "HEALTHY";
+        status.put("upstream", upstream != null ? upstream.data().get(String.valueOf(route.getId())) : null);
+        return status;
     }
 
     /**
