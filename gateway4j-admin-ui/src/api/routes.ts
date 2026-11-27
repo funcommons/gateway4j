@@ -479,3 +479,39 @@ export function getScgCapabilities() {
 export function scgValidate(payload: { predicates: string[]; filters: string[] }) {
   return envelope<ScgValidateResponse>(http.post('/v1/routes/scg-validate', payload))
 }
+
+/* ══ S13-U5：遮蔽检查（新建页实时提示数据面，POST /v1/routes/scg-shadow-check）════
+ * 入 {route_id?, path?, route_type?, order?, environment?, parent_route_id?}；
+ * 出 { warnings:[{route_id, route_name, path, route_type, level:'certain'|'possible', message}] }
+ * （message 为中文人话原文；祖先分发路由不算遮蔽；草稿可查）。
+ * 只读接口：只提示不阻止提交（界面 ≠ 仲裁，引擎语义零改动）。
+ */
+
+/** scg-shadow-check 单条告警 */
+export interface ScgShadowWarning {
+  route_id?: string
+  route_name?: string
+  path?: string | null
+  route_type?: string
+  /** certain = 对方在前 ∧ path 相同或超集 ∧ 对方无谓词；possible = 其余重叠 */
+  level: 'certain' | 'possible'
+  /** 中文人话 message（后端原文，界面原样展示） */
+  message: string
+}
+
+/** POST /v1/routes/scg-shadow-check 的 data */
+export interface ScgShadowCheckResponse {
+  warnings: ScgShadowWarning[]
+}
+
+/** S13-U5：遮蔽检查（只读；新建页按 (path, order, environment) 签名防抖调用） */
+export function scgShadowCheck(payload: {
+  route_id?: string
+  path?: string
+  route_type?: string
+  order?: number
+  environment?: string
+  parent_route_id?: string
+}) {
+  return envelope<ScgShadowCheckResponse>(http.post('/v1/routes/scg-shadow-check', payload))
+}

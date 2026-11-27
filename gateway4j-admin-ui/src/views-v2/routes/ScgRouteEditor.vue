@@ -33,6 +33,16 @@
  * - 校验通道不可用（capabilities 未到/加载失败/降级，或校验请求失败）→ 卡内一行说明
  *   「即时校验不可用：<原因>」（scg-validate-off），行状态点 off；>100 条待校验 →
  *   scg-validate-limit 一行提示。校验只是提示，不阻止编辑/提交。
+ *
+ * ══ S13-U5 追加：遮蔽提示（scg-shadow-<ri>，链路条下方）══
+ * - 该卡有合法 Path=（matchPathPattern 非空、以 / 开头、无逗号多模式、无空白）→
+ *   防抖 600ms 调 scg-shadow-check（入 {path, route_type:'BACKEND', order, environment}，
+ *   environment 取批次信息区（props 下发，空回落 default））；告警逐条
+ *   scg-shadow-<ri>-<k>（data-level certain=红 / possible=琥珀，显示后端 message 原文 +
+ *   对方路由名/路径）；无告警不渲染任何提示；接口失败 → 一行灰色可点说明
+ *   scg-shadow-off-<ri>（失败 ≠ 无告警）；无合法 Path → 不发请求不渲染；
+ *   按 (path, order, environment) 签名缓存，签名不变不重发（useScgShadow）。
+ * - 只提示不阻止提交（引擎准入与仲裁语义零改动，口径原则 ④）。
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -41,6 +51,7 @@ import type { ScgCapabilities } from '@/api/routes'
 import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
 import ScgDefinitionRows from './ScgDefinitionRows.vue'
 import { useScgValidate } from './useScgValidate'
+import { useScgShadow, type ScgShadowInput } from './useScgShadow'
 import { SCG_FILTER_CATALOG, SCG_PREDICATE_CATALOG } from './scgCatalog'
 import {
   SCG_URI_RE,
@@ -65,8 +76,10 @@ const props = withDefaults(
     capabilities?: ScgCapabilities | null
     /** S13-U4：能力清单加载失败原因（非空 → 即时校验不可用） */
     capabilitiesError?: string
+    /** S13-U5：批次环境（遮蔽检查入参；空回落 default） */
+    environment?: string
   }>(),
-  { capabilities: null, capabilitiesError: '' }
+  { capabilities: null, capabilitiesError: '', environment: '' }
 )
 
 defineEmits<{ remove: [] }>()
@@ -85,6 +98,27 @@ const validateOffReason = computed<string>(() => {
   if (props.capabilities.degraded) return t('v2.scg.u4CapDegraded')
   return ''
 })
+
+/* ── S13-U5：遮蔽检查（合法 Path → 防抖调 scg-shadow-check；签名缓存不重发）────── */
+const shadowInput = computed<ScgShadowInput | null>(() => {
+  const pattern = matchPathPattern(route.value.predicates).trim()
+  if (pattern === '' || !pattern.startsWith('/') || pattern.includes(',') || /\s/.test(pattern)) {
+    return null
+  }
+  return {
+    path: pattern,
+    order: Number.isInteger(route.value.order) ? route.value.order : 0,
+    environment: String(props.environment ?? '').trim() || 'default'
+  }
+})
+const { warnings: shadowWarnings, error: shadowError, retry: retryShadow } = useScgShadow(
+  () => shadowInput.value
+)
+
+/** 对方路由名/路径摘要（显示在后端 message 旁；都在才用 · 分隔，都没有则不渲染） */
+function shadowMeta(w: { route_name?: string; path?: string | null }): string {
+  return [w.route_name, w.path].filter((part) => part != null && String(part) !== '').join(' · ')
+}
 
 /* ── order 输入（文本编辑态 → 整数；非法输入存 NaN 交给校验报 orderInvalid）─── */
 function orderText(order: number): string {
@@ -291,6 +325,32 @@ const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
       <RouteChainStrip :nodes="chainNodes" :testid-prefix="chainTestidPrefix" :show-dur="false" />
       <p class="scg-hint scg-chain-note">{{ t('v2.scg.chainFilterNote') }}</p>
     </div>
+
+    <!-- S13-U5：遮蔽提示（只提示不阻止提交；无告警不渲染；失败出一行可点说明） -->
+    <div v-if="shadowWarnings.length > 0" class="scg-shadow" :data-testid="`scg-shadow-${index}`">
+      <p
+        v-for="(w, k) in shadowWarnings"
+        :key="k"
+        class="scg-shadow-item"
+        :class="w.level === 'certain' ? 'is-certain' : 'is-possible'"
+        :data-testid="`scg-shadow-${index}-${k}`"
+        :data-level="w.level === 'certain' ? 'certain' : 'possible'"
+      >
+        <span class="scg-shadow-tag">{{ w.level === 'certain' ? t('v2.scg.u5ShadowCertain') : t('v2.scg.u5ShadowPossible') }}</span>
+        <span class="scg-shadow-text">{{ w.message }}</span>
+        <span v-if="shadowMeta(w) !== ''" class="scg-shadow-meta">{{ shadowMeta(w) }}</span>
+      </p>
+    </div>
+    <p
+      v-else-if="shadowError"
+      class="scg-shadow-off"
+      role="button"
+      :data-testid="`scg-shadow-off-${index}`"
+      :title="t('v2.scg.u5ShadowOff')"
+      @click="retryShadow"
+    >
+      {{ t('v2.scg.u5ShadowOff') }}
+    </p>
   </div>
 </template>
 
@@ -377,6 +437,63 @@ const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
 
 .scg-chain-note {
   font-size: 11px;
+}
+
+/* S13-U5：遮蔽提示（certain 红 / possible 琥珀；只提示不阻止提交） */
+.scg-shadow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scg-shadow-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: var(--app-radius-md);
+}
+
+.scg-shadow-item.is-certain {
+  color: var(--app-color-danger-text-on-tint);
+  background: color-mix(in srgb, var(--app-color-danger) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-color-danger) 30%, transparent);
+}
+
+.scg-shadow-item.is-possible {
+  color: var(--app-color-warning-text-on-tint, var(--app-color-warning-text));
+  background: color-mix(in srgb, var(--app-color-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-color-warning) 30%, transparent);
+}
+
+.scg-shadow-tag {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scg-shadow-text {
+  min-width: 0;
+}
+
+.scg-shadow-meta {
+  font-size: 11px;
+  color: var(--app-text-tertiary);
+}
+
+.scg-shadow-off {
+  margin: 0;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+  cursor: pointer;
+}
+
+.scg-shadow-off:hover {
+  text-decoration: underline;
 }
 
 .scg-icon-btn {

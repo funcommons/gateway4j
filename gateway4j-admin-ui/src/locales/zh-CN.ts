@@ -909,8 +909,8 @@ export default {
       editorLabel: '路由 YAML'
     },
     // S12-7c：纯 SCG 路由列表编辑器（SCG RouteDefinition 1:1 + 可粘回 SCG 的 YAML 视图，
-    // v2.scg.* 78 key（S13-U4 +21：u4* 类型化行/即时校验），与 en-US 严格同步；
-    // 替代旧 K8s Ingress 形态 v2.ingress.* 树）
+    // v2.scg.* 110 key（S13-U4 +21：u4* 类型化行/即时校验；S13-U5 +33：u5* 遮蔽/模板/导入 YAML/创建并发布/成功卡），
+    // 与 en-US 严格同步；替代旧 K8s Ingress 形态 v2.ingress.* 树）
     scg: {
       title: '新建路由（SCG RouteDefinition）',
       sectionGlobal: '批次信息（应用于本批全部路由）',
@@ -990,7 +990,41 @@ export default {
       u4StatusUnknown: '名称未知（有近似建议）',
       u4StatusUnsupported: '本仓不配该工厂',
       u4StatusPending: '校验中',
-      u4StatusOff: '校验不可用'
+      u4StatusOff: '校验不可用',
+      // S13-U5：新建页增强（31 key，与 en-US 严格同步：遮蔽提示/模板/导入 YAML/创建并发布/成功卡）
+      u5ShadowCertain: '确定遮蔽',
+      u5ShadowPossible: '可能遮蔽',
+      u5ShadowOff: '遮蔽检查暂不可用，点击重试',
+      u5TplBtn: '从模板新建',
+      u5TplMenuLabel: '路由模板',
+      u5TplProxy: '透传代理',
+      u5TplProxyDoc: '按 Path 匹配转发上游，转发前剥掉第一段路径前缀（StripPrefix=1）',
+      u5TplHostSplit: '按主机名分流',
+      u5TplHostSplitDoc: 'Host 主机名 + Path 双条件命中，不同主机分流到不同上游',
+      u5TplRedirect: '重定向',
+      u5TplRedirectDoc: '命中即重定向到指定地址（RedirectTo=302），不转发上游',
+      u5TplAddHeader: '加请求头转发',
+      u5TplAddHeaderDoc: '转发前给请求追加一个自定义请求头',
+      u5TplHeaderOnly: '无路径按请求头命中',
+      u5TplHeaderOnlyDoc: '不配 Path，按请求头命中（Header=X-Vip, 1），适合灰度/VIP 人群',
+      u5ImportYaml: '导入 SCG YAML',
+      u5ImportTitle: '导入 SCG YAML',
+      u5ImportMode: '导入方式',
+      u5ImportModeAppend: '追加到当前列表',
+      u5ImportModeReplace: '替换当前列表',
+      u5ImportConfirm: '导入',
+      u5ImportCancel: '取消',
+      u5ImportSuccess: '已导入 {n} 条路由',
+      u5ImportEmpty: '未从 YAML 解析到任何路由',
+      u5ImportReplaceConfirm: '替换将丢弃当前 {n} 张路由卡（含未保存的改动），且不可恢复。确定继续？',
+      u5SubmitPublish: '创建并发布',
+      u5SuccessSummary: '已创建 {n} 条路由，其中 {m} 条已发布',
+      u5PublishFailed: '发布失败',
+      u5RetryPublish: '重试发布',
+      u5GotoListFailed: '前往路由列表处理',
+      u5ViewDetail: '查看详情',
+      u5ToastPublished: '已创建 {n} 条路由并发布',
+      u5ToastPublishFailed: '已创建 {n} 条路由，{m} 条发布失败，详见下方结果'
     },
     // S11b：调试台（v2.debug.* 45 key，与 en-US 严格同步；不引用 v2.canvas/v2.chain/route.* 旧树）
     debug: {

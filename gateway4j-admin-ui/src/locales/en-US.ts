@@ -912,7 +912,7 @@ export default {
       editorLabel: 'Route YAML'
     },
     // S12-7c: pure SCG route list editor (SCG RouteDefinition 1:1 + YAML view that pastes back
-    // into SCG application.yml, v2.scg.* 78 keys (S13-U4 +21: u4* typed rows/live validation) kept strictly in sync with zh-CN; replaces the
+    // into SCG application.yml, v2.scg.* 110 keys (S13-U4 +21: u4* typed rows/live validation; S13-U5 +33: u5* shadow hints/templates/YAML import/create-and-publish/success card) kept strictly in sync with zh-CN; replaces the
     // old K8s Ingress form v2.ingress.* tree)
     scg: {
       title: 'New Route (SCG RouteDefinition)',
@@ -993,7 +993,41 @@ export default {
       u4StatusUnknown: 'Unknown name (suggestion available)',
       u4StatusUnsupported: 'Not configured in this repo',
       u4StatusPending: 'Validating',
-      u4StatusOff: 'Validation unavailable'
+      u4StatusOff: 'Validation unavailable',
+      // S13-U5: new-route page enhancements (31 keys, strictly in sync with zh-CN: shadow hints / templates / YAML import / create-and-publish / success card)
+      u5ShadowCertain: 'Certain shadowing',
+      u5ShadowPossible: 'Possible shadowing',
+      u5ShadowOff: 'Shadow check temporarily unavailable, click to retry',
+      u5TplBtn: 'New from template',
+      u5TplMenuLabel: 'Route templates',
+      u5TplProxy: 'Transparent proxy',
+      u5TplProxyDoc: 'Match by Path and forward upstream, stripping the first path segment (StripPrefix=1)',
+      u5TplHostSplit: 'Split by host',
+      u5TplHostSplitDoc: 'Match on Host + Path to split different hosts across different upstreams',
+      u5TplRedirect: 'Redirect',
+      u5TplRedirectDoc: 'Redirect to the given address on match (RedirectTo=302) without forwarding upstream',
+      u5TplAddHeader: 'Add request header',
+      u5TplAddHeaderDoc: 'Append a custom request header before forwarding',
+      u5TplHeaderOnly: 'Header-only match (no path)',
+      u5TplHeaderOnlyDoc: 'No Path; matches on a request header (Header=X-Vip, 1), suited for canary/VIP traffic',
+      u5ImportYaml: 'Import SCG YAML',
+      u5ImportTitle: 'Import SCG YAML',
+      u5ImportMode: 'Import mode',
+      u5ImportModeAppend: 'Append to the current list',
+      u5ImportModeReplace: 'Replace the current list',
+      u5ImportConfirm: 'Import',
+      u5ImportCancel: 'Cancel',
+      u5ImportSuccess: 'Imported {n} routes',
+      u5ImportEmpty: 'No routes parsed from the YAML',
+      u5ImportReplaceConfirm: 'Replacing discards the current {n} route cards (including unsaved edits) and cannot be undone. Continue?',
+      u5SubmitPublish: 'Create and publish',
+      u5SuccessSummary: 'Created {n} routes, {m} of them published',
+      u5PublishFailed: 'Publish failed',
+      u5RetryPublish: 'Retry publish',
+      u5GotoListFailed: 'Go to the route list to handle these',
+      u5ViewDetail: 'View detail',
+      u5ToastPublished: 'Created {n} routes and published them',
+      u5ToastPublishFailed: 'Created {n} routes; {m} failed to publish — see the result card below'
     },
     // S11b: debug console (v2.debug.* 45 keys kept strictly in sync with zh-CN; no references to v2.canvas/v2.chain/route.* trees)
     debug: {
