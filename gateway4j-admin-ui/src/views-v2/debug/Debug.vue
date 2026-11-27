@@ -9,8 +9,13 @@
     </FcSection>
 
     <template v-else>
-      <!-- 副作用警示横幅：进页即渲染（先于任何发送），常驻不可关 -->
-      <div class="dbg-warning" data-testid="dbg-warning" role="alert">
+      <!-- S13-U6：模式横幅二选一——只预测无副作用（说明句），真实回放才挂常驻警示 -->
+      <div v-if="isSim" class="dbg-sim-note" data-testid="dbg-sim-note" role="note">
+        <FcIcon name="ri-flask-line" :size="15" />
+        <b>{{ t('v2.debug.modeSim') }}</b>
+        <span>{{ t('v2.debug.simNote') }}</span>
+      </div>
+      <div v-else class="dbg-warning" data-testid="dbg-warning" role="alert">
         <FcIcon name="ri-alert-line" :size="15" />
         <b>{{ t('v2.debug.warningTitle') }}</b>
         <span>{{ t('v2.debug.warning') }}</span>
@@ -19,7 +24,22 @@
       <!-- 请求构造卡 -->
       <FcSection>
         <div class="dbg-form" data-testid="dbg-form">
-          <h2 class="dbg-card-title">{{ t('v2.debug.formTitle') }}</h2>
+          <div class="dbg-form-head">
+            <h2 class="dbg-card-title">{{ t('v2.debug.formTitle') }}</h2>
+            <!-- S13-U6：模式切换（dbg-mode-sim 只预测 / dbg-mode-replay 真实回放；aria-pressed 钉激活态） -->
+            <div class="dbg-mode" data-testid="dbg-mode" role="group" :aria-label="t('v2.debug.modeLabel')">
+              <button type="button" class="dbg-mode-btn" data-testid="dbg-mode-sim"
+                :class="{ 'is-active': isSim }" :aria-pressed="isSim ? 'true' : 'false'"
+                @click="switchMode('sim')">
+                {{ t('v2.debug.modeSim') }}
+              </button>
+              <button type="button" class="dbg-mode-btn" data-testid="dbg-mode-replay"
+                :class="{ 'is-active': !isSim }" :aria-pressed="!isSim ? 'true' : 'false'"
+                @click="switchMode('replay')">
+                {{ t('v2.debug.modeReplay') }}
+              </button>
+            </div>
+          </div>
           <div class="dbg-line">
             <select v-model="method" class="dbg-method" data-testid="dbg-method" :aria-label="t('v2.debug.method')">
               <option v-for="m in METHODS" :key="m" :value="m">{{ m }}</option>
@@ -30,6 +50,20 @@
               <p v-if="pathError" class="dbg-path-error" data-testid="dbg-path-error" role="alert">{{ pathError }}</p>
             </div>
           </div>
+
+          <!-- S13-U6：候选草稿胶囊（query.candidate 预填；预测请求自动携带；✎ 清除） -->
+          <p v-if="candidateName !== null" class="dbg-candidate" data-testid="dbg-candidate" role="status">
+            <FcIcon name="ri-draft-line" :size="13" />
+            <span>{{ candidateLine }}</span>
+            <button type="button" class="dbg-candidate-clear" data-testid="dbg-candidate-clear"
+              :title="t('v2.debug.candidateClear')" @click="clearCandidate">
+              <FcIcon name="ri-eraser-line" :size="13" />
+              <span>{{ t('v2.debug.candidateClear') }}</span>
+            </button>
+          </p>
+          <p v-else-if="candidateError" class="dbg-candidate-error" data-testid="dbg-candidate-error" role="alert">
+            {{ candidateError }}
+          </p>
 
           <!-- 路由选择器：辅助回填 path，与手动输入并存；清除只清选中态不清 path -->
           <div class="dbg-route-picker" data-testid="dbg-route-picker">
@@ -98,15 +132,23 @@
             </div>
           </div>
 
+          <!-- S13-U6：来源地址（只预测模式；驱动 RemoteAddr 谓词与 DISPATCH REMOTE_ADDR 条件）。
+               回放模式不渲染——回放链路（DebugReplayService 四参入口）不带该实参，显了就是不诚实。 -->
+          <div v-if="isSim" class="dbg-body-wrap">
+            <b class="dbg-kv-label">{{ t('v2.debug.remoteAddress') }}</b>
+            <FcInput v-model="remoteAddress" data-testid="dbg-remote-address" size="small"
+              :placeholder="t('v2.debug.remoteAddressPlaceholder')" :aria-label="t('v2.debug.remoteAddress')" />
+          </div>
+
           <div class="dbg-body-wrap">
             <b class="dbg-kv-label">{{ t('v2.debug.body') }}</b>
             <FcInput v-model="body" type="textarea" :rows="4" data-testid="dbg-body"
               :placeholder="t('v2.debug.bodyPlaceholder')" :aria-label="t('v2.debug.body')" />
           </div>
           <div class="dbg-actions">
-            <FcButton data-testid="dbg-send" :disabled="sending" @click="sendReplay">
+            <FcButton data-testid="dbg-send" :disabled="sending" @click="onSend">
               <FcIcon name="ri-send-plane-line" :size="14" />
-              <span>{{ sending ? t('v2.debug.sending') : t('v2.debug.send') }}</span>
+              <span>{{ sendLabel }}</span>
             </FcButton>
             <!-- S12-C4: copy-as-curl, built from the same form state as the send payload -->
             <FcButton variant="secondary" size="sm" data-testid="dbg-copy-curl" @click="copyCurl">
@@ -127,14 +169,31 @@
         </FcButton>
       </div>
 
-      <!-- 命中预测卡（simulate 预测段；明细不展开，只呈现命中结果与三段计数） -->
+      <!-- 命中预测卡（S13-U6 升级：赢家摘要 + 逐路由真值表 + 转发预览；两模式共用渲染，
+           replay 的 simulate 段与直连 simulate 形状同源；明细行缺省只展开赢家与候选） -->
       <FcSection v-if="sim">
         <div class="dbg-simulate" data-testid="dbg-simulate">
           <h2 class="dbg-card-title">{{ t('v2.debug.simulateTitle') }}</h2>
           <template v-if="simMatched">
             <p><span class="dbg-badge is-band-2xx">{{ t('v2.debug.simMatched') }}</span></p>
-            <p class="dbg-sim-route-name" data-testid="dbg-sim-route-name">{{ sim?.route?.route_name }}</p>
+            <p class="dbg-sim-route-name" data-testid="dbg-sim-route-name">
+              {{ sim?.route?.route_name }}
+              <span class="dbg-badge" data-testid="dbg-sim-route-type">{{ sim?.route?.route_type }}</span>
+              <span v-if="sim?.route?.candidate" class="dbg-badge is-candidate" data-testid="dbg-sim-candidate">
+                {{ t('v2.debug.candidateBadge') }}
+              </span>
+            </p>
             <p class="dbg-sim-route-path" data-testid="dbg-sim-route-path">{{ sim?.route?.path || '—' }}</p>
+            <!-- DISPATCH 命中显示 resolved_target（分发路由自身不转发）；BACKEND 显上游 -->
+            <p v-if="isDispatchWinner && dispatchTarget" class="dbg-sim-upstream" data-testid="dbg-dispatch-target">
+              <span>{{ t('v2.debug.dispatchTarget') }}</span>
+              <b>{{ dispatchTarget.route_name }}</b>
+              <span v-if="dispatchTarget.path" class="dbg-mono">{{ dispatchTarget.path }}</span>
+            </p>
+            <p v-else-if="sim?.route?.upstream_url" class="dbg-sim-upstream" data-testid="dbg-sim-route-upstream">
+              <span>{{ t('v2.detail.chainUpstream') }}</span>
+              <b class="dbg-mono">{{ sim?.route?.upstream_url }}</b>
+            </p>
           </template>
           <p v-else class="dbg-sim-unmatched" data-testid="dbg-sim-unmatched" role="status">
             {{ t('v2.debug.simUnmatched') }}
@@ -143,6 +202,69 @@
             <span>{{ t('v2.debug.simPlugins') }}</span>
             <span class="dbg-sim-counts">{{ simCounts }}</span>
           </p>
+
+          <!-- 逐路由真值表（引擎顺序；行 = dbg-truth-{route_id|candidate}，行头可点展开/收起） -->
+          <div class="dbg-truth" data-testid="dbg-truth">
+            <b class="dbg-kv-label">{{ t('v2.debug.truthTitle') }}</b>
+            <div v-for="ev in sim?.evaluated ?? []" :key="truthKey(ev)" class="dbg-truth-row"
+              :class="{ 'is-matched': ev.matched }" :data-matched="ev.matched ? 'true' : 'false'"
+              :data-testid="`dbg-truth-${truthKey(ev)}`">
+              <button type="button" class="dbg-truth-head" :data-testid="`dbg-truth-toggle-${truthKey(ev)}`"
+                :aria-expanded="truthExpanded(ev) ? 'true' : 'false'" @click="toggleTruth(ev)">
+                <FcIcon :name="truthExpanded(ev) ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="14" />
+                <b class="dbg-truth-name">{{ ev.route_name }}</b>
+                <span class="dbg-badge">{{ ev.route_type }}</span>
+                <span v-if="ev.candidate" class="dbg-badge is-candidate">{{ t('v2.debug.candidateBadge') }}</span>
+                <span v-if="ev.registered === false" class="dbg-badge">{{ t('v2.debug.truthNotRegistered') }}</span>
+                <!-- 收起态也可见的紧凑真值：每谓词一枚 ✓/✗（明细展开看定义串与 note） -->
+                <span v-if="(ev.predicates ?? []).length > 0" class="dbg-truth-marks">
+                  <span v-for="(p, pi) in ev.predicates ?? []" :key="pi" class="dbg-truth-mark"
+                    :class="p.matched ? 'is-hit' : 'is-miss'">{{ markChar(p.matched) }}</span>
+                </span>
+                <span v-if="ev.matched" class="dbg-truth-hit">{{ truthHitLabel }}</span>
+              </button>
+              <div v-if="truthExpanded(ev)" class="dbg-truth-body">
+                <p v-if="ev.registered === false && ev.note" class="dbg-truth-note" role="note">{{ ev.note }}</p>
+                <ul v-if="(ev.predicates ?? []).length > 0" class="dbg-truth-preds">
+                  <b class="dbg-kv-label">{{ t('v2.debug.truthPredicates') }}</b>
+                  <li v-for="(p, pi) in ev.predicates ?? []" :key="pi" class="dbg-truth-pred">
+                    <span class="dbg-truth-mark" :class="p.matched ? 'is-hit' : 'is-miss'">{{ markChar(p.matched) }}</span>
+                    <code class="dbg-mono">{{ p.definition }}</code>
+                    <span v-if="p.status === 'INVALID'" class="dbg-badge is-band-other">{{ p.status }}</span>
+                    <span v-if="p.note" class="dbg-truth-pred-note">{{ p.note }}</span>
+                  </li>
+                </ul>
+                <p v-if="ev.reason" class="dbg-truth-reason"><span>{{ t('v2.debug.truthReason') }}</span>{{ ev.reason }}</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 转发预览（仅 BACKEND 命中且已注册；三态：地址 / 终止 / 无） -->
+          <div class="dbg-forward" data-testid="dbg-forward">
+            <b class="dbg-kv-label">{{ t('v2.debug.forwardTitle') }}</b>
+            <template v-if="sim?.forward_preview">
+              <p v-if="sim.forward_preview.terminated_by" class="dbg-forward-terminated" data-testid="dbg-forward-terminated">
+                <span>{{ t('v2.debug.forwardTerminated') }}</span>
+                <code class="dbg-mono">{{ sim.forward_preview.terminated_by }}</code>
+                <span v-if="sim.forward_preview.status != null" class="dbg-badge is-band-4xx">{{ sim.forward_preview.status }}</span>
+                <span v-if="sim.forward_preview.location" class="dbg-mono">{{ sim.forward_preview.location }}</span>
+              </p>
+              <p v-else class="dbg-forward-target" data-testid="dbg-forward-target">
+                <span>{{ t('v2.debug.forwardTarget') }}</span>
+                <code class="dbg-mono">{{ sim.forward_preview.target_url || '—' }}</code>
+              </p>
+              <p v-if="sim.forward_preview.note" class="dbg-truth-note" role="note">{{ sim.forward_preview.note }}</p>
+              <p class="dbg-forward-filters" data-testid="dbg-forward-filters">
+                <span>{{ t('v2.debug.forwardApplied') }}</span>
+                <span class="dbg-mono">{{ joinFilters(sim.forward_preview.applied_filters) }}</span>
+              </p>
+              <p class="dbg-forward-filters" data-testid="dbg-forward-skipped">
+                <span>{{ t('v2.debug.forwardSkipped') }}</span>
+                <span class="dbg-mono">{{ joinFilters(sim.forward_preview.skipped_filters) }}</span>
+              </p>
+            </template>
+            <p v-else class="dbg-forward-none" data-testid="dbg-forward-none" role="status">{{ forwardNoneReason }}</p>
+          </div>
         </div>
       </FcSection>
 
@@ -232,23 +354,59 @@
  * S11b：调试台（契约 docs/ui-v2/实施契约.md §4 S11 行 S11b，裁决 ⑦~⑩）。
  * 影子回放真实触达上游（S11a baa8bc7）——副作用靠常驻警示横幅声明，不做二次确认；
  * 影子请求跳过统计 → 无逐插件耗时数据源，缺口不造数，时间线只呈现「预测段 + 转发墙钟」两段。
+ *
+ * S13-U6：「试一试」只预测模式（契约 §11 S13-B4/U6）——
+ * - 模式二选一：sim（POST /v1/monitor/route-simulate 直连，零流量）/ replay（既有回放）。
+ *   ?mode=sim 进入默认只预测，否则缺省 replay（既有用例零改动的含义）；切换同步 query.mode（可分享）。
+ * - 命中预测卡两模式共用渲染：赢家摘要 + 逐路由真值表（evaluated[] 缺省展开赢家与候选）
+ *   + 转发预览三态；replay 的 simulate 段与直连 simulate 同形状（四参入口委托六参实现）。
+ * - query 预填 mode/path/method/route_id/candidate（JSON）/headers（JSON）；候选解析失败显式报错
+ *   且不带入请求；routeSimulate 经动态 import 获取（既有冻结 mock 面不含该成员——访问即抛，
+ *   走 try/catch 降级为可重试错误条）。
+ * - 模拟预测不进调试历史（历史语义 = 真实回放记录，预测无真实 status 可显）。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSection, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
-import { debugReplay, type DebugReplayPayload, type DebugReplayResult, type DebugSimulate } from '@/api/debug'
+import { debugReplay, type DebugReplayPayload, type DebugReplayResult, type DebugSimulate, type RouteCandidate, type RouteSimulatePayload, type SimulateEvaluatedRoute } from '@/api/debug'
 import { listRoutes, type RouteNode } from '@/api/routes'
 import { BusinessError } from '@/api/http'
 import { usePermission } from '@/composables/usePermission'
 import { useFcConfirm } from '@/composables/useFcConfirm'
+import { GATEWAY_BASE_URL } from '@/config/gateway'
 
 const { t } = useI18n()
 const { canEdit } = usePermission()
 const { confirm } = useFcConfirm()
+const route = useRoute()
+const router = useRouter()
 const canWrite = computed(() => canEdit('route'))
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE'] as const
+
+// ── S13-U6：模式态（缺省 replay = 既有行为；?mode=sim 进入只预测）─────────────
+const mode = ref<'sim' | 'replay'>('replay')
+const isSim = computed(() => mode.value === 'sim')
+const sendLabel = computed(() => {
+  if (sending.value) return isSim.value ? t('v2.debug.predicting') : t('v2.debug.sending')
+  return isSim.value ? t('v2.debug.predictSend') : t('v2.debug.send')
+})
+/** 切模式 = 换上下文：清掉另一模式的展示面，同屏不出现「旧回放响应 + 新预测」混排 */
+async function switchMode(next: 'sim' | 'replay') {
+  if (mode.value === next || sending.value) return
+  mode.value = next
+  errorState.value = null
+  pathError.value = ''
+  if (next === 'sim') result.value = null
+  else simResult.value = null
+  try {
+    await router.replace({ query: { ...route.query, mode: next } })
+  } catch {
+    // 导航守卫拒绝（极少）：模式态已生效，URL 同步失败不阻断
+  }
+}
 
 // ── 表单态 ────────────────────────────────────────────────────────────────
 interface KvRow { key: string; value: string }
@@ -258,6 +416,8 @@ const pathError = ref('')
 const body = ref('')
 const headerRows = ref<KvRow[]>([{ key: '', value: '' }])
 const queryRows = ref<KvRow[]>([{ key: '', value: '' }])
+/** 只预测：来源地址（RemoteAddr 谓词 / DISPATCH REMOTE_ADDR 条件求值输入） */
+const remoteAddress = ref('')
 
 function addKvRow(rows: KvRow[]) {
   rows.push({ key: '', value: '' })
@@ -275,7 +435,7 @@ function collectKv(rows: KvRow[]): Record<string, string> {
   }
   return out
 }
-function rowsFromMap(m?: Record<string, string> | null): KvRow[] {
+function rowsFromMap(m?: Record<string, unknown> | null): KvRow[] {
   const rows = Object.entries(m ?? {}).map(([key, value]) => ({ key, value: String(value ?? '') }))
   return rows.length > 0 ? rows : [{ key: '', value: '' }]
 }
@@ -285,18 +445,92 @@ const routeList = ref<RouteNode[]>([])
 const routesFailed = ref(false)
 const routeSearch = ref('')
 const selectedRouteId = ref<string | null>(null)
+/** S13-U6 预填：query.route_id（路由清单异步到达后落地）；query.path 是否已给（决定回填否） */
+const pendingRouteId = ref<string | null>(null)
+const prefilledPath = ref(false)
 
 onMounted(() => {
   if (canWrite.value) void loadRoutes()
+  applyQueryPrefill()
 })
 
 async function loadRoutes() {
   routesFailed.value = false
   try {
     routeList.value = (await listRoutes()) ?? []
+    // ?route_id= 预填：清单到达后选中；无 query.path 时按该路由 path 回填（剥尾 glob）
+    const wanted = pendingRouteId.value
+    if (wanted) {
+      pendingRouteId.value = null
+      const node = routeList.value.find((r) => r.id === wanted)
+      if (node) {
+        selectedRouteId.value = node.id
+        if (!prefilledPath.value && node.path) path.value = stripTrailingGlob(node.path)
+      }
+    }
   } catch {
     routesFailed.value = true
     routeList.value = []
+  }
+}
+
+// ── S13-U6：query 预填（URL 即配置，可分享）。只认合法值，坏值显式报错不清表单 ──
+const candidateDraft = ref<RouteCandidate | null>(null)
+const candidateError = ref('')
+const candidateName = computed(() => {
+  const n = candidateDraft.value?.route_name
+  return n != null && String(n).trim() !== '' ? String(n).trim() : candidateDraft.value ? '—' : null
+})
+
+/** 清除候选：胶囊退场，后续预测请求不再带 candidate；URL query.candidate 一并摘除 */
+async function clearCandidate() {
+  candidateDraft.value = null
+  candidateError.value = ''
+  const rest = { ...route.query }
+  delete rest.candidate
+  try {
+    await router.replace({ query: rest })
+  } catch {
+    // 同 switchMode：态已生效，URL 同步失败不阻断
+  }
+}
+
+function applyQueryPrefill() {
+  const q = route.query
+  if (q.mode === 'sim') mode.value = 'sim'
+  const qPath = typeof q.path === 'string' ? q.path : ''
+  if (qPath !== '') {
+    path.value = qPath
+    prefilledPath.value = true
+  }
+  const qMethod = typeof q.method === 'string' ? q.method.trim().toUpperCase() : ''
+  if ((METHODS as readonly string[]).includes(qMethod)) method.value = qMethod
+  const qRouteId = typeof q.route_id === 'string' ? q.route_id.trim() : ''
+  if (qRouteId !== '') pendingRouteId.value = qRouteId
+  const qHeaders = typeof q.headers === 'string' ? parseJsonObject(q.headers) : null
+  if (qHeaders) headerRows.value = rowsFromMap(qHeaders)
+  const qCandidate = typeof q.candidate === 'string' && q.candidate.trim() !== '' ? q.candidate : ''
+  if (qCandidate !== '') {
+    const parsed = parseJsonObject(qCandidate)
+    if (parsed) {
+      candidateDraft.value = parsed as RouteCandidate
+      candidateError.value = ''
+    } else {
+      candidateDraft.value = null
+      candidateError.value = t('v2.debug.candidateInvalid')
+    }
+  }
+}
+
+/** JSON 对象解析：非对象/非法 JSON → null（headers/candidate 共用；失败要显式，不静默吞） */
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  if (raw.trim() === '') return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    return null
+  } catch {
+    return null
   }
 }
 
@@ -327,8 +561,11 @@ function clearRoute() {
 const sending = ref(false)
 const errorState = ref<ErrorState | null>(null)
 const result = ref<DebugReplayResult | null>(null)
-/** 上次发送的完整实参（重试复用，实参完全相同） */
+/** 只预测的独立结果面（与回放 result 分离；两模式各自渲染自己的卡） */
+const simResult = ref<DebugSimulate | null>(null)
+/** 上次发送的完整实参（重试复用，实参完全相同；kind 记通道防串线） */
 let lastRequest: { routeId: string | null; payload: DebugReplayPayload } | null = null
+let lastSimPayload: RouteSimulatePayload | null = null
 
 interface ErrorState { kind: 'route' | 'gateway' | 'generic'; message: string }
 
@@ -358,6 +595,30 @@ function buildPayload(): DebugReplayPayload {
   }
 }
 
+/** 只预测 payload：同源 collectKv；remote_address/candidate 只在非空时携带（可选项不凑数） */
+function buildSimulatePayload(): RouteSimulatePayload {
+  const payload: RouteSimulatePayload = {
+    path: path.value,
+    method: method.value,
+    headers: collectKv(headerRows.value),
+    query: collectKv(queryRows.value)
+  }
+  const ra = remoteAddress.value.trim()
+  if (ra !== '') payload.remote_address = ra
+  if (candidateDraft.value) payload.candidate = candidateDraft.value
+  return payload
+}
+
+/** routeSimulate 走动态 import：既有冻结测试的 @/api/debug mock 只导出 debugReplay，
+ *  静态 import 该成员会让 mock 面访问即抛；动态 + try/catch → 可重试错误条（失败要显式）。 */
+async function callSimulate(payload: RouteSimulatePayload): Promise<DebugSimulate> {
+  const mod = (await import('@/api/debug')) as typeof import('@/api/debug')
+  if (typeof mod.routeSimulate !== 'function') {
+    throw new Error('route-simulate api unavailable')
+  }
+  return mod.routeSimulate(payload)
+}
+
 async function execute(routeId: string | null, payload: DebugReplayPayload) {
   lastRequest = { routeId, payload }
   sending.value = true
@@ -375,28 +636,72 @@ async function execute(routeId: string | null, payload: DebugReplayPayload) {
 
 async function sendReplay() {
   if (sending.value) return
-  if (path.value.trim() === '') {
-    pathError.value = t('v2.debug.pathRequired')
-    return
-  }
-  pathError.value = ''
+  if (!validatePath()) return
   await execute(selectedRouteId.value || null, buildPayload())
 }
 
-/** 以上次完全相同的实参重发 */
+/** 只预测：直连 route-simulate（零流量）；不进调试历史、不出真实响应查看器 */
+async function sendSimulate() {
+  if (sending.value) return
+  if (!validatePath()) return
+  const payload = buildSimulatePayload()
+  lastSimPayload = payload
+  sending.value = true
+  errorState.value = null
+  try {
+    simResult.value = await callSimulate(payload)
+  } catch (e) {
+    errorState.value = toErrorState(e)
+  } finally {
+    sending.value = false
+  }
+}
+
+function validatePath(): boolean {
+  if (path.value.trim() === '') {
+    pathError.value = t('v2.debug.pathRequired')
+    return false
+  }
+  pathError.value = ''
+  return true
+}
+
+function onSend() {
+  if (isSim.value) void sendSimulate()
+  else void sendReplay()
+}
+
+/** 以上次完全相同的实参、同通道重发（回放重放回放、预测重放预测，不串线） */
 async function retryLast() {
-  if (sending.value || !lastRequest) return
+  if (sending.value) return
+  if (isSim.value) {
+    if (!lastSimPayload) return
+    sending.value = true
+    errorState.value = null
+    try {
+      simResult.value = await callSimulate(lastSimPayload)
+    } catch (e) {
+      errorState.value = toErrorState(e)
+    } finally {
+      sending.value = false
+    }
+    return
+  }
+  if (!lastRequest) return
   await execute(lastRequest.routeId, lastRequest.payload)
 }
 
 // ── S12-C4：复制为 curl（恒带 -X；query encodeURIComponent '&' 连接；-H 每头一行；
 //    --data 仅 body 非空。头/query 与发送 payload 同源同序 = collectKv）──────────
+// S13-U6：base 恒为网关数据面地址（src/config/gateway 常量；口径 = DebugReplayService 的
+// gateway4j.debug.gateway-base-url 缺省 http://127.0.0.1:9300 的 localhost 同义名）——
+// curl 是流量入口复现，绝不能打管理端 9301 / 前端 9302。
 function buildCurl(): string {
   const parts: string[] = [`curl -X ${method.value}`]
   const query = Object.entries(collectKv(queryRows.value))
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
     .join('&')
-  parts.push(`'http://localhost:9300${path.value}${query === '' ? '' : `?${query}`}'`)
+  parts.push(`'${GATEWAY_BASE_URL}${path.value}${query === '' ? '' : `?${query}`}'`)
   for (const [k, v] of Object.entries(collectKv(headerRows.value))) {
     parts.push(`-H '${k}: ${v}'`)
   }
@@ -432,13 +737,58 @@ function bandOf(status: unknown): string {
 }
 const bandClass = computed(() => `is-band-${bandOf(result.value?.status)}`)
 
-// ── 命中预测卡（simulate 段映射；matched=false 时命中字段退场）──────────────
-const sim = computed<DebugSimulate | null>(() => result.value?.simulate ?? null)
+// ── 命中预测卡（S13-U6：两模式共用。sim = 只预测直连结果；replay = 回放内嵌 simulate 段，
+//    后端四参入口委托六参实现 → 与直连同形状。matched=false 时命中字段退场）─────────
+const sim = computed<DebugSimulate | null>(() => (isSim.value ? simResult.value : result.value?.simulate ?? null))
 const simMatched = computed(() => !!(sim.value && sim.value.matched && sim.value.route))
+const isDispatchWinner = computed(() => simMatched.value && sim.value?.route?.route_type === 'DISPATCH')
+const dispatchTarget = computed(() => {
+  const target = sim.value?.dispatch?.resolved_target
+  return target && typeof target === 'object' ? target : null
+})
 const simCounts = computed(() => {
   const p = sim.value?.plugins
   const n = (x: unknown) => (Array.isArray(x) ? x.length : 0)
   return `${n(p?.global_pre)}·${n(p?.route)}·${n(p?.global_post)}`
+})
+
+// ── 真值表（行缺省只展开赢家与候选；手动展开/收起记 override，赢家态随结果刷新）──
+/** 候选胶囊文案（'：' 在 script 侧拼装，模板不落裸文本） */
+const candidateLine = computed(() => `${t('v2.debug.candidateTag')}：${candidateName.value ?? ''}`)
+/** 谓词真值符（✓/✗ 在 script 侧产出，模板不落裸文本） */
+function markChar(hit: boolean): string {
+  return hit ? '✓' : '✗'
+}
+const truthHitLabel = computed(() => `✓ ${t('v2.debug.simMatched')}`)
+/** 行键 = testid 尾段：route_id，候选无 id → candidate（票面 dbg-truth-{route_id|candidate}） */
+function truthKey(ev: SimulateEvaluatedRoute): string {
+  return ev.route_id != null && String(ev.route_id) !== '' ? String(ev.route_id) : 'candidate'
+}
+const truthOverrides = ref<Record<string, boolean>>({})
+function truthExpanded(ev: SimulateEvaluatedRoute): boolean {
+  const key = truthKey(ev)
+  const o = truthOverrides.value[key]
+  if (o !== undefined) return o
+  return ev.matched === true || ev.candidate === true
+}
+function toggleTruth(ev: SimulateEvaluatedRoute) {
+  const key = truthKey(ev)
+  truthOverrides.value = { ...truthOverrides.value, [key]: !truthExpanded(ev) }
+}
+
+// ── 转发预览三态（有 preview：地址/终止；null：一句原因，理由按引擎事实分支）────
+function joinFilters(list?: string[]): string {
+  return (list ?? []).length > 0 ? (list ?? []).join(' · ') : '—'
+}
+const forwardNoneReason = computed(() => {
+  if (!sim.value) return ''
+  if (sim.value.matched && sim.value.route?.route_type === 'DISPATCH') return t('v2.debug.forwardNoneDispatch')
+  if (sim.value.matched) {
+    const bad = (sim.value.evaluated ?? []).find((ev) => ev.matched && ev.registered === false)
+    if (bad?.note) return `${t('v2.debug.forwardNoneUnregistered')}：${bad.note}`
+    return t('v2.debug.forwardNoneUnregistered')
+  }
+  return t('v2.debug.forwardNoneUnmatched')
 })
 
 // ── 调试历史（裁决⑨：仅内存，最近 10 条 FIFO；失败不进）─────────────────────
@@ -504,8 +854,63 @@ async function clearHistory() {
 }
 
 /* —— 卡内标题 / 行布局 —— */
-.dbg-card-title { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--app-text); }
+.dbg-card-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--app-text); }
 .dbg-form, .dbg-simulate { display: flex; flex-direction: column; gap: 12px; }
+.dbg-form-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.dbg-form-head .dbg-card-title { margin-right: auto; }
+
+/* —— S13-U6：模式切换（分段控件语义，aria-pressed 钉激活态） —— */
+.dbg-mode {
+  display: inline-flex; padding: 2px; gap: 2px;
+  border: 1px solid var(--app-border); border-radius: var(--app-radius-md);
+  background: var(--app-bg-muted);
+}
+.dbg-mode-btn {
+  padding: 4px 12px; cursor: pointer; font-size: 12.5px; font-weight: 500;
+  border: 1px solid transparent; border-radius: var(--app-radius-sm);
+  background: transparent; color: var(--app-text-secondary);
+  &:hover:not(:disabled) { color: var(--app-text); }
+  &.is-active {
+    background: var(--app-bg-card); border-color: var(--app-border-strong);
+    color: var(--app-text); font-weight: 600;
+  }
+}
+
+/* —— S13-U6：只预测说明条（与警示横幅同位互斥） —— */
+.dbg-sim-note {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--app-color-info, var(--app-primary)) 35%, var(--app-border-extra-light));
+  border-radius: var(--app-radius-md);
+  background: color-mix(in srgb, var(--app-color-info, var(--app-primary)) 8%, var(--app-bg-card));
+  color: var(--app-text); font-size: 13px; line-height: 1.55;
+  b { font-weight: 600; white-space: nowrap; }
+}
+
+/* —— S13-U6：候选草稿胶囊 / 坏 JSON 行内提示 —— */
+.dbg-candidate {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px;
+  border: 1px dashed var(--app-border-strong); border-radius: var(--app-radius-md);
+  background: var(--app-bg-muted); font-size: 12.5px; color: var(--app-text);
+  span:first-of-type { margin-right: auto; }
+}
+.dbg-candidate-clear {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; cursor: pointer;
+  border: 1px solid var(--app-border); border-radius: var(--app-radius-sm);
+  background: var(--app-bg-card); font-size: 12px; color: var(--app-text-secondary);
+  &:hover { border-color: var(--app-border-strong); color: var(--app-text); }
+}
+.dbg-candidate-error {
+  margin: 0; padding: 6px 10px; font-size: 12.5px;
+  border: 1px solid color-mix(in srgb, var(--app-color-danger) 40%, var(--app-border-extra-light));
+  border-radius: var(--app-radius-md);
+  background: color-mix(in srgb, var(--app-color-danger) 8%, var(--app-bg-card));
+  color: var(--app-color-danger-text);
+}
+
+/* —— 等宽工具类（转发地址 / 定义串 / 分发目标 path） —— */
+.dbg-mono { font-family: var(--app-font-mono, monospace); font-size: 11.5px; word-break: break-all; }
+
 .dbg-line { display: flex; align-items: flex-start; gap: 8px; }
 .dbg-path-wrap { flex: 1; min-width: 0; }
 .dbg-path-error, .dbg-rp-note { margin: 4px 0 0; font-size: 12px; color: var(--app-text-secondary); }
@@ -550,6 +955,11 @@ async function clearHistory() {
   display: inline-flex; align-items: center; padding: 1px 8px; font-size: 11.5px; font-weight: 600;
   border: 1px solid var(--app-border); border-radius: var(--app-radius-full);
   background: var(--app-bg-muted); color: var(--app-text-secondary); font-variant-numeric: tabular-nums;
+  &.is-candidate {
+    border-color: color-mix(in srgb, var(--app-color-info, var(--app-primary)) 40%, var(--app-border));
+    background: color-mix(in srgb, var(--app-color-info, var(--app-primary)) 10%, var(--app-bg-card));
+    color: var(--app-text);
+  }
   &.is-band-2xx {
     border-color: color-mix(in srgb, var(--app-color-success) 40%, var(--app-border));
     background: color-mix(in srgb, var(--app-color-success) 12%, var(--app-bg-card));
@@ -602,6 +1012,54 @@ async function clearHistory() {
   p { margin: 0; flex: 1; font-size: 12px; color: var(--app-text-tertiary); }
 }
 .dbg-phase-ms { font-size: 12.5px; font-weight: 600; color: var(--app-text); font-variant-numeric: tabular-nums; }
+
+/* —— S13-U6：命中预测卡升级面（赢家上游/分发目标、真值表、转发预览） —— */
+.dbg-sim-upstream {
+  display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 12.5px; color: var(--app-text-secondary);
+  b { color: var(--app-text); font-weight: 600; }
+}
+.dbg-truth, .dbg-forward { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px dashed var(--app-border-extra-light); }
+.dbg-truth-row {
+  display: flex; flex-direction: column;
+  border: 1px solid var(--app-border-extra-light); border-radius: var(--app-radius-sm);
+  background: var(--app-bg-card);
+  &[data-matched='true'] { border-color: color-mix(in srgb, var(--app-color-success) 40%, var(--app-border)); }
+}
+.dbg-truth-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; cursor: pointer;
+  border: 0; background: transparent; text-align: left; font-size: 12.5px; color: var(--app-text-secondary);
+  &:hover { color: var(--app-text); }
+}
+.dbg-truth-name { font-weight: 600; color: var(--app-text); }
+.dbg-truth-marks { display: inline-flex; align-items: center; gap: 1px; font-variant-numeric: tabular-nums; }
+.dbg-truth-hit { margin-left: auto; font-weight: 600; color: var(--app-color-success-text); }
+.dbg-truth-body { display: flex; flex-direction: column; gap: 6px; padding: 2px 10px 8px 30px; }
+.dbg-truth-note { margin: 0; font-size: 12px; color: var(--app-color-warning-text); }
+.dbg-truth-preds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.dbg-truth-pred {
+  display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--app-text-secondary);
+  code { color: var(--app-text); }
+}
+.dbg-truth-mark {
+  font-weight: 700; font-variant-numeric: tabular-nums;
+  &.is-hit { color: var(--app-color-success-text); }
+  &.is-miss { color: var(--app-color-danger-text); }
+}
+.dbg-truth-pred-note { flex: 1; min-width: 0; font-size: 11.5px; color: var(--app-text-tertiary); }
+.dbg-truth-reason { margin: 0; font-size: 12px; color: var(--app-text-tertiary); span { margin-right: 6px; font-weight: 600; } }
+.dbg-forward-terminated {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 0; font-size: 12.5px;
+  color: var(--app-color-warning-text);
+}
+.dbg-forward-target {
+  display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 12.5px; color: var(--app-text-secondary);
+  code { padding: 2px 6px; border-radius: var(--app-radius-sm); background: var(--app-bg-muted); color: var(--app-text); }
+}
+.dbg-forward-filters {
+  display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 12px; color: var(--app-text-secondary);
+  span:first-of-type { flex: none; font-weight: 600; }
+}
+.dbg-forward-none { margin: 0; font-size: 12.5px; color: var(--app-text-tertiary); }
 
 /* —— 历史 —— */
 .dbg-history-hint {

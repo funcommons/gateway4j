@@ -498,6 +498,8 @@ export default {
       cardPlugins: '插件链',
       cardActions: '快捷操作',
       actDebug: '调试',
+      actTry: '试一试',
+      actTryTip: '试一试：只预测命中，不向网关发送请求',
       actCanvas: '编辑画布',
       actPublish: '发布',
       actCopy: '复制配置',
@@ -649,6 +651,8 @@ export default {
       pluginCount: '{n} 个插件',
       hitsLabel: '近 24h 命中',
       qpsLabel: '当前 QPS',
+      tryIt: '试一试',
+      tryTip: '试一试：只预测命中，不向网关发送请求',
       chainTitle: '请求链路',
       chainClient: '客户端',
       chainMatch: '匹配',
@@ -1024,9 +1028,13 @@ export default {
       u5GotoListFailed: '前往路由列表处理',
       u5ViewDetail: '查看详情',
       u5ToastPublished: '已创建 {n} 条路由并发布',
-      u5ToastPublishFailed: '已创建 {n} 条路由，{m} 条发布失败，详见下方结果'
+      u5ToastPublishFailed: '已创建 {n} 条路由，{m} 条发布失败，详见下方结果',
+      // S13-U6：卡头「试一试」（icon 按钮 title 文案）
+      tryTip: '试一试：跳调试台只预测命中（不发真实请求）',
+      tryNeedPath: '先填 Path=（首个 Path 谓词的 pattern 作为候选 path）'
     },
-    // S11b：调试台（v2.debug.* 45 key，与 en-US 严格同步；不引用 v2.canvas/v2.chain/route.* 旧树）
+    // S11b：调试台（v2.debug.* 45 key；+ S12④ 5 key；+ S13-U6 25 key = 75，与 en-US 严格同步；
+    // 不引用 v2.canvas/v2.chain/route.* 旧树）
     debug: {
       warning: '发送即真实触达上游：请求会真实经过网关，命中上游服务并执行全部绑定插件（影子标记仅豁免统计，插件副作用照常发生）。',
       warningTitle: '调试会真实触达上游',
@@ -1078,7 +1086,33 @@ export default {
       curlCopied: 'curl 已复制到剪贴板',
       curlCopyFailed: '复制失败，请手动复制',
       clearHistory: '清空历史',
-      clearHistoryConfirm: '确认清空调试历史？'
+      clearHistoryConfirm: '确认清空调试历史？',
+      // S13-U6：试一试——只预测模式（与 en-US 严格同步；curl 目标 = 网关 9300，见 src/config/gateway）
+      modeLabel: '调试模式',
+      modeSim: '只预测',
+      modeReplay: '真实回放',
+      simNote: '只预测，不向网关发送请求：按当前路由表与引擎同源语义逐谓词求值，看「这个请求会归谁、转发到哪」',
+      predictSend: '预测命中',
+      predicting: '预测中…',
+      remoteAddress: '来源地址（可选）',
+      remoteAddressPlaceholder: '如 10.0.0.9（驱动 RemoteAddr 谓词与分发 REMOTE_ADDR 条件）',
+      candidateTag: '候选草稿',
+      candidateClear: '清除候选',
+      candidateInvalid: '候选参数不是合法的 JSON 对象，已忽略（不参与预测）',
+      candidateBadge: '候选',
+      truthTitle: '逐路由真值表（引擎顺序）',
+      truthPredicates: '谓词',
+      truthNotRegistered: '未注册',
+      truthReason: '结论',
+      forwardTitle: '转发预览',
+      forwardTarget: '转发地址',
+      forwardApplied: '生效过滤器',
+      forwardSkipped: '跳过过滤器',
+      forwardTerminated: '终止于',
+      forwardNoneUnmatched: '该请求未被任何路由接住，无转发',
+      forwardNoneDispatch: '命中分发路由：转发目标由分发条件解析（见上方分发目标），预览不适用',
+      forwardNoneUnregistered: '命中路由未注册（见真值表说明），无转发',
+      dispatchTarget: '分发目标'
     },
     // P4c-1 导入导出（62 key，与 en-US 严格同步；不引用 importExport.*/route.*/common.* 旧树）
     importExport: {

@@ -81,6 +81,12 @@
               <FcIcon name="ri-edit-line" :size="13" />
               {{ t('common.edit') }}
             </FcButton>
+            <!-- S13-U6: try-it (predict-only; no canEdit gate - read-only navigation, the debug
+                 console degrades to its own read-only state for viewers without route:edit) -->
+            <FcButton variant="secondary" size="sm" data-testid="dtl-action-try" :title="t('v2.detail.tryTip')" @click="goTry">
+              <FcIcon name="ri-flask-line" :size="13" />
+              {{ t('v2.detail.tryIt') }}
+            </FcButton>
             <FcButton variant="text" size="sm" data-testid="dtl-refresh" @click="refresh">
               <FcIcon name="ri-refresh-line" :size="13" />
               {{ t('v2.detail.refresh') }}
@@ -450,6 +456,14 @@ function findNode(nodes: RouteNode[], id: string): RouteNode | null {
 // ── 动作导航（仅导航；canEdit=false 时按钮整体不渲染，V11）──────────────────
 function goPublish() {
   void router.push(`/v2/publish/${routeId.value}`)
+}
+
+/** S13-U6：试一试（只预测跳调试台；无编辑门禁——模拟接口只读，调试台自身按权限降只读态） */
+function goTry() {
+  const query: Record<string, string> = { mode: 'sim', route_id: routeId.value }
+  const p = node.value?.path
+  if (p) query.path = p
+  void router.push({ path: '/v2/debug', query })
 }
 
 // ── P4c-2 页内编辑态（dtl-action-edit 改开 RouteEditForm，画布保持结构编辑定位）──

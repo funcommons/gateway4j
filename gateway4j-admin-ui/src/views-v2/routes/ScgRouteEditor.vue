@@ -43,9 +43,18 @@
  *   scg-shadow-off-<ri>（失败 ≠ 无告警）；无合法 Path → 不发请求不渲染；
  *   按 (path, order, environment) 签名缓存，签名不变不重发（useScgShadow）。
  * - 只提示不阻止提交（引擎准入与仲裁语义零改动，口径原则 ④）。
+ *
+ * ══ S13-U6 追加：卡头「试一试」（scg-try-<ri>，删除钮 scg-rm-route-<ri> 左侧）══
+ * 只跳转不发请求：由卡模型就地构造候选草稿 candidate（route_name / route_type:'BACKEND' /
+ * path = 首个 Path= 的 pattern / predicates = 定义串去掉 Path=（Path 落候选 path 字段）/
+ * filters / order / upstream_url = uri），query.path 用候选 path 把 ** 换成 x 作示例请求
+ * 路径，push /v2/debug?mode=sim&path=…&candidate=…（encodeURIComponent 由 vue-router query
+ * 序列化完成）。没填 Path= → 按钮禁用 + title「先填 Path=」。调试台侧解析失败显式报错
+ * （dbg-candidate-error），本按钮只保证给出合法 JSON。
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { FcIcon, FcInput } from '@/components'
 import type { ScgCapabilities } from '@/api/routes'
 import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
@@ -54,6 +63,7 @@ import { useScgValidate } from './useScgValidate'
 import { useScgShadow, type ScgShadowInput } from './useScgShadow'
 import { SCG_FILTER_CATALOG, SCG_PREDICATE_CATALOG } from './scgCatalog'
 import {
+  PATH_PREDICATE_PREFIX,
   SCG_URI_RE,
   definitionArgs,
   definitionName,
@@ -65,6 +75,7 @@ import {
 } from './scgModel'
 
 const { t } = useI18n()
+const router = useRouter()
 
 const route = defineModel<ScgRouteModel>({ required: true })
 
@@ -131,6 +142,30 @@ function setOrder(value: unknown) {
     return
   }
   route.value.order = /^-?\d+$/.test(raw) ? Number(raw) : Number.NaN
+}
+
+/* ── S13-U6：卡头「试一试」（只跳转不发请求；候选草稿由卡模型就地构造）──────── */
+/** 候选 path 是否可试（首个 Path= 的 pattern 非空才有意义） */
+const tryDisabled = computed(() => matchPathPattern(route.value.predicates).trim() === '')
+/** 示例请求路径 = 候选 path 把 ** 换成 x（可发的字面请求，不是 pattern 本身） */
+const tryPath = computed(() => matchPathPattern(route.value.predicates).replace(/\*\*/g, 'x'))
+
+function openTry() {
+  const pattern = matchPathPattern(route.value.predicates).trim()
+  if (pattern === '') return
+  const candidate = {
+    route_name: String(route.value.name ?? '').trim() || 'candidate',
+    route_type: 'BACKEND',
+    path: pattern,
+    predicates: sanitizeDefinitions(route.value.predicates).filter((d) => !d.startsWith(PATH_PREDICATE_PREFIX)),
+    filters: sanitizeDefinitions(route.value.filters),
+    order: Number.isInteger(route.value.order) ? route.value.order : 0,
+    upstream_url: String(route.value.uri ?? '').trim()
+  }
+  void router.push({
+    path: '/v2/debug',
+    query: { mode: 'sim', path: tryPath.value, candidate: JSON.stringify(candidate) }
+  })
 }
 
 /* ── 实时链路预览节点（随输入即时重算；DOM 序 = 真实执行顺序）───────────────── */
@@ -215,6 +250,17 @@ const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
           @update:model-value="setOrder($event)"
         />
       </div>
+      <!-- S13-U6：试一试（只预测跳调试台；未填 Path= 禁用并提示） -->
+      <button
+        type="button"
+        class="scg-icon-btn"
+        :data-testid="`scg-try-${index}`"
+        :disabled="tryDisabled"
+        :title="tryDisabled ? t('v2.scg.tryNeedPath') : t('v2.scg.tryTip')"
+        @click="openTry"
+      >
+        <FcIcon name="ri-flask-line" :size="14" />
+      </button>
       <button
         type="button"
         class="scg-icon-btn"

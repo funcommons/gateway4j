@@ -501,6 +501,8 @@ export default {
       cardPlugins: 'Plugin chain',
       cardActions: 'Quick actions',
       actDebug: 'Debug',
+      actTry: 'Try it',
+      actTryTip: 'Try it: predict only, nothing is sent to the gateway',
       actCanvas: 'Edit canvas',
       actPublish: 'Publish',
       actCopy: 'Duplicate config',
@@ -652,6 +654,8 @@ export default {
       pluginCount: '{n} plugins',
       hitsLabel: 'Hits (24h)',
       qpsLabel: 'Current QPS',
+      tryIt: 'Try it',
+      tryTip: 'Try it: predict only, nothing is sent to the gateway',
       chainTitle: 'Request chain',
       chainClient: 'Client',
       chainMatch: 'Match',
@@ -1027,9 +1031,13 @@ export default {
       u5GotoListFailed: 'Go to the route list to handle these',
       u5ViewDetail: 'View detail',
       u5ToastPublished: 'Created {n} routes and published them',
-      u5ToastPublishFailed: 'Created {n} routes; {m} failed to publish — see the result card below'
+      u5ToastPublishFailed: 'Created {n} routes; {m} failed to publish — see the result card below',
+      // S13-U6: card-head try-it (icon button title strings)
+      tryTip: 'Try it: open the debug console in predict-only mode (no live request is sent)',
+      tryNeedPath: 'Fill in Path= first (the first Path predicate pattern becomes the candidate path)'
     },
-    // S11b: debug console (v2.debug.* 45 keys kept strictly in sync with zh-CN; no references to v2.canvas/v2.chain/route.* trees)
+    // S11b: debug console (v2.debug.* 45 keys; + S12④ 5 keys; + S13-U6 25 keys = 75, kept strictly in sync with zh-CN;
+    // no references to v2.canvas/v2.chain/route.* trees)
     debug: {
       warning: 'Sending really reaches the upstream: the request passes through the gateway, hits the upstream service and runs every bound plugin (the shadow marker only skips metrics; plugin side effects still happen).',
       warningTitle: 'Debug calls really reach the upstream',
@@ -1081,7 +1089,33 @@ export default {
       curlCopied: 'curl copied to the clipboard',
       curlCopyFailed: 'Copy failed; please copy manually',
       clearHistory: 'Clear history',
-      clearHistoryConfirm: 'Clear the debug history?'
+      clearHistoryConfirm: 'Clear the debug history?',
+      // S13-U6: try-it — predict-only mode (kept strictly in sync with zh-CN; curl target = gateway 9300, see src/config/gateway)
+      modeLabel: 'Debug mode',
+      modeSim: 'Predict only',
+      modeReplay: 'Live replay',
+      simNote: 'Predict only, nothing is sent to the gateway: predicates are evaluated per route against the current table using the same engine semantics, answering "who catches this request and where does it forward"',
+      predictSend: 'Predict match',
+      predicting: 'Predicting…',
+      remoteAddress: 'Source address (optional)',
+      remoteAddressPlaceholder: 'e.g. 10.0.0.9 (drives RemoteAddr predicates and dispatch REMOTE_ADDR conditions)',
+      candidateTag: 'Draft candidate',
+      candidateClear: 'Clear candidate',
+      candidateInvalid: 'The candidate param is not a valid JSON object and was ignored (not used in prediction)',
+      candidateBadge: 'Candidate',
+      truthTitle: 'Per-route truth table (engine order)',
+      truthPredicates: 'Predicates',
+      truthNotRegistered: 'Not registered',
+      truthReason: 'Verdict',
+      forwardTitle: 'Forward preview',
+      forwardTarget: 'Forward URL',
+      forwardApplied: 'Applied filters',
+      forwardSkipped: 'Skipped filters',
+      forwardTerminated: 'Terminated by',
+      forwardNoneUnmatched: 'No route catches this request, so nothing would be forwarded',
+      forwardNoneDispatch: 'A dispatch route matched: the forward target is resolved by its conditions (see the dispatch target above); preview does not apply',
+      forwardNoneUnregistered: 'The matched route is not registered (see the truth table note), so nothing would be forwarded',
+      dispatchTarget: 'Dispatch target'
     },
     // P4c-1 Import/Export (62 keys, strictly synced with zh-CN; no legacy importExport.*/route.*/common.* refs)
     importExport: {

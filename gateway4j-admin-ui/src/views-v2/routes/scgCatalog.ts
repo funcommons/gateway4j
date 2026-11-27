@@ -17,8 +17,9 @@
  * 关键核对结论（与直觉不同的都在这）：
  * 1. **Header 谓词**的第一参字段名是 `header`（不是 name）；Cookie 是 `name`。
  * 2. **Query 谓词** shortcutFieldOrder 有第三位 `predicate`（`Predicate<String>` 函数类型）——
- *    定义串表达不了，引擎按「必填参数缺失」判 INVALID（实测任何 Query= 串都 INVALID，
- *    引擎名单 supported 与判定口径不一致；目录如实收录并在 doc 说明）。
+ *    定义串表达不了该位（目录只给 param/regexp 两参数位）。S13-B5 已修引擎误判：仅
+ *    @NotEmpty/@NotNull/@NotBlank 字段参与必填报缺，第三位缺省合法 → `Query=color, red`
+ *    校验 OK（此前任何 Query= 串都被误判 INVALID）。
  * 3. **Path 谓词**是 GATHER_LIST_TAIL_FLAG：`Path=/a,/b` 的第二位其实是
  *    matchTrailingSlash 开关而不是第二个 pattern。本仓拒收多 pattern，目录只给单个 path 位。
  * 4. **GATHER_LIST 形**（Host/Method/RemoteAddr/XForwardedRemoteAddr/AddRequestHeadersIfNotPresent）
@@ -36,12 +37,13 @@
  * 9. **DedupeResponseHeader** Config 继承 NameConfig，第二位 strategy 枚举
  *    RETAIN_FIRST/RETAIN_LAST/RETAIN_UNIQUE。
  *
- * ══ 引擎判定口径与名单不一致的两条（doc 已注明，example 灌 scg-validate 暂为非 OK）══
- * - `Query=`：引擎要求不可表达的第三位 predicate → 必 INVALID（判法误伤，修法在后端）。
+ * ══ 曾被引擎误判的两条（S13-B5 已修，example 灌 scg-validate 均 OK）══
+ * - `Query=`：引擎 findIncompleteArgument 比 SCG 严，任何 Query= 串被误判缺必填参数
+ *   INVALID → 改为仅 @NotEmpty/@NotNull/@NotBlank 字段报缺参（第三位 predicate 缺省合法）。
  * - `AddRequestHeadersIfNotPresent=`：引擎内置绑定器缺 KeyValueConverter（SCG 自己的
- *   ConfigurationService 路径有），`Name:Value` 实参绑不上 KeyValue[] → 必 INVALID。
- * 这两条保留在目录里是因为工厂本身真实可用（SCG 4.3.1 语义成立），只是引擎判定暂时不认；
- * 校验显式报出来比藏起来更符合「失败要显式」。
+ *   ConfigurationService 路径有），`Name:Value` 实参绑不上 KeyValue[] → 补齐两个
+ *   KeyValueConverter 后正常绑定。
+ * 两条工厂本身真实可用（SCG 4.3.1 语义成立），目录 doc 现为正常一句说明。
  */
 import { definitionArgs, definitionName } from './scgModel'
 
@@ -182,7 +184,7 @@ export const SCG_PREDICATE_CATALOG: readonly ScgCatalogEntry[] = [
       { key: 'regexp', label: '值正则', placeholder: 'red', type: 'regex' }
     ],
     example: 'Query=color, red',
-    doc: '指定查询参数存在且值匹配正则才命中。注意：SCG 该工厂 shortcut 第三位是函数类型（predicate），定义串表达不了，引擎对任何 Query= 串都会判「缺必填参数」INVALID。'
+    doc: '指定查询参数存在且值匹配正则才命中（值正则可省略，只判存在）。'
   },
   {
     name: 'RemoteAddr',
@@ -227,7 +229,7 @@ export const SCG_FILTER_CATALOG: readonly ScgCatalogEntry[] = [
       { key: 'keyValues', label: '头键值对 Name:Value（可逗号分隔多组）', placeholder: 'X-Foo:bar', required: true, multi: true }
     ],
     example: 'AddRequestHeadersIfNotPresent=X-Foo:bar,X-Bar:baz',
-    doc: '缺失或空白的请求头才补上（Name:Value 形态）。注意：引擎内置绑定器缺 KeyValue 转换器，该串会被判绑定失败 INVALID（SCG 官方 ConfigurationService 路径可过）。'
+    doc: '缺失或空白的请求头才补上（Name:Value 形态，可逗号分隔多组）。'
   },
   {
     name: 'AddRequestParameter',

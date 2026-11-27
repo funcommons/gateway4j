@@ -220,6 +220,14 @@
                             <FcIcon name="ri-terminal-line" :size="13" />
                             {{ t('v2.routes.actDebug') }}
                           </FcButton>
+                          <!-- S13-U6: try-it (predict-only; carries route_id/path straight into the
+                               debug console sim mode; act-debug keeps its original behavior) -->
+                          <FcButton variant="secondary" size="sm" :data-testid="`act-try-${row.id}`"
+                            :title="t('v2.routes.actTryTip')"
+                            @click="router.push({ path: '/v2/debug', query: tryQuery(row) })">
+                            <FcIcon name="ri-flask-line" :size="13" />
+                            {{ t('v2.routes.actTry') }}
+                          </FcButton>
                           <FcButton variant="secondary" size="sm" data-testid="act-canvas" @click="router.push(`/v2/routes/canvas/${row.id}`)">
                             <FcIcon name="ri-edit-line" :size="13" />
                             {{ t('v2.routes.actCanvas') }}
@@ -623,6 +631,13 @@ function upstreamHost(url?: string): string {
   } catch {
     return url
   }
+}
+
+/** S13-U6：行「试一试」目标 query（mode=sim + route_id + path；path 缺省不带） */
+function tryQuery(row: RouteNode): Record<string, string> {
+  const query: Record<string, string> = { mode: 'sim', route_id: String(row.id) }
+  if (row.path) query.path = row.path
+  return query
 }
 
 interface FlowChip {
