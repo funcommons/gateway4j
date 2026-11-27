@@ -896,7 +896,7 @@ export default {
       editorLabel: 'Route YAML'
     },
     // S12-7c: pure SCG route list editor (SCG RouteDefinition 1:1 + YAML view that pastes back
-    // into SCG application.yml, v2.scg.* 52 keys kept strictly in sync with zh-CN; replaces the
+    // into SCG application.yml, v2.scg.* 57 keys kept strictly in sync with zh-CN; replaces the
     // old K8s Ingress form v2.ingress.* tree)
     scg: {
       title: 'New Route (SCG RouteDefinition)',
@@ -950,7 +950,13 @@ export default {
       dupName: 'Duplicate route names within the batch (same-environment duplicates are rejected as a whole): {names}',
       defTooLong: 'Definition is too long (max 500): {value}',
       envInvalid: 'Environment must be 1-20 lowercase letters, digits, underscores or dashes',
-      yamlInvalid: 'YAML parse failed (line {line})'
+      yamlInvalid: 'YAML parse failed (line {line})',
+      // S13-U2: hints beside the predicate/filter section titles + in-card live chain preview
+      predicatesHint: 'Decides which requests enter this route; all predicates must match for a hit',
+      filtersHint: 'Rewrites applied to the request or the response after a hit, executed top-down',
+      chainFilterNote: 'Filters run before plugins (request direction)',
+      chainNoMatch: 'No match conditions: this route will never take effect after publishing',
+      chainUriInvalid: 'Invalid upstream URI (must be a complete address starting with http:// or https://)'
     },
     // S11b: debug console (v2.debug.* 45 keys kept strictly in sync with zh-CN; no references to v2.canvas/v2.chain/route.* trees)
     debug: {

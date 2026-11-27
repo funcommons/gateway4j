@@ -95,26 +95,12 @@
           <RouteEditForm :route-id="routeId" @saved="onEditSaved" @close="editOpen = false" />
         </div>
 
-        <!-- request chain (static preview, node order = evaluation order) -->
+        <!-- request chain (static preview, node order = evaluation order).
+             S13-U2: the strip itself is extracted into RouteChainStrip.vue
+             (pure presentational; the dtl-chain-* DOM contract stays byte-identical). -->
         <div class="dtl-card" data-testid="dtl-chain">
           <div class="dtl-card-h"><b>{{ t('v2.detail.chainTitle') }}</b></div>
-          <div class="dtl-chain-flow">
-            <template v-for="(cn, i) in chainNodes" :key="cn.key">
-              <span v-if="i > 0" class="dtl-chain-arrow" aria-hidden="true"><FcIcon name="ri-arrow-right-s-line" :size="13" /></span>
-              <div class="dtl-chain-node" :data-testid="`dtl-chain-node-${cn.key}`">
-                <span class="dtl-chain-chip" :class="cn.tone">
-                  <FcIcon :name="cn.icon" :size="13" />
-                  <span class="dtl-chain-label">{{ cn.label }}</span>
-                  <span v-if="cn.sub" class="dtl-chain-sub dtl-mono">{{ cn.sub }}</span>
-                </span>
-                <span class="dtl-chain-meta">
-                  <!-- segment durations have no data source: placeholder only, never fabricated -->
-                  <span class="dtl-chain-dur dtl-mono" :data-testid="`dtl-chain-dur-${cn.key}`">{{ t('v2.routes.placeholder') }}</span>
-                  <span v-if="cn.key === 'response' && responseP95" class="dtl-chain-extra">{{ responseP95 }}</span>
-                </span>
-              </div>
-            </template>
-          </div>
+          <RouteChainStrip :nodes="chainNodes" testid-prefix="dtl-chain" />
         </div>
 
         <!-- four charts (hand-drawn SVG, per-source independent degradation) -->
@@ -282,6 +268,7 @@ import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus } from '@/api/routes'
 import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus } from '@/api/routes'
 import RouteEditForm from './RouteEditForm.vue'
+import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
 import { fetchTrafficSummary, fetchRouteTimeseries, type RouteTrafficSummaryItem } from '@/api/v2'
 import { listAuditLogs, type AuditLogItem, type AuditLogPage, type TimeseriesResponse } from '@/api/misc'
 import { BusinessError } from '@/api/http'
@@ -532,19 +519,11 @@ const responseP95 = computed(() => {
 })
 
 // ── 链路时间线派生（静态预览，DOM 序 = 链路序，V4a）────────────────────────
-/** tone 决定 chip 染色档（client/match/plugin/forward/upstream/response） */
-interface ChainNodeView {
-  key: string
-  label: string
-  sub: string
-  icon: string
-  tone: 'is-client' | 'is-match' | 'is-plugin' | 'is-forward' | 'is-upstream' | 'is-response'
-}
-
-const chainNodes = computed<ChainNodeView[]>(() => {
+/** S13-U2：条带本体抽为 RouteChainStrip（./RouteChainStrip.vue），此处只产出节点数据 */
+const chainNodes = computed<RouteChainNode[]>(() => {
   const n = node.value
   if (!n) return []
-  const list: ChainNodeView[] = [
+  const list: RouteChainNode[] = [
     { key: 'client', label: t('v2.detail.chainClient'), sub: '', icon: 'ri-global-line', tone: 'is-client' },
     { key: 'match', label: t('v2.detail.chainMatch'), sub: n.path ?? '', icon: 'ri-filter-3-line', tone: 'is-match' }
   ]
@@ -560,7 +539,15 @@ const chainNodes = computed<ChainNodeView[]>(() => {
     icon: 'ri-server-line',
     tone: 'is-upstream'
   })
-  list.push({ key: 'response', label: t('v2.detail.chainResponse'), sub: '', icon: 'ri-check-line', tone: 'is-response' })
+  // 响应节点内嵌 p95（traffic-summary 有数据源，非造数）；无数据不渲染 extra
+  list.push({
+    key: 'response',
+    label: t('v2.detail.chainResponse'),
+    sub: '',
+    icon: 'ri-check-line',
+    tone: 'is-response',
+    extra: responseP95.value || undefined
+  })
   return list
 })
 
@@ -866,44 +853,7 @@ function formatTime(v: string | number | null | undefined): string {
   .dtl-header { flex-wrap: wrap; }
 }
 
-/* 链路时间线（静态预览：chip 染色区分段位，dur 位一律 —） */
-.dtl-chain-flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 4px; }
-.dtl-chain-node { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.dtl-chain-arrow {
-  display: inline-flex; align-items: center; align-self: center;
-  color: var(--app-text-quaternary);
-}
-.dtl-chain-chip {
-  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px;
-  color: var(--app-text); background: var(--app-bg-muted);
-  border: 1px solid var(--app-border-extra-light); border-radius: var(--app-radius-full);
-  white-space: nowrap;
-  &.is-match {
-    color: color-mix(in srgb, var(--app-primary) 60%, var(--app-text));
-    background: color-mix(in srgb, var(--app-primary) 10%, transparent);
-    border-color: color-mix(in srgb, var(--app-primary) 30%, transparent);
-  }
-  &.is-plugin {
-    color: color-mix(in srgb, var(--dtl-violet) 60%, var(--app-text));
-    background: color-mix(in srgb, var(--dtl-violet) 12%, transparent);
-    border-color: color-mix(in srgb, var(--dtl-violet) 30%, transparent);
-  }
-  &.is-upstream,
-  &.is-response {
-    color: color-mix(in srgb, var(--app-color-success) 60%, var(--app-text));
-    background: color-mix(in srgb, var(--app-color-success) 10%, transparent);
-    border-color: color-mix(in srgb, var(--app-color-success) 30%, transparent);
-  }
-}
-.dtl-chain-sub {
-  padding: 1px 8px; font-size: 11px; color: var(--app-text-secondary);
-  background: var(--app-bg-card); border-radius: var(--app-radius-full);
-}
-.dtl-chain-meta { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }
-
-/* 分段耗时无数据源：占位符（contract：绝不造数） */
-.dtl-chain-dur { color: var(--app-text-tertiary); font-variant-numeric: tabular-nums; }
-.dtl-chain-extra { color: color-mix(in srgb, var(--app-color-success) 60%, var(--app-text)); font-variant-numeric: tabular-nums; }
+/* 链路时间线样式随 S13-U2 抽入 RouteChainStrip.vue（scoped 到组件，DOM 形态不变） */
 
 /* 四联图行：窄视口在 dtl-scroll 容器内横滚 */
 .dtl-charts { margin-bottom: 14px; }

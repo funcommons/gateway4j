@@ -9,10 +9,9 @@
  * 页面结构（自上而下）：
  *   全局批次区：environment（缺省 default）/ remark / tags —— 应用于本批全部路由；
  *   路由列表区（多条，每条 = 一条 SCG RouteDefinition）：
- *     name（批量 API 字段；YAML 里对应 id）/ uri（完整上游地址，单输入框）
- *     predicates[] 行编辑（每行一个定义串如 `Path=/api/**`；行可增删重排，行序=提交序）
- *     filters[]   行编辑（同上；行序=执行序）
- *     order（数字）/ metadata（JSON 对象文本）
+ *     单卡 = ScgRouteEditor（S13-U2 抽出的可复用单路由编辑器：name/uri/排序/
+ *     谓词行/过滤器行/metadata 与行增删上下移 + 实时链路预览；行编辑在
+ *     ScgDefinitionRows，S13-U4 换类型化实现）
  *   底部：创建 / 取消
  *
  * 双视图：表单 ⇄ YAML（SCG RouteDefinition YAML，双向同步）。
@@ -39,6 +38,7 @@ import { useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSectionCard, toast } from '@/components'
 import { createRoutesBatch } from '@/api/routes'
 import { usePermission } from '@/composables/usePermission'
+import ScgRouteEditor from './ScgRouteEditor.vue'
 import {
   buildBatchPayload,
   emptyScgModel,
@@ -94,52 +94,13 @@ const errorTexts = computed(() =>
   errors.value.map((e) => t(`v2.scg.${e.key}`, e.params ?? {}))
 )
 
-/* ── 行操作 ──────────────────────────────────────────────────────────────── */
+/* ── 路由列表编排（单卡字段编辑归 ScgRouteEditor；列表级增删归本页）──────────── */
 function addRoute() {
   model.routes.push(emptyScgRoute())
 }
 function removeRoute(index: number) {
   model.routes.splice(index, 1)
   if (model.routes.length === 0) model.routes.push(emptyScgRoute())
-}
-function addPredicate(ri: number) {
-  model.routes[ri].predicates.push('')
-}
-function removePredicate(ri: number, pi: number) {
-  model.routes[ri].predicates.splice(pi, 1)
-}
-function movePredicate(ri: number, pi: number, delta: number) {
-  const rows = model.routes[ri].predicates
-  const next = pi + delta
-  if (next < 0 || next >= rows.length) return
-  const [row] = rows.splice(pi, 1)
-  rows.splice(next, 0, row)
-}
-function addFilter(ri: number) {
-  model.routes[ri].filters.push('')
-}
-function removeFilter(ri: number, fi: number) {
-  model.routes[ri].filters.splice(fi, 1)
-}
-function moveFilter(ri: number, fi: number, delta: number) {
-  const rows = model.routes[ri].filters
-  const next = fi + delta
-  if (next < 0 || next >= rows.length) return
-  const [row] = rows.splice(fi, 1)
-  rows.splice(next, 0, row)
-}
-
-/* ── order 输入（文本编辑态 → 整数；非法输入存 NaN 交给校验报 orderInvalid）─── */
-function orderText(order: number): string {
-  return Number.isInteger(order) ? String(order) : ''
-}
-function setOrder(route: ScgRouteModel, value: unknown) {
-  const raw = String(value ?? '').trim()
-  if (raw === '') {
-    route.order = 0
-    return
-  }
-  route.order = /^-?\d+$/.test(raw) ? Number(raw) : Number.NaN
 }
 
 /* ── YAML 视图 ───────────────────────────────────────────────────────────── */
@@ -278,173 +239,15 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
             </FcButton>
           </div>
 
-          <div
+          <!-- 单路由编辑器（S13-U2 抽出：一条卡 = 一个 ScgRouteEditor，
+               卡内字段/行编辑就地改共享模型；列表级增删经 remove 归本页） -->
+          <ScgRouteEditor
             v-for="(route, ri) in model.routes"
             :key="ri"
-            class="scg-route"
-            :data-testid="`scg-route-${ri}`"
-          >
-            <div class="scg-route-head">
-              <span class="scg-route-no">{{ ri + 1 }}</span>
-              <div class="scg-field is-grow">
-                <label class="scg-label" :for="`scg-name-${ri}`">{{ t('v2.scg.fieldName') }}</label>
-                <FcInput :id="`scg-name-${ri}`" v-model="route.name" :data-testid="`scg-name-${ri}`" />
-              </div>
-              <div class="scg-field is-order">
-                <label class="scg-label" :for="`scg-order-${ri}`">{{ t('v2.scg.fieldOrder') }}</label>
-                <FcInput
-                  :id="`scg-order-${ri}`"
-                  :model-value="orderText(route.order)"
-                  :data-testid="`scg-order-${ri}`"
-                  :title="t('v2.scg.orderHint')"
-                  @update:model-value="setOrder(route, $event)"
-                />
-              </div>
-              <button
-                type="button"
-                class="scg-icon-btn"
-                :data-testid="`scg-rm-route-${ri}`"
-                :title="t('v2.scg.removeRoute')"
-                @click="removeRoute(ri)"
-              >
-                <FcIcon name="ri-delete-bin-6-line" :size="14" />
-              </button>
-            </div>
-
-            <div class="scg-field">
-              <label class="scg-label" :for="`scg-uri-${ri}`">{{ t('v2.scg.fieldUri') }}</label>
-              <FcInput
-                :id="`scg-uri-${ri}`"
-                v-model="route.uri"
-                :placeholder="t('v2.scg.uriPlaceholder')"
-                :data-testid="`scg-uri-${ri}`"
-              />
-            </div>
-
-            <!-- predicates 行编辑（行序 = 提交序） -->
-            <div class="scg-rows-head">
-              <span class="scg-label">{{ t('v2.scg.fieldPredicates') }}</span>
-              <FcButton variant="secondary" size="sm" :data-testid="`scg-add-pred-${ri}`" @click="addPredicate(ri)">
-                <FcIcon name="ri-add-line" :size="13" />
-                <span>{{ t('v2.scg.addPredicate') }}</span>
-              </FcButton>
-            </div>
-            <p v-if="route.predicates.length > 0" class="scg-hint">{{ t('v2.scg.predOrderHint') }}</p>
-            <div
-              v-for="(p, pi) in route.predicates"
-              :key="pi"
-              class="scg-row"
-              :data-testid="`scg-pred-row-${ri}-${pi}`"
-            >
-              <span class="scg-row-no">{{ pi + 1 }}</span>
-              <FcInput
-                v-model="route.predicates[pi]"
-                class="is-grow"
-                :placeholder="t('v2.scg.fieldPredicates')"
-                :aria-label="t('v2.scg.fieldPredicates')"
-                :data-testid="`scg-pred-${ri}-${pi}`"
-              />
-              <div class="scg-row-ops">
-                <button
-                  type="button"
-                  class="scg-icon-btn"
-                  :data-testid="`scg-pred-up-${ri}-${pi}`"
-                  :disabled="pi === 0"
-                  :title="t('v2.scg.moveUp')"
-                  @click="movePredicate(ri, pi, -1)"
-                >
-                  <FcIcon name="ri-arrow-up-line" :size="14" />
-                </button>
-                <button
-                  type="button"
-                  class="scg-icon-btn"
-                  :data-testid="`scg-pred-down-${ri}-${pi}`"
-                  :disabled="pi === route.predicates.length - 1"
-                  :title="t('v2.scg.moveDown')"
-                  @click="movePredicate(ri, pi, 1)"
-                >
-                  <FcIcon name="ri-arrow-down-line" :size="14" />
-                </button>
-                <button
-                  type="button"
-                  class="scg-icon-btn"
-                  :data-testid="`scg-rm-pred-${ri}-${pi}`"
-                  :title="t('v2.scg.removePredicate')"
-                  @click="removePredicate(ri, pi)"
-                >
-                  <FcIcon name="ri-close-line" :size="14" />
-                </button>
-              </div>
-            </div>
-
-            <!-- filters 行编辑（行序 = 执行序） -->
-            <div class="scg-rows-head">
-              <span class="scg-label">{{ t('v2.scg.fieldFilters') }}</span>
-              <FcButton variant="secondary" size="sm" :data-testid="`scg-add-filter-${ri}`" @click="addFilter(ri)">
-                <FcIcon name="ri-add-line" :size="13" />
-                <span>{{ t('v2.scg.addFilter') }}</span>
-              </FcButton>
-            </div>
-            <div
-              v-for="(f, fi) in route.filters"
-              :key="fi"
-              class="scg-row"
-              :data-testid="`scg-filter-row-${ri}-${fi}`"
-            >
-              <span class="scg-row-no">{{ fi + 1 }}</span>
-              <FcInput
-                v-model="route.filters[fi]"
-                class="is-grow"
-                :placeholder="t('v2.scg.fieldFilters')"
-                :aria-label="t('v2.scg.fieldFilters')"
-                :data-testid="`scg-filter-${ri}-${fi}`"
-              />
-              <div class="scg-row-ops">
-                <button
-                  type="button"
-                  class="scg-icon-btn"
-                  :data-testid="`scg-filter-up-${ri}-${fi}`"
-                  :disabled="fi === 0"
-                  :title="t('v2.scg.moveUp')"
-                  @click="moveFilter(ri, fi, -1)"
-                >
-                  <FcIcon name="ri-arrow-up-line" :size="14" />
-                </button>
-                <button
-                  type="button"
-                  class="scg-icon-btn"
-                  :data-testid="`scg-filter-down-${ri}-${fi}`"
-                  :disabled="fi === route.filters.length - 1"
-                  :title="t('v2.scg.moveDown')"
-                  @click="moveFilter(ri, fi, 1)"
-                >
-                  <FcIcon name="ri-arrow-down-line" :size="14" />
-                </button>
-                <button
-                  type="button"
-                  class="scg-icon-btn"
-                  :data-testid="`scg-rm-filter-${ri}-${fi}`"
-                  :title="t('v2.scg.removeFilter')"
-                  @click="removeFilter(ri, fi)"
-                >
-                  <FcIcon name="ri-close-line" :size="14" />
-                </button>
-              </div>
-            </div>
-
-            <!-- metadata（JSON 对象文本） -->
-            <div class="scg-field">
-              <label class="scg-label" :for="`scg-metadata-${ri}`">{{ t('v2.scg.fieldMetadata') }}</label>
-              <FcInput
-                :id="`scg-metadata-${ri}`"
-                v-model="route.metadata"
-                type="textarea"
-                :rows="2"
-                :placeholder="t('v2.scg.metadataPlaceholder')"
-                :data-testid="`scg-metadata-${ri}`"
-              />
-            </div>
-          </div>
+            v-model="model.routes[ri]"
+            :index="ri"
+            @remove="removeRoute(ri)"
+          />
         </FcSectionCard>
       </div>
 
@@ -634,105 +437,9 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
   grid-column: 1 / -1;
 }
 
-.scg-field.is-grow,
-.is-grow {
-  flex: 1;
-  min-width: 0;
-}
-
-.scg-field.is-order {
-  max-width: 120px;
-}
-
 .scg-label {
   font-size: 12px;
   color: var(--app-text-secondary);
-}
-
-.scg-route {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  background: var(--app-bg-muted);
-  border: 1px solid var(--app-border-light);
-  border-radius: var(--app-radius-md);
-}
-
-.scg-route-head {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.scg-route-no {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  font-size: 11px;
-  color: var(--app-text-tertiary);
-  border: 1px solid var(--app-border-light);
-  border-radius: var(--app-radius-chip);
-}
-
-.scg-rows-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.scg-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--app-border-light);
-}
-
-.scg-row-no {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  font-size: 11px;
-  color: var(--app-text-tertiary);
-  border: 1px solid var(--app-border-light);
-  border-radius: var(--app-radius-chip);
-}
-
-.scg-row-ops {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.scg-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  color: var(--app-text-tertiary);
-  background: transparent;
-  border: 1px solid var(--app-border-light);
-  border-radius: var(--app-radius-sm);
-  cursor: pointer;
-}
-
-.scg-icon-btn:hover:not(:disabled) {
-  color: var(--app-color-danger-text-on-tint);
-  border-color: var(--app-color-danger);
-}
-
-.scg-icon-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .scg-hint {
@@ -784,6 +491,10 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
 }
 
 .scg-banner.is-success .is-grow {
+  /* 通用 .is-grow { flex:1 } 规则随 S13-U2 抽卡移入 ScgRouteEditor 后，
+     引导条这条 span 在本页仍需撑开（把「去列表」按钮推到最右） */
+  flex: 1;
+  min-width: 0;
   align-self: center;
 }
 

@@ -98,6 +98,85 @@ export function sanitizeDefinitions(list: string[]): string[] {
     .filter((d) => d !== '')
 }
 
+/* ── 定义串解析 + 过滤器作用方向（S13-U2 链路实时预览用；后续票可扩展）──────── */
+
+/**
+ * 过滤器作用方向静态表（最小集，S13-U2）：响应方向的 factory 名单。
+ * 名字大小写敏感（= SCG 各 GatewayFilterFactory#name()）。其余过滤器一律按请求方向。
+ * 后续票（U7 详情页按真实顺序补 SCG 过滤器）直接复用本表。
+ */
+export const RESPONSE_DIRECTION_FILTERS: ReadonlySet<string> = new Set([
+  'AddResponseHeader',
+  'SetResponseHeader',
+  'RemoveResponseHeader',
+  'DedupeResponseHeader',
+  'RewriteResponseHeader',
+  'RewriteLocationResponseHeader',
+  'SecureHeaders',
+  'FallbackHeaders'
+])
+
+/** 定义串名：`Name=args` → Name（第一个 = 之前，trim）；无 = 整串（如 PreserveHostHeader） */
+export function definitionName(definition: string): string {
+  const raw = String(definition ?? '')
+  const at = raw.indexOf('=')
+  return (at < 0 ? raw : raw.slice(0, at)).trim()
+}
+
+/** 定义串参数：`Name=args` → args（第一个 = 之后，trim）；无 = 空串 */
+export function definitionArgs(definition: string): string {
+  const raw = String(definition ?? '')
+  const at = raw.indexOf('=')
+  return at < 0 ? '' : raw.slice(at + 1).trim()
+}
+
+/** 该过滤器定义串是否响应方向（按 definitionName 查 RESPONSE_DIRECTION_FILTERS） */
+export function isResponseDirectionFilter(definition: string): boolean {
+  return RESPONSE_DIRECTION_FILTERS.has(definitionName(definition))
+}
+
+/**
+ * 过滤器按作用方向归类（各自保持原行序 = 执行序；空串已由调用方 sanitize 或原样忽略）。
+ * 请求方向项保留原行号（index），供链路预览按真实顺序成节点（key=filter-<行号>）。
+ */
+export interface PartitionedFilters {
+  /** 请求方向：{ index: 原行号, definition } 按原行序 */
+  request: { index: number; definition: string }[]
+  /** 响应方向：定义串按原行序 */
+  response: string[]
+}
+
+export function partitionFiltersByDirection(filters: string[]): PartitionedFilters {
+  const request: PartitionedFilters['request'] = []
+  const response: string[] = []
+  ;(filters ?? []).forEach((raw, index) => {
+    const definition = String(raw ?? '').trim()
+    if (definition === '') return
+    if (isResponseDirectionFilter(definition)) response.push(definition)
+    else request.push({ index, definition })
+  })
+  return { request, response }
+}
+
+/** 首个 `Path=` 谓词的 pattern 值（`Path=/api/**` → `/api/**`）；无 Path= → 空串 */
+export function matchPathPattern(predicates: string[]): string {
+  for (const raw of predicates ?? []) {
+    const definition = String(raw ?? '').trim()
+    if (definition.startsWith(PATH_PREDICATE_PREFIX)) {
+      return definition.slice(PATH_PREDICATE_PREFIX.length).trim()
+    }
+  }
+  return ''
+}
+
+/**
+ * 该路由是否具备匹配条件（有无谓词）。引擎对无 path 且无谓词的路由不注册（已核实），
+ * 「谓词全空 → 发布后该路由不生效」的警示以此为据，口径 = sanitizeDefinitions 非空。
+ */
+export function hasMatchCondition(predicates: string[]): boolean {
+  return sanitizeDefinitions(predicates).length > 0
+}
+
 /* ── 校验（与后端 10100/10609 同口径的前端轻校验）────────────────────────── */
 
 /** 一条校验错误：i18n key + 插值参数（组件层负责 t() 翻译） */

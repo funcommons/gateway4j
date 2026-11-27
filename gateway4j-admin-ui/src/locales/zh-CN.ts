@@ -893,7 +893,7 @@ export default {
       editorLabel: '路由 YAML'
     },
     // S12-7c：纯 SCG 路由列表编辑器（SCG RouteDefinition 1:1 + 可粘回 SCG 的 YAML 视图，
-    // v2.scg.* 52 key，与 en-US 严格同步；替代旧 K8s Ingress 形态 v2.ingress.* 树）
+    // v2.scg.* 57 key，与 en-US 严格同步；替代旧 K8s Ingress 形态 v2.ingress.* 树）
     scg: {
       title: '新建路由（SCG RouteDefinition）',
       sectionGlobal: '批次信息（应用于本批全部路由）',
@@ -946,7 +946,13 @@ export default {
       dupName: '批内存在重名路由（同环境重名会被整单拒收）：{names}',
       defTooLong: '定义串超长（≤500）：{value}',
       envInvalid: '环境须为 1-20 位小写字母、数字、下划线或中划线',
-      yamlInvalid: 'YAML 解析失败（第 {line} 行）'
+      yamlInvalid: 'YAML 解析失败（第 {line} 行）',
+      // S13-U2：谓词/过滤器区标题旁说明 + 路由卡内实时链路预览
+      predicatesHint: '决定哪些请求进入这条路由，全部满足才命中',
+      filtersHint: '命中后对请求或响应做的改写，自上而下执行',
+      chainFilterNote: '过滤器先于插件执行（请求方向）',
+      chainNoMatch: '没有任何匹配条件，发布后该路由不会生效',
+      chainUriInvalid: '上游地址不合法（须为 http:// 或 https:// 开头的完整地址）'
     },
     // S11b：调试台（v2.debug.* 45 key，与 en-US 严格同步；不引用 v2.canvas/v2.chain/route.* 旧树）
     debug: {

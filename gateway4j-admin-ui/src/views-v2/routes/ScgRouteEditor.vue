@@ -1,0 +1,328 @@
+<script setup lang="ts">
+/**
+ * S13-U2：ScgRouteEditor —— 单路由编辑器（一条 SCG RouteDefinition 的全部字段编辑）。
+ *
+ * 从 ScgRoutesForm.vue 抽出（卡片 DOM 契约逐字保留：scg-route-<ri> 根、scg-name-<ri>/
+ * scg-uri-<ri>/scg-order-<ri>/scg-metadata-<ri>/scg-rm-route-<ri>、谓词/过滤器行全
+ * testid 见 ScgDefinitionRows）。ScgRoutesForm 只保留批次信息 / 路由列表编排 / YAML
+ * 双视图 / 提交与结果提示；S13-U4 将在本组件内替换类型化的谓词/过滤器行（换
+ * ScgDefinitionRows 内部实现），编辑场景（RouteEditForm）届时也复用本组件。
+ *
+ * ══ 接口契约（票面裁决的「最不易出错」方案）══
+ * v-model        ScgRouteModel（父层 model.routes[ri] 的同一 reactive 对象）。
+ *                字段编辑（name/uri/order/metadata）与行编辑（谓词/过滤器，经
+ *                ScgDefinitionRows）一律就地改共享对象：路由列表的增删与整体替换
+ *                （YAML 回填）由父层 splice 完成，就地改对象可避免每次击键重建对象、
+ *                以及事件往返的索引漂移；defineModel 的 update 通道保留给未来
+ *                不可变替换用法（当前无需）。
+ * index: number  卡片序号（页内所有 scg-*-<ri> testid 与展示序号的数据源）。
+ * @remove        删除本路由（列表级结构操作必须归父层：删空回落一条空路由）。
+ *
+ * ══ 实时链路预览（S13-U2 票面第 3 条）══
+ * 卡内底部放一条紧凑链路条（RouteChainStrip，testid 前缀 scg-chain-<ri>），随输入
+ * 即时反映真实执行顺序：客户端 › 匹配 › SCG 过滤器（请求方向，行序=执行序）›
+ * 转发 › 上游 › 响应（响应方向过滤器挂在「响应」节点上）。新建页没有插件信息 →
+ * 不画插件节点，旁注「过滤器先于插件执行（请求方向）」如实表达。预警档（is-warning）：
+ * 无 Path= 且无任何谓词（引擎对无 path 且无谓词的路由不注册，已核实）；
+ * uri 不合法（空 / 非 ^https?://\S+$，与提交校验同口径）。
+ * 节点标签复用 v2.detail.chain* key（与详情页链路条同一文案源）。
+ */
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { FcIcon, FcInput } from '@/components'
+import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
+import ScgDefinitionRows from './ScgDefinitionRows.vue'
+import {
+  SCG_URI_RE,
+  definitionArgs,
+  definitionName,
+  hasMatchCondition,
+  matchPathPattern,
+  partitionFiltersByDirection,
+  sanitizeDefinitions,
+  type ScgRouteModel
+} from './scgModel'
+
+const { t } = useI18n()
+
+const route = defineModel<ScgRouteModel>({ required: true })
+
+const props = defineProps<{
+  /** 卡片序号（页内 scg-*-<ri> testid 与展示序号） */
+  index: number
+}>()
+
+defineEmits<{ remove: [] }>()
+
+/* ── order 输入（文本编辑态 → 整数；非法输入存 NaN 交给校验报 orderInvalid）─── */
+function orderText(order: number): string {
+  return Number.isInteger(order) ? String(order) : ''
+}
+function setOrder(value: unknown) {
+  const raw = String(value ?? '').trim()
+  if (raw === '') {
+    route.value.order = 0
+    return
+  }
+  route.value.order = /^-?\d+$/.test(raw) ? Number(raw) : Number.NaN
+}
+
+/* ── 实时链路预览节点（随输入即时重算；DOM 序 = 真实执行顺序）───────────────── */
+const chainNodes = computed<RouteChainNode[]>(() => {
+  const r = route.value
+  const predicates = sanitizeDefinitions(r.predicates)
+  const pathPattern = matchPathPattern(r.predicates)
+  const matched = hasMatchCondition(r.predicates)
+  // Path 以小胶囊呈现在 sub（与详情页链路条同形态），其余谓词逐条小字
+  const restPredicates: string[] = []
+  let pathSeen = false
+  for (const definition of predicates) {
+    if (!pathSeen && pathPattern !== '' && definition.startsWith('Path=')) {
+      pathSeen = true
+      continue
+    }
+    restPredicates.push(definition)
+  }
+
+  const uri = String(r.uri ?? '').trim()
+  const uriOk = SCG_URI_RE.test(uri)
+  const { request, response } = partitionFiltersByDirection(r.filters)
+
+  const list: RouteChainNode[] = [
+    { key: 'client', label: t('v2.detail.chainClient'), icon: 'ri-global-line', tone: 'is-client' },
+    {
+      key: 'match',
+      label: t('v2.detail.chainMatch'),
+      icon: 'ri-filter-3-line',
+      tone: matched ? 'is-match' : 'is-warning',
+      sub: pathPattern !== '' ? pathPattern : undefined,
+      lines: matched ? restPredicates : [t('v2.scg.chainNoMatch')]
+    }
+  ]
+  // 请求方向过滤器逐个成节点（key = filter-<行号>，行序 = 执行序；U7 详情页同法）
+  for (const { index, definition } of request) {
+    list.push({
+      key: `filter-${index}`,
+      label: definitionName(definition),
+      sub: definitionArgs(definition) !== '' ? definitionArgs(definition) : undefined,
+      icon: 'ri-equalizer-line',
+      tone: 'is-filter'
+    })
+  }
+  list.push({ key: 'forward', label: t('v2.detail.chainForward'), icon: 'ri-arrow-right-up-line', tone: 'is-forward' })
+  list.push({
+    key: 'upstream',
+    label: t('v2.detail.chainUpstream'),
+    icon: 'ri-server-line',
+    tone: uriOk ? 'is-upstream' : 'is-warning',
+    sub: uri !== '' ? uri : undefined,
+    lines: uriOk ? undefined : [t('v2.scg.chainUriInvalid')]
+  })
+  list.push({
+    key: 'response',
+    label: t('v2.detail.chainResponse'),
+    icon: 'ri-check-line',
+    tone: 'is-response',
+    lines: response.length > 0 ? response : undefined
+  })
+  return list
+})
+
+const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
+</script>
+
+<template>
+  <div class="scg-route" :data-testid="`scg-route-${index}`">
+    <div class="scg-route-head">
+      <span class="scg-route-no">{{ index + 1 }}</span>
+      <div class="scg-field is-grow">
+        <label class="scg-label" :for="`scg-name-${index}`">{{ t('v2.scg.fieldName') }}</label>
+        <FcInput :id="`scg-name-${index}`" v-model="route.name" :data-testid="`scg-name-${index}`" />
+      </div>
+      <div class="scg-field is-order">
+        <label class="scg-label" :for="`scg-order-${index}`">{{ t('v2.scg.fieldOrder') }}</label>
+        <FcInput
+          :id="`scg-order-${index}`"
+          :model-value="orderText(route.order)"
+          :data-testid="`scg-order-${index}`"
+          :title="t('v2.scg.orderHint')"
+          @update:model-value="setOrder($event)"
+        />
+      </div>
+      <button
+        type="button"
+        class="scg-icon-btn"
+        :data-testid="`scg-rm-route-${index}`"
+        :title="t('v2.scg.removeRoute')"
+        @click="$emit('remove')"
+      >
+        <FcIcon name="ri-delete-bin-6-line" :size="14" />
+      </button>
+    </div>
+
+    <div class="scg-field">
+      <label class="scg-label" :for="`scg-uri-${index}`">{{ t('v2.scg.fieldUri') }}</label>
+      <FcInput
+        :id="`scg-uri-${index}`"
+        v-model="route.uri"
+        :placeholder="t('v2.scg.uriPlaceholder')"
+        :data-testid="`scg-uri-${index}`"
+      />
+    </div>
+
+    <!-- predicates 行编辑（行序 = 提交序；标题旁说明 = 票面第 4 条） -->
+    <ScgDefinitionRows
+      v-model:rows="route.predicates"
+      :input-testid-prefix="`scg-pred-${index}`"
+      :row-testid-prefix="`scg-pred-row-${index}`"
+      :up-testid-prefix="`scg-pred-up-${index}`"
+      :down-testid-prefix="`scg-pred-down-${index}`"
+      :remove-testid-prefix="`scg-rm-pred-${index}`"
+      :add-testid="`scg-add-pred-${index}`"
+      :title="t('v2.scg.fieldPredicates')"
+      :section-hint="t('v2.scg.predicatesHint')"
+      :add-label="t('v2.scg.addPredicate')"
+      :placeholder="t('v2.scg.fieldPredicates')"
+      :ariaLabel="t('v2.scg.fieldPredicates')"
+      :remove-title="t('v2.scg.removePredicate')"
+      :move-up-title="t('v2.scg.moveUp')"
+      :move-down-title="t('v2.scg.moveDown')"
+      :hint="t('v2.scg.predOrderHint')"
+    />
+
+    <!-- filters 行编辑（行序 = 执行序；标题旁说明 = 票面第 4 条） -->
+    <ScgDefinitionRows
+      v-model:rows="route.filters"
+      :input-testid-prefix="`scg-filter-${index}`"
+      :row-testid-prefix="`scg-filter-row-${index}`"
+      :up-testid-prefix="`scg-filter-up-${index}`"
+      :down-testid-prefix="`scg-filter-down-${index}`"
+      :remove-testid-prefix="`scg-rm-filter-${index}`"
+      :add-testid="`scg-add-filter-${index}`"
+      :title="t('v2.scg.fieldFilters')"
+      :section-hint="t('v2.scg.filtersHint')"
+      :add-label="t('v2.scg.addFilter')"
+      :placeholder="t('v2.scg.fieldFilters')"
+      :ariaLabel="t('v2.scg.fieldFilters')"
+      :remove-title="t('v2.scg.removeFilter')"
+      :move-up-title="t('v2.scg.moveUp')"
+      :move-down-title="t('v2.scg.moveDown')"
+    />
+
+    <!-- metadata（JSON 对象文本） -->
+    <div class="scg-field">
+      <label class="scg-label" :for="`scg-metadata-${index}`">{{ t('v2.scg.fieldMetadata') }}</label>
+      <FcInput
+        :id="`scg-metadata-${index}`"
+        v-model="route.metadata"
+        type="textarea"
+        :rows="2"
+        :placeholder="t('v2.scg.metadataPlaceholder')"
+        :data-testid="`scg-metadata-${index}`"
+      />
+    </div>
+
+    <!-- 实时链路预览（紧凑条；无插件节点，旁注如实表达执行顺序） -->
+    <div class="scg-chain-box">
+      <RouteChainStrip :nodes="chainNodes" :testid-prefix="chainTestidPrefix" :show-dur="false" />
+      <p class="scg-hint scg-chain-note">{{ t('v2.scg.chainFilterNote') }}</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* 自 ScgRoutesForm.vue 抽出（原样保留） */
+.scg-route {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-md);
+}
+
+.scg-route-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.scg-route-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  font-size: 11px;
+  color: var(--app-text-tertiary);
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-chip);
+}
+
+.scg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scg-field.is-grow,
+.is-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.scg-field.is-order {
+  max-width: 120px;
+}
+
+.scg-label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.scg-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+}
+
+.scg-chain-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-md);
+  min-width: 0;
+}
+
+.scg-chain-note {
+  font-size: 11px;
+}
+
+.scg-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: var(--app-text-tertiary);
+  background: transparent;
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-sm);
+  cursor: pointer;
+}
+
+.scg-icon-btn:hover:not(:disabled) {
+  color: var(--app-color-danger-text-on-tint);
+  border-color: var(--app-color-danger);
+}
+
+.scg-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+</style>
