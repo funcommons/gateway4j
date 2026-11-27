@@ -294,15 +294,21 @@ describe('v2 overview — 右栏：待处理 / 实时事件 / 上游健康', () 
     expect(one(wrapper, 'pending-list').text()).toContain(t('v2.overview.pendingEmpty'))
   })
 
-  it('实时事件：listAuditLogs({page:1,pageSize:5})，3 条按 created_at 倒序（action 原文 + actor）', async () => {
+  it('实时事件：listAuditLogs({page:1,pageSize:5})，3 条按 created_at 倒序（action 人话化 + 原文在 title + actor）', async () => {
     const { wrapper } = await factory()
     expect(one(wrapper, 'events-card').text()).toContain(t('v2.overview.eventsTitle'))
     expect(mocks.listAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 5 }))
     const items = wrapper.findAll('[data-testid="event-item"]')
     expect(items.length).toBe(3)
-    expect(items[0].text()).toContain('UPDATE_PLUGIN')
-    expect(items[1].text()).toContain('PUBLISH_ROUTE')
-    expect(items[2].text()).toContain('CREATE_ROUTE')
+    // S13-U7-D：action 经 auditActionLabel 人话化（UPDATE_PLUGIN→更新插件 / PUBLISH_ROUTE→发布路由 /
+    // CREATE_ROUTE→创建路由），英文码原文不再出现在正文、保留在 title 属性悬停可见（原文绝不丢）
+    expect(items[0].text()).toContain('更新插件')
+    expect(items[0].find('.event-action').attributes('title')).toBe('UPDATE_PLUGIN')
+    expect(items[0].text()).not.toContain('UPDATE_PLUGIN')
+    expect(items[1].text()).toContain('发布路由')
+    expect(items[1].find('.event-action').attributes('title')).toBe('PUBLISH_ROUTE')
+    expect(items[2].text()).toContain('创建路由')
+    expect(items[2].find('.event-action').attributes('title')).toBe('CREATE_ROUTE')
     expect(items[2].text()).toContain('可可')
   })
 

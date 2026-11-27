@@ -102,9 +102,9 @@
               <!-- S13-U1：事件加载失败显式化，失败时不再渲染「暂无事件」空态 -->
               <LoadErrorBar v-if="eventsFailed" testid="events-error" message-key="v2.overview.eventsLoadFailed" @retry="loadEvents" />
               <div v-for="ev in events" :key="ev.id" class="event-item" data-testid="event-item">
-                <!-- action 英文码原文直出（S6-T：audit 无事件源映射文案） -->
-                <span class="event-action">{{ ev.action }}</span>
-                <span class="event-meta">{{ ev.actor }} · {{ fmtTime(ev.created_at) }}</span>
+                <!-- S13-U7-D：action 人话化（auditLabels；未知回落原文）；原文保留在 title 悬停可见 -->
+                <span class="event-action" :title="ev.action">{{ auditActionLabel(ev.action) }}</span>
+                <span class="event-meta">{{ auditActorLabel(ev.actor) }} · {{ fmtTime(ev.created_at) }}</span>
               </div>
               <span v-if="!eventsFailed && !events.length" class="ov-empty">{{ t('v2.overview.eventsEmpty') }}</span>
             </div>
@@ -142,6 +142,7 @@ import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUpstream } from '@/api/v2'
 import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type AuditLogItem } from '@/api/misc'
+import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 
 /**
  * S6-C：v2 拓扑总览。数据三源独立降级（traffic-summary / topology / audit），任一失败不拖垮整页。

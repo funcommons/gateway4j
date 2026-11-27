@@ -680,7 +680,31 @@ export default {
       statusEmpty: 'No traffic data for this route',
       auditTitle: 'Operation log',
       errorAudit: 'Failed to load operation log',
-      refresh: 'Refresh'
+      refresh: 'Refresh',
+      // S13-U7: SCG definition card + chain node detail + shadow banner (22 keys, in sync with zh-CN)
+      scgTitle: 'Route definition (SCG)',
+      scgPredicates: 'Predicates',
+      scgFilters: 'Filters',
+      scgMeta: 'Metadata',
+      scgNone: 'None',
+      scgMetaInvalid: 'Not a valid JSON object',
+      metaErrorTitle: 'Raw metadata',
+      filterDirRequest: 'Request',
+      filterDirResponse: 'Response',
+      filterDirTerminal: 'Terminal',
+      shadowSummary: 'After publish, {n} route(s) claim its traffic first — this route may receive none',
+      nodeClickTip: 'Click a node to see what this step does',
+      nodeClientDesc: 'The client sends a request into the gateway.',
+      nodeForwardDesc: 'Once matched, the request is forwarded to the route upstream.',
+      nodeResponseDesc: 'The upstream response travels back to the client.',
+      nodeUpstreamAddr: 'Upstream URL',
+      nodeNoPredicates: 'No other predicates',
+      pluginNodeName: 'Name',
+      pluginNodeId: 'ID',
+      pluginNodePhase: 'Phase',
+      phasePre: 'Pre',
+      phasePost: 'Post',
+      editDisabledTip: 'Published routes cannot be modified — take the route offline first'
     },
     // S9a: flow canvas (v2.canvas.* keys kept strictly in sync with zh-CN)
     canvas: {
@@ -1323,7 +1347,8 @@ export default {
       changesUnavailable: 'Change log unavailable',
       readonlyHint: 'No edit permission, read-only'
     },
-    // P4c-2: route edit form (standalone v2.edit tree, 62 keys; never mixes v2.detail or legacy route.*)
+    // P4c-2: route edit form (standalone v2.edit tree, 64 keys; never mixes v2.detail or legacy route.*;
+    //   S13-U7 +2: SCG predicates/filters/metadata resident section, row texts reuse v2.scg.*)
     edit: {
       title: 'Edit Route',
       sectionBasic: 'Basic',
@@ -1406,7 +1431,11 @@ export default {
       pathsLoadFailed: 'Failed to load path mapping; degraded (saving unaffected)',
       rulePrefix: 'Prefix',
       ruleExact: 'Exact',
-      ruleRegex: 'Regex'
+      ruleRegex: 'Regex',
+      // S13-U7: SCG predicates/filters/metadata resident section (2 keys, in sync with zh-CN; row texts reuse v2.scg.*)
+      scgTitle: 'SCG predicates / filters / metadata',
+      scgPathHint: 'Path matching lives above: decided by the "Match path" field (Path= is its only form)',
+      publishedHint: 'This route is published and cannot be modified; take it offline before editing'
     }
   }
 }

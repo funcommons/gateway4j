@@ -677,7 +677,31 @@ export default {
       statusEmpty: '暂无该路由的流量数据',
       auditTitle: '操作记录',
       errorAudit: '操作记录加载失败',
-      refresh: '刷新'
+      refresh: '刷新',
+      // S13-U7：路由定义卡 + 链路节点详情 + 遮蔽横幅（22 key，与 en-US 严格同步）
+      scgTitle: '路由定义（SCG）',
+      scgPredicates: '谓词',
+      scgFilters: '过滤器',
+      scgMeta: '元数据',
+      scgNone: '无',
+      scgMetaInvalid: '不是合法 JSON 对象',
+      metaErrorTitle: '元数据原文',
+      filterDirRequest: '请求方向',
+      filterDirResponse: '响应方向',
+      filterDirTerminal: '终止',
+      shadowSummary: '该路由发布后会被 {n} 条路由先接走，可能收不到流量',
+      nodeClickTip: '点击节点查看这一步做了什么',
+      nodeClientDesc: '客户端发起请求，进入网关。',
+      nodeForwardDesc: '匹配命中后按路由的上游地址转发请求。',
+      nodeResponseDesc: '上游响应沿原路返回客户端。',
+      nodeUpstreamAddr: '上游地址',
+      nodeNoPredicates: '无其他谓词',
+      pluginNodeName: '名称',
+      pluginNodeId: 'ID',
+      pluginNodePhase: '阶段',
+      phasePre: '前置',
+      phasePost: '后置',
+      editDisabledTip: '已发布路由不可修改，请先下线'
     },
     // S9a：流程编排画布（v2.canvas.* 26 key，与 en-US 严格同步）
     canvas: {
@@ -1320,7 +1344,8 @@ export default {
       changesUnavailable: '变更记录不可用',
       readonlyHint: '无编辑权限，仅可查看'
     },
-    // P4c-2：路由编辑表单（v2.edit 独立新树，62 key；不混 v2.detail、不引旧树 route.*）
+    // P4c-2：路由编辑表单（v2.edit 独立新树，64 key；不混 v2.detail、不引旧树 route.*；
+    //   S13-U7 +2：SCG 谓词/过滤器/元数据常驻区，行文案复用 v2.scg.*）
     edit: {
       title: '编辑路由',
       sectionBasic: '基础信息',
@@ -1403,7 +1428,11 @@ export default {
       pathsLoadFailed: '路径映射加载失败，已降级（不影响保存）',
       rulePrefix: '前缀',
       ruleExact: '精确',
-      ruleRegex: '正则'
+      ruleRegex: '正则',
+      // S13-U7：SCG 谓词/过滤器/元数据常驻区（2 key，与 en-US 严格同步；行文案复用 v2.scg.*）
+      scgTitle: 'SCG 谓词 / 过滤器 / 元数据',
+      scgPathHint: '路径匹配不在此处：由上方「匹配路径」字段决定（Path= 是它的唯一形态）',
+      publishedHint: '该路由已发布，不可修改；如需变更请先下线再编辑'
     }
   }
 }

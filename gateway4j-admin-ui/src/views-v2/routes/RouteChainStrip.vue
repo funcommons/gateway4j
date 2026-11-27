@@ -4,8 +4,8 @@
  *
  * 从 Detail.vue 顶部「请求链路」条抽出（Detail 的 DOM 契约、样式类名、耗时占位与
  * responseP95 行为原样保留，纯抽取零行为变化）；S13-U2 起新建页路由卡内的
- * 「实时链路预览」也复用它（紧凑形态）。S13-U7 让详情页按真实顺序显示 SCG 过滤器
- * 并让节点可点击 —— 届时只换节点数据与加交互，本接口不动。
+ * 「实时链路预览」也复用它（紧凑形态）。S13-U7 详情页按真实顺序显示 SCG 过滤器并让
+ * 节点可点击 —— 节点数据归父层组装，本组件只加交互通道（U2 的 testid/DOM 契约不变）。
  *
  * props：
  *   nodes        节点数组（DOM 序 = 链路序，见 RouteChainNode）
@@ -13,6 +13,12 @@
  *                （Detail 传 dtl-chain → 与既有 dtl-chain-node / dtl-chain-dur 系列
  *                testid 逐字一致；新建页传 scg-chain-<ri>）
  *   showDur      耗时位渲染开关（缺省 true = Detail 原样；新建页紧凑条传 false）
+ *   activeKey    S13-U7：当前选中节点键（undefined = 宿主未接选中态 → 节点不呈现
+ *                可点形态；'' = 宿主接了选中态但当前无选中）。命中节点根加 is-active。
+ *
+ * emits：
+ *   select(key)  S13-U7：节点被点击。组件不解释语义（纯展示），选中/详情行归父层；
+ *                新建页等不监听的宿主零影响（点击即无操作）。
  *
  * 节点 tone 只是染色 class 的透传（is-client/is-match/is-plugin/is-forward/is-upstream/
  * is-response 沿用 Detail 语义），组件不解释语义；另内置 is-warning 警示档供
@@ -42,23 +48,44 @@ export interface RouteChainNode {
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { FcIcon } from '@/components'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     nodes: RouteChainNode[]
     testidPrefix: string
     showDur?: boolean
+    /** S13-U7：选中节点键；undefined = 未接选中态（不可点形态），'' = 已接且当前无选中 */
+    activeKey?: string
   }>(),
-  { showDur: true }
+  { showDur: true, activeKey: undefined }
 )
+
+const emit = defineEmits<{ select: [key: string] }>()
+
+/** 宿主接了选中态（传了 activeKey prop，含 ''）→ 节点呈现可点形态（role/tabindex/指针） */
+const interactive = computed(() => props.activeKey !== undefined)
+
+function onSelect(key: string) {
+  if (interactive.value) emit('select', key)
+}
 </script>
 
 <template>
   <div class="dtl-chain-flow" :data-testid="`${testidPrefix}-flow`">
     <template v-for="(node, i) in nodes" :key="node.key">
       <span v-if="i > 0" class="dtl-chain-arrow" aria-hidden="true"><FcIcon name="ri-arrow-right-s-line" :size="13" /></span>
-      <div class="dtl-chain-node" :data-testid="`${testidPrefix}-node-${node.key}`">
+      <div
+        class="dtl-chain-node"
+        :class="{ 'is-active': activeKey === node.key, 'is-clickable': interactive }"
+        :data-testid="`${testidPrefix}-node-${node.key}`"
+        :role="interactive ? 'button' : undefined"
+        :tabindex="interactive ? 0 : undefined"
+        @click="onSelect(node.key)"
+        @keydown.enter.prevent="onSelect(node.key)"
+        @keydown.space.prevent="onSelect(node.key)"
+      >
         <span class="dtl-chain-chip" :class="node.tone">
           <FcIcon v-if="node.icon" :name="node.icon" :size="13" />
           <span class="dtl-chain-label">{{ node.label }}</span>
@@ -82,6 +109,12 @@ withDefaults(
    页外复用回落到 --app-secondary（同为紫色系，随品牌/主题翻转） */
 .dtl-chain-flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 4px; }
 .dtl-chain-node { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+/* S13-U7：宿主接选中态时节点可点（指针 + 键盘焦点环）；未接的宿主（新建页）零变化 */
+.dtl-chain-node.is-clickable { cursor: pointer; border-radius: var(--app-radius-md); }
+.dtl-chain-node.is-active .dtl-chain-chip {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 1px;
+}
 .dtl-chain-arrow {
   display: inline-flex; align-items: center; align-self: center;
   color: var(--app-text-quaternary);

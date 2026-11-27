@@ -370,6 +370,85 @@
             </div>
       </div>
 
+      <!-- S13-U7-C: SCG predicates / filters / metadata resident section (NOT a tab — the
+           three-tab skeleton is pinned by RouteEditForm.test.ts / layout tests; same treatment
+           as ref-chain). Predicate rows never contain Path=: the path match is owned by the
+           basic "path" field above (backend: Path= is the single source of truth for path;
+           a Path= row disagreeing with path -> 10100 shown verbatim). -->
+      <div class="ref-scg" data-testid="ref-scg">
+        <b class="ref-paths-title">{{ t('v2.edit.scgTitle') }}</b>
+        <p class="ref-hint">{{ t('v2.edit.scgPathHint') }}</p>
+        <!-- live-validation availability line (explicit failure; click = manual retry) -->
+        <p
+          v-if="scgValidateOffReason"
+          class="ref-hint is-off"
+          data-testid="ref-scg-validate-off"
+          role="button"
+          :title="t('v2.scg.u4ValidateRetry')"
+          @click="scgValidate.retry"
+        >{{ t('v2.scg.u4ValidateOff', { reason: scgValidateOffReason }) }}</p>
+        <ScgDefinitionRows
+          v-model:rows="scgPredicates"
+          kind="pred"
+          :catalog="SCG_PREDICATE_CATALOG"
+          :route-index="0"
+          :capabilities="scgCapabilities"
+          :validate-map="scgValidate.results.value"
+          :validate-pending="scgValidate.pending.value"
+          :validate-off="!!scgValidateOffReason"
+          input-testid-prefix="ref-scg-pred"
+          row-testid-prefix="ref-scg-pred-row"
+          up-testid-prefix="ref-scg-pred-up"
+          down-testid-prefix="ref-scg-pred-down"
+          remove-testid-prefix="ref-scg-rm-pred"
+          add-testid="ref-scg-add-pred"
+          :title="t('v2.scg.fieldPredicates')"
+          :section-hint="t('v2.scg.predicatesHint')"
+          :add-label="t('v2.scg.addPredicate')"
+          :placeholder="t('v2.scg.fieldPredicates')"
+          :ariaLabel="t('v2.scg.fieldPredicates')"
+          :remove-title="t('v2.scg.removePredicate')"
+          :move-up-title="t('v2.scg.moveUp')"
+          :move-down-title="t('v2.scg.moveDown')"
+          :hint="t('v2.scg.predOrderHint')"
+        />
+        <ScgDefinitionRows
+          v-model:rows="scgFilters"
+          kind="filter"
+          :catalog="SCG_FILTER_CATALOG"
+          :route-index="0"
+          :capabilities="scgCapabilities"
+          :validate-map="scgValidate.results.value"
+          :validate-pending="scgValidate.pending.value"
+          :validate-off="!!scgValidateOffReason"
+          input-testid-prefix="ref-scg-filter"
+          row-testid-prefix="ref-scg-filter-row"
+          up-testid-prefix="ref-scg-filter-up"
+          down-testid-prefix="ref-scg-filter-down"
+          remove-testid-prefix="ref-scg-rm-filter"
+          add-testid="ref-scg-add-filter"
+          :title="t('v2.scg.fieldFilters')"
+          :section-hint="t('v2.scg.filtersHint')"
+          :add-label="t('v2.scg.addFilter')"
+          :placeholder="t('v2.scg.fieldFilters')"
+          :ariaLabel="t('v2.scg.fieldFilters')"
+          :remove-title="t('v2.scg.removeFilter')"
+          :move-up-title="t('v2.scg.moveUp')"
+          :move-down-title="t('v2.scg.moveDown')"
+        />
+        <div class="ref-field">
+          <label class="ref-label" for="ref-f-scg-metadata">{{ t('v2.scg.fieldMetadata') }}</label>
+          <FcInput
+            id="ref-f-scg-metadata"
+            v-model="scgMetadata"
+            type="textarea"
+            :rows="3"
+            :placeholder="t('v2.scg.metadataPlaceholder')"
+            data-testid="ref-scg-metadata"
+          />
+        </div>
+      </div>
+
       <!-- plugin chain: resident read-only preview, NOT a tab (contract: three sections only) -->
       <div class="ref-chain" data-testid="ref-chain">
         <div class="ref-chain-h"><b>{{ t('v2.edit.chainTitle') }}</b></div>
@@ -398,12 +477,16 @@
           role="status"
         >{{ toastFeedback.text }}</span>
         <p v-if="!canEditRoute" class="ref-hint" data-testid="ref-readonly-hint">{{ t('v2.edit.readonlyHint') }}</p>
+        <!-- Live-fix: defensive gate for published routes (other entry points; the detail-page
+             entry already disables dtl-action-edit upfront) -->
+        <p v-if="isPublished" class="ref-hint" data-testid="ref-published-hint" role="status">{{ t('v2.edit.publishedHint') }}</p>
         <div class="ref-actions-row">
           <FcButton variant="secondary" data-testid="ref-action-cancel" @click="cancel">{{ t('v2.edit.cancel') }}</FcButton>
           <FcButton
             v-if="canEditRoute"
             variant="primary"
             :loading="saving"
+            :disabled="isPublished"
             data-testid="ref-action-save"
             @click="save"
           >{{ t('v2.edit.save') }}</FcButton>
@@ -478,7 +561,9 @@
  * - 保存时序（旧 Editor.save 逐字随迁）：canEdit/loading/saving 双击防重 → 字段校验 →
  *   DISPATCH 空 conditions 客户端预检阻断 → DISPATCH validateRoute 服务端预检（先于
  *   updateRoute）→ payload（conditions 映射 6 字段；bindings 映射 plugin_id/
- *   binding_config||'{}'/sort_order ?? index）→ edit 模式追加 expected_version=
+ *   binding_config||'{}'/sort_order ?? index；S13-U7 SCG 区动过才带 predicates/filters/metadata
+ *   三键，predicates 首项由 path 字段派生 Path= —— 提供谓词时它是 path 的唯一真相源，S13-B1
+ *   契约，否则后端 10100）→ edit 模式追加 expected_version=
  *   String(config_version) + environment（envReady 且显式改动才携带，缺省保持）。
  *   成功 = toast + dirty 清零 + emit saved + 自 load() 重拉（留在编辑态）。
  * - 10402 独立分支：ref-conflict-bar + toast.warning，不落 ref-save-error、不覆盖表单；
@@ -506,8 +591,14 @@ import {
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getRoute, listRoutes, updateRoute, validateRoute, listBindings, getPluginChain } from '@/api/routes'
+// S13-U7-C：类型 import 不进运行时 mock 面（RouteEditForm.test.ts 的 @/api/routes 白名单不变）
+import type { ScgCapabilities } from '@/api/routes'
 import { listBuiltinTypes } from '@/api/plugins'
 import { BusinessError, mapFieldErrors } from '@/api/http'
+import ScgDefinitionRows from './ScgDefinitionRows.vue'
+import { SCG_FILTER_CATALOG, SCG_PREDICATE_CATALOG } from './scgCatalog'
+import { parseMetadataObject, sanitizeDefinitions } from './scgModel'
+import { useScgValidate } from './useScgValidate'
 import {
   buildPathRow, createChildRoute, fetchRouteChildren, mergeUpstream, removeChildRoute,
   takeHostCondition, takeRegexConditions, translatedPath, synthesizeRowName
@@ -622,6 +713,36 @@ const regexCondsByTarget = ref<Map<string, ConditionRow>>(new Map())
 let removedChildIds: string[] = []
 const pathsError = ref('')
 
+// ── S13-U7-C：SCG 谓词/过滤器/元数据（常驻区 ref-scg；回显基线判「改动才携带」）────
+const scgPredicates = ref<string[]>([])
+const scgFilters = ref<string[]>([])
+const scgMetadata = ref('')
+/** getRoute 回显基线（sanitize 后对比；只改基础字段 → payload 不带 predicates/filters/metadata） */
+let scgBaseline = { predicates: [] as string[], filters: [] as string[], metadata: '' }
+
+/** S13-U4 接法同 ScgRouteEditor：类型目录（静态）+ capabilities（父层取一次下发）+ 即时校验 */
+const scgCapabilities = ref<ScgCapabilities | null>(null)
+const scgCapabilitiesError = ref('')
+const scgValidate = useScgValidate(() => ({ predicates: scgPredicates.value, filters: scgFilters.value }))
+const scgValidateOffReason = computed<string>(() => {
+  if (scgValidate.error.value) return scgValidate.error.value
+  if (scgCapabilitiesError.value) return scgCapabilitiesError.value
+  if (!scgCapabilities.value) return t('v2.scg.u4CapLoading')
+  if (scgCapabilities.value.degraded) return t('v2.scg.u4CapDegraded')
+  return ''
+})
+
+onMounted(async () => {
+  try {
+    // 动态 import（ScgRoutesForm 同款）：既有测试只 mock @/api/routes 六成员，
+    // getScgCapabilities 缺失 → 访问即抛 → catch 入 capabilitiesError（显式降级）
+    const mod = await import('@/api/routes')
+    scgCapabilities.value = await mod.getScgCapabilities()
+  } catch (e) {
+    scgCapabilitiesError.value = e instanceof Error ? e.message : String(e)
+  }
+})
+
 /**
  * S13-U1：路径映射行重拉（装载期与 ref-paths-retry 重试共用一份）。
  * 竞态守卫：捕获进入时刻的 loadEpoch，期间一旦有新装载（++loadEpoch）即丢弃本次结果，
@@ -648,6 +769,9 @@ async function loadChildren() {
 let newPathRowSeq = 0
 
 const canEditRoute = computed(() => canEdit('route'))
+/** 路由状态（applyRoute 回显）；PUBLISHED → 保存禁用 + 防御守卫（后端 10605 前置显式化，V 实播必修） */
+const routeStatus = ref('')
+const isPublished = computed(() => routeStatus.value === 'PUBLISHED')
 const envReady = computed(() => env.available)
 const envOptions = computed<SelectOpt[]>(() => (env.options ?? []) as SelectOpt[])
 
@@ -839,8 +963,18 @@ function applyRoute(row: Record<string, unknown>) {
   }
   conditions.value = (Array.isArray(row.conditions) ? row.conditions : []) as EditCondition[]
   expectedVersion.value = row.config_version != null ? String(row.config_version) : ''
+  routeStatus.value = String(row.status ?? '')
   initialEnvironment.value = String(row.environment ?? '') || (envReady.value ? env.current : DEFAULT_ENV)
   formEnvironment.value = initialEnvironment.value
+  // S13-U7-C：SCG 三区回显 + 基线定桩（S13-B1 起详情下发；旧后端缺 → 空数组/空串）
+  scgPredicates.value = Array.isArray(row.predicates) ? (row.predicates as unknown[]).map((d) => String(d ?? '')) : []
+  scgFilters.value = Array.isArray(row.filters) ? (row.filters as unknown[]).map((d) => String(d ?? '')) : []
+  scgMetadata.value = row.metadata == null ? '' : String(row.metadata)
+  scgBaseline = {
+    predicates: sanitizeDefinitions(scgPredicates.value),
+    filters: sanitizeDefinitions(scgFilters.value),
+    metadata: scgMetadata.value
+  }
 }
 
 function applyParentOptions(nodes: Record<string, unknown>[]) {
@@ -876,6 +1010,11 @@ watch(form, () => {
 
 // 规则卡编辑同样计入脏态（回显写值发生在 dirtyTracking 开启前，不误报）
 watch([domain, pathRows], () => {
+  if (dirtyTracking) dirty.value = true
+}, { deep: true })
+
+// S13-U7-C：SCG 三区编辑计入脏态（回显同上，不误报）
+watch([scgPredicates, scgFilters, scgMetadata], () => {
   if (dirtyTracking) dirty.value = true
 }, { deep: true })
 
@@ -1001,9 +1140,26 @@ function mergedConditions(): ConditionRow[] {
 async function save() {
   if (!canEditRoute.value) return
   if (loading.value || saving.value) return
+  // V 实播必修：已发布路由不可改（后端 10605）——防御双保险（disabled 按钮 + 处理函数守卫），不发 PATCH
+  if (isPublished.value) return
   saveError.value = ''
   if (!validateBasic()) return
   if (!validateConditions()) return
+  // S13-U7-C：SCG 三区改动收集（票面口径：动了 SCG 区任意一块 → predicates/filters/metadata
+  // 三键全带=整体替换；只改基础字段 → 三键都不带，后端 null=不改。基线 = getRoute 回显）。
+  // predicates 不含 Path=（路径由上方 path 字段决定；行内出现 Path= 且与 path 不一致 /
+  // DISPATCH 带 Path= 都由后端 10100 护栏硬拒，message 原样经 ref-save-error 显示）。
+  const predsNow = sanitizeDefinitions(scgPredicates.value)
+  const filtersNow = sanitizeDefinitions(scgFilters.value)
+  const scgChanged =
+    JSON.stringify(predsNow) !== JSON.stringify(scgBaseline.predicates)
+    || JSON.stringify(filtersNow) !== JSON.stringify(scgBaseline.filters)
+    || scgMetadata.value !== scgBaseline.metadata
+  // metadata 文本框须是合法 JSON 对象或空 → 否则前端拦截（不发请求；后端同口径 10100 兜底）
+  if (scgChanged && parseMetadataObject(scgMetadata.value) === null) {
+    saveError.value = t('v2.scg.metadataInvalid')
+    return
+  }
   const dispatch = form.value.route_type === 'DISPATCH'
   // 行级预检（仅将提交的脏行）：后端 createRoute 硬拒 BACKEND 空 path（正则行 path 列
   // 存正则原文非空），upstream 同为 BACKEND 必填；未动行不预检
@@ -1071,6 +1227,18 @@ async function save() {
         binding_config: b.binding_config || '{}',
         sort_order: b.sort_order ?? i
       }))
+    }
+    // S13-U7-C：SCG 区被改动 → 三键全带（整体替换）；未动 → 三键都不带（后端 null=不改）
+    if (scgChanged) {
+      // V 实播二轮必修（真缺陷，10100）：提供 predicates 时 Path= 是 path 的唯一真相源
+      // （S13-B1 契约）——后端把「predicates 无 Path=」解读为 path 应为 null，与同时携带的
+      // path 字段冲突。修复：由 path 字段派生首项 Path= 拼进 predicates（行区本身不含
+      // Path=，见 ref-scg 顶部说明）；path 照旧一起发，两边一致后端不报错。
+      // path 为空 → 不带 Path=（后端把 path 清空 = 「无路径路由」语义一致）。
+      const pathValue = String(f.path ?? '').trim()
+      payload.predicates = [...(pathValue !== '' ? [`Path=${pathValue}`] : []), ...predsNow]
+      payload.filters = filtersNow
+      payload.metadata = parseMetadataObject(scgMetadata.value) ?? {}
     }
     // 乐观锁（Long→String 契约）+ 环境仅在显式改动时携带（缺省保持）
     if (expectedVersion.value) payload.expected_version = expectedVersion.value
@@ -1270,6 +1438,9 @@ function moveBinding(index: number, dir: -1 | 1) {
 .ref-binding-config { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--app-font-mono, monospace); font-size: 12px; color: var(--app-text-secondary); }
 .ref-binding-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
 .ref-chain { padding: 12px 16px; border: 1px solid var(--app-border, var(--el-border-color)); border-radius: var(--app-radius-sm, 6px); }
+/* S13-U7-C：SCG 常驻区（与 ref-chain 同配方；行编辑器自带间距） */
+.ref-scg { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border: 1px solid var(--app-border, var(--el-border-color)); border-radius: var(--app-radius-sm, 6px); }
+.ref-hint.is-off { color: var(--app-warning); cursor: pointer; }
 .ref-chain-h { margin-bottom: 8px; font-size: 13px; color: var(--app-text-primary); }
 .ref-chain-empty { margin: 0; font-size: 12.5px; color: var(--app-text-tertiary); }
 .ref-chain-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }

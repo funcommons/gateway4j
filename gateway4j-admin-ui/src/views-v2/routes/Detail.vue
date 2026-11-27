@@ -6,11 +6,16 @@
   「N 实例」禁渲染（S2 单上游语义）；③ 四联图 = SVG 自绘，snapshot 提示只跟 timeseries source，
   页头不加第二处；状态码环走 fetchTrafficSummary 按 route_id find 的三桶；④ 历史 = getRouteVersions
   按返回序 + diff 懒加载 (id, 前一版本, 本版本)，changeType 全枚举映射；⑤ 命中日志是硬缺口 →
-  卡如实降级「操作记录」= listAuditLogs({ target, page:1, pageSize:5 })，action/actor 原文直出；
-  ⑥ 刷新 = 手动按钮，只重发 traffic + timeseries；⑦ canEdit=false 时发布/编辑动作不渲染。
-  V14：五源 allSettled 并行、分区独立降级。OPT-6：页头加 per-route 同步角标（dtl-sync-badge，
-  getRouteSyncStatus 挂载/手动刷新各查一次、独立 try/catch 不并入五源、失败/旧版404 → 不渲染）。
-  DOM 契约（dtl-*）与 i18n 全表（v2.detail.* 31 key）
+  卡如实降级「操作记录」= listAuditLogs({ target, page:1, pageSize:5 })；⑥ 刷新 = 手动按钮，
+  只重发 traffic + timeseries；⑦ canEdit=false 时发布/编辑动作不渲染。
+  V14：五源 allSettled 并行、分区独立降级。OPT-6：页头加 per-route 同步角标（dtl-sync-badge）。
+  S13-U7：A 路由定义卡 dtl-scg（谓词 Path= 由 path 派生 / 过滤器按方向打标 / metadata 逐键值，
+  坏 JSON 显式报错）；B 链路条按真实顺序（请求方向 SCG 过滤器先于一切插件、响应方向晚于一切
+  插件——契约侦察事实 1）+ 节点可点（activeKey/@select，条下 dtl-node-detail）；D 操作记录
+  人话化（auditLabels，原文保留在 title）；E 遮蔽横幅 dtl-shadow（certain 红 / possible 琥珀，
+  空数组零渲染）；metadata 第六源 getRoute（独立 try/catch，旧 mock 缺成员 → TypeError 被吞
+  静默降级，loadSyncBadge 同款）。
+  DOM 契约（dtl-*）与 i18n 全表（v2.detail.* 53 key）
   见 __tests__/Detail.test.ts 头注释。
 -->
 <template>
@@ -77,7 +82,18 @@
               <FcIcon name="ri-upload-2-line" :size="13" />
               {{ t('v2.routes.actPublish') }}
             </FcButton>
-            <FcButton v-if="canEdit('route') && !editOpen" variant="secondary" size="sm" data-testid="dtl-action-edit" @click="openEdit">
+            <!-- Live-fix: published routes are immutable (backend 10605) — surface the gate
+                 upfront: keep the button in place (disabled + title hint) instead of hiding it,
+                 so users know the feature exists but is unavailable right now -->
+            <FcButton
+              v-if="canEdit('route') && !editOpen"
+              variant="secondary"
+              size="sm"
+              :disabled="isPublished"
+              :title="isPublished ? t('v2.detail.editDisabledTip') : undefined"
+              data-testid="dtl-action-edit"
+              @click="openEdit"
+            >
               <FcIcon name="ri-edit-line" :size="13" />
               {{ t('common.edit') }}
             </FcButton>
@@ -94,6 +110,22 @@
           </div>
         </div>
 
+        <!-- S13-U7-E: shadow banner right under the header (empty array -> zero render) -->
+        <div v-if="shadowWarnings.length" class="dtl-shadow" data-testid="dtl-shadow" role="alert">
+          <div class="dtl-shadow-sum" data-testid="dtl-shadow-sum">
+            <FcIcon name="ri-error-warning-line" :size="13" />
+            {{ t('v2.detail.shadowSummary', { n: shadowWarnings.length }) }}
+          </div>
+          <p
+            v-for="(w, k) in shadowWarnings"
+            :key="k"
+            class="dtl-shadow-item"
+            :class="w.level === 'certain' ? 'is-certain' : 'is-possible'"
+            :data-level="w.level === 'certain' ? 'certain' : 'possible'"
+            :data-testid="`dtl-shadow-${k}`"
+          >{{ w.message }}</p>
+        </div>
+
         <!-- P4c-2: in-page edit state. Mount point dtl-edit-panel hosts RouteEditForm;
              hidden while closed, re-openable; the edit button hides while editing so the
              form is never remounted (draft loss). saved = reload header data. -->
@@ -101,12 +133,71 @@
           <RouteEditForm :route-id="routeId" @saved="onEditSaved" @close="editOpen = false" />
         </div>
 
-        <!-- request chain (static preview, node order = evaluation order).
-             S13-U2: the strip itself is extracted into RouteChainStrip.vue
-             (pure presentational; the dtl-chain-* DOM contract stays byte-identical). -->
+        <!-- request chain (static preview, node order = real execution order).
+             S13-U2: the strip itself is extracted into RouteChainStrip.vue.
+             S13-U7: real order (request-direction SCG filters run before every plugin,
+             response-direction after every plugin) + clickable nodes (activeKey/@select,
+             detail row dtl-node-detail below; the dtl-chain-* DOM contract stays). -->
         <div class="dtl-card" data-testid="dtl-chain">
           <div class="dtl-card-h"><b>{{ t('v2.detail.chainTitle') }}</b></div>
-          <RouteChainStrip :nodes="chainNodes" testid-prefix="dtl-chain" />
+          <RouteChainStrip :nodes="chainNodes" testid-prefix="dtl-chain" :active-key="activeNodeKey" @select="onChainSelect" />
+          <p v-if="chainNodes.length" class="dtl-chain-tip">{{ t('v2.detail.nodeClickTip') }}</p>
+          <div v-if="nodeDetailRows.length" class="dtl-node-detail" data-testid="dtl-node-detail">
+            <div v-for="(row, i) in nodeDetailRows" :key="i" class="dtl-node-detail-row">
+              <span v-if="row.label" class="dtl-node-detail-label">{{ row.label }}</span>
+              <span class="dtl-node-detail-val dtl-mono">{{ row.value }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- S13-U7-A: SCG definition card (predicates / filters / metadata) -->
+        <div class="dtl-card" data-testid="dtl-scg">
+          <div class="dtl-card-h"><b>{{ t('v2.detail.scgTitle') }}</b></div>
+          <div class="dtl-scg-row">
+            <span class="dtl-scg-label">{{ t('v2.detail.scgPredicates') }}</span>
+            <span v-if="!scgPredicateChips.length" class="dtl-scg-none">{{ t('v2.detail.scgNone') }}</span>
+            <span v-else class="dtl-scg-chips">
+              <span
+                v-for="(chip, i) in scgPredicateChips"
+                :key="`${chip}-${i}`"
+                class="dtl-scg-chip dtl-mono"
+                :data-testid="`dtl-pred-${i}`"
+                :title="chip"
+              >{{ chip }}</span>
+            </span>
+          </div>
+          <div class="dtl-scg-row">
+            <span class="dtl-scg-label">{{ t('v2.detail.scgFilters') }}</span>
+            <span v-if="!scgFilterChips.length" class="dtl-scg-none">{{ t('v2.detail.scgNone') }}</span>
+            <span v-else class="dtl-scg-chips">
+              <span
+                v-for="chip in scgFilterChips"
+                :key="chip.index"
+                class="dtl-scg-chip dtl-mono"
+                :data-testid="`dtl-filter-${chip.index}`"
+                :title="chip.definition"
+              ><i class="dtl-scg-dir">{{ t(chip.dirKey) }}</i>{{ chip.definition }}</span>
+            </span>
+          </div>
+          <div class="dtl-scg-row">
+            <span class="dtl-scg-label">{{ t('v2.detail.scgMeta') }}</span>
+            <template v-if="metaInvalid">
+              <!-- bad JSON: raw string stays visible + explicit warning (failure is never hidden) -->
+              <span class="dtl-scg-meta-bad">
+                <span class="dtl-scg-none is-invalid" data-testid="dtl-meta-invalid">
+                  <FcIcon name="ri-error-warning-line" :size="12" />
+                  {{ t('v2.detail.scgMetaInvalid') }}
+                </span>
+                <span class="dtl-meta-kv dtl-mono" :title="t('v2.detail.metaErrorTitle')" data-testid="dtl-meta">{{ rawMetadata }}</span>
+              </span>
+            </template>
+            <span v-else-if="!metaEntries.length" class="dtl-scg-none dtl-meta-kv" data-testid="dtl-meta">{{ t('v2.detail.scgNone') }}</span>
+            <span v-else class="dtl-meta" data-testid="dtl-meta">
+              <span v-for="entry in metaEntries" :key="entry.key" class="dtl-meta-kv dtl-mono" :title="`${entry.key}: ${entry.value}`">
+                <i>{{ entry.key }}</i><b>{{ entry.value }}</b>
+              </span>
+            </span>
+          </div>
         </div>
 
         <!-- four charts (hand-drawn SVG, per-source independent degradation) -->
@@ -230,9 +321,10 @@
             <div class="dtl-card-h"><b>{{ t('v2.detail.auditTitle') }}</b></div>
             <LoadErrorBar v-if="auditFailed" testid="dtl-audit-error" message-key="v2.detail.errorAudit" @retry="reloadAudit" />
             <template v-else>
+              <!-- S13-U7-D: human-readable action/actor (auditLabels); raw action kept in title -->
               <div v-for="a in auditLogs" :key="a.id" class="dtl-audit-row" :data-testid="`dtl-audit-row-${a.id}`">
-                <span class="dtl-mono dtl-audit-action">{{ a.action }}</span>
-                <span class="dtl-audit-actor">{{ a.actor }}</span>
+                <span class="dtl-mono dtl-audit-action" :title="a.action">{{ auditActionLabel(a.action) }}</span>
+                <span class="dtl-audit-actor">{{ auditActorLabel(a.actor) }}</span>
                 <span class="dtl-mono dtl-audit-time" :data-testid="`dtl-audit-time-${a.id}`">{{ formatTime(a.created_at) }}</span>
               </div>
               <div v-if="!auditLogs.length" class="dtl-empty-line">{{ t('v2.routes.placeholder') }}</div>
@@ -271,10 +363,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, FcTag } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
-import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus } from '@/api/routes'
-import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus } from '@/api/routes'
+import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus, getRoute } from '@/api/routes'
+import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus, RouteDetail, ScgShadowWarning } from '@/api/routes'
 import RouteEditForm from './RouteEditForm.vue'
 import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
+import { catalogEntry } from './scgCatalog'
+import {
+  definitionArgs, definitionName, parseMetadataObject,
+  partitionFiltersByDirection, sanitizeDefinitions
+} from './scgModel'
+import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 import { fetchTrafficSummary, fetchRouteTimeseries, type RouteTrafficSummaryItem } from '@/api/v2'
 import { listAuditLogs, type AuditLogItem, type AuditLogPage, type TimeseriesResponse } from '@/api/misc'
 import { BusinessError } from '@/api/http'
@@ -327,10 +425,16 @@ const auditFailed = ref(false)
 // ── OPT-6 per-route 同步角标（一次性快照；查询中/失败/旧版后端404 → null = 隐藏）──
 const syncStatus = ref<RouteSyncStatus | null>(null)
 
+// ── S13-U7：SCG 明细第六源（metadata 仅 GET /v1/routes/{id} 下发）─────────────
+const scgDetail = ref<RouteDetail | null>(null)
+
 onMounted(() => {
   void loadAll()
   // 角标查询不并入 loadAll 的五源 allSettled（独立 try/catch，见下方 loadSyncBadge 注释）
   void loadSyncBadge()
+  // metadata 源同口径：独立 try/catch，旧 mock 缺 getRoute 成员时 TypeError 被吞
+  // （scgDetail 置 null = metadata 落「无」），绝不浮动 rejection。
+  void loadScgDetail()
 })
 
 /**
@@ -350,6 +454,20 @@ async function loadSyncBadge() {
     syncStatus.value = st ?? null
   } catch {
     syncStatus.value = null
+  }
+}
+
+/**
+ * S13-U7：SCG 明细（metadata / shadow_warnings 的详情端点源）。
+ * 旧测试兼容铁律（同 loadSyncBadge）：独立 try/catch 吞掉一切（含旧 mock 下
+ * getRoute 为 undefined 的 TypeError），失败静默降级为 null（定义卡 metadata 落「无」，
+ * 谓词/过滤器回退树节点），promise 正常 resolve。
+ */
+async function loadScgDetail() {
+  try {
+    scgDetail.value = await getRoute(routeId.value)
+  } catch {
+    scgDetail.value = null
   }
 }
 
@@ -469,13 +587,19 @@ function goTry() {
 // ── P4c-2 页内编辑态（dtl-action-edit 改开 RouteEditForm，画布保持结构编辑定位）──
 const editOpen = ref(false)
 
+/** 已发布路由不可改（后端 10605）；编辑入口前置显式禁用（按钮保留位置，V 实播必修） */
+const isPublished = computed(() => node.value?.status === 'PUBLISHED')
+
 function openEdit() {
+  // 双保险：disabled 按钮的 jsdom dispatchEvent 仍会送达监听器，门禁在处理函数内再拦一道
+  if (isPublished.value) return
   editOpen.value = true
 }
 
-/** 编辑组件保存成功：页头与只读分区重拉（listRoutes 第二次调用） */
+/** 编辑组件保存成功：页头与只读分区重拉（listRoutes 第二次调用）+ SCG 明细（metadata 可能已改） */
 function onEditSaved() {
   void loadAll()
+  void loadScgDetail()
 }
 
 // ── 页头派生 ─────────────────────────────────────────────────────────────
@@ -532,8 +656,49 @@ const responseP95 = computed(() => {
   return Number.isFinite(ms) ? `P95 ${ms} ms` : ''
 })
 
-// ── 链路时间线派生（静态预览，DOM 序 = 链路序，V4a）────────────────────────
-/** S13-U2：条带本体抽为 RouteChainStrip（./RouteChainStrip.vue），此处只产出节点数据 */
+// ── 链路时间线派生（静态预览，DOM 序 = 真实执行顺序，S13-U7 依据契约侦察事实 1）──
+/**
+ * S13-U2：条带本体抽为 RouteChainStrip（./RouteChainStrip.vue），此处只产出节点数据。
+ * S13-U7 真实顺序：请求方向 SCG 过滤器先于一切插件（SCG order 1..n < PluginExecutionFilter
+ * 10020），响应方向晚于一切插件（PluginResponseDecorationBridgeFilter=-2 / NettyWriteResponse
+ * Filter=-1 在 write 阶段）→ client › match › filter-{行号}… › plugin(PRE)… › forward ›
+ * plugin(POST)… › upstream › resp-filter-{行号}… › response。dur 位「—」占位与 responseP95
+ * 原样保留（Detail V4 契约不回退）。
+ */
+
+/** 树节点插件 phase：真实后端 PRE|POST（PluginPhase），旧 fixture 兼容 ROUTE_PRE/ROUTE_POST —— 以尾词归组 */
+function isPostPhase(phase: unknown): boolean {
+  return String(phase ?? '').toUpperCase().endsWith('POST')
+}
+
+const prePlugins = computed(() => sortedPlugins.value.filter((p) => !isPostPhase(p.plugin_phase)))
+const postPlugins = computed(() => sortedPlugins.value.filter((p) => isPostPhase(p.plugin_phase)))
+
+/** 该路由的 SCG 过滤器定义串（树节点优先，详情端点回退；按 sort_order 下发） */
+const scgFilterDefs = computed(() =>
+  sanitizeDefinitions(node.value?.filters ?? scgDetail.value?.filters ?? [])
+)
+
+/**
+ * 过滤器按方向拆分（partitionFiltersByDirection：请求方向 / 响应方向，各自保持行序）。
+ * 行号 = filters[] 原始行号（执行序），进节点 key（filter-{行号} / resp-filter-{行号}）；
+ * 目录 phase==='terminal'（SetStatus/RedirectTo）归「终止」标签（仍在请求方向位置执行）。
+ */
+const scgFiltersView = computed(() => {
+  const defs = scgFilterDefs.value
+  const { request, response } = partitionFiltersByDirection(defs)
+  const rowIndexOf = new Map<string, number>()
+  defs.forEach((d, i) => rowIndexOf.set(d, rowIndexOf.get(d) ?? i))
+  const responseRows = response.map((definition) => ({ index: rowIndexOf.get(definition) ?? 0, definition }))
+  const responseSet = new Set(response)
+  const dirKeyOf = (definition: string): string => {
+    if (catalogEntry('filter', definitionName(definition))?.phase === 'terminal') return 'v2.detail.filterDirTerminal'
+    if (responseSet.has(definition)) return 'v2.detail.filterDirResponse'
+    return 'v2.detail.filterDirRequest'
+  }
+  return { request, responseRows, dirKeyOf }
+})
+
 const chainNodes = computed<RouteChainNode[]>(() => {
   const n = node.value
   if (!n) return []
@@ -541,10 +706,23 @@ const chainNodes = computed<RouteChainNode[]>(() => {
     { key: 'client', label: t('v2.detail.chainClient'), sub: '', icon: 'ri-global-line', tone: 'is-client' },
     { key: 'match', label: t('v2.detail.chainMatch'), sub: n.path ?? '', icon: 'ri-filter-3-line', tone: 'is-match' }
   ]
-  for (const p of sortedPlugins.value) {
+  // 请求方向 SCG 过滤器（行序 = 执行序，先于一切插件——契约侦察事实 1）
+  for (const f of scgFiltersView.value.request) {
+    list.push({
+      key: `filter-${f.index}`,
+      label: definitionName(f.definition),
+      sub: definitionArgs(f.definition) !== '' ? definitionArgs(f.definition) : undefined,
+      icon: 'ri-equalizer-line',
+      tone: 'is-filter'
+    })
+  }
+  for (const p of prePlugins.value) {
     list.push({ key: `plugin-${p.plugin_id}`, label: p.plugin_name, sub: '', icon: 'ri-plug-line', tone: 'is-plugin' })
   }
   list.push({ key: 'forward', label: t('v2.detail.chainForward'), sub: '', icon: 'ri-arrow-right-up-line', tone: 'is-forward' })
+  for (const p of postPlugins.value) {
+    list.push({ key: `plugin-${p.plugin_id}`, label: p.plugin_name, sub: '', icon: 'ri-plug-line', tone: 'is-plugin' })
+  }
   // DISPATCH 无 upstream_url：只留标签（侦察结论 ②，绝不渲染「N 实例」）
   list.push({
     key: 'upstream',
@@ -553,6 +731,16 @@ const chainNodes = computed<RouteChainNode[]>(() => {
     icon: 'ri-server-line',
     tone: 'is-upstream'
   })
+  // 响应方向 SCG 过滤器（晚于一切插件）
+  for (const r of scgFiltersView.value.responseRows) {
+    list.push({
+      key: `resp-filter-${r.index}`,
+      label: definitionName(r.definition),
+      sub: definitionArgs(r.definition) !== '' ? definitionArgs(r.definition) : undefined,
+      icon: 'ri-equalizer-line',
+      tone: 'is-filter'
+    })
+  }
   // 响应节点内嵌 p95（traffic-summary 有数据源，非造数）；无数据不渲染 extra
   list.push({
     key: 'response',
@@ -563,6 +751,109 @@ const chainNodes = computed<RouteChainNode[]>(() => {
     extra: responseP95.value || undefined
   })
   return list
+})
+
+// ── S13-U7-B：节点选中态 + 详情行（条下 dtl-node-detail，再点取消）────────────
+const activeNodeKey = ref('')
+
+function onChainSelect(key: string) {
+  activeNodeKey.value = activeNodeKey.value === key ? '' : key
+}
+
+/** 详情行模型：label 空 = 纯文本行（定义串/说明句）；非空 = 键值行（插件名称/ID/阶段等） */
+interface NodeDetailRow {
+  label: string
+  value: string
+}
+
+const nodeDetailRows = computed<NodeDetailRow[]>(() => {
+  const key = activeNodeKey.value
+  const n = node.value
+  if (!key || !n) return []
+  if (key === 'client') return [{ label: '', value: t('v2.detail.nodeClientDesc') }]
+  if (key === 'forward') return [{ label: '', value: t('v2.detail.nodeForwardDesc') }]
+  if (key === 'response') return [{ label: '', value: t('v2.detail.nodeResponseDesc') }]
+  if (key === 'match') {
+    const rows: NodeDetailRow[] = [{ label: 'Path', value: n.path || t('v2.routes.placeholder') }]
+    // 其余谓词逐条（树节点 predicates 不含 Path=，Path= 落 path 字段——S13-B1 口径）
+    for (const definition of sanitizeDefinitions(n.predicates ?? scgDetail.value?.predicates ?? [])) {
+      rows.push({ label: '', value: definition })
+    }
+    if (rows.length === 1 && !(n.path)) rows.push({ label: '', value: t('v2.detail.nodeNoPredicates') })
+    return rows
+  }
+  if (key === 'upstream') {
+    return [{ label: t('v2.detail.nodeUpstreamAddr'), value: n.upstream_url || '—' }]
+  }
+  const filterMatch = /^(resp-)?filter-(\d+)$/.exec(key)
+  if (filterMatch) {
+    const index = Number(filterMatch[2])
+    const definition = scgFilterDefs.value[index]
+    if (!definition) return []
+    const doc = catalogEntry('filter', definitionName(definition))?.doc ?? ''
+    const rows: NodeDetailRow[] = [{ label: '', value: definition }]
+    if (doc) rows.push({ label: '', value: doc })
+    return rows
+  }
+  const pluginMatch = /^plugin-(.+)$/.exec(key)
+  if (pluginMatch) {
+    const p = [...(n.plugins ?? [])].find((x) => String(x.plugin_id) === pluginMatch[1])
+    if (!p) return []
+    return [
+      { label: t('v2.detail.pluginNodeName'), value: p.plugin_name || p.plugin_id },
+      { label: t('v2.detail.pluginNodeId'), value: String(p.plugin_id) },
+      { label: t('v2.detail.pluginNodePhase'), value: isPostPhase(p.plugin_phase) ? t('v2.detail.phasePost') : t('v2.detail.phasePre') }
+    ]
+  }
+  return []
+})
+
+// ── S13-U7-A：路由定义卡派生（谓词 Path= 由 path 派生 / 过滤器方向标签 / metadata）──
+
+/** 谓词 chips：首项 Path=<path>（path 字段派生，Path= 不落谓词行——S13-B1 口径），其余按 predicates[] */
+const scgPredicateChips = computed<string[]>(() => {
+  const n = node.value
+  if (!n) return []
+  const chips: string[] = []
+  const path = n.path ?? ''
+  if (path) chips.push(`Path=${path}`)
+  for (const definition of sanitizeDefinitions(n.predicates ?? scgDetail.value?.predicates ?? [])) {
+    chips.push(definition)
+  }
+  return chips
+})
+
+/** 过滤器 chips（行号 = filters[] 行号；方向标签 = 目录 phase + partitionFiltersByDirection） */
+const scgFilterChips = computed<Array<{ index: number; definition: string; dirKey: string }>>(() =>
+  scgFilterDefs.value.map((definition, index) => ({
+    index,
+    definition,
+    dirKey: scgFiltersView.value.dirKeyOf(definition)
+  }))
+)
+
+/** metadata 原文（详情端点 JSON 文本，原样不 trim——坏 JSON 时原串照显；旧后端/失败 → '' = 无） */
+const rawMetadata = computed(() => String(scgDetail.value?.metadata ?? ''))
+
+/** metadata 逐键值（合法 JSON 对象才拆键值；空对象 → 空数组 = 「无」） */
+const metaEntries = computed<Array<{ key: string; value: string }>>(() => {
+  const parsed = parseMetadataObject(rawMetadata.value)
+  if (!parsed) return []
+  return Object.entries(parsed).map(([key, value]) => ({
+    key,
+    value: typeof value === 'string' ? value : JSON.stringify(value)
+  }))
+})
+
+/** 坏 JSON（非对象 / 语法错）：非空原文解析不出对象 → 显式警示 + 原串照显 */
+const metaInvalid = computed(() => rawMetadata.value !== '' && parseMetadataObject(rawMetadata.value) === null)
+
+// ── S13-U7-E：遮蔽横幅（树节点与详情端点同源，S13-B3 仅已发布 BACKEND 非空）────
+const shadowWarnings = computed<ScgShadowWarning[]>(() => {
+  const fromNode = node.value?.shadow_warnings
+  const fromDetail = scgDetail.value?.shadow_warnings
+  const list = fromNode ?? fromDetail ?? []
+  return Array.isArray(list) ? list : []
 })
 
 // ── 四联图派生 ───────────────────────────────────────────────────────────
@@ -868,6 +1159,72 @@ function formatTime(v: string | number | null | undefined): string {
 }
 
 /* 链路时间线样式随 S13-U2 抽入 RouteChainStrip.vue（scoped 到组件，DOM 形态不变） */
+
+/* S13-U7-E：遮蔽横幅（certain 红 / possible 琥珀，配方同 scg-shadow / dtl-sync，token only） */
+.dtl-shadow {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; margin-bottom: 14px;
+  background: color-mix(in srgb, var(--app-color-danger) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-color-danger) 30%, transparent);
+  border-radius: var(--app-radius-lg);
+}
+.dtl-shadow-sum {
+  display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
+  color: var(--app-color-danger-text-on-tint);
+}
+.dtl-shadow-item {
+  margin: 0; padding: 6px 8px; font-size: 12px; border-radius: var(--app-radius-md);
+  &.is-certain {
+    color: var(--app-color-danger-text-on-tint);
+    background: color-mix(in srgb, var(--app-color-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--app-color-danger) 30%, transparent);
+  }
+  &.is-possible {
+    color: var(--app-color-warning-text-on-tint);
+    background: color-mix(in srgb, var(--app-color-warning) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--app-color-warning) 30%, transparent);
+  }
+}
+
+/* S13-U7-B：节点点击提示 + 详情行（条下一行，等宽原文 + 中文说明） */
+.dtl-chain-tip { margin: 8px 0 0; font-size: 11px; color: var(--app-text-tertiary); }
+.dtl-node-detail {
+  display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px 10px;
+  font-size: 12px; background: var(--app-bg-muted); border-radius: var(--app-radius-md);
+}
+.dtl-node-detail-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.dtl-node-detail-label { flex: none; color: var(--app-text-secondary); }
+.dtl-node-detail-val { color: var(--app-text); word-break: break-all; }
+
+/* S13-U7-A：路由定义卡（三组；chip 等宽原文，方向标签小字前置） */
+.dtl-scg-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 6px 0; }
+.dtl-scg-row + .dtl-scg-row { border-top: 1px dashed var(--app-border-extra-light); }
+.dtl-scg-label { flex: none; min-width: 56px; font-size: 12px; color: var(--app-text-secondary); }
+.dtl-scg-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.dtl-scg-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; font-size: 11.5px;
+  color: var(--app-text); background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-extra-light); border-radius: var(--app-radius-chip);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.dtl-scg-dir {
+  flex: none; padding: 0 5px; font-size: 10px; font-style: normal;
+  color: var(--app-text-secondary); background: var(--app-bg-card);
+  border: 1px solid var(--app-separator); border-radius: var(--app-radius-full);
+}
+.dtl-scg-none { font-size: 12px; color: var(--app-text-tertiary); }
+.dtl-scg-none.is-invalid {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--app-color-warning-text-on-tint, var(--app-text-tertiary));
+}
+.dtl-scg-meta-bad { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.dtl-meta { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.dtl-meta-kv {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; font-size: 11.5px;
+  color: var(--app-text); background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-extra-light); border-radius: var(--app-radius-chip);
+  i { font-style: normal; color: var(--app-text-secondary); }
+  b { font-weight: 600; word-break: break-all; }
+}
 
 /* 四联图行：窄视口在 dtl-scroll 容器内横滚 */
 .dtl-charts { margin-bottom: 14px; }

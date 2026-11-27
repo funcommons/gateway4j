@@ -641,6 +641,8 @@ describe('V14 — 并行取数不互相拖垮（分区独立 try/catch）', () =
 
 describe('V16 — dtl-action-edit 开编辑态（P4c-2 契约：嵌入 RouteEditForm）', () => {
   it('点击 → dtl-edit-panel 渲染（内含 RouteEditForm）+ currentRoute 保持详情页（不再 /routes/:id/canvas）', async () => {
+    // S13-U7 起已发布路由编辑入口前置禁用（实播必修裁决）→ 编辑态用例 fixture 改 DRAFT
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'DRAFT' })])
     const { wrapper, router } = await factory()
     expect(router.currentRoute.value.path).toBe('/v2/routes/r1/detail')
     await byTestid(wrapper, 'dtl-action-edit').trigger('click')
@@ -652,6 +654,7 @@ describe('V16 — dtl-action-edit 开编辑态（P4c-2 契约：嵌入 RouteEdit
   })
 
   it('编辑态打开时 dtl-action-edit 隐藏（防重挂载丢脏数据）+ 只读分区不被遮挡', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'DRAFT' })])
     const { wrapper } = await factory()
     await byTestid(wrapper, 'dtl-action-edit').trigger('click')
     await flushPromises()
@@ -662,6 +665,7 @@ describe('V16 — dtl-action-edit 开编辑态（P4c-2 契约：嵌入 RouteEdit
   })
 
   it('组件 emit close → 面板收起；再点 dtl-action-edit 可重开（编辑态生命周期）', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'DRAFT' })])
     const { wrapper } = await factory()
     await byTestid(wrapper, 'dtl-action-edit').trigger('click')
     await flushPromises()
@@ -676,6 +680,7 @@ describe('V16 — dtl-action-edit 开编辑态（P4c-2 契约：嵌入 RouteEdit
   })
 
   it('组件 emit saved → 详情页头重拉（listRoutes 第二次调用）', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'DRAFT' })])
     const { wrapper } = await factory()
     expect(mocks.listRoutes).toHaveBeenCalledTimes(1)
     await byTestid(wrapper, 'dtl-action-edit').trigger('click')

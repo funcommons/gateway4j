@@ -16,6 +16,8 @@ export interface RouteNode {
   /** S13-B1 起列表树每节点下发：SCG 谓词/过滤器定义串（按 sort_order；旧后端不下发 → undefined，页面按无处理） */
   predicates?: string[]
   filters?: string[]
+  /** S13-U7：遮蔽诊断（S13-B3 起树节点下发；仅已发布 BACKEND 非空，其余空数组、键恒存在；旧后端 → undefined） */
+  shadow_warnings?: ScgShadowWarning[]
   config_version: string
   created_at: number
   updated_at: number
@@ -41,6 +43,10 @@ export interface RouteDetail {
   /** S13-B1 起详情下发：SCG 谓词/过滤器定义串（按 sort_order；旧后端不下发 → undefined，U7 详情页用） */
   predicates?: string[]
   filters?: string[]
+  /** S13-U7：SCG RouteDefinition.metadata（gw_route.metadata JSONB → JSON 文本，缺省 "{}"；旧后端不下发 → undefined） */
+  metadata?: string
+  /** S13-U7：遮蔽诊断（S13-B3 起详情下发；仅已发布 BACKEND 非空，其余空数组、键恒存在；旧后端 → undefined） */
+  shadow_warnings?: ScgShadowWarning[]
   config_version: string
   parent_route_id?: string
   created_at?: string
@@ -111,6 +117,16 @@ export function updateRoute(id: string, payload: Partial<{
   conditions: RouteConditionDto[]
   plugin_ids: string[]
   bindings: Array<{ plugin_id: string; binding_config: string; sort_order?: number }>
+  /**
+   * S13-U7：SCG 定义串三键（S13-B1 起 PATCH 支持；null/缺省 = 不改，给值 = 整体替换）。
+   * - predicates：不含 Path=（Path= 是 path 字段的唯一真相源；行内出现 Path= 且与 path
+   *   字段不一致 → 后端 10100）；DISPATCH 携带 Path= 被 10100 护栏硬拒（前端原样显示）。
+   * - metadata：JSON 对象（整体替换）；前端由 JSON 文本 parse，非法文本被编辑器前端拦截。
+   * 仅在 SCG 区对应块被改动时携带（RouteEditForm 按 getRoute 回显基线判改动）。
+   */
+  predicates: string[]
+  filters: string[]
+  metadata: Record<string, unknown>
   /** 乐观锁：打开编辑器时的 config_version（Long→String 契约，传字符串数字）。不传则不做冲突校验 */
   expected_version: string
 }>) {
