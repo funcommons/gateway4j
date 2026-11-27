@@ -746,7 +746,8 @@ export default {
       searchPlaceholder: '检索节点（id / 名称）',
       edgeWeightLabel: '权重 {n}%'
     },
-    // S10a：插件链编排（v2.chain.* 34 key，与 en-US 严格同步；泳道=执行顺序，缺口不造数）
+    // S10a：插件链编排（v2.chain.*，与 en-US 严格同步；泳道=执行顺序，缺口不造数。
+    // 48 key 至 S10b/P4a-1/S13-U1；S13-U3 起另补泳道 SCG 细条 4 key = 52）
     chain: {
       routesLoadFailed: '路由清单加载失败',
       subtitle: '请求按「全局前置 → 路由前置 → 转发 → 路由后置 → 全局后置」顺序穿过每一环 —— 拖 ⠿ 调顺序，开关即时启停',
@@ -797,10 +798,17 @@ export default {
       configTitle: '配置插件',
       configInvalid: '配置校验未通过，请修正后重试',
       deleteConfirmTitle: '确认删除该插件？',
-      deleteConfirmText: '删除后插件从插件链移除，相关路由绑定随之失效；此操作不可撤销。'
+      deleteConfirmText: '删除后插件从插件链移除，相关路由绑定随之失效；此操作不可撤销。',
+      // S13-U3：泳道标出 SCG 过滤器真实位置（引擎事实：请求方向先于一切插件、响应方向晚于一切
+      // 插件 —— 侦察事实 1；细条不可拖入，与 en-US 严格同步）
+      scgLaneReq: 'SCG 过滤器 · 请求方向 — 先于所有插件执行',
+      scgLaneRes: 'SCG 过滤器 · 响应方向 — 晚于所有插件执行',
+      scgLaneGeneric: 'SCG 过滤器是路由级的，不属于全局作用域；选中路由后在此显示其实际配置',
+      scgLaneNone: '本路由没有该方向的 SCG 过滤器'
     },
     // P4a-1：插件编辑器（v2.plugins.*，与 en-US 严格同步；不引用 plugin.* 旧树。
-    // 43 key 契约见 Editor.test.ts 头注，另补 validateScript/jarDropHint 两个页面文案 key）
+    // 43 key 契约见 Editor.test.ts 头注，另补 validateScript/jarDropHint 两个页面文案 key；
+    // P4a-2 列表 28 + List.vue 深链等陆续补齐；S13-U3 起配置双模式 7 key = 80）
     plugins: {
       tabBasic: '基础信息',
       tabGroovy: 'Groovy 脚本',
@@ -847,6 +855,14 @@ export default {
       unsavedChanges: '有未保存的更改，确认离开？',
       validateScript: '校验脚本',
       jarDropHint: '拖拽或点击上传 .jar 包（单文件，≤50MB）',
+      // S13-U3：配置字段「表单 ⇄ JSON」双模式（与 en-US 严格同步）
+      configModeLabel: '配置编辑方式',
+      configModeForm: '表单',
+      configModeJson: 'JSON',
+      configSwitchInvalid: '当前配置不是合法的 JSON 对象，修正后才能切换到表单',
+      configNoSchema: '该插件没有可用的配置结构，使用 JSON 编辑',
+      configSchemaLoadFailed: '配置结构加载失败',
+      configUnknownKeys: '有 {n} 个字段不在结构定义里（切到 JSON 可查看）',
       // P4a-2：插件管理列表（28 key，与 en-US 严格同步；不引用 plugin.* / common.* 旧树；
       // key 清单以 src/views-v2/plugins/__tests__/List.test.ts 头注为准）
       searchPlaceholder: '搜索名称 / 标识…',

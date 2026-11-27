@@ -98,6 +98,27 @@
 
       <!-- Five lanes: DOM order = execution order; horizontal-scroll container absorbs overflow at 375 -->
       <div v-if="rowsLoaded" class="chain-scroll" data-testid="chn-scroll">
+        <!-- S13-U3: SCG filter strips at the true chain edges (engine fact: request-direction SCG
+             route filters run before every plugin, response-direction after all of them). Pure
+             display strips — no drag handlers, never a drop target. Route scope with a selected
+             route lists its real filters split by direction (direction-local chip order); global
+             scope / no selection keeps the generic note only. -->
+        <div class="scg-lane" data-testid="chn-scg-req">
+          <span class="scg-lane-title">{{ t('v2.chain.scgLaneReq') }}</span>
+          <span v-if="!scgRoute" class="scg-lane-note">{{ t('v2.chain.scgLaneGeneric') }}</span>
+          <span v-else-if="scgReqFilters.length === 0" class="scg-lane-note">{{ t('v2.chain.scgLaneNone') }}</span>
+          <span v-else class="scg-lane-chips">
+            <span
+              v-for="(f, i) in scgReqFilters"
+              :key="`req-${f.index}`"
+              class="scg-lane-chip"
+              :data-testid="`chn-scg-req-${i}`"
+            >
+              <b>{{ definitionName(f.definition) }}</b>
+              <small v-if="definitionArgs(f.definition)">{{ definitionArgs(f.definition) }}</small>
+            </span>
+          </span>
+        </div>
         <div class="chain-grid">
           <template v-for="lane in laneViews" :key="lane.key">
             <!-- Forward lane: static gateway core, not pluggable, no count / no cards / no market slot -->
@@ -164,6 +185,23 @@
               </div>
             </section>
           </template>
+        </div>
+        <!-- S13-U3: response-direction strip after the last lane (post-global); same contract as above -->
+        <div class="scg-lane scg-lane-res" data-testid="chn-scg-res">
+          <span class="scg-lane-title">{{ t('v2.chain.scgLaneRes') }}</span>
+          <span v-if="!scgRoute" class="scg-lane-note">{{ t('v2.chain.scgLaneGeneric') }}</span>
+          <span v-else-if="scgResFilters.length === 0" class="scg-lane-note">{{ t('v2.chain.scgLaneNone') }}</span>
+          <span v-else class="scg-lane-chips">
+            <span
+              v-for="(definition, i) in scgResFilters"
+              :key="`res-${i}`"
+              class="scg-lane-chip"
+              :data-testid="`chn-scg-res-${i}`"
+            >
+              <b>{{ definitionName(definition) }}</b>
+              <small v-if="definitionArgs(definition)">{{ definitionArgs(definition) }}</small>
+            </span>
+          </span>
         </div>
       </div>
     </FcSection>
@@ -275,6 +313,7 @@ import {
   updatePlugin, deletePlugin, validateConfig, type PluginItem, type BuiltinTypeMeta
 } from '@/api/plugins'
 import { listRoutes, listBindings, sortRoutePlugins, type RouteNode } from '@/api/routes'
+import { definitionName, definitionArgs, partitionFiltersByDirection } from '@/views-v2/routes/scgModel'
 import { getBuiltinCategory, BUILTIN_CATEGORIES, type BuiltinCategoryKey } from '@/views-v2/plugins/builtinCategories'
 
 /**
@@ -544,6 +583,16 @@ const laneViews = computed(() =>
 )
 
 const globalCount = computed(() => lanes.value['pre-global'].length + lanes.value['post-global'].length)
+
+// ── S13-U3：泳道标出 SCG 过滤器真实位置（侦察事实 1 的引擎事实：请求方向 SCG 路由过滤器
+//    先于一切插件执行，响应方向晚于一切插件 —— 五泳道图漏了这一层）────────────────
+/** 当前选中路由（仅路由级 scope；全局 scope / 未选路由 → null = 细条只出通用说明） */
+const scgRoute = computed(() =>
+  scope.value === 'route' ? routes.value.find((r) => r.id === selectedRouteId.value) ?? null : null
+)
+/** 选中路由的真实 SCG 过滤器按方向拆分（filters 旧后端不下发 → undefined 按空处理，不崩） */
+const scgReqFilters = computed(() => partitionFiltersByDirection(scgRoute.value?.filters ?? []).request)
+const scgResFilters = computed(() => partitionFiltersByDirection(scgRoute.value?.filters ?? []).response)
 
 // ── 数据面接线状态（engine reload 后写入 Redis；available=false / 接口异常 → 静默降级）──
 type RuntimeEntry = { registered: boolean; stats?: Record<string, unknown> }
@@ -1089,6 +1138,70 @@ async function removeCustom(p: PluginItem) {
   border-radius: var(--app-radius-md);
 }
 
+/* —— S13-U3：SCG 过滤器细条（不可拖入的纯展示条；与五泳道同宽随横滚容器撑开）—— */
+.scg-lane {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 880px;
+  padding: 6px 12px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  color: var(--app-text-tertiary);
+  background: color-mix(in srgb, var(--app-bg-muted) 55%, var(--app-bg-card));
+  border: 1px dashed var(--app-border);
+  border-radius: var(--app-radius-md);
+}
+
+.scg-lane-res {
+  margin-bottom: 0;
+  margin-top: 10px;
+}
+
+.scg-lane-title {
+  flex: none;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  white-space: nowrap;
+}
+
+.scg-lane-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scg-lane-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.scg-lane-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-full);
+
+  b {
+    font-weight: 600;
+    color: var(--app-text);
+  }
+
+  small {
+    font-size: 10.5px;
+    color: var(--app-text-tertiary);
+  }
+}
+
 /* —— 插件卡：停用置灰排尾（视觉 + data-state 双通道）—— */
 .pg {
   padding: 9px 10px;
@@ -1318,6 +1431,12 @@ async function removeCustom(p: PluginItem) {
 
   .lane-forward {
     min-height: 160px;
+  }
+
+  /* S13-U3：细条随泳道纵排收窄（375 下不撑开 body，横滚容器契约不变） */
+  .scg-lane {
+    min-width: 0;
+    flex-wrap: wrap;
   }
 }
 </style>

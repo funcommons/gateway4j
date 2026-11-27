@@ -749,7 +749,8 @@ export default {
       searchPlaceholder: 'Search nodes (id / name)',
       edgeWeightLabel: 'Weight {n}%'
     },
-    // S10a: plugin chain (v2.chain.* 34 keys kept strictly in sync with zh-CN; lanes = execution order, no invented metrics)
+    // S10a: plugin chain (v2.chain.* kept strictly in sync with zh-CN; lanes = execution order, no invented metrics.
+    // 48 keys through S10b/P4a-1/S13-U1; S13-U3 adds 4 SCG lane strip keys = 52)
     chain: {
       routesLoadFailed: 'Failed to load the route list',
       subtitle: 'Requests pass through each hop in order: global pre → route pre → forward → route post → global post. Drag to reorder; toggles apply instantly.',
@@ -800,10 +801,17 @@ export default {
       configTitle: 'Configure plugin',
       configInvalid: 'Config validation failed; please fix it and retry',
       deleteConfirmTitle: 'Delete this plugin?',
-      deleteConfirmText: 'The plugin is removed from plugin chains and its route bindings stop working; this cannot be undone.'
+      deleteConfirmText: 'The plugin is removed from plugin chains and its route bindings stop working; this cannot be undone.',
+      // S13-U3: SCG filter real position lanes (engine fact: request-direction filters run before
+      // all plugins, response-direction after all of them; kept strictly in sync with zh-CN)
+      scgLaneReq: 'SCG filters · request direction — before all plugins',
+      scgLaneRes: 'SCG filters · response direction — after all plugins',
+      scgLaneGeneric: 'SCG filters are route-level, not part of the global scope; select a route to list its actual filters',
+      scgLaneNone: 'This route has no SCG filter in this direction'
     },
     // P4a-1: plugin editor (v2.plugins.*, kept strictly in sync with zh-CN; no references to the legacy plugin.* tree.
-    // 43-key contract listed in the Editor.test.ts header; validateScript/jarDropHint added as page copy)
+    // 43-key contract listed in the Editor.test.ts header; validateScript/jarDropHint added as page copy;
+    // P4a-2 list 28 keys plus follow-ups; S13-U3 adds 7 config dual-mode keys = 80)
     plugins: {
       tabBasic: 'Basics',
       tabGroovy: 'Groovy script',
@@ -850,6 +858,14 @@ export default {
       unsavedChanges: 'You have unsaved changes. Leave anyway?',
       validateScript: 'Validate script',
       jarDropHint: 'Drag or click to upload a .jar file (single file, max 50MB)',
+      // S13-U3: config field form/JSON dual mode (kept strictly in sync with zh-CN)
+      configModeLabel: 'Config editing mode',
+      configModeForm: 'Form',
+      configModeJson: 'JSON',
+      configSwitchInvalid: 'The current config is not a valid JSON object. Fix it before switching to the form.',
+      configNoSchema: 'This plugin has no available config schema; use the JSON editor.',
+      configSchemaLoadFailed: 'Failed to load the config schema',
+      configUnknownKeys: '{n} field(s) are not in the schema definition (switch to JSON to view)',
       // P4a-2: plugin management list (28 keys, kept strictly in sync with zh-CN; no references to
       // the legacy plugin.*/common.* trees; key list per src/views-v2/plugins/__tests__/List.test.ts header)
       searchPlaceholder: 'Search name / ID…',

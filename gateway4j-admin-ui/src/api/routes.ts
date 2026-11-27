@@ -13,6 +13,9 @@ export interface RouteNode {
   tags?: string
   /** H7b 环境维度：路由归属环境（缺省/旧后端不下发 → 视为 default） */
   environment?: string
+  /** S13-B1 起列表树每节点下发：SCG 谓词/过滤器定义串（按 sort_order；旧后端不下发 → undefined，页面按无处理） */
+  predicates?: string[]
+  filters?: string[]
   config_version: string
   created_at: number
   updated_at: number
@@ -35,6 +38,9 @@ export interface RouteDetail {
   sort_order: number
   remark?: string
   tags?: string
+  /** S13-B1 起详情下发：SCG 谓词/过滤器定义串（按 sort_order；旧后端不下发 → undefined，U7 详情页用） */
+  predicates?: string[]
+  filters?: string[]
   config_version: string
   parent_route_id?: string
   created_at?: string

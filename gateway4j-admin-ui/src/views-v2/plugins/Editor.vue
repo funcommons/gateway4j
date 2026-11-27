@@ -56,14 +56,78 @@
               <p v-if="errors.sort_order" class="ped-err" data-testid="ped-err-sort_order" role="alert">{{ errors.sort_order }}</p>
             </div>
             <div class="ped-field ped-field--wide">
-              <label class="ped-label" for="ped-config">{{ t('v2.plugins.fieldConfig') }}</label>
+              <div class="ped-config-head">
+                <label class="ped-label" for="ped-config">{{ t('v2.plugins.fieldConfig') }}</label>
+                <!-- S13-U3: form/JSON dual mode switch, rendered only when the builtin schema is
+                     available (markup = ScgRoutesForm scg-view-btn twin, per-option testids).
+                     Default is the form mode (point-and-pick over hand-typing); the choice lives
+                     for the page lifetime only. -->
+                <div
+                  v-if="hasConfigSchema"
+                  class="ped-config-modes"
+                  role="group"
+                  :aria-label="t('v2.plugins.configModeLabel')"
+                  data-testid="ped-config-mode"
+                >
+                  <button
+                    type="button"
+                    class="ped-mode-btn"
+                    data-testid="ped-config-mode-form"
+                    :class="{ 'is-on': configMode === 'form' }"
+                    :aria-pressed="configMode === 'form' ? 'true' : 'false'"
+                    @click="onConfigModeFormClick"
+                  >
+                    <span>{{ t('v2.plugins.configModeForm') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="ped-mode-btn"
+                    data-testid="ped-config-mode-json"
+                    :class="{ 'is-on': configMode === 'json' }"
+                    :aria-pressed="configMode === 'json' ? 'true' : 'false'"
+                    @click="onConfigModeJsonClick"
+                  >
+                    <span>{{ t('v2.plugins.configModeJson') }}</span>
+                  </button>
+                </div>
+              </div>
+              <!-- S13-U3: schema fetch failure is NOT "no schema" — retryable bar (U1 style);
+                   404 (10608/10400) and schema without properties are the honest "no structure" -->
+              <LoadErrorBar
+                v-if="schemaState === 'error'"
+                testid="ped-config-schema-error"
+                :message="schemaError"
+                @retry="fetchConfigSchema"
+              />
+              <p v-else-if="schemaState === 'no-schema'" class="ped-hint" data-testid="ped-config-no-schema">
+                {{ t('v2.plugins.configNoSchema') }}
+              </p>
+              <p v-if="switchError" class="ped-err" data-testid="ped-config-switch-error" role="alert">
+                {{ t('v2.plugins.configSwitchInvalid') }}
+              </p>
+              <!-- S13-U3: form mode renders the shared PluginDynamicForm with a MOUNT-TIME seed ref
+                   (stable identity: re-emitting a fresh object per update would re-trigger the
+                   child's deep prop watch → copy → emit recursion, see file head). Every child
+                   emit lands in onFormModel which serializes back into form.config (a JSON STRING
+                   — the submit path is untouched; server-side validateConfig stays the authority). -->
+              <div
+                v-if="configMode === 'form' && hasConfigSchema"
+                :key="`cfg-${form.plugin_id}:${seedEpoch}`"
+                class="ped-config-form"
+                data-testid="ped-config-form"
+              >
+                <p v-if="unknownKeyCount > 0" class="ped-hint" data-testid="ped-config-unknown-keys">
+                  {{ t('v2.plugins.configUnknownKeys', { n: unknownKeyCount }) }}
+                </p>
+                <PluginDynamicForm :plugin-id="form.plugin_id" :model-value="formSeed" @update:model-value="onFormModel" />
+              </div>
               <!-- OPT-5: config JSON editor upgraded to FcCodeEditor (CodeMirror 6 wrapper, lazily
                    imported so CodeMirror never enters the main bundle). While the editor chunk is
                    in flight, an interim plain textarea takes the SAME cde-content slot with the
                    same v-model, so DOM-baseline dirty tracking never misses (and the swap is a
                    same-slot same-value replacement). Label association rides the id passthrough;
                    cde-content aria-label is the 2nd belt. -->
-              <FcCodeEditor v-if="editorChunkReady" id="ped-config" v-model="form.config" :maxlength="10000" />
+              <FcCodeEditor v-else-if="editorChunkReady" id="ped-config" v-model="form.config" :maxlength="10000" />
               <FcInput
                 v-else
                 id="ped-config"
@@ -190,9 +254,43 @@
  * - 脏离开守卫用 router.beforeEach（按路由 name 圈定、onUnmounted 解绑）而不是
  *   onBeforeRouteLeave：后者依赖 <router-view> 注入的 matchedRouteKey，在无 RouterView 的挂载
  *   环境（单测直挂）不注册。另配 DOM 基线兜底：VTU 对带 disabled 属性的输入不派发事件，
- *   禁改字段的 DOM 直改进不了响应式 dirty 通道 —— 离开时对比表单 DOM 值与 load 后基线，
- *   等价于 beforeunload 的「离开时对比」语义；create 成功跳转前清空基线（保存成功不算脏）。
+ *   禁改字段的 DOM 直改进不了响应式 dirty 通道 —— 离开时对比表单 DOM 值与 load 后基线；
+ *   create 成功跳转前清空基线（保存成功不算脏）。
+ * - S13-U3 返工（V 实播抓到的既有缺陷）：守卫只覆盖站内 pushState 导航 —— router.back() 在
+ *   跨文档历史（刷新/直达/站外）是跨文档遍历不进守卫，脏改动静默丢失。双修：
+ *   ① cancel() 改为站内 push（有站内来路回了路，来路仍是编辑器或无来路去插件列表）；
+ *   ② 注册 beforeunload（脏时 preventDefault，浏览器原生提示覆盖刷新/关标签/站外跳转），
+ *      handler 动态读 dirty/domDrifted，保存成功/重拉后自动放行，挂载即注册卸载才移除。
  * - SDK only（无 el-* 直用）；template 块零 CJK（文案一律 t()）；颜色 token-only。
+ *
+ * S13-U3（2026-11-27，契约 §11 票面 A）：配置字段「表单 ⇄ JSON」双模式。
+ * - 有内置 schema（getBuiltinSchema(pluginId) 成功且 config_schema.properties 非空）→ 出
+ *   模式切换（markup = ScgRoutesForm scg-view-btn 同款双钮，testid ped-config-mode /
+ *   -form / -json）；缺省进表单模式（能点选就不手敲），选择页面生命周期内记忆（ref）。
+ * - 表单模式渲染【既有共享组件 PluginDynamicForm】（:plugin-id + :model-value 对象）；
+ *   其 update:modelValue → JSON.stringify 写回 form.config —— 提交仍发 JSON 字符串，
+ *   服务端 validateConfig 仍是权威（Editor.code-editor.test.ts 措辞裁决不违背，页面不直调）。
+ *   【死循环侦察实证】：parent 若对每次 emit 换新对象回传（{...v}），child 的
+ *   props.modelValue deep watch 会重拷 model → 再 emit → Vue「Maximum recursive updates
+ *   exceeded」熔断（探针 102 次 emit 实录）。故 model-value 用【装载期一次性 seed】的稳定
+ *   引用（formSeed 只在进表单/换插件/重拉时重新赋值），child emit 单向流入 form.config。
+ * - JSON 模式 = OPT-5 现状逐字保留（FcCodeEditor / 过渡 textarea 同 testid 同 v-model，
+ *   DOM 基线 dirty 通道不变）；json → form 拒切语义：当前串不是合法 JSON 对象（解析失败 /
+ *   数组 / 标量）→ 停留 JSON + ped-config-switch-error 行内提示，用户文本不清空。
+ * - 取数时序：plugin_id 变化 → 防抖 400ms 再取（新建模式用户手输，不每击键发请求）。
+ *   失败显式：BusinessError 10608（PLUGIN_NOT_FOUND）/10400（NOT_FOUND 兼容）= 404 族 →
+ *   「没有结构」说明（ped-config-no-schema）；其它错误（5xx/10001）→ 可重试失败条
+ *   （LoadErrorBar，ped-config-schema-error）—— 失败 ≠ 没结构（U1 口径）。plugin_id 空 =
+ *   取数未发生 = 不出任何说明。
+ * - 未知字段不丢：PluginDynamicForm 的 model 是 {...modelValue} 整对象拷贝，schema 之外
+ *   的键跟着走（表单改字段再切 JSON，未知键仍在，测试钉住）；表单上方出计数说明
+ *   （ped-config-unknown-keys）。
+ * - 默认值回填不误标脏：PluginDynamicForm 装载 schema 后给缺省 key 填默认值并 emit —— 该
+ *   次 emit（与一切「只新增 schema 缺省值」的 emit）不写回 form.config、不置脏
+ *   （onFormModel 的 isDefaultsFill 判定，规则镜像 child 回填逻辑）；只有用户真正改表单
+ *   字段才写回 + dirty。进页面什么都不动 → 离开不弹「未保存」（测试钉住）。
+ * - DOM 基线：配置区形态变化（模式切换 / schema 状态 / 编辑器 chunk 换装）后重取基线
+ *   （configAreaShape watcher），否则 cde-content 出入 DOM 会让 domDrifted() 假阳性。
  */
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -202,8 +300,10 @@ import { usePermission } from '@/composables/usePermission'
 import {
   FcButton, FcDropZone, FcIcon, FcInput, FcSectionCard, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, toast
 } from '@/components'
-import { createPlugin, getPlugin, listPlugins, updatePlugin, validateGroovy, type PluginItem } from '@/api/plugins'
-import { mapFieldErrors } from '@/api/http'
+import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
+import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
+import { createPlugin, getPlugin, getBuiltinSchema, listPlugins, updatePlugin, validateGroovy, type PluginItem } from '@/api/plugins'
+import { BusinessError, mapFieldErrors } from '@/api/http'
 
 const { t } = useI18n()
 const { confirm } = useFcConfirm()
@@ -225,10 +325,19 @@ const router = useRouter()
 //    空间不带 __esModule/toStringTag('Module')，Vue 异步壳无法自动抽取（探针实证）。 ────
 const fcCodeEditorModule = import('@/components-v2/editor/FcCodeEditor.vue')
 const editorChunkReady = ref(false)
-void fcCodeEditorModule.then(() => {
+/** S13-U3：editorChunkReady 翻起后异步壳（defineAsyncComponent）还要再一拍才把 cde-content
+ *  渲回 DOM —— 中间存在「过渡 textarea 已卸载、壳未渲染」的输入数凹陷窗口；DOM 基线若落在
+ *  窗口内，domDrifted() 恒真（脏离开假阳性）。此位在壳渲染稳定后翻起，纳入 configAreaShape
+ *  触发基线重取（探针实证：Editor.test.ts「表单未改 → 不弹确认」因此假阳性）。 */
+const configShellSettled = ref(false)
+void fcCodeEditorModule.then(async () => {
   editorChunkReady.value = true
+  await nextTick()
+  await nextTick()
+  configShellSettled.value = true
 }).catch(() => {
-  /* chunk 失败：停留过渡期 textarea（降级语义同组件内 fallback） */
+  /* chunk 失败：停留过渡期 textarea（降级语义同组件内 fallback），无窗口可言 */
+  configShellSettled.value = true
 })
 const FcCodeEditor = defineAsyncComponent(async () => {
   const mod: { default: Component } = await fcCodeEditorModule
@@ -294,6 +403,199 @@ const groovyFailed = ref(false)
 const dirty = ref(false)
 let dirtyTracking = false
 let loadEpoch = 0
+
+// ── S13-U3：配置字段「表单 ⇄ JSON」双模式状态（详细裁决见文件头注）─────────
+type ConfigSchemaState = 'idle' | 'loading' | 'ready' | 'no-schema' | 'error'
+/** 404 族判定码：10608 PLUGIN_NOT_FOUND（主，BuiltinPluginTypeService.getSchema）+ 10400（framework4j ApiCode.NOT_FOUND 兼容，Detail.vue/DecisionTree.vue 同口径） */
+const SCHEMA_NOT_FOUND_CODES = [10608, 10400]
+const SCHEMA_FETCH_DEBOUNCE_MS = 400
+
+const schemaState = ref<ConfigSchemaState>('idle')
+const builtinSchema = ref<any>(null)
+const schemaError = ref('')
+/** 用户选的配置模式（页面生命周期内记忆；实际渲染 = configMode + hasConfigSchema 双门） */
+const configMode = ref<'form' | 'json'>('json')
+/** 表单模式 seed：装载期一次性赋值的稳定引用（换新对象回传 = 回环，见头注）；epoch 驱动 remount */
+const formSeed = ref<Record<string, unknown>>({})
+const seedEpoch = ref(0)
+/** json 拒切提示（ped-config-switch-error） */
+const switchError = ref(false)
+// 非响应式通道（避免多余渲染/回环；测试经 DOM 行为断言）
+let jsonTouched = false
+let formTouched = false
+let lastFormObj: Record<string, unknown> = {}
+let configWriteGuard = false
+let schemaTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 合法 JSON 对象解析：空/纯空白 = 空对象（validateAll 同口径「空配置合法」）；数组/标量/坏串 = 拒 */
+function tryParseJsonObject(text: string): { ok: boolean; value: Record<string, unknown> } {
+  const raw = String(text ?? '').trim()
+  if (raw === '') return { ok: true, value: {} }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ok: true, value: parsed as Record<string, unknown> }
+    }
+    return { ok: false, value: {} }
+  } catch {
+    return { ok: false, value: {} }
+  }
+}
+
+const schemaProperties = computed<Record<string, any>>(() => builtinSchema.value?.config_schema?.properties ?? {})
+const hasConfigSchema = computed(() => schemaState.value === 'ready' && Object.keys(schemaProperties.value).length > 0)
+
+/** schema 之外的字段数（表单模式上方计数说明；直接读 form.config，两模式口径一致） */
+const unknownKeyCount = computed(() => {
+  if (!hasConfigSchema.value) return 0
+  const parsed = tryParseJsonObject(form.value.config)
+  if (!parsed.ok) return 0
+  const props = schemaProperties.value
+  return Object.keys(parsed.value).filter((k) => !(k in props)).length
+})
+
+/** 进表单模式：重置 seed（新对象 + epoch++ 触发 :key remount）并记忆用户选择 */
+function enterFormMode(seed: Record<string, unknown>) {
+  formSeed.value = seed
+  seedEpoch.value++
+  lastFormObj = seed
+  configMode.value = 'form'
+  switchError.value = false
+}
+
+/** schema 取数（防抖后调用；plugin_id 空 = 取数未发生，不出任何说明） */
+async function fetchConfigSchema() {
+  const pid = form.value.plugin_id.trim()
+  if (!pid) {
+    schemaState.value = 'idle'
+    builtinSchema.value = null
+    return
+  }
+  schemaState.value = 'loading'
+  schemaError.value = ''
+  try {
+    const meta: any = await getBuiltinSchema(pid)
+    builtinSchema.value = meta ?? null
+    if (Object.keys(schemaProperties.value).length > 0) {
+      schemaState.value = 'ready'
+      const parsed = tryParseJsonObject(form.value.config)
+      if (configMode.value === 'form') {
+        // 换插件/重拉后回到就绪：用当前 config 重置 seed（:key 变化 remount 表单）
+        enterFormMode(parsed.ok ? parsed.value : {})
+      } else if (!jsonTouched && parsed.ok) {
+        // 缺省进表单模式（能点选就不手敲）：用户没动过 JSON 且当前串是合法 JSON 对象才自动切
+        enterFormMode(parsed.value)
+      }
+    } else {
+      schemaState.value = 'no-schema'
+    }
+  } catch (e: any) {
+    builtinSchema.value = null
+    if (e instanceof BusinessError && SCHEMA_NOT_FOUND_CODES.includes(e.code)) {
+      // 404 族 = 该插件没有内置结构（自定义 JAR/Groovy 或未知名），不是「失败」
+      schemaState.value = 'no-schema'
+    } else {
+      schemaState.value = 'error'
+      schemaError.value = e?.message || t('v2.plugins.configSchemaLoadFailed')
+    }
+  }
+}
+
+/** plugin_id 变化 → 防抖取 schema（新建模式用户手输；edit 装载同通道，延迟无感） */
+watch(() => form.value.plugin_id, () => {
+  if (schemaTimer) clearTimeout(schemaTimer)
+  if (!form.value.plugin_id.trim()) {
+    schemaState.value = 'idle'
+    builtinSchema.value = null
+    return
+  }
+  schemaTimer = setTimeout(() => {
+    schemaTimer = null
+    void fetchConfigSchema()
+  }, SCHEMA_FETCH_DEBOUNCE_MS)
+})
+
+/** 用户在 JSON 编辑器里动过文本（决定 schema 就绪时是否自动进表单 + 清拒切提示） */
+watch(() => form.value.config, () => {
+  if (configWriteGuard) return
+  switchError.value = false
+  if (dirtyTracking && configMode.value === 'json') jsonTouched = true
+})
+
+/** 配置区形态变化（模式切换/schema 状态/编辑器 chunk 换装与异步壳渲染稳）→ DOM 基线重取
+ *  （防 domDrifted 假阳性；两拍 nextTick 等 defineAsyncComponent 壳把 cde-content 渲回） */
+const configAreaShape = computed(() =>
+  `${configMode.value}|${schemaState.value}|${editorChunkReady.value ? 'cde' : 'ta'}|${configShellSettled.value ? 'ok' : 'load'}`
+)
+watch(configAreaShape, async () => {
+  await nextTick()
+  await nextTick()
+  if (domBaseline !== null) snapshotDomBaseline()
+})
+
+/** 程序性写回（表单→JSON 的缺省物化）：守卫住 dirty 与 jsonTouched 通道，不清既有脏 */
+function writeConfigProgrammatic(next: string) {
+  configWriteGuard = true
+  form.value.config = next
+  void nextTick(() => {
+    configWriteGuard = false
+  })
+}
+
+/** 表单钮：当前串必须是合法 JSON 对象才放行；拒切 = 停留 JSON + 行内提示（用户文本不动） */
+function onConfigModeFormClick() {
+  if (configMode.value === 'form') return
+  const parsed = tryParseJsonObject(form.value.config)
+  if (!parsed.ok) {
+    switchError.value = true
+    return
+  }
+  enterFormMode(parsed.value)
+}
+
+/** JSON 钮：恒放行，表单当前对象 2 空格缩进序列化进 form.config（守卫写回，不制造脏） */
+function onConfigModeJsonClick() {
+  if (configMode.value === 'json') return
+  switchError.value = false
+  writeConfigProgrammatic(JSON.stringify(lastFormObj ?? {}, null, 2))
+  configMode.value = 'json'
+}
+
+/** 该 emit 是否只是「补齐 schema 缺省 key 的回填」（镜像 PluginDynamicForm 回填规则）：
+ *  既有键全不变 + 新增键 ∈ schema 且值 = prop.default 或该类型缺省 → 不算用户编辑 */
+function isDefaultsFill(prev: Record<string, unknown>, next: Record<string, unknown>): boolean {
+  const props = schemaProperties.value
+  for (const k of Object.keys(prev)) {
+    if (JSON.stringify(prev[k]) !== JSON.stringify(next[k])) return false
+  }
+  const TYPE_FALLBACKS: Record<string, unknown> = { integer: 0, number: 0, boolean: false, array: [], object: '{}' }
+  for (const k of Object.keys(next)) {
+    if (k in prev) continue
+    const prop = props[k]
+    if (!prop) return false
+    const expected = prop.default !== undefined ? prop.default : (TYPE_FALLBACKS[prop.type] ?? '')
+    if (JSON.stringify(next[k]) !== JSON.stringify(expected)) return false
+  }
+  return true
+}
+
+/** 表单 emit 单向流入：缺省回填不写回不置脏（开页不误标脏）；用户真实编辑 → JSON 串写回 + 脏。
+ *  【快照裁决】child emit 传的是其内部 model 对象本尊（后续原地深改）——lastFormObj 必须存
+ *  独立快照，否则 prev===next（同一引用）→ isDefaultsFill 恒真 → 用户编辑被当回填吞掉。 */
+function onFormModel(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return
+  const obj = v as Record<string, unknown>
+  const snapshot = JSON.parse(JSON.stringify(obj)) as Record<string, unknown>
+  if (!formTouched) {
+    if (isDefaultsFill(lastFormObj, snapshot)) {
+      lastFormObj = snapshot
+      return
+    }
+    formTouched = true
+  }
+  lastFormObj = snapshot
+  form.value.config = JSON.stringify(obj, null, 2)
+}
 
 const tabs = computed(() => {
   const list = [{ value: 'basic', label: t('v2.plugins.tabBasic') }]
@@ -370,9 +672,38 @@ function snapshotDomBaseline() {
   domBaseline = JSON.stringify(collectDomValues())
 }
 
+/** 等配置区 DOM 形态稳定（chunk 到位 + defineAsyncComponent 壳把 cde-content 渲回）再取
+ *  DOM 基线：load 收尾若落在「过渡 textarea 已卸载、壳未渲染」的凹陷窗口，基线少一个输入
+ *  → domDrifted() 恒真（脏离开假阳性，探针实证）。chunk 失败分支 settled 恒真，立即返回。 */
+function waitConfigAreaStable(): Promise<void> {
+  if (configShellSettled.value) return Promise.resolve()
+  return new Promise((resolve) => {
+    const stop = watch(configShellSettled, () => {
+      stop()
+      resolve()
+    })
+  })
+}
+
 function domDrifted(): boolean {
   if (domBaseline === null) return false
   return JSON.stringify(collectDomValues()) !== domBaseline
+}
+
+/** S13-U3：装载/重拉时重置配置双模式的一次性状态（configMode = 用户选择，跨重拉记忆） */
+function resetConfigEditorState() {
+  jsonTouched = false
+  formTouched = false
+  lastFormObj = {}
+  switchError.value = false
+}
+
+/** 表单就位后：若表单模式在场（用户选过表单 + schema 就绪），用新 config 重置 seed 重挂表单 */
+function reseedFormModeIfActive() {
+  if (configMode.value === 'form' && hasConfigSchema.value) {
+    const parsed = tryParseJsonObject(form.value.config)
+    enterFormMode(parsed.ok ? parsed.value : {})
+  }
 }
 
 async function load() {
@@ -382,13 +713,17 @@ async function load() {
   saveError.value = ''
   groovyResult.value = ''
   groovyFailed.value = false
+  resetConfigEditorState()
   if (!isEdit.value) {
     loadError.value = ''
     loading.value = false
     form.value = blankForm()
     tab.value = 'basic'
+    reseedFormModeIfActive()
     await nextTick()
     dirtyTracking = true
+    await waitConfigAreaStable()
+    await nextTick()
     snapshotDomBaseline()
     return
   }
@@ -399,6 +734,7 @@ async function load() {
     const row = (await getPlugin(editId.value)) as PluginRow
     if (my !== loadEpoch) return
     applyRow(row)
+    reseedFormModeIfActive()
   } catch (e: any) {
     if (my !== loadEpoch) return
     loadError.value = e?.message || t('v2.plugins.loadFailed')
@@ -406,9 +742,13 @@ async function load() {
     if (my === loadEpoch) {
       loading.value = false
       await nextTick()
-      dirtyTracking = true
-      snapshotDomBaseline()
+      // 复位装载期残脏必须在武装 dirtyTracking 之前、且在等 chunk 稳定【之前】——
+      // 等待窗口内用户的真实编辑产生的 dirty 不能被这里抹掉（慢网络可触发，实测抓到）
       dirty.value = false
+      dirtyTracking = true
+      await waitConfigAreaStable()
+      await nextTick()
+      snapshotDomBaseline()
     }
   }
 }
@@ -421,9 +761,11 @@ watch(routeParam, () => {
 onMounted(() => {
   void load()
   void loadMemberOptions()
+  window.addEventListener('beforeunload', onWindowBeforeUnload)
 })
 
 watch(form, () => {
+  if (configWriteGuard) return
   if (dirtyTracking) dirty.value = true
 }, { deep: true })
 
@@ -571,8 +913,29 @@ function onJarReject() {
   saveError.value = t('v2.plugins.jarSizeExceeded')
 }
 
+/** S13-U3 返工（V 实播抓到的既有缺陷）：取消 = 【站内导航】，不再 router.back()。
+ *  跨文档历史场景（刷新后的自己 / 直达链接 / 站外）里，上一个历史条目是另一个文档，
+ *  back() = history.go(-1) 跨文档遍历，vue-router 的 beforeEach 守卫根本不执行
+ *  → 脏改动静默丢失（实测：刷新编辑页 → 改备注 → 取消 → 无确认直接离开）。
+ *  push() 是同文档 pushState 导航，守卫照常跑。目标：有站内来路（history.state.back）
+ *  回去了路；来路仍是编辑器（编辑器之间跳转的 back 指向）或无来路（直达/刷新后
+ *  state.back 为空）→ 去插件列表。 */
 async function cancel() {
-  await router.back()
+  const state = router.options.history.state as { back?: unknown } | null
+  const back = String(state?.back ?? '')
+  const target = back !== '' && !back.startsWith('/v2/plugins/editor') ? back : '/v2/plugins'
+  await router.push(target)
+}
+
+/** S13-U3 返工：beforeunload 兜底 —— 刷新 / 关标签 / 站外跳转是跨文档遍历，不走 vue-router
+ *  守卫，脏改动原本静默丢失（实播复现）。脏（响应式通道或 DOM 基线漂移）时按浏览器原生
+ *  语义拦截；handler 每次动态读 dirty/domDrifted —— 保存成功与重拉后 dirty=false 自动放行、
+ *  未脏零打扰，故挂载即注册、卸载才移除，无需随脏状态增删监听。 */
+function onWindowBeforeUnload(e: BeforeUnloadEvent) {
+  if (dirty.value || domDrifted()) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
 }
 
 // ── 脏离开确认（router.beforeEach 按 name 圈定 + DOM 基线兜底，见文件头注）───
@@ -585,7 +948,11 @@ const removeLeaveGuard = router.beforeEach(async (to, from) => {
   if (!ok) return false
 })
 
-onUnmounted(removeLeaveGuard)
+onUnmounted(() => {
+  removeLeaveGuard()
+  if (schemaTimer) clearTimeout(schemaTimer)
+  window.removeEventListener('beforeunload', onWindowBeforeUnload)
+})
 </script>
 
 <style scoped>
@@ -649,6 +1016,60 @@ onUnmounted(removeLeaveGuard)
   font-size: 12px;
   font-weight: 600;
   color: var(--app-text);
+}
+
+/* S13-U3：模式切换（ScgRoutesForm scg-views/scg-view-btn 同款配方，token-only） */
+.ped-config-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ped-config-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+}
+
+.ped-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-button);
+  cursor: pointer;
+}
+
+.ped-mode-btn:hover {
+  color: var(--app-text);
+}
+
+.ped-mode-btn:focus-visible {
+  outline: 2px solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+
+.ped-mode-btn.is-on {
+  color: var(--app-text);
+  font-weight: 600;
+  background: var(--app-bg-card);
+  border-color: var(--app-border);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--app-shadow) 12%, transparent);
+}
+
+.ped-config-form {
+  min-width: 0;
 }
 
 .ped-err {
