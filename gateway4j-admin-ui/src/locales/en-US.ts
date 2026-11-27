@@ -912,7 +912,7 @@ export default {
       editorLabel: 'Route YAML'
     },
     // S12-7c: pure SCG route list editor (SCG RouteDefinition 1:1 + YAML view that pastes back
-    // into SCG application.yml, v2.scg.* 57 keys kept strictly in sync with zh-CN; replaces the
+    // into SCG application.yml, v2.scg.* 78 keys (S13-U4 +21: u4* typed rows/live validation) kept strictly in sync with zh-CN; replaces the
     // old K8s Ingress form v2.ingress.* tree)
     scg: {
       title: 'New Route (SCG RouteDefinition)',
@@ -972,7 +972,28 @@ export default {
       filtersHint: 'Rewrites applied to the request or the response after a hit, executed top-down',
       chainFilterNote: 'Filters run before plugins (request direction)',
       chainNoMatch: 'No match conditions: this route will never take effect after publishing',
-      chainUriInvalid: 'Invalid upstream URI (must be a complete address starting with http:// or https://)'
+      chainUriInvalid: 'Invalid upstream URI (must be a complete address starting with http:// or https://)',
+      // S13-U4: typed rows + live validation (21 keys, strictly in sync with zh-CN)
+      u4PickType: 'Pick a type (or type the definition string directly)',
+      u4TypeOption: '{name} · {label}',
+      u4TypeAria: 'Definition type',
+      u4RawTip: 'This row cannot be edited by type; edit the definition string directly',
+      u4FixTo: 'Change to {name}',
+      u4Available: 'Available: {alternative}',
+      u4BoolDefault: 'Default',
+      u4BoolTrue: 'true',
+      u4BoolFalse: 'false',
+      u4ValidateOff: 'Live validation unavailable: {reason}',
+      u4ValidateLimit: 'Over 100 definitions pending validation; live validation skipped this round (each entry is still validated on submit)',
+      u4ValidateRetry: 'Click to retry',
+      u4CapLoading: 'Loading capability list',
+      u4CapDegraded: 'Capability list degraded (the list may be incomplete)',
+      u4StatusOk: 'Valid',
+      u4StatusInvalid: 'Invalid',
+      u4StatusUnknown: 'Unknown name (suggestion available)',
+      u4StatusUnsupported: 'Not configured in this repo',
+      u4StatusPending: 'Validating',
+      u4StatusOff: 'Validation unavailable'
     },
     // S11b: debug console (v2.debug.* 45 keys kept strictly in sync with zh-CN; no references to v2.canvas/v2.chain/route.* trees)
     debug: {

@@ -909,7 +909,8 @@ export default {
       editorLabel: '路由 YAML'
     },
     // S12-7c：纯 SCG 路由列表编辑器（SCG RouteDefinition 1:1 + 可粘回 SCG 的 YAML 视图，
-    // v2.scg.* 57 key，与 en-US 严格同步；替代旧 K8s Ingress 形态 v2.ingress.* 树）
+    // v2.scg.* 78 key（S13-U4 +21：u4* 类型化行/即时校验），与 en-US 严格同步；
+    // 替代旧 K8s Ingress 形态 v2.ingress.* 树）
     scg: {
       title: '新建路由（SCG RouteDefinition）',
       sectionGlobal: '批次信息（应用于本批全部路由）',
@@ -968,7 +969,28 @@ export default {
       filtersHint: '命中后对请求或响应做的改写，自上而下执行',
       chainFilterNote: '过滤器先于插件执行（请求方向）',
       chainNoMatch: '没有任何匹配条件，发布后该路由不会生效',
-      chainUriInvalid: '上游地址不合法（须为 http:// 或 https:// 开头的完整地址）'
+      chainUriInvalid: '上游地址不合法（须为 http:// 或 https:// 开头的完整地址）',
+      // S13-U4：类型化行 + 即时校验（21 key，与 en-US 严格同步）
+      u4PickType: '选择类型（或直接输入定义串）',
+      u4TypeOption: '{name} · {label}',
+      u4TypeAria: '定义串类型',
+      u4RawTip: '该行无法按类型编辑，可直接修改定义串',
+      u4FixTo: '改为 {name}',
+      u4Available: '可用：{alternative}',
+      u4BoolDefault: '默认',
+      u4BoolTrue: 'true',
+      u4BoolFalse: 'false',
+      u4ValidateOff: '即时校验不可用：{reason}',
+      u4ValidateLimit: '待校验定义串超过 100 条，本轮即时校验已跳过（提交时仍会逐条校验）',
+      u4ValidateRetry: '点击重试',
+      u4CapLoading: '能力清单加载中',
+      u4CapDegraded: '能力清单降级（名单可能不完整）',
+      u4StatusOk: '校验通过',
+      u4StatusInvalid: '校验不通过',
+      u4StatusUnknown: '名称未知（有近似建议）',
+      u4StatusUnsupported: '本仓不配该工厂',
+      u4StatusPending: '校验中',
+      u4StatusOff: '校验不可用'
     },
     // S11b：调试台（v2.debug.* 45 key，与 en-US 严格同步；不引用 v2.canvas/v2.chain/route.* 旧树）
     debug: {

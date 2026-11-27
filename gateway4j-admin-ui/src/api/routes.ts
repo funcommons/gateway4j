@@ -421,3 +421,61 @@ export interface ScgBatchCreateResult {
 export function createRoutesBatch(payload: { routes: ScgBatchRouteDto[] }) {
   return envelope<ScgBatchCreateResult>(http.post('/v1/routes/batch', payload))
 }
+
+/* ══ S13-U4：SCG 诊断（类型化行的目录与即时校验数据面）══════════════════════
+ * GET /v1/routes/scg-capabilities：引擎支持类名单（supported=true 可进类型下拉）；
+ *   supported=false 带 reason + 可选 alternative（指向熔断/限流/缓存等本仓插件）；
+ *   Path 特例 supported=true + note「落在路由的 path 字段」。degraded=true = 名单不完整。
+ * POST /v1/routes/scg-validate：入 {predicates:[], filters:[]}，出逐条
+ *   {kind, definition, name, status: OK|INVALID|UNKNOWN|UNSUPPORTED, message?, suggestion?, alternative?}，
+ *   顺序同入参逐条对应；>100 条 → 10100（前端防抖层先行拦截，见 useScgValidate）。
+ */
+
+/** scg-capabilities 单条：一个工厂名与其支持状态 */
+export interface ScgCapabilityEntry {
+  name: string
+  supported: boolean
+  /** supported=false 时的中文原因 */
+  reason?: string
+  /** 本仓替代插件指引（熔断插件（circuit-breaker） 等） */
+  alternative?: string
+  /** 特例说明（Path= 落 path 字段） */
+  note?: string
+}
+
+/** GET /v1/routes/scg-capabilities 的 data */
+export interface ScgCapabilities {
+  /** true = 名单可能不完整（引擎能力降级），前端按「校验不可用」处理 */
+  degraded: boolean
+  predicates: ScgCapabilityEntry[]
+  filters: ScgCapabilityEntry[]
+}
+
+/** scg-validate 单条结果（status 小写化由视图层处理） */
+export interface ScgValidateResult {
+  kind: 'predicate' | 'filter'
+  definition: string
+  name: string
+  status: 'OK' | 'INVALID' | 'UNKNOWN' | 'UNSUPPORTED'
+  message?: string | null
+  /** 最近支持名（编辑距离 ≤2），视图层给「改为建议名」按钮 */
+  suggestion?: string | null
+  /** 本仓替代插件指引（UNSUPPORTED 时） */
+  alternative?: string | null
+}
+
+/** POST /v1/routes/scg-validate 的 data */
+export interface ScgValidateResponse {
+  degraded: boolean
+  results: ScgValidateResult[]
+}
+
+/** S13-U4：引擎 SCG 能力清单（父层取一次下发，类型化行组件不发请求取目录） */
+export function getScgCapabilities() {
+  return envelope<ScgCapabilities>(http.get('/v1/routes/scg-capabilities'))
+}
+
+/** S13-U4：SCG 定义串逐条无副作用校验（只读；不落库、不影响网关） */
+export function scgValidate(payload: { predicates: string[]; filters: string[] }) {
+  return envelope<ScgValidateResponse>(http.post('/v1/routes/scg-validate', payload))
+}

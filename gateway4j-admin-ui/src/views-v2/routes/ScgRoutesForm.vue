@@ -32,11 +32,12 @@
  *   - YAML 序列化层 ./scgYaml（js-yaml）动态 import → js-yaml 只进懒加载 chunk；
  *   - YAML 编辑器 @/components-v2/editor/FcYamlEditor.vue 动态 import（CodeMirror 6 同理）。
  */
-import { computed, defineAsyncComponent, reactive, ref, type Component } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSectionCard, toast } from '@/components'
 import { createRoutesBatch } from '@/api/routes'
+import type { ScgCapabilities } from '@/api/routes'
 import { usePermission } from '@/composables/usePermission'
 import ScgRouteEditor from './ScgRouteEditor.vue'
 import {
@@ -52,6 +53,20 @@ import {
 const { t } = useI18n()
 const router = useRouter()
 const { canEdit } = usePermission()
+
+/* ── S13-U4：SCG 能力清单（父层取一次下发；类型化行的下拉与即时校验数据面）──── */
+const capabilities = ref<ScgCapabilities | null>(null)
+const capabilitiesError = ref('')
+onMounted(async () => {
+  try {
+    // 动态 import：既有冻结测试只 mock createRoutesBatch，本接口在旧 mock 下不存在
+    // → 访问即抛 → 走 catch 入 capabilitiesError（与「加载失败」同一显式降级路径）
+    const mod = await import('@/api/routes')
+    capabilities.value = await mod.getScgCapabilities()
+  } catch (e) {
+    capabilitiesError.value = e instanceof Error ? e.message : String(e)
+  }
+})
 
 /* ── 懒加载边界（js-yaml / CodeMirror 都不进主 bundle）──────────────────────── */
 const scgYamlModule = import('./scgYaml')
@@ -246,6 +261,8 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
             :key="ri"
             v-model="model.routes[ri]"
             :index="ri"
+            :capabilities="capabilities"
+            :capabilities-error="capabilitiesError"
             @remove="removeRoute(ri)"
           />
         </FcSectionCard>

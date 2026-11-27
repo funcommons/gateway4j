@@ -26,12 +26,22 @@
  * 无 Path= 且无任何谓词（引擎对无 path 且无谓词的路由不注册，已核实）；
  * uri 不合法（空 / 非 ^https?://\S+$，与提交校验同口径）。
  * 节点标签复用 v2.detail.chain* key（与详情页链路条同一文案源）。
+ *
+ * ══ S13-U4 追加：类型化行与即时校验 ══
+ * - 谓词/过滤器行换 ScgDefinitionRows 类型化实现：catalog（前端静态目录）+ capabilities
+ *   （父层取一次，props 下发）+ useScgValidate（本卡一个实例，两区共用结果表）。
+ * - 校验通道不可用（capabilities 未到/加载失败/降级，或校验请求失败）→ 卡内一行说明
+ *   「即时校验不可用：<原因>」（scg-validate-off），行状态点 off；>100 条待校验 →
+ *   scg-validate-limit 一行提示。校验只是提示，不阻止编辑/提交。
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcIcon, FcInput } from '@/components'
+import type { ScgCapabilities } from '@/api/routes'
 import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
 import ScgDefinitionRows from './ScgDefinitionRows.vue'
+import { useScgValidate } from './useScgValidate'
+import { SCG_FILTER_CATALOG, SCG_PREDICATE_CATALOG } from './scgCatalog'
 import {
   SCG_URI_RE,
   definitionArgs,
@@ -47,12 +57,34 @@ const { t } = useI18n()
 
 const route = defineModel<ScgRouteModel>({ required: true })
 
-const props = defineProps<{
-  /** 卡片序号（页内 scg-*-<ri> testid 与展示序号） */
-  index: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** 卡片序号（页内 scg-*-<ri> testid 与展示序号） */
+    index: number
+    /** S13-U4：能力清单（父层取一次下发；null = 未到/加载失败） */
+    capabilities?: ScgCapabilities | null
+    /** S13-U4：能力清单加载失败原因（非空 → 即时校验不可用） */
+    capabilitiesError?: string
+  }>(),
+  { capabilities: null, capabilitiesError: '' }
+)
 
 defineEmits<{ remove: [] }>()
+
+/* ── S13-U4：即时校验（本卡谓词+过滤器定义串，防抖增量请求）────────────────── */
+const validate = useScgValidate(() => ({
+  predicates: route.value.predicates ?? [],
+  filters: route.value.filters ?? []
+}))
+
+/** 校验通道不可用原因（空串 = 可用） */
+const validateOffReason = computed<string>(() => {
+  if (validate.error.value) return validate.error.value
+  if (props.capabilitiesError) return props.capabilitiesError
+  if (!props.capabilities) return t('v2.scg.u4CapLoading')
+  if (props.capabilities.degraded) return t('v2.scg.u4CapDegraded')
+  return ''
+})
 
 /* ── order 输入（文本编辑态 → 整数；非法输入存 NaN 交给校验报 orderInvalid）─── */
 function orderText(order: number): string {
@@ -170,9 +202,34 @@ const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
       />
     </div>
 
-    <!-- predicates 行编辑（行序 = 提交序；标题旁说明 = 票面第 4 条） -->
+    <!-- 即时校验可用性说明（失败要显式：capabilities 未到/失败/降级或校验请求失败）；
+         可点：手动强制重发未缓存定义串（瞬时失败自动重试耗尽后的逃生口） -->
+    <p
+      v-if="validateOffReason"
+      class="scg-validate-off"
+      data-testid="scg-validate-off"
+      role="button"
+      :title="t('v2.scg.u4ValidateRetry')"
+      :aria-label="`${t('v2.scg.u4ValidateOff', { reason: validateOffReason })} — ${t('v2.scg.u4ValidateRetry')}`"
+      @click="validate.retry"
+    >
+      {{ t('v2.scg.u4ValidateOff', { reason: validateOffReason }) }}
+    </p>
+    <!-- 待校验定义串 >100（后端 10100 上限）→ 整卡一行提示；提交链路不受影响 -->
+    <p v-if="validate.limitExceeded.value" class="scg-validate-off" data-testid="scg-validate-limit">
+      {{ t('v2.scg.u4ValidateLimit') }}
+    </p>
+
+    <!-- predicates 行编辑（行序 = 提交序；标题旁说明 = 票面第 4 条；S13-U4 类型化行） -->
     <ScgDefinitionRows
       v-model:rows="route.predicates"
+      kind="pred"
+      :catalog="SCG_PREDICATE_CATALOG"
+      :route-index="index"
+      :capabilities="capabilities"
+      :validate-map="validate.results.value"
+      :validate-pending="validate.pending.value"
+      :validate-off="!!validateOffReason"
       :input-testid-prefix="`scg-pred-${index}`"
       :row-testid-prefix="`scg-pred-row-${index}`"
       :up-testid-prefix="`scg-pred-up-${index}`"
@@ -190,9 +247,16 @@ const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
       :hint="t('v2.scg.predOrderHint')"
     />
 
-    <!-- filters 行编辑（行序 = 执行序；标题旁说明 = 票面第 4 条） -->
+    <!-- filters 行编辑（行序 = 执行序；标题旁说明 = 票面第 4 条；S13-U4 类型化行） -->
     <ScgDefinitionRows
       v-model:rows="route.filters"
+      kind="filter"
+      :catalog="SCG_FILTER_CATALOG"
+      :route-index="index"
+      :capabilities="capabilities"
+      :validate-map="validate.results.value"
+      :validate-pending="validate.pending.value"
+      :validate-off="!!validateOffReason"
       :input-testid-prefix="`scg-filter-${index}`"
       :row-testid-prefix="`scg-filter-row-${index}`"
       :up-testid-prefix="`scg-filter-up-${index}`"
@@ -280,6 +344,18 @@ const chainTestidPrefix = computed(() => `scg-chain-${props.index}`)
 .scg-label {
   font-size: 12px;
   color: var(--app-text-secondary);
+}
+
+/* S13-U4：即时校验可用性 / >100 提示（卡内一行说明，失败要显式）；说明可点=手动重试 */
+.scg-validate-off {
+  margin: 0;
+  font-size: 12px;
+  color: var(--app-color-warning-text, var(--app-text-tertiary));
+  cursor: pointer;
+}
+
+.scg-validate-off:hover {
+  text-decoration: underline;
 }
 
 .scg-hint {

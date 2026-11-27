@@ -24,6 +24,16 @@
  * DOM 契约（与 ScgRoutesForm 现状逐字对齐）：
  *   .scg-rows-head（title + sectionHint + add 按钮）/ .scg-hint / .scg-row（.scg-row-no +
  *   FcInput.is-grow + .scg-row-ops 三个 .scg-icon-btn：up/down/rm）
+ *
+ * ══ S13-U4 改动说明（逐条，其余用例零改动）══
+ * - 挂载壳：组件新增必填 props `kind`（pred|filter，新增 testid 的 kind 段）与
+ *   `catalog`（类型目录，S13-U4 票面 B 条「目录通过 props 传入」）→ 壳补传这两项；
+ *   可选 props capabilities/validate-map/validate-pending/validate-off 不传 =
+ *   「无 capabilities、无校验」的纯行编辑形态，恰好覆盖本文件固化契约的取态。
+ * - 「行按数组序渲染」：类型化行内多了类型下拉/参数控件/状态点，但本用例断言的
+ *   行根/定义串输入 testid、行号 .scg-row-no、行操作钮 .scg-icon-btn×3 均不动
+ *   （fix 按钮不用 .scg-icon-btn 类，计数不受影响），断言原文保留。
+ * - 其余用例（增删上下移 / v-model:rows 就地写 / hint 仅行存在时渲染）语义零变化。
  */
 import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -32,6 +42,7 @@ import { defineComponent } from 'vue'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+import { SCG_PREDICATE_CATALOG } from '../scgCatalog'
 
 const ROWS_PATH = '@/views-v2/routes/ScgDefinitionRows.vue'
 async function loadRows(): Promise<any> {
@@ -59,6 +70,8 @@ async function mountRows(rows: string[]): Promise<{ wrapper: VueWrapper<any>; vm
     data: () => ({ rows: [...rows] }),
     template: `<RowsComp
       v-model:rows="rows"
+      kind="pred"
+      :catalog="catalogRef"
       input-testid-prefix="scg-pred-0"
       row-testid-prefix="scg-pred-row-0"
       up-testid-prefix="scg-pred-up-0"
@@ -74,7 +87,12 @@ async function mountRows(rows: string[]): Promise<{ wrapper: VueWrapper<any>; vm
       move-down-title="下移"
       hint="行顺序即提交顺序"
       section-hint="决定哪些请求进入这条路由，全部满足才命中"
-    />`
+    />`,
+    computed: {
+      catalogRef() {
+        return SCG_PREDICATE_CATALOG
+      }
+    }
   })
   const wrapper = mount(Host, { global: { plugins: [i18n, ElementPlus] } })
   return { wrapper, vm: wrapper.vm }
