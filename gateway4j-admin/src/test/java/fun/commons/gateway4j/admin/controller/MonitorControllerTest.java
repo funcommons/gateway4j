@@ -269,17 +269,35 @@ class MonitorControllerTest {
         assertNull(result.get(0).get("upstream"));
     }
 
-    /** P2-6：POST /v1/monitor/route-simulate 委托 RouteSimulateService。 */
+    /** P2-6：POST /v1/monitor/route-simulate 委托 RouteSimulateService（S13-B4 起带 remote_address/candidate）。 */
     @Test
     void routeSimulateDelegatesToService() {
         Map<String, Object> simulated = Map.of("matched", true, "route", Map.of("route_name", "r1"));
         when(routeSimulateService.simulate("/api/a", "GET",
-                Map.of("X-V", "v2"), Map.of())).thenReturn(simulated);
+                Map.of("X-V", "v2"), Map.of(), null, null)).thenReturn(simulated);
 
         Map<String, Object> result = controller.routeSimulate(
                 new MonitorController.RouteSimulateRequest("/api/a", "GET",
-                        Map.of("X-V", "v2"), Map.of()));
+                        Map.of("X-V", "v2"), Map.of(), null, null));
 
         assertEquals(true, result.get("matched"));
+    }
+
+    /** S13-B4：candidate 嵌套体映射到服务的 Candidate（route_id/parent_route_id 安全转 Long）。 */
+    @Test
+    void routeSimulateMapsCandidateDto() {
+        Map<String, Object> simulated = Map.of("matched", false);
+        when(routeSimulateService.simulate(eq(null), eq(null), eq(null), eq(null), eq("10.0.0.1"),
+                eq(new RouteSimulateService.Candidate(5L, "draft", "BACKEND", "/x/**",
+                        List.of("Host=a"), List.of("StripPrefix=1"), 3, "9", null))))
+                .thenReturn(simulated);
+
+        Map<String, Object> result = controller.routeSimulate(
+                new MonitorController.RouteSimulateRequest(null, null, null, null, "10.0.0.1",
+                        new MonitorController.RouteSimulateRequest.CandidateDto(
+                                "5", "draft", "BACKEND", "/x/**",
+                                List.of("Host=a"), List.of("StripPrefix=1"), 3, "9", null)));
+
+        assertEquals(false, result.get("matched"));
     }
 }

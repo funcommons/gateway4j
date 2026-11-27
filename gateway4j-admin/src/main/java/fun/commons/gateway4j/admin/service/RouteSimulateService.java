@@ -8,41 +8,61 @@ import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.common.util.RoutePathUtils;
+import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
+import fun.commons.gateway4j.engine.route.filter.ScgRouteFilterSupport;
+import fun.commons.gateway4j.engine.route.matcher.RouteConditionMatcher;
 import fun.commons.gateway4j.engine.route.matcher.RoutePathMatcher;
+import fun.commons.gateway4j.engine.route.predicate.ScgRoutePredicateSupport;
+import fun.commons.gateway4j.engine.route.simulate.SimulatedServerWebExchange;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cloud.gateway.filter.FilterDefinition;
+import org.springframework.cloud.gateway.filter.GatewayFilter;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.UriComponentsBuilder;
+import reactor.core.publisher.Mono;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.format.DateTimeParseException;
+import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
- * 路由模拟（P2-6 Debug 工具第一阶，Apigee Trace-lite）。
+ * 路由模拟（S13-B4 重写）：回答「这个请求会被谁接住」，并给出逐谓词真值表与
+ * 转发预览——与数据面 {@code DynamicRouteLocator} 逐字对齐，<b>不做真实转发</b>。
  *
- * <p>只回答「这个请求会被谁接住、绑了哪些插件」，<b>不做真实转发</b>。
- * 匹配语义与数据面 {@code DynamicRouteLocator} 逐字对齐：</p>
+ * <p>对齐口径（禁自研近似）：候选路由先按 {@code toScgRoute} 的准入规则判定
+ * {@code registered}（仅 PUBLISHED、非法 path pattern 不注册、无 path 且无有效
+ * SCG 谓词不注册、BACKEND 缺/坏上游不注册、未知类型不注册），命中的谓词用引擎
+ * {@code ScgRoutePredicateSupport#buildPredicate} 构造的<b>同一个</b>
+ * {@code AsyncPredicate} 对模拟 exchange 逐条求值（坏定义串按引擎 fail-open
+ * 跳过不参与 AND；已知名坏参恒不匹配参与 AND）。转发地址镜像 SCG
+ * {@code RouteToRequestUrlFilter}（request URI 换上游 scheme/host/port，
+ * path/query 保留过滤器改写后的形态）。</p>
+ *
  * <ul>
- *   <li>仅 status=PUBLISHED 的路由参与；</li>
- *   <li>路径谓词 = engine {@code RoutePathMatcher} 的共享判定（SCG 同口径 PathPattern，
- *       {@code matchTrailingSlash=true}；pattern 侧 {@code RoutePathUtils.normalizePath}、
- *       request 侧 {@code RoutePathUtils.normalizeRequestPath}）——与 engine 分发层、
- *       SCG 注册层共用同一份语义实现，杜绝三层口径漂移（S12-2）；</li>
- *   <li>排序：DISPATCH 优先（order = -1_000_000 + sort_order），BACKEND 按 sort_order，
- *       sort_order 相同再按 id 升序 —— engine 的 RoutePredicateHandlerMapping 取顺序第一个命中；</li>
- *   <li>DISPATCH 命中后按 priority 升序求值条件（HEADER/QUERY/PATH/HOST/METHOD/
- *       AFTER/BEFORE/BETWEEN 现场求值，与 engine {@code RouteConditionMatcher}
- *       同语义；BODY/GROOVY/COOKIE/REMOTE_ADDR 需要模拟请求模型没有的输入
- *       ——真实请求体/脚本上下文/结构化 Cookie/remoteAddress——Trace-lite
- *       标记跳过），首个命中的条件决定目标子路由；WEIGHT 非请求谓词，
- *       仅列候选不掷点。</li>
+ *   <li>排序仲裁：DISPATCH（-1_000_000+sort_order）→ sort_order 升序 → id 升序；
+ *       候选草稿无 id 时并列排在库存路由之后（与 B3 遮蔽检查同口径）；</li>
+ *   <li>DISPATCH 命中后条件求值委托引擎 {@code RouteConditionMatcher}（对同一
+ *       模拟 exchange：HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN/
+ *       REMOTE_ADDR 现场求值；BODY/GROOVY/COOKIE 维持 Trace-lite 跳过）；
+ *       WEIGHT 非请求谓词，仅列候选不掷点；</li>
+ *   <li>转发预览：候选路由的 SCG 过滤器链（{@code ScgRouteFilterSupport} 同一
+ *       装配入口）按行序对模拟 exchange 执行——RedirectTo（setComplete）与
+ *       恒不放行 DenyFilter（503）会终止链，SetStatus 在 SCG 4.3.1 是
+ *       {@code chain.filter(...).then(set status)}（<b>不</b>终止，状态后置写入）。</li>
  * </ul>
+ *
+ * <p>局限（javadoc 显式声明）：候选按<b>顶层路由</b>参与 SCG 排序与求值；分发
+ * 子路由（条件路由）不在本票范围——DISPATCH 候选只回显空 dispatch 段。</p>
  */
 @Slf4j
 @Service
@@ -52,79 +72,528 @@ public class RouteSimulateService {
     private static final String TYPE_DISPATCH = "DISPATCH";
     private static final int DISPATCH_ORDER_BASE = -1_000_000;
 
+    /** 谓词/过滤器求值超时（admin 是 Servlet 线程，允许阻塞；不在 reactor 线程上）。 */
+    private static final Duration EVAL_TIMEOUT = Duration.ofSeconds(5);
+
+    /**
+     * SCG {@code RouteToRequestUrlFilter#hasAnotherScheme} 的同款正则
+     * （schemePattern = {@code [a-zA-Z]([a-zA-Z]|\d|\+|\.|-)*:.*}）。
+     */
+    private static final Pattern SCHEME_PATTERN = Pattern.compile("[a-zA-Z]([a-zA-Z]|\\d|\\+|\\.|-)*:.*");
+
     private final RouteService routeService;
     private final RouteConditionMapper conditionMapper;
     private final RoutePluginBindingMapper bindingMapper;
     private final PluginService pluginService;
+    private final RouteScgService routeScgService;
+    private final ScgRoutePredicateSupport predicateSupport;
+    private final ScgRouteFilterSupport filterSupport;
+    private final RouteConditionMatcher conditionMatcher = new RouteConditionMatcher();
 
     public RouteSimulateService(RouteService routeService,
                                 RouteConditionMapper conditionMapper,
                                 RoutePluginBindingMapper bindingMapper,
-                                PluginService pluginService) {
+                                PluginService pluginService,
+                                RouteScgService routeScgService,
+                                ScgRoutePredicateSupport predicateSupport,
+                                ScgRouteFilterSupport filterSupport) {
         this.routeService = routeService;
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.pluginService = pluginService;
+        this.routeScgService = routeScgService;
+        this.predicateSupport = predicateSupport;
+        this.filterSupport = filterSupport;
+    }
+
+    /** 未保存草稿候选（S13-B4）：按顶层路由参与引擎排序；上游取自身或 routeId 指向路由的 upstream_url。 */
+    public record Candidate(Long routeId, String routeName, String routeType, String path,
+                            List<String> predicates, List<String> filters, Integer order,
+                            String parentRouteId, String upstreamUrl) {
     }
 
     /**
-     * 模拟一次请求的路由命中与插件链装配。
+     * 模拟一次请求的路由命中与插件链装配（兼容入口：DebugReplayService 原样内嵌）。
      *
      * @param path    请求路径（如 /api/user/1）
-     * @param method  HTTP 方法（回显 + DISPATCH METHOD 条件求值输入；空/缺省按 GET）
-     * @param headers 模拟请求头（DISPATCH HEADER/HOST 条件求值输入）
-     * @param query   模拟查询参数（DISPATCH QUERY 条件求值输入）
+     * @param method  HTTP 方法（空/缺省按 GET）
+     * @param headers 模拟请求头（SCG Host/Header 谓词 + DISPATCH HEADER/HOST 条件求值输入）
+     * @param query   模拟查询参数（SCG Query 谓词 + DISPATCH QUERY 条件求值输入）
      */
     public Map<String, Object> simulate(String path, String method,
                                         Map<String, String> headers, Map<String, String> query) {
-        // S12-2（缺陷③）：匹配用归一 = 只补前导 "/"、不剥尾斜杠（SCG matchTrailingSlash=true
-        // 口径），与 engine 分发层 / SCG 注册层同源；条件求值也用同一路径（engine 的
-        // RouteConditionMatcher#matchPath 用的是原始请求路径）。
+        return simulate(path, method, headers, query, null, null);
+    }
+
+    /**
+     * 全量模拟（S13-B4）：remote_address 驱动 RemoteAddr 谓词与 DISPATCH REMOTE_ADDR
+     * 条件；candidate 为未保存草稿（逐谓词真值表 + 转发预览同样适用）。
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> simulate(String path, String method, Map<String, String> headers,
+                                        Map<String, String> query, String remoteAddress,
+                                        Candidate candidate) {
+        // 匹配用归一 = 只补前导 "/"、不剥尾斜杠（SCG matchTrailingSlash=true 口径），
+        // 与 engine 分发层 / SCG 注册层同源；条件求值用同一路径。
         String requestPath = RoutePathUtils.normalizeRequestPath(path);
         String normalizedMethod = method == null || method.isBlank() ? "GET" : method.toUpperCase(Locale.ROOT);
         Map<String, String> safeHeaders = headers == null ? Map.of() : headers;
         Map<String, String> safeQuery = query == null ? Map.of() : query;
+        SimulatedServerWebExchange exchange =
+                SimulatedServerWebExchange.create(requestPath, normalizedMethod, safeHeaders, safeQuery, remoteAddress);
 
-        List<Route> candidates = orderedPublishedRoutes();
+        Route candidateRoute = toCandidateRoute(candidate);
+        List<Route> published = orderedPublishedRoutes();
+        if (candidateRoute != null && candidateRoute.getId() != null) {
+            published.stream().filter(r -> candidateRoute.getId().equals(r.getId())).findFirst()
+                    .ifPresent(inventory -> {
+                        if (isBlank(candidateRoute.getUpstreamUrl())) {
+                            candidateRoute.setUpstreamUrl(inventory.getUpstreamUrl());
+                        }
+                    });
+        }
 
-        List<Map<String, Object>> evaluated = new ArrayList<>();
+        // 路由级 SCG 定义串：恰好两条 IN 查询批量装载（禁 N+1）
+        List<Long> routeIds = new ArrayList<>();
+        for (Route route : published) {
+            routeIds.add(route.getId());
+        }
+        if (candidateRoute != null && candidateRoute.getId() != null) {
+            routeIds.add(candidateRoute.getId());
+        }
+        Map<Long, RouteScgService.ScgDefinitions> definitions = routeScgService.loadDefinitionsByRoute(routeIds);
+
+        // 候选按引擎 order 插入同一比较序列（无 id → 并列时排在库存之后）
+        List<Route> entries = new ArrayList<>(published);
+        if (candidateRoute != null) {
+            entries.add(candidateRoute);
+        }
+        entries.sort(Comparator.comparingInt(this::routeOrder)
+                .thenComparing(route -> route.getId() != null ? route.getId() : Long.MAX_VALUE));
+
         Route matched = null;
-        for (Route route : candidates) {
-            boolean pathHit = matchPath(route.getPath(), requestPath);
-            boolean winner = pathHit && matched == null;
+        EntryPlan matchedPlan = null;
+        List<Map<String, Object>> evaluated = new ArrayList<>();
+        for (Route route : entries) {
+            EntryPlan plan = planOf(route, definitions, candidateRoute == route);
+            TruthTable truth = predicateTruth(plan, exchange);
+            boolean canWin = plan.registered() && truth.allValidMatched();
+            boolean winner = canWin && matched == null;
             if (winner) {
                 matched = route;
+                matchedPlan = plan;
             }
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("route_id", String.valueOf(route.getId()));
-            item.put("route_name", route.getRouteName());
-            item.put("route_type", route.getRouteType());
-            // matched = 实际接住请求（engine 取顺序第一个命中者），path_matched 仅谓词结果
-            item.put("matched", winner);
-            item.put("path_matched", pathHit);
-            if (!pathHit) {
-                item.put("reason", "path 不匹配：路由 " + route.getPath() + " vs 请求 " + requestPath);
-            } else if (winner) {
-                item.put("reason", "path 匹配且排序最前（命中）");
-            } else {
-                item.put("reason", "path 匹配但已被更早路由命中（engine 取顺序第一个）");
-            }
-            evaluated.add(item);
+            evaluated.add(evaluatedItem(plan, truth, winner, requestPath));
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("matched", matched != null);
-        result.put("route", matched != null ? routeSummary(matched) : null);
+        result.put("route", matched != null ? routeSummary(matched, candidateRoute == matched) : null);
         result.put("evaluated", evaluated);
         if (matched != null && TYPE_DISPATCH.equals(matched.getRouteType())) {
-            result.put("dispatch", resolveDispatch(matched, requestPath, normalizedMethod,
-                    safeHeaders, safeQuery));
+            result.put("dispatch", candidateRoute == matched
+                    ? emptyDispatch()
+                    : resolveDispatch(matched, exchange, remoteAddress));
         }
-        result.put("plugins", collectPlugins(matched));
-        result.put("request", Map.of(
-                "path", requestPath,
-                "method", normalizedMethod));
+        result.put("plugins", collectPlugins(matched, candidateRoute == matched));
+        Map<String, Object> forwardPreview = null;
+        List<String> skippedFilters = List.of();
+        if (matched != null && matchedPlan != null && TYPE_BACKEND.equals(matched.getRouteType())
+                && matchedPlan.registered()) {
+            forwardPreview = forwardPreview(matchedPlan, exchange);
+            skippedFilters = (List<String>) forwardPreview.getOrDefault("skipped_filters", List.of());
+        }
+        result.put("forward_preview", forwardPreview);
+        result.put("skipped_filters", skippedFilters);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("path", requestPath);
+        request.put("method", normalizedMethod);
+        request.put("remote_address", remoteAddress);
+        result.put("request", request);
         return result;
+    }
+
+    // ==================== 准入（toScgRoute 同口径） ====================
+
+    /** 一条参与仲裁的路由的预计算：定义串 + 引擎准入结论。 */
+    private record EntryPlan(Route route, List<String> predicates, List<String> filters,
+                             boolean registered, String note, boolean candidate) {
+    }
+
+    /**
+     * 与 {@code DynamicRouteLocator#toScgRoute} 的不注册分支逐条同口径（只读复刻，
+     * 不改引擎）：非法 path pattern / 无 path 且无有效 SCG 谓词 / BACKEND 缺或坏上游 /
+     * 未知类型 → registered=false + note。候选草稿视为已发布参与（用户问的是
+     * 「若发布，这个请求会归它吗」）。
+     */
+    private EntryPlan planOf(Route route, Map<Long, RouteScgService.ScgDefinitions> definitions,
+                             boolean isCandidate) {
+        List<String> predicates;
+        List<String> filters;
+        if (isCandidate) {
+            predicates = route.getPredicates() == null ? List.of() : route.getPredicates();
+            filters = route.getFilters() == null ? List.of() : route.getFilters();
+        } else {
+            RouteScgService.ScgDefinitions defs =
+                    definitions.getOrDefault(route.getId(), RouteScgService.ScgDefinitions.EMPTY);
+            predicates = defs.predicates();
+            filters = defs.filters();
+        }
+
+        boolean registered = true;
+        String note = null;
+        boolean hasPath = !isBlank(route.getPath());
+        if (!hasPath) {
+            boolean hasEffectivePredicate = predicates.stream().anyMatch(definition -> {
+                ScgDefinitionCheck check = predicateSupport.check(definition);
+                return check.status() != ScgDefinitionCheck.Status.UNKNOWN;
+            });
+            if (!hasEffectivePredicate) {
+                registered = false;
+                note = "无 path 且无有效 SCG 谓词（engine 不注册：无任何谓词会匹配一切请求）";
+            }
+        } else {
+            try {
+                RoutePathMatcher.parsePattern(route.getPath());
+            } catch (Exception e) {
+                registered = false;
+                note = "非法 path pattern '" + route.getPath() + "'：" + e.getMessage() + "（engine 不注册该路由）";
+            }
+        }
+        if (registered && TYPE_BACKEND.equals(route.getRouteType())) {
+            if (isBlank(route.getUpstreamUrl())) {
+                registered = false;
+                note = "BACKEND 路由缺上游 upstream_url（engine 不注册该路由）";
+            } else {
+                try {
+                    URI.create(route.getUpstreamUrl().trim());
+                } catch (IllegalArgumentException e) {
+                    registered = false;
+                    note = "BACKEND 路由上游非法 '" + route.getUpstreamUrl() + "'（engine 不注册该路由）";
+                }
+            }
+        }
+        if (registered && !TYPE_BACKEND.equals(route.getRouteType()) && !TYPE_DISPATCH.equals(route.getRouteType())) {
+            registered = false;
+            note = "未知路由类型 " + route.getRouteType() + "（engine 不注册该路由）";
+        }
+        return new EntryPlan(route, predicates, filters, registered, note, isCandidate);
+    }
+
+    // ==================== 逐谓词真值表 ====================
+
+    /** 真值表结果：逐条 items + path 谓词结果 + 有效谓词是否全中（skip 的坏定义串不计入）。 */
+    private record TruthTable(List<Map<String, Object>> items, boolean pathMatched, boolean allValidMatched) {
+    }
+
+    /**
+     * 首项 path 谓词 {@code Path=<path>}（path=null 的路由无此项），其后每个 SCG
+     * 定义串用 {@code buildPredicate(单条)} 构造并对模拟 exchange 求值（<b>不用</b>
+     * buildPredicates 聚合——聚合拿不到逐条真值）。坏定义串不参与 AND（引擎
+     * fail-open 跳过）；已知名坏参恒不匹配且<b>参与</b> AND（与引擎一致）。
+     */
+    private TruthTable predicateTruth(EntryPlan plan, ServerWebExchange exchange) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        boolean pathMatched = true;
+        boolean allValidMatched = true;
+
+        Route route = plan.route();
+        if (!isBlank(route.getPath())) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("definition", "Path=" + route.getPath());
+            boolean hit = false;
+            try {
+                hit = RoutePathMatcher.parsePattern(route.getPath())
+                        .matches(exchange.getRequest().getPath().pathWithinApplication());
+                item.put("matched", hit);
+                item.put("status", "OK");
+            } catch (Exception e) {
+                item.put("matched", false);
+                item.put("status", "INVALID");
+                item.put("note", "非法 path pattern：" + e.getMessage() + "（引擎不注册该路由）");
+            }
+            pathMatched = hit;
+            if (!hit) {
+                allValidMatched = false;
+            }
+            items.add(item);
+        }
+
+        for (String definition : plan.predicates()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("definition", definition);
+            ScgDefinitionCheck check = predicateSupport.check(definition);
+            if (check.status() == ScgDefinitionCheck.Status.OK) {
+                String failure = null;
+                Boolean hit = null;
+                try {
+                    hit = Mono.from(predicateSupport.buildPredicate(definition).apply(exchange))
+                            .block(EVAL_TIMEOUT);
+                } catch (Exception e) {
+                    failure = e.getMessage();
+                }
+                boolean matched = hit != null && hit;
+                item.put("matched", matched);
+                item.put("status", "OK");
+                if (hit == null) {
+                    item.put("note", "谓词求值" + (failure != null ? "异常：" + failure : "超时")
+                            + "（按不命中处理）");
+                }
+                if (!matched) {
+                    allValidMatched = false;
+                }
+            } else if (check.status() == ScgDefinitionCheck.Status.UNKNOWN) {
+                // 引擎 fail-open 跳过：不参与 AND，其余谓词照常生效
+                item.put("matched", false);
+                item.put("status", "INVALID");
+                item.put("note", describeCheck(check) + "；引擎跳过（fail-open）：不参与 AND，其余谓词照常生效");
+            } else {
+                // 已知名坏参 → 引擎装 neverMatch：参与 AND → 整条路由不可命中
+                item.put("matched", false);
+                item.put("status", "INVALID");
+                item.put("note", describeCheck(check) + "；已知谓词参数坏 → 恒不匹配（参与 AND，整条路由不可命中）");
+                allValidMatched = false;
+            }
+            items.add(item);
+        }
+        return new TruthTable(items, pathMatched, allValidMatched);
+    }
+
+    private static String describeCheck(ScgDefinitionCheck check) {
+        if (check.message() == null || check.message().isBlank()) {
+            return "定义串非法";
+        }
+        return check.message() + (check.suggestion() == null ? "" : "（最接近的支持名：" + check.suggestion() + "）");
+    }
+
+    // ==================== 转发预览 ====================
+
+    /** 行内单元：定义串 + 其装配产物（未知名 → null，引擎 buildFilters 同为跳过）。 */
+    private record FilterUnit(String definition, GatewayFilter filter) {
+    }
+
+    /**
+     * 转发预览（赢家为已注册 BACKEND 时）：SCG 过滤器链按行序对模拟 exchange 执行，
+     * 链尾计算转发地址——镜像 SCG {@code RouteToRequestUrlFilter}（request URI 换
+     * 上游 scheme/host/port，path/query 用过滤器改写后的形态）：
+     * <pre>
+     * URI requestUrl = exchange.getRequest().getURI();
+     * boolean encoded = ServerWebExchangeUtils.containsEncodedParts(requestUrl);
+     * URI uri = route.getUri();  // hasAnotherScheme → schemePrefix + schemeSpecificPart
+     * URI mergedUrl = UriComponentsBuilder.fromUri(requestUrl)
+     *         .scheme(uri.getScheme()).host(uri.getHost()).port(uri.getPort())
+     *         .build(encoded).toUri();
+     * </pre>
+     * 终止态：RedirectTo（3xx + Location + setComplete）与恒不放行 DenyFilter（503）
+     * 不调 chain → 链止于此；SetStatus 在 SCG 4.3.1 是 {@code chain.filter().then(set status)}
+     * ——不终止（链尾可达），状态在链完成后写入响应。
+     */
+    private Map<String, Object> forwardPreview(EntryPlan plan, SimulatedServerWebExchange start) {
+        String routeId = plan.route().getId() != null ? String.valueOf(plan.route().getId()) : "candidate";
+        List<FilterUnit> units = new ArrayList<>();
+        for (String definition : plan.filters()) {
+            GatewayFilter filter = null;
+            try {
+                filter = filterSupport.buildFilter(definition, routeId);
+            } catch (Exception e) {
+                // 未知名/无法解析 → 引擎 buildFilters 同口径跳过（fail-open + WARN 已由支持类打）
+                log.debug("forward preview skips filter '{}': {}", definition, e.getMessage());
+            }
+            units.add(new FilterUnit(definition, filter));
+        }
+
+        int n = units.size();
+        boolean[] executed = new boolean[n];
+        boolean[] chainInvoked = new boolean[n];
+        AtomicReference<ServerWebExchange> last = new AtomicReference<>(start);
+
+        GatewayFilterChain[] chains = new GatewayFilterChain[n + 1];
+        chains[n] = exchange -> {
+            last.set(exchange);
+            return Mono.empty();
+        };
+        for (int i = n - 1; i >= 0; i--) {
+            final GatewayFilter filter = units.get(i).filter();
+            final GatewayFilterChain next = chains[i + 1];
+            final int index = i;
+            chains[i] = exchange -> {
+                executed[index] = true;
+                last.set(exchange);
+                return filter.filter(exchange, inner -> {
+                    chainInvoked[index] = true;
+                    return next.filter(inner);
+                });
+            };
+        }
+
+        String chainError = null;
+        if (n > 0) {
+            try {
+                chains[0].filter(start).block(EVAL_TIMEOUT);
+            } catch (Exception e) {
+                chainError = rootMessage(e);
+            }
+        }
+
+        Map<String, Object> preview = new LinkedHashMap<>();
+        List<String> applied = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        int terminator = -1;
+        for (int i = 0; i < n; i++) {
+            if (executed[i] && !chainInvoked[i]) {
+                terminator = i;
+                break;
+            }
+        }
+        // applied = 实际执行过的；skipped = 未执行的（终止之后的 + 装配期被引擎跳过的未知名）
+        for (int i = 0; i < n; i++) {
+            if (executed[i]) {
+                applied.add(units.get(i).definition());
+            } else {
+                skipped.add(units.get(i).definition());
+            }
+        }
+
+        if (terminator >= 0) {
+            preview.put("target_url", null);
+            preview.put("terminated_by", filterName(units.get(terminator).definition()));
+        } else {
+            // 无终止：链尾（或空过滤器链 → 请求原样）按 RouteToRequestUrlFilter 语义合并
+            preview.put("target_url", mergedForwardUrl(plan, last.get()));
+        }
+        if (chainError != null) {
+            preview.put("note", "过滤器链执行异常：" + chainError + "（其后过滤器按未执行处理）");
+        }
+        HttpStatusCode status = start.getResponse().getStatusCode();
+        if (status != null) {
+            preview.put("status", status.value());
+        }
+        String location = start.getResponse().getHeaders().getFirst("Location");
+        if (location != null) {
+            preview.put("location", location);
+        }
+        preview.put("applied_filters", applied);
+        preview.put("skipped_filters", skipped);
+        return preview;
+    }
+
+    /** RouteToRequestUrlFilter 的转发地址镜像（逐字语义，见方法 javadoc）。 */
+    private static String mergedForwardUrl(EntryPlan plan, ServerWebExchange current) {
+        URI requestUrl = current.getRequest().getURI();
+        boolean encoded = org.springframework.cloud.gateway.support.ServerWebExchangeUtils
+                .containsEncodedParts(requestUrl);
+        URI upstream;
+        try {
+            upstream = URI.create(plan.route().getUpstreamUrl().trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (hasAnotherScheme(upstream)) {
+            upstream = URI.create(upstream.getSchemeSpecificPart());
+        }
+        if ("lb".equalsIgnoreCase(upstream.getScheme()) && upstream.getHost() == null) {
+            // SCG 同款：IllegalStateException("Unable to find instance for ...") → 不转发
+            return null;
+        }
+        URI merged = UriComponentsBuilder.fromUri(requestUrl)
+                .scheme(upstream.getScheme())
+                .host(upstream.getHost())
+                .port(upstream.getPort())
+                .build(encoded)
+                .toUri();
+        return merged.toString();
+    }
+
+    /** 与 SCG {@code RouteToRequestUrlFilter#hasAnotherScheme} 逐字同判定。 */
+    private static boolean hasAnotherScheme(URI uri) {
+        return SCHEME_PATTERN.matcher(uri.getSchemeSpecificPart()).matches()
+                && uri.getHost() == null
+                && uri.getRawPath() == null;
+    }
+
+    /** 定义串的过滤器名（FilterDefinition 解析失败回落 recoverName）。 */
+    private static String filterName(String definition) {
+        try {
+            String name = new FilterDefinition(definition).getName();
+            return name == null ? definition : name.trim();
+        } catch (RuntimeException e) {
+            return ScgRoutePredicateSupport.recoverName(definition == null ? "" : definition.trim());
+        }
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
+    }
+
+    // ==================== evaluated 条目与汇总 ====================
+
+    private Map<String, Object> evaluatedItem(EntryPlan plan, TruthTable truth, boolean winner, String requestPath) {
+        Route route = plan.route();
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("route_id", route.getId() != null ? String.valueOf(route.getId()) : null);
+        item.put("route_name", route.getRouteName());
+        item.put("route_type", route.getRouteType());
+        if (plan.candidate()) {
+            item.put("candidate", true);
+        }
+        item.put("registered", plan.registered());
+        if (!plan.registered()) {
+            item.put("note", plan.note());
+        }
+        // matched = 实际接住请求（engine 取顺序第一个命中者），path_matched 仅 path 谓词结果
+        item.put("matched", winner);
+        item.put("path_matched", truth.pathMatched());
+        item.put("predicates", truth.items());
+        item.put("filters", plan.filters());
+        item.put("reason", reasonOf(plan, truth, winner, requestPath));
+        return item;
+    }
+
+    private String reasonOf(EntryPlan plan, TruthTable truth, boolean winner, String requestPath) {
+        Route route = plan.route();
+        if (!plan.registered()) {
+            return plan.note();
+        }
+        if (!isBlank(route.getPath()) && !truth.pathMatched()) {
+            return "path 不匹配：路由 " + route.getPath() + " vs 请求 " + requestPath;
+        }
+        if (!truth.allValidMatched()) {
+            return "path" + (isBlank(route.getPath()) ? "" : " 匹配")
+                    + "但路由级 SCG 谓词未全命中（engine AND 链不中）";
+        }
+        if (winner) {
+            return "path 匹配且排序最前（命中）";
+        }
+        return "path 匹配但已被更早路由命中（engine 取顺序第一个）";
+    }
+
+    private Map<String, Object> routeSummary(Route route, boolean candidate) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("id", route.getId() != null ? String.valueOf(route.getId()) : null);
+        summary.put("route_name", route.getRouteName());
+        summary.put("route_type", route.getRouteType());
+        summary.put("path", route.getPath());
+        summary.put("upstream_url", route.getUpstreamUrl());
+        if (candidate) {
+            summary.put("candidate", true);
+            // parent_route_id 只回显（候选是分发子路由的草稿时定位用，不参与本票求值）
+            summary.put("parent_route_id",
+                    route.getParentRouteId() != null ? String.valueOf(route.getParentRouteId()) : null);
+        }
+        return summary;
+    }
+
+    /** 候选 DISPATCH 的空 dispatch 段（无 DB 条件可求值；分发子路由不在本票范围）。 */
+    private Map<String, Object> emptyDispatch() {
+        Map<String, Object> dispatch = new LinkedHashMap<>();
+        dispatch.put("conditions", List.of());
+        dispatch.put("weight_candidates", List.of());
+        dispatch.put("resolved_target", null);
+        return dispatch;
     }
 
     /**
@@ -143,33 +612,17 @@ public class RouteSimulateService {
         return TYPE_DISPATCH.equals(route.getRouteType()) ? DISPATCH_ORDER_BASE + sortOrder : sortOrder;
     }
 
-    /**
-     * 与 engine 分发层同源：直接复用 engine 的 {@code RoutePathMatcher} 静态判定
-     * （SCG 同口径 PathPattern + matchTrailingSlash=true），杜绝模拟器与数据面口径漂移。
-     */
-    private boolean matchPath(String routePath, String requestPath) {
-        if (routePath == null || routePath.isBlank()) {
-            return false;
-        }
-        return RoutePathMatcher.matches(routePath, requestPath);
-    }
-
-    private Map<String, Object> routeSummary(Route route) {
-        Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("id", String.valueOf(route.getId()));
-        summary.put("route_name", route.getRouteName());
-        summary.put("route_type", route.getRouteType());
-        summary.put("path", route.getPath());
-        summary.put("upstream_url", route.getUpstreamUrl());
-        return summary;
-    }
+    // ==================== DISPATCH 条件求值（引擎 matcher 委托） ====================
 
     /**
      * DISPATCH 条件求值 trace：priority 升序逐条求值，命中即锁定目标（与
      * RouteDispatcher「首个匹配且目标可解析者胜出」一致）；WEIGHT 仅列候选。
+     * 求值语义委托引擎 {@code RouteConditionMatcher}（对模拟 exchange 现场求值，
+     * 与数据面同一份实现）；BODY/GROOVY/COOKIE 维持 Trace-lite 跳过；
+     * REMOTE_ADDR 有 remote_address 输入时现场求值，缺失仍标记跳过。
      */
-    private Map<String, Object> resolveDispatch(Route dispatchRoute, String requestPath, String requestMethod,
-                                                Map<String, String> headers, Map<String, String> query) {
+    private Map<String, Object> resolveDispatch(Route dispatchRoute, SimulatedServerWebExchange exchange,
+                                                String remoteAddress) {
         List<RouteCondition> conditions = conditionMapper.selectList(
                 new LambdaQueryWrapper<RouteCondition>()
                         .eq(RouteCondition::getRouteId, dispatchRoute.getId())
@@ -192,7 +645,7 @@ public class RouteSimulateService {
                 weightCandidates.add(candidate);
                 continue;
             }
-            Evaluation evaluation = evaluateCondition(condition, requestPath, requestMethod, headers, query);
+            Evaluation evaluation = evaluateCondition(condition, exchange, remoteAddress);
             Map<String, Object> item = conditionItem(condition, evaluation.matched(), evaluation.reason());
             Long targetId = condition.getTargetRouteId();
             Route target = targetId == null ? null : publishedMap.get(targetId);
@@ -203,7 +656,7 @@ public class RouteSimulateService {
                 if (target == null) {
                     item.put("reason", evaluation.reason() + "，但目标路由缺失/未发布（engine continue）");
                 } else {
-                    resolvedTarget = routeSummary(target);
+                    resolvedTarget = routeSummary(target, false);
                 }
             }
             trace.add(item);
@@ -229,202 +682,89 @@ public class RouteSimulateService {
     }
 
     /**
-     * 现场求值（与 engine RouteConditionMatcher 同语义）：HEADER/QUERY/PATH/HOST/
-     * METHOD/AFTER/BEFORE/BETWEEN 逐分支对齐（S10-5 七谓词同步）；BODY/GROOVY/
-     * COOKIE/REMOTE_ADDR 需要模拟请求模型没有的输入，按 Trace-lite 先例标记跳过。
+     * 求值语义委托引擎 {@code RouteConditionMatcher#match}（与数据面同一份实现）。
+     * BODY/GROOVY/COOKIE 需要模拟没有的输入，在调引擎前即跳过（<b>绝不把用户
+     * Groovy 脚本拿到管理 JVM 执行</b>）；REMOTE_ADDR 缺失输入仍标记跳过，
+     * 有 remote_address 时现场 CIDR 判定。
      */
-    private Evaluation evaluateCondition(RouteCondition condition, String requestPath, String requestMethod,
-                                         Map<String, String> headers, Map<String, String> query) {
+    private Evaluation evaluateCondition(RouteCondition condition, ServerWebExchange exchange,
+                                         String remoteAddress) {
         String type = condition.getConditionType();
-        String operator = condition.getOperator();
-        String key = condition.getConditionKey();
-        String value = condition.getConditionValue();
-        return switch (type) {
-            case "HEADER" -> {
-                String actual = headers.get(key);
-                yield evaluateValue(operator, actual, value);
-            }
-            case "QUERY" -> {
-                String actual = query.get(key);
-                yield evaluateValue(operator, actual, value);
-            }
-            case "PATH" -> evaluateValue(operator, requestPath, value);
+        switch (type) {
+            case "BODY":
+                return new Evaluation(false, "BODY 条件需真实请求体（Trace-lite 不模拟 body，跳过求值）");
+            case "GROOVY":
+                return new Evaluation(false, "GROOVY 条件需真实请求上下文（Trace-lite 不执行脚本，跳过求值）");
+            case "COOKIE":
+                return new Evaluation(false,
+                        "COOKIE 条件需结构化 Cookie 输入（模拟请求模型无 cookie 字段，Trace-lite 跳过求值）");
+            case "REMOTE_ADDR":
+                if (remoteAddress == null || remoteAddress.isBlank()) {
+                    return new Evaluation(false,
+                            "REMOTE_ADDR 条件需客户端地址输入（模拟请求模型无 remoteAddress 字段，Trace-lite 跳过求值）");
+                }
+                break;
+            default:
+                break;
+        }
+        boolean hit;
+        try {
+            hit = conditionMatcher.match(exchange, condition);
+        } catch (Exception e) {
+            return new Evaluation(false, "条件求值异常：" + rootMessage(e) + "（按不命中处理）");
+        }
+        String detail = switch (type) {
             case "HOST" -> {
-                // 与 engine RouteConditionMatcher#matchHost 对齐（S10-5）：匹配目标为 Host 头
-                // （缺失 false，禁止回落 remote address），Host 先 toLowerCase 再匹配；value 含
-                // 通配符（** 至少一段任意子域 / * 恰好单段）时按 SCG pattern 语义翻译为正则
-                // 整串 matches（模拟器一次性求值不建预编译缓存，语义等价），无通配符时按
-                // operator 语义（EQ=精确域名）走 matchOperator。
-                String host = firstHeaderIgnoreCase(headers, "Host");
-                if (host == null || host.isBlank() || value == null || value.isBlank()) {
-                    yield new Evaluation(false, "Host 头或条件值缺失（engine 不回落 remote address）");
-                }
-                String normalizedHost = host.trim().toLowerCase(Locale.ROOT);
-                if (value.indexOf('*') >= 0) {
-                    boolean hit = hostPatternToRegex(value).matcher(normalizedHost).matches();
-                    yield new Evaluation(hit,
-                            "HostPattern actual=" + normalizedHost + ", pattern=" + value + " → 整串匹配=" + hit);
-                }
-                yield evaluateValue(operator, normalizedHost, value);
+                String host = exchange.getRequest().getHeaders().getFirst("Host");
+                yield "Host 头实际值=" + (host == null ? null : host.trim().toLowerCase(Locale.ROOT))
+                        + "，未命中 pattern=" + condition.getConditionValue()
+                        + "（engine 口径：Host 头/条件值缺失判 false，不回落 remote address）";
             }
-            case "METHOD" -> {
-                // 与 engine RouteConditionMatcher#matchMethod 对齐（S10-5）：实际方法名恒为
-                // 大写（回显侧已归一化），expected 统一大写后走 matchOperator → EQ/NE
-                // 大小写不敏感（post 等价 POST）。
-                yield evaluateValue(operator, requestMethod,
-                        value == null ? null : value.toUpperCase(Locale.ROOT));
-            }
-            case "AFTER" -> {
-                // 与 engine RouteConditionMatcher#matchAfter 对齐（S10-5）：now 严格晚于
-                // threshold 即命中；不走 matchOperator，解析失败 false。
-                Instant threshold = parseInstantValue(value);
-                Instant now = Instant.now();
-                boolean hit = threshold != null && now.isAfter(threshold);
-                yield new Evaluation(hit, threshold == null
-                        ? "时间值解析失败: " + value
-                        : "now=" + now + (hit ? " 晚于 " : " 不晚于 ") + threshold + "（AFTER 严格晚于）");
-            }
-            case "BEFORE" -> {
-                // 与 engine RouteConditionMatcher#matchBefore 对齐（S10-5）：now 严格早于
-                // threshold 即命中；不走 matchOperator，解析失败 false。
-                Instant threshold = parseInstantValue(value);
-                Instant now = Instant.now();
-                boolean hit = threshold != null && now.isBefore(threshold);
-                yield new Evaluation(hit, threshold == null
-                        ? "时间值解析失败: " + value
-                        : "now=" + now + (hit ? " 早于 " : " 不早于 ") + threshold + "（BEFORE 严格早于）");
-            }
-            case "BETWEEN" -> {
-                // 与 engine RouteConditionMatcher#matchBetween 对齐（S10-5）：闭开区间
-                // [start, end)，value 为 start,end 逗号分隔两段 ISO-8601；start 含端、end
-                // 含端不命中；畸形（非两段/任一段解析失败）返回 false；不走 matchOperator。
-                String[] parts = value == null || value.isBlank() ? new String[0] : value.split(",", -1);
-                if (parts.length != 2) {
-                    yield new Evaluation(false, "BETWEEN 条件值需 start,end 两段: " + value);
-                }
-                Instant start = parseInstantValue(parts[0]);
-                Instant end = parseInstantValue(parts[1]);
-                if (start == null || end == null) {
-                    yield new Evaluation(false, "BETWEEN 时间值解析失败: " + value);
-                }
-                Instant now = Instant.now();
-                boolean hit = !now.isBefore(start) && now.isBefore(end);
-                yield new Evaluation(hit, "now=" + now + " 于 [" + start + ", " + end + ") 判定=" + hit);
-            }
-            case "BODY" -> new Evaluation(false,
-                    "BODY 条件需真实请求体（Trace-lite 不模拟 body，跳过求值）");
-            case "GROOVY" -> new Evaluation(false,
-                    "GROOVY 条件需真实请求上下文（Trace-lite 不执行脚本，跳过求值）");
-            case "COOKIE" -> new Evaluation(false,
-                    "COOKIE 条件需结构化 Cookie 输入（模拟请求模型无 cookie 字段，Trace-lite 跳过求值）");
-            case "REMOTE_ADDR" -> new Evaluation(false,
-                    "REMOTE_ADDR 条件需客户端地址输入（模拟请求模型无 remoteAddress 字段，Trace-lite 跳过求值）");
-            default -> new Evaluation(false, "未知条件类型 " + type + "（engine default 分支恒 false）");
+            case "REMOTE_ADDR" ->
+                    "engine RouteConditionMatcher 现场求值：remote_address=" + remoteAddress
+                            + " vs " + condition.getConditionValue() + "（CIDR）→ " + (hit ? "命中" : "不命中");
+            default -> "engine RouteConditionMatcher 现场求值：type=" + type
+                    + ", key=" + condition.getConditionKey()
+                    + ", value=" + condition.getConditionValue() + " → " + (hit ? "命中" : "不命中");
         };
+        return new Evaluation(hit, detail);
     }
 
-    /** Host 头大小写不敏感查找（engine {@code HttpHeaders#getFirst} 口径；模拟请求 headers 为普通 Map）。 */
-    private String firstHeaderIgnoreCase(Map<String, String> headers, String name) {
-        for (Map.Entry<String, String> entry : headers.entrySet()) {
-            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) {
-                return entry.getValue();
-            }
-        }
-        return null;
-    }
+    // ==================== 候选草稿与插件装配 ====================
 
-    /**
-     * 与 engine RouteConditionMatcher#hostPatternToRegex 逐字对齐（S10-5）：SCG
-     * HostPredicate pattern → 正则（点号分段口径），{@code **} 至少一段任意子域
-     * （故裸域不命中）、{@code *} 恰好单段；字面段按 Pattern.quote 转义。
-     */
-    private static Pattern hostPatternToRegex(String pattern) {
-        String[] segments = pattern.split("\\.", -1);
-        StringBuilder regex = new StringBuilder();
-        for (int i = 0; i < segments.length; i++) {
-            String segment = segments[i];
-            boolean last = i == segments.length - 1;
-            if ("**".equals(segment)) {
-                if (last) {
-                    regex.append("[^.]+(?:\\.[^.]+)*");
-                } else {
-                    // 段分隔点已并入重复单元，后面无需再补 "\\."
-                    regex.append("(?:[^.]+\\.)+");
-                }
-            } else if ("*".equals(segment)) {
-                regex.append("[^.]+");
-            } else {
-                regex.append(Pattern.quote(segment));
-            }
-            if (!last && !"**".equals(segment)) {
-                regex.append("\\.");
-            }
-        }
-        return Pattern.compile(regex.toString());
-    }
-
-    /**
-     * 与 engine RouteConditionMatcher#parseInstantValue 逐字对齐（S10-5）：
-     * ISO-8601 容错解析——优先 OffsetDateTime（带时区偏移），回落 Instant
-     * （Z 结尾）；失败返回 null。
-     */
-    private Instant parseInstantValue(String value) {
-        if (value == null || value.isBlank()) {
+    /** 候选草稿 → 顶层 Route（status=PUBLISHED 语义：用户问「若发布，会归它吗」）。 */
+    private Route toCandidateRoute(Candidate candidate) {
+        if (candidate == null) {
             return null;
         }
-        String trimmed = value.trim();
-        try {
-            return OffsetDateTime.parse(trimmed).toInstant();
-        } catch (DateTimeParseException e) {
+        Route.RouteBuilder builder = Route.builder()
+                .id(candidate.routeId())
+                .routeName(isBlank(candidate.routeName()) ? "候选草稿" : candidate.routeName())
+                .routeType(isBlank(candidate.routeType()) ? TYPE_BACKEND : candidate.routeType())
+                .path(isBlank(candidate.path()) ? null : candidate.path())
+                .upstreamUrl(isBlank(candidate.upstreamUrl()) ? null : candidate.upstreamUrl())
+                .status("PUBLISHED")
+                .sortOrder(candidate.order() == null ? 0 : candidate.order());
+        if (!isBlank(candidate.parentRouteId())) {
             try {
-                return Instant.parse(trimmed);
-            } catch (DateTimeParseException e2) {
-                return null;
+                builder.parentRouteId(Long.valueOf(candidate.parentRouteId().trim()));
+            } catch (NumberFormatException e) {
+                // parent_route_id 只回显，非法值不阻断模拟
             }
         }
-    }
-
-    /** 与 engine RouteConditionMatcher#matchOperator 逐字对齐（含缺 key 时的 EXISTS/NE 特例）。 */
-    private Evaluation evaluateValue(String operator, String actual, String expected) {
-        if (actual == null || actual.isEmpty()) {
-            if ("EXISTS".equals(operator)) {
-                return new Evaluation(false, "键不存在（EXISTS=false）");
-            }
-            if ("NE".equals(operator)) {
-                return new Evaluation(true, "键不存在（NE=true，与 engine 缺值语义一致）");
-            }
-            return new Evaluation(false, "键不存在");
-        }
-        boolean matched = switch (operator) {
-            case "EQ" -> actual.equals(expected);
-            case "NE" -> !actual.equals(expected);
-            case "CONTAINS" -> actual.contains(expected);
-            case "REGEX" -> Pattern.compile(expected).matcher(actual).find();
-            case "EXISTS" -> true;
-            case "GT" -> compareNumeric(actual, expected) > 0;
-            case "LT" -> compareNumeric(actual, expected) < 0;
-            default -> false;
-        };
-        return new Evaluation(matched, "actual=" + actual + ", expected=" + expected + ", operator=" + operator);
-    }
-
-    private int compareNumeric(String actual, String expected) {
-        try {
-            double a = Double.parseDouble(actual);
-            double b = Double.parseDouble(expected);
-            return Double.compare(a, b);
-        } catch (NumberFormatException e) {
-            return actual.compareTo(expected);
-        }
+        Route route = builder.build();
+        route.setPredicates(candidate.predicates() == null ? List.of() : candidate.predicates());
+        route.setFilters(candidate.filters() == null ? List.of() : candidate.filters());
+        return route;
     }
 
     /**
      * 插件链装配预览：global_pre（GLOBAL+PRE+ENABLED）、route（命中路由的路由级绑定，
-     * DISPATCH 命中时合并目标子路由绑定）、global_post。
+     * DISPATCH 命中时合并目标子路由绑定）、global_post。候选草稿无绑定 → route=[]。
      */
-    private Map<String, Object> collectPlugins(Route matched) {
+    private Map<String, Object> collectPlugins(Route matched, boolean candidate) {
         List<Map<String, Object>> routePlugins = new ArrayList<>();
-        if (matched != null) {
+        if (matched != null && !candidate && matched.getId() != null) {
             appendRouteBindings(matched, routePlugins);
             if (TYPE_DISPATCH.equals(matched.getRouteType())) {
                 for (RouteCondition condition : conditionMapper.selectList(
@@ -483,6 +823,10 @@ public class RouteSimulateService {
             result.add(item);
         }
         return result;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     /** 条件求值结果（值对象）。 */

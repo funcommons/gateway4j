@@ -74,15 +74,42 @@ public class MonitorController {
     }
 
     /**
-     * 路由模拟（P2-6 Debug 工具第一阶，Apigee Trace-lite）：只回答「这个请求会被
-     * 谁接住、绑了哪些插件」，不做真实转发。匹配语义与数据面 DynamicRouteLocator
-     * 逐字对齐（仅 PUBLISHED、PathPattern 匹配、DISPATCH 优先排序），DISPATCH 条件
-     * 逐条求值输出 trace（BODY/GROOVY 跳过并说明），插件链装配预览三段返回。
+     * 路由模拟（S13-B4 重写）：回答「这个请求会被谁接住」+ 逐谓词真值表 +
+     * 转发预览。匹配/求值语义与数据面 DynamicRouteLocator 同源（引擎 SCG 工厂 +
+     * 模拟 exchange，禁自研近似）。remote_address 驱动 RemoteAddr 谓词与 DISPATCH
+     * REMOTE_ADDR 条件；candidate 为未保存草稿（按顶层路由参与排序，可赢可输）。
+     * 全部入参可选。
      */
     @PostMapping("/route-simulate")
     public Map<String, Object> routeSimulate(@RequestBody RouteSimulateRequest request) {
+        RouteSimulateService.Candidate candidate = null;
+        if (request.candidate() != null) {
+            RouteSimulateRequest.CandidateDto dto = request.candidate();
+            candidate = new RouteSimulateService.Candidate(
+                    parseLong(dto.route_id()),
+                    dto.route_name(),
+                    dto.route_type(),
+                    dto.path(),
+                    dto.predicates(),
+                    dto.filters(),
+                    dto.order(),
+                    dto.parent_route_id(),
+                    dto.upstream_url());
+        }
         return routeSimulateService.simulate(request.path(), request.method(),
-                request.headers(), request.query());
+                request.headers(), request.query(), request.remote_address(), candidate);
+    }
+
+    /** route_id / parent_route_id 字符串安全转 Long（非法值回落 null，不阻断模拟）。 */
+    private static Long parseLong(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**
@@ -200,11 +227,30 @@ public class MonitorController {
         return "HEALTHY";
     }
 
-    /** 路由模拟请求体（path 必填；headers/query 为 DISPATCH 条件求值输入）。 */
+    /**
+     * 路由模拟请求体（S13-B4 起全部可选）：path/method/headers/query 为模拟请求
+     * 四要素；remote_address 驱动 RemoteAddr 类谓词与条件；candidate 为未保存草稿
+     * （route_id 指向已发布路由时继承其 upstream_url；parent_route_id 只回显）。
+     */
     public record RouteSimulateRequest(
             String path,
             String method,
             Map<String, String> headers,
-            Map<String, String> query
-    ) {}
+            Map<String, String> query,
+            String remote_address,
+            CandidateDto candidate
+    ) {
+        /** 嵌套草稿（键名 snake_case 直通 JSON）。 */
+        public record CandidateDto(
+                String route_id,
+                String route_name,
+                String route_type,
+                String path,
+                java.util.List<String> predicates,
+                java.util.List<String> filters,
+                Integer order,
+                String parent_route_id,
+                String upstream_url
+        ) {}
+    }
 }

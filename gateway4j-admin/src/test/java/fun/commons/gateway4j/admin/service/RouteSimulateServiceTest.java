@@ -5,7 +5,9 @@ import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import fun.commons.gateway4j.engine.route.filter.ScgRouteFilterSupport;
 import fun.commons.gateway4j.engine.route.matcher.RoutePathMatcher;
+import fun.commons.gateway4j.engine.route.predicate.ScgRoutePredicateSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,8 +24,9 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 /**
- * P2-6 路由模拟（Trace-lite）单测：匹配语义与数据面 DynamicRouteLocator 同源
- * （仅 PUBLISHED、PathPattern、DISPATCH 优先排序、条件 priority 升序首个命中）。
+ * 路由模拟单测：匹配语义与数据面 DynamicRouteLocator 同源（仅 PUBLISHED、
+ * PathPattern、DISPATCH 优先排序、条件 priority 升序首个命中）。S13-B4 起逐谓词
+ * 真值表/转发预览/候选草稿用真实引擎 SCG 工厂（不 mock）。
  */
 @ExtendWith(MockitoExtension.class)
 class RouteSimulateServiceTest {
@@ -32,20 +35,51 @@ class RouteSimulateServiceTest {
     @Mock private RouteConditionMapper conditionMapper;
     @Mock private RoutePluginBindingMapper bindingMapper;
     @Mock private PluginService pluginService;
+    @Mock private RouteScgService routeScgService;
+
+    /** SCG 部分用真实支持类（与引擎装配同一份语义），禁 mock。 */
+    private final ScgRoutePredicateSupport predicateSupport = new ScgRoutePredicateSupport();
+    private final ScgRouteFilterSupport filterSupport = new ScgRouteFilterSupport();
 
     private RouteSimulateService service;
 
     @BeforeEach
     void setUp() {
-        service = new RouteSimulateService(routeService, conditionMapper, bindingMapper, pluginService);
+        service = new RouteSimulateService(routeService, conditionMapper, bindingMapper, pluginService,
+                routeScgService, predicateSupport, filterSupport);
         lenient().when(pluginService.listGlobalPlugins("PRE")).thenReturn(List.of());
         lenient().when(pluginService.listGlobalPlugins("POST")).thenReturn(List.of());
         lenient().when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         lenient().when(routeService.getById(any())).thenReturn(null);
+        lenient().when(routeScgService.loadDefinitionsByRoute(any())).thenReturn(Map.of());
     }
 
     private void publish(Route... routes) {
         when(routeService.listRoutes(eq(null), eq("PUBLISHED"), eq(null))).thenReturn(List.of(routes));
+    }
+
+    /** 库存路由的路由级 SCG 定义串（gw_route_predicate / gw_route_filter 行序）。 */
+    private void definitions(long routeId, List<String> predicates, List<String> filters) {
+        when(routeScgService.loadDefinitionsByRoute(any())).thenReturn(Map.of(routeId,
+                new RouteScgService.ScgDefinitions(predicates, filters)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> preview(Map<String, Object> result) {
+        return (Map<String, Object>) result.get("forward_preview");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> predicateItems(Map<String, Object> result, int index) {
+        return (List<Map<String, Object>>) ((Map<?, ?>) ((List<?>) result.get("evaluated")).get(index))
+                .get("predicates");
+    }
+
+    private static RouteSimulateService.Candidate candidate(Long routeId, String routeType, String path,
+                                                            String upstreamUrl, List<String> predicates,
+                                                            List<String> filters, Integer order) {
+        return new RouteSimulateService.Candidate(routeId, "draft", routeType, path,
+                predicates, filters, order, null, upstreamUrl);
     }
 
     @Test
@@ -207,8 +241,9 @@ class RouteSimulateServiceTest {
 
     @Test
     void exactPathMissReportsReason() {
+        // S13-B4 起 BACKEND 缺上游 = 引擎不注册（准入同口径），此处补上游让用例专注 path 判定
         publish(Route.builder().id(1L).routeName("api").routeType("BACKEND")
-                .path("/api/user/**").sortOrder(0).build());
+                .path("/api/user/**").upstreamUrl("http://v:8080").sortOrder(0).build());
 
         Map<String, Object> result = service.simulate("/other/path", "GET", Map.of(), Map.of());
 
@@ -498,5 +533,342 @@ class RouteSimulateServiceTest {
                         "模拟器与引擎判定不一致：route=" + routePaths.get(i) + " request=" + requestPath);
             }
         }
+    }
+
+    // ===== S13-B4：模拟器重写（真值表 / 转发预览 / 候选草稿 / 无 Path 路由）=====
+
+    /** 路由级 Host 谓词：赢与输（引擎同一工厂对模拟 exchange 求值）。 */
+    @Test
+    void hostPredicateRouteWinsAndLoses() {
+        publish(Route.builder().id(5L).routeName("hosted").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        definitions(5L, List.of("Host=api.example.com"), List.of());
+
+        Map<String, Object> hit = service.simulate("/api/x", "GET",
+                Map.of("Host", "api.example.com"), Map.of());
+        assertEquals(true, hit.get("matched"));
+        List<Map<String, Object>> hitPreds = predicateItems(hit, 0);
+        assertEquals("Path=/api/**", hitPreds.get(0).get("definition"));
+        assertEquals(true, hitPreds.get(0).get("matched"));
+        assertEquals("Host=api.example.com", hitPreds.get(1).get("definition"));
+        assertEquals(true, hitPreds.get(1).get("matched"));
+
+        Map<String, Object> miss = service.simulate("/api/x", "GET",
+                Map.of("Host", "other.example.com"), Map.of());
+        assertEquals(false, miss.get("matched"));
+        assertEquals(false, predicateItems(miss, 0).get(1).get("matched"));
+        assertTrue(String.valueOf(((Map<?, ?>) ((List<?>) miss.get("evaluated")).get(0)).get("reason"))
+                .contains("谓词未全命中"));
+    }
+
+    /** 路由级 Method 谓词：GET 输 / POST 赢。 */
+    @Test
+    void methodPredicateRouteFiltersByMethod() {
+        publish(Route.builder().id(6L).routeName("post-only").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        definitions(6L, List.of("Method=POST"), List.of());
+
+        assertEquals(false, service.simulate("/api/x", "GET", Map.of(), Map.of()).get("matched"));
+        Map<String, Object> hit = service.simulate("/api/x", "POST", Map.of(), Map.of());
+        assertEquals(true, hit.get("matched"));
+        assertEquals(true, predicateItems(hit, 0).get(1).get("matched"));
+    }
+
+    /** 路由级 Header 谓词：缺头输、值不中输、命中赢。 */
+    @Test
+    void headerPredicateRouteRequiresHeader() {
+        publish(Route.builder().id(7L).routeName("admin-only").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        definitions(7L, List.of("Header=X-Role, admin"), List.of());
+
+        assertEquals(false, service.simulate("/api/x", "GET", Map.of(), Map.of()).get("matched"));
+        assertEquals(false, service.simulate("/api/x", "GET",
+                Map.of("X-Role", "guest"), Map.of()).get("matched"));
+        assertEquals(true, service.simulate("/api/x", "GET",
+                Map.of("X-Role", "admin"), Map.of()).get("matched"));
+    }
+
+    /** 无 Path 路由 + 有效谓词：按纯 SCG 谓词注册（S12-7b2 口径），无 Path= 真值项。 */
+    @Test
+    void noPathRouteWithPredicateMatches() {
+        publish(Route.builder().id(8L).routeName("no-path").routeType("BACKEND")
+                .path(null).upstreamUrl("http://v:1").sortOrder(0).build());
+        definitions(8L, List.of("Host=vip.example.com"), List.of());
+
+        Map<String, Object> miss = service.simulate("/anything", "GET",
+                Map.of("Host", "other.example.com"), Map.of());
+        assertEquals(false, miss.get("matched"));
+        assertEquals(true, ((Map<?, ?>) ((List<?>) miss.get("evaluated")).get(0)).get("path_matched"),
+                "无 path 谓词 → path_matched=true");
+
+        Map<String, Object> hit = service.simulate("/anything", "GET",
+                Map.of("Host", "vip.example.com"), Map.of());
+        assertEquals(true, hit.get("matched"));
+        List<Map<String, Object>> preds = predicateItems(hit, 0);
+        assertEquals(1, preds.size(), "无 path 路由没有 Path= 真值项");
+        assertEquals("Host=vip.example.com", preds.get(0).get("definition"));
+    }
+
+    /** 无 Path 且无有效谓词：registered=false（引擎 WARN 不注册），永不接流量。 */
+    @Test
+    void noPathRouteWithoutPredicateNotRegistered() {
+        publish(Route.builder().id(9L).routeName("bare").routeType("BACKEND")
+                .path(null).upstreamUrl("http://v:1").sortOrder(0).build());
+
+        Map<String, Object> result = service.simulate("/anything", "GET", Map.of(), Map.of());
+        assertEquals(false, result.get("matched"));
+        Map<?, ?> item = (Map<?, ?>) ((List<?>) result.get("evaluated")).get(0);
+        assertEquals(false, item.get("registered"));
+        assertTrue(String.valueOf(item.get("note")).contains("无 path"));
+        assertNull(result.get("forward_preview"));
+    }
+
+    /** 未知谓词名：引擎 fail-open 跳过 → 标 INVALID、不参与 AND，路由仍可命中。 */
+    @Test
+    void unknownPredicateDefinitionSkippedFromAnd() {
+        publish(Route.builder().id(10L).routeName("skip-test").routeType("BACKEND")
+                .path("/a/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        definitions(10L, List.of("Foo=bar", "Host=ok.example.com"), List.of());
+
+        Map<String, Object> result = service.simulate("/a/x", "GET",
+                Map.of("Host", "ok.example.com"), Map.of());
+        assertEquals(true, result.get("matched"), "坏定义串跳过不参与 AND，其余谓词照常生效");
+        List<Map<String, Object>> preds = predicateItems(result, 0);
+        assertEquals("Path=/a/**", preds.get(0).get("definition"));
+        assertEquals("Foo=bar", preds.get(1).get("definition"));
+        assertEquals(false, preds.get(1).get("matched"));
+        assertEquals("INVALID", preds.get(1).get("status"));
+        assertTrue(String.valueOf(preds.get(1).get("note")).contains("不参与 AND"));
+        assertEquals("Host=ok.example.com", preds.get(2).get("definition"));
+        assertEquals(true, preds.get(2).get("matched"));
+    }
+
+    /** 已知谓词坏参：引擎装恒不匹配谓词（参与 AND）→ 整条路由不可命中。 */
+    @Test
+    void knownPredicateBadArgsNeverMatches() {
+        publish(Route.builder().id(11L).routeName("bad-arg").routeType("BACKEND")
+                .path("/a/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        definitions(11L, List.of("Header="), List.of());
+
+        Map<String, Object> result = service.simulate("/a/x", "GET", Map.of(), Map.of());
+        assertEquals(false, result.get("matched"), "恒不匹配谓词参与 AND → 路由不可命中");
+        List<Map<String, Object>> preds = predicateItems(result, 0);
+        assertEquals("Header=", preds.get(1).get("definition"));
+        assertEquals("INVALID", preds.get(1).get("status"));
+        assertTrue(String.valueOf(preds.get(1).get("note")).contains("参与 AND"));
+    }
+
+    /** 非法 path pattern：registered=false + Path= 真值项标 INVALID。 */
+    @Test
+    void invalidPathPatternNotRegistered() {
+        publish(Route.builder().id(12L).routeName("bad-path").routeType("BACKEND")
+                .path("foo/**/mid").upstreamUrl("http://u:1").sortOrder(0).build());
+
+        Map<String, Object> result = service.simulate("/foo/x", "GET", Map.of(), Map.of());
+        assertEquals(false, result.get("matched"));
+        Map<?, ?> item = (Map<?, ?>) ((List<?>) result.get("evaluated")).get(0);
+        assertEquals(false, item.get("registered"));
+        assertTrue(String.valueOf(item.get("note")).contains("非法 path pattern"));
+        List<Map<String, Object>> preds = predicateItems(result, 0);
+        assertEquals("Path=foo/**/mid", preds.get(0).get("definition"));
+        assertEquals("INVALID", preds.get(0).get("status"));
+    }
+
+    /** RemoteAddr 谓词由 remote_address 驱动：命中/不命中/缺失。 */
+    @Test
+    void remoteAddrPredicateDrivenByRemoteAddress() {
+        publish(Route.builder().id(13L).routeName("intranet").routeType("BACKEND")
+                .path("/ra/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        definitions(13L, List.of("RemoteAddr=10.0.0.0/8"), List.of());
+
+        assertEquals(true, service.simulate("/ra/x", "GET", Map.of(), Map.of(),
+                "10.0.0.5", null).get("matched"));
+        assertEquals(false, service.simulate("/ra/x", "GET", Map.of(), Map.of(),
+                "192.168.1.1", null).get("matched"));
+        assertEquals(false, service.simulate("/ra/x", "GET", Map.of(), Map.of(), null, null).get("matched"));
+    }
+
+    /** 转发预览（StripPrefix）：target = 上游 + 改写后 path + query。 */
+    @Test
+    void forwardPreviewStripPrefix() {
+        publish(Route.builder().id(20L).routeName("user-api").routeType("BACKEND")
+                .path("/api/user/**").upstreamUrl("http://user-svc:8080").sortOrder(0).build());
+        definitions(20L, List.of(), List.of("StripPrefix=2"));
+
+        Map<String, Object> result = service.simulate("/api/user/1/detail", "GET", Map.of(), Map.of());
+        Map<String, Object> preview = preview(result);
+        assertEquals("http://user-svc:8080/1/detail", preview.get("target_url"));
+        assertNull(preview.get("terminated_by"));
+        assertEquals(List.of("StripPrefix=2"), preview.get("applied_filters"));
+        assertEquals(List.of(), preview.get("skipped_filters"));
+        assertEquals(List.of(), result.get("skipped_filters"));
+    }
+
+    /** 转发预览（RewritePath）：正则改写 + query 保留。 */
+    @Test
+    void forwardPreviewRewritePath() {
+        publish(Route.builder().id(21L).routeName("rewrite").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://r:2").sortOrder(0).build());
+        definitions(21L, List.of(), List.of("RewritePath=/api/(?<segment>.*), /${segment}"));
+
+        Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of("q", "1"));
+        assertEquals("http://r:2/x?q=1", preview(result).get("target_url"));
+    }
+
+    /** SetStatus（SCG 4.3.1 真实形态）不终止链：链尾可达、状态后置写入、skipped 不误报。 */
+    @Test
+    void setStatusAppliesWithoutTerminating() {
+        publish(Route.builder().id(22L).routeName("status").routeType("BACKEND")
+                .path("/s/**").upstreamUrl("http://s:3").sortOrder(0).build());
+        definitions(22L, List.of(), List.of("SetStatus=201", "AddRequestHeader=X-Trace,sim"));
+
+        Map<String, Object> result = service.simulate("/s/x", "GET", Map.of(), Map.of());
+        Map<String, Object> preview = preview(result);
+        assertEquals("http://s:3/s/x", preview.get("target_url"),
+                "无 path 改写过滤器 → path 原样进入转发地址");
+        assertNull(preview.get("terminated_by"), "SetStatus 调 chain.filter → 不终止（与 RedirectTo 相区别）");
+        assertEquals(201, preview.get("status"));
+        assertEquals(List.of("SetStatus=201", "AddRequestHeader=X-Trace,sim"), preview.get("applied_filters"));
+        assertEquals(List.of(), preview.get("skipped_filters"));
+    }
+
+    /** RedirectTo 终止：3xx + Location + setComplete，其后过滤器计入 skipped。 */
+    @Test
+    void redirectToTerminatesAndSkipsRest() {
+        publish(Route.builder().id(23L).routeName("redirect").routeType("BACKEND")
+                .path("/r/**").upstreamUrl("http://r:4").sortOrder(0).build());
+        definitions(23L, List.of(), List.of("RedirectTo=302, https://example.org", "StripPrefix=1"));
+
+        Map<String, Object> result = service.simulate("/r/x", "GET", Map.of(), Map.of());
+        Map<String, Object> preview = preview(result);
+        assertNull(preview.get("target_url"), "终止态 target_url=null");
+        assertEquals("RedirectTo", preview.get("terminated_by"));
+        assertEquals(302, preview.get("status"));
+        assertEquals("https://example.org", preview.get("location"));
+        assertEquals(List.of("RedirectTo=302, https://example.org"), preview.get("applied_filters"));
+        assertEquals(List.of("StripPrefix=1"), preview.get("skipped_filters"));
+    }
+
+    /** DISPATCH 赢家不出转发预览（目标由条件决定，已有 dispatch 段）。 */
+    @Test
+    void dispatchWinnerHasNoForwardPreview() {
+        Route dispatch = Route.builder().id(30L).routeName("dispatch").routeType("DISPATCH")
+                .path("/d/**").sortOrder(0).build();
+        publish(dispatch);
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+
+        Map<String, Object> result = service.simulate("/d/x", "GET", Map.of(), Map.of());
+        assertEquals(true, result.get("matched"));
+        assertNull(result.get("forward_preview"));
+    }
+
+    /** REMOTE_ADDR DISPATCH 条件：有 remote_address 现场求值（engine matcher）。 */
+    @Test
+    void remoteAddrDispatchConditionEvaluates() {
+        Route dispatch = Route.builder().id(31L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").sortOrder(0).build();
+        Route backend = Route.builder().id(11L).routeName("v2").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://v:1").sortOrder(0).build();
+        publish(dispatch, backend);
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RouteCondition.builder().routeId(31L).targetRouteId(11L)
+                        .conditionType("REMOTE_ADDR").operator("EQ").conditionKey("")
+                        .conditionValue("10.0.0.0/8").priority(0).build()));
+        when(routeService.getById(11L)).thenReturn(backend);
+
+        Map<String, Object> hit = service.simulate("/api/x", "GET", Map.of(), Map.of(), "10.0.0.5", null);
+        assertEquals("11", ((Map<?, ?>) ((Map<?, ?>) hit.get("dispatch")).get("resolved_target")).get("id"));
+
+        Map<String, Object> miss = service.simulate("/api/x", "GET", Map.of(), Map.of(), "192.168.1.1", null);
+        assertNull(((Map<?, ?>) miss.get("dispatch")).get("resolved_target"));
+    }
+
+    /** 候选草稿赢：candidate 标记、plugins.route=[]、StripPrefix 转发预览可用。 */
+    @Test
+    void candidateDraftWinsWithForwardPreview() {
+        publish();
+
+        Map<String, Object> result = service.simulate("/draft/x", "GET",
+                Map.of("Host", "d.example.com"), Map.of(), null,
+                candidate(null, "BACKEND", "/draft/**", "http://d:1",
+                        List.of("Host=d.example.com"), List.of("StripPrefix=1"), 0));
+
+        assertEquals(true, result.get("matched"));
+        Map<?, ?> route = (Map<?, ?>) result.get("route");
+        assertEquals(true, route.get("candidate"));
+        assertEquals("draft", route.get("route_name"));
+        assertNull(route.get("id"), "候选无 id → id=null");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
+        assertEquals(List.of(), plugins.get("route"), "候选无绑定 → route=[]");
+        Map<?, ?> item = (Map<?, ?>) ((List<?>) result.get("evaluated")).get(0);
+        assertEquals(true, item.get("candidate"));
+        assertEquals("http://d:1/x", preview(result).get("target_url"));
+    }
+
+    /** 候选草稿输：同 order 并列排库存之后（无 id），用户能看到「为什么接不到」。 */
+    @Test
+    void candidateDraftLosesToPublishedRoute() {
+        publish(Route.builder().id(1L).routeName("published").routeType("BACKEND")
+                .path("/draft/**").upstreamUrl("http://p:1").sortOrder(0).build());
+
+        Map<String, Object> result = service.simulate("/draft/x", "GET", Map.of(), Map.of(), null,
+                candidate(null, "BACKEND", "/draft/**", "http://d:1", List.of(), List.of(), 0));
+
+        assertEquals(true, result.get("matched"));
+        assertEquals("published", ((Map<?, ?>) result.get("route")).get("route_name"));
+        List<?> evaluated = (List<?>) result.get("evaluated");
+        assertEquals(2, evaluated.size());
+        Map<?, ?> candidateItem = (Map<?, ?>) evaluated.get(1);
+        assertEquals(true, candidateItem.get("candidate"));
+        assertEquals(false, candidateItem.get("matched"));
+        assertTrue(String.valueOf(candidateItem.get("reason")).contains("更早"));
+    }
+
+    /** 候选 DISPATCH：空 dispatch 段（分发子路由不在本票范围），无转发预览。 */
+    @Test
+    void candidateDispatchRoute() {
+        publish();
+
+        Map<String, Object> result = service.simulate("/c/x", "GET", Map.of(), Map.of(), null,
+                candidate(null, "DISPATCH", "/c/**", null, List.of(), List.of(), 0));
+
+        assertEquals(true, result.get("matched"));
+        Map<?, ?> dispatch = (Map<?, ?>) result.get("dispatch");
+        assertEquals(List.of(), dispatch.get("conditions"));
+        assertEquals(List.of(), dispatch.get("weight_candidates"));
+        assertNull(dispatch.get("resolved_target"));
+        assertNull(result.get("forward_preview"));
+    }
+
+    /** 候选 BACKEND 无上游：registered=false（engine 不注册），如实提示。 */
+    @Test
+    void candidateBackendWithoutUpstreamNotRegistered() {
+        publish();
+
+        Map<String, Object> result = service.simulate("/x/**", "GET", Map.of(), Map.of(), null,
+                candidate(null, "BACKEND", "/x/**", null, List.of(), List.of(), 0));
+
+        assertEquals(false, result.get("matched"));
+        Map<?, ?> item = (Map<?, ?>) ((List<?>) result.get("evaluated")).get(0);
+        assertEquals(false, item.get("registered"));
+        assertTrue(String.valueOf(item.get("note")).contains("upstream"));
+        assertNull(result.get("forward_preview"));
+    }
+
+    /** 候选带 route_id：继承库存路由的 upstream_url（改草稿场景），order 更小排前 → 候选赢。 */
+    @Test
+    void candidateWithRouteIdInheritsUpstream() {
+        publish(Route.builder().id(40L).routeName("existing").routeType("BACKEND")
+                .path("/e/**").upstreamUrl("http://e:9").sortOrder(5).build());
+
+        Map<String, Object> result = service.simulate("/e/x", "POST", Map.of(), Map.of(), null,
+                candidate(40L, "BACKEND", "/e/**", null, List.of("Method=POST"), List.of("StripPrefix=1"), 0));
+
+        assertEquals(true, result.get("matched"));
+        assertEquals(true, ((Map<?, ?>) result.get("route")).get("candidate"));
+        assertEquals("http://e:9/x", preview(result).get("target_url"),
+                "候选继承 route_id 指向路由的 upstream_url + 自己的过滤器链");
+        assertEquals("POST", ((Map<?, ?>) result.get("request")).get("method"));
     }
 }
