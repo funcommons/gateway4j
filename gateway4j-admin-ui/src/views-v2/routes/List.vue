@@ -77,6 +77,49 @@
         </span>
       </div>
 
+      <!-- S13-U8「谁会接这个 URL」：表头上方只预测工具条。原生 select（jsdom 可驱动，el-select
+           不可驱动惯例）+ 路径输入 + 动态 import routeSimulate（U6 封装，裸 Map）。失败显式
+           lst-who-error + 重试（U1 口径：失败 ≠ 空态）；输入变化即清结果与赢家高亮。 -->
+      <div class="lst-who" data-testid="lst-who">
+        <span class="lst-who-title">{{ t('v2.routes.whoTitle') }}</span>
+        <select v-model="whoMethod" class="lst-who-select" data-testid="lst-who-method" :aria-label="t('v2.routes.whoMethod')">
+          <option v-for="m in WHO_METHODS" :key="m" :value="m">{{ m }}</option>
+        </select>
+        <input
+          v-model="whoPath"
+          class="lst-who-input"
+          data-testid="lst-who-input"
+          :placeholder="t('v2.routes.whoPlaceholder')"
+          :aria-label="t('v2.routes.whoPlaceholder')"
+          @keydown.enter="runWho"
+        />
+        <!-- 路径为空即 disabled：消灭「点了没反应」的静默态（V 实播修复①配套） -->
+        <FcButton variant="secondary" size="sm" data-testid="lst-who-go" :disabled="whoRunning || !whoPath.trim()" @click="runWho">
+          {{ t('v2.routes.whoGo') }}
+        </FcButton>
+        <span v-if="whoError" class="lst-who-error" data-testid="lst-who-error" role="alert">
+          <FcIcon name="ri-error-warning-line" :size="13" />
+          <span>{{ t('v2.routes.whoError') }}</span>
+          <FcButton variant="text" size="sm" data-testid="lst-who-retry" @click="runWho">
+            {{ t('v2.routes.syncRetry') }}
+          </FcButton>
+        </span>
+      </div>
+      <!-- 结果条：命中点名（DISPATCH 赢家点名解析目标）/ 未命中 / 调试台深链（U6 只预测模式） -->
+      <div v-if="whoResult" class="lst-who-result" data-testid="lst-who-result" role="status">
+        <template v-if="whoResult.matched">
+          <!-- 箭头等字形在 script 侧产出（Debug.vue markChar 先例：模板不落裸文本） -->
+          <span class="lst-who-req">{{ whoReqLine }}</span>
+          <b class="lst-who-name">{{ whoResult.primary || whoResult.viaName }}</b>
+          <span v-if="whoResult.viaName" class="lst-who-via">{{ t('v2.routes.whoViaDispatch', { name: whoResult.viaName }) }}</span>
+          <span v-else-if="whoResult.dispatchNoTarget" class="lst-who-via">{{ t('v2.routes.whoDispatchNoTarget') }}</span>
+        </template>
+        <span v-else class="lst-who-none" data-testid="lst-who-none">{{ t('v2.routes.whoNone') }}</span>
+        <router-link v-if="whoResult.debugTo" class="lst-who-debug" data-testid="lst-who-debug" :to="whoResult.debugTo">
+          {{ t('v2.routes.whoDebug') }}
+        </router-link>
+      </div>
+
       <FcSkeleton v-if="loading" variant="text" :rows="8" />
       <!--
         行级 DOM 契约（S3-T）：data-testid=route-row-<id> 必须包裹该行全部单元格 testid，
@@ -112,6 +155,8 @@
               <th scope="col" class="col-num">{{ t('v2.routes.colHits') }}</th>
               <th scope="col" class="col-num">{{ t('v2.routes.colP95') }}</th>
               <th scope="col">{{ t('v2.routes.colHealth') }}</th>
+              <!-- S13-U8 悬停快捷操作列（表头不落字，读屏走 aria-label 复用 cardActions 文案） -->
+              <th scope="col" class="col-qa" :aria-label="t('v2.routes.cardActions')"></th>
             </tr>
           </thead>
           <!-- 每行一个 tbody（合法 HTML）：route-row-<id> 锚点同时覆盖主行与展开行（含 card-actions），
@@ -119,7 +164,8 @@
                OPT-3：v-for 走 keywordRows（keyword 维度唯一卸行）；状态 + LOW-3 树折叠维度经 rowVisible
                单出口 AND 合成，行 v-show 隐藏保持挂载，全选 merge 仅作用 filteredRows（可见行），
                筛选外/折叠内选择框不被波及 -->
-          <tbody v-for="row in keywordRows" :key="row.id" v-show="rowVisible(row)" :data-testid="`route-row-${row.id}`">
+          <tbody v-for="row in keywordRows" :key="row.id" v-show="rowVisible(row)" :data-testid="`route-row-${row.id}`"
+            :data-winner="row.id === winnerId ? 'true' : null">
               <tr class="rt-row" :class="{ 'is-open': isOpen(row.id) }" @click="onRowClick(row, $event)">
                 <!-- OPT-3 行选择：原生 checkbox（aria-label=route_name）；CHANGING 行禁选
                      （三动作全不适用，与单条 act-offline/act-delete 两钮均无同一口径） -->
@@ -159,7 +205,23 @@
                     {{ row.route_name }}
                   </span>
                 </td>
-                <td><FcTag data-testid="route-path" color="gray" size="sm" class="rt-path">{{ row.path || '—' }}</FcTag></td>
+                <td>
+                  <div class="rt-pathcell">
+                    <FcTag data-testid="route-path" color="gray" size="sm" class="rt-path">{{ row.path || '—' }}</FcTag>
+                    <!-- S13-U8 谓词/过滤器小标签：名称 chip（definitionName 取名）+ title=定义串全文；
+                         各类超 3 枚折「+N」；Path 已在路径列不重复；旧后端缺键按无处理；无则整行不渲染 -->
+                    <div v-if="defChips(row).length" class="rt-defs">
+                      <span
+                        v-for="(c, ci) in defChips(row)"
+                        :key="`${row.id}-${ci}`"
+                        class="rt-def-chip"
+                        :class="{ 'is-more': c.more }"
+                        :data-testid="c.testid"
+                        :title="c.title"
+                      >{{ c.label }}</span>
+                    </div>
+                  </div>
+                </td>
                 <td>
                   <div class="rt-flow" data-testid="route-flow">
                     <template v-for="(chip, i) in flowChips(row)" :key="`${row.id}-${i}`">
@@ -168,14 +230,55 @@
                     </template>
                   </div>
                 </td>
-                <td><span data-testid="route-status"><FcStatusBadge v-bind="statusBadge(row)" /></span></td>
+                <td>
+                  <span data-testid="route-status"><FcStatusBadge v-bind="statusBadge(row)" /></span>
+                  <!-- S13-U8 遮蔽图标：shadow_warnings 非空才渲染（certain 红 / possible 琥珀；
+                       title=各条 message 换行拼接；点击跳详情——横幅在那；不触发行展开） -->
+                  <button
+                    v-if="shadowLevel(row)"
+                    type="button"
+                    class="rt-shadow"
+                    :class="`is-${shadowLevel(row)}`"
+                    :data-level="shadowLevel(row)"
+                    :data-testid="`route-shadow-${row.id}`"
+                    :title="shadowTitle(row)"
+                    :aria-label="t('v2.routes.shadowAria')"
+                    @click.stop="goDetail(row.id)"
+                  >
+                    <FcIcon name="ri-error-warning-line" :size="13" />
+                  </button>
+                </td>
                 <td class="col-num" data-testid="route-hits"><span class="rt-num">{{ formatHits(summaryOf(row.id)?.hits_24h) }}</span></td>
                 <td class="col-num" data-testid="route-p95"><span class="rt-num">{{ formatMs(summaryOf(row.id)?.p95_latency_ms) }}</span></td>
-                <td data-testid="route-health"><FcStatusBadge v-bind="healthBadge(row)" /></td>
+                <td data-testid="route-health">
+                  <!-- S13-U8 健康四态拆列：可达（title=延迟 tooltip）/ 不可达 / 降级（title=degraded_reason）/ 未知 -->
+                  <span :title="healthTitle(row)"><FcStatusBadge v-bind="healthBadge(row)" /></span>
+                </td>
+                <!-- S13-U8 悬停快捷操作：hover/focus 显现（CSS 只管视觉，DOM 恒在可断言）；
+                     门禁与展开卡 act-* 同口径：edit=DRAFT|OFFLINE、publish=DRAFT、offline=PUBLISHED、写操作全走 canEdit -->
+                <td class="col-qa">
+                  <div class="rt-qa">
+                    <FcButton variant="text" size="sm" circle :data-testid="`qa-detail-${row.id}`" :title="t('v2.routes.actDetail')" :aria-label="t('v2.routes.actDetail')" @click.stop="goDetail(row.id)">
+                      <FcIcon name="ri-file-list-3-line" :size="13" />
+                    </FcButton>
+                    <FcButton variant="text" size="sm" circle :data-testid="`qa-try-${row.id}`" :title="t('v2.routes.actTryTip')" :aria-label="t('v2.routes.actTry')" @click.stop="goTry(row)">
+                      <FcIcon name="ri-flask-line" :size="13" />
+                    </FcButton>
+                    <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="text" size="sm" circle :data-testid="`qa-edit-${row.id}`" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="goEdit(row.id)">
+                      <FcIcon name="ri-edit-line" :size="13" />
+                    </FcButton>
+                    <FcButton v-if="canEdit('route') && row.status === 'DRAFT'" variant="text" size="sm" circle :data-testid="`qa-publish-${row.id}`" :title="t('v2.routes.actPublish')" :aria-label="t('v2.routes.actPublish')" @click.stop="onQuickPublish(row)">
+                      <FcIcon name="ri-upload-2-line" :size="13" />
+                    </FcButton>
+                    <FcButton v-if="canEdit('route') && row.status === 'PUBLISHED'" variant="text" size="sm" circle :data-testid="`qa-offline-${row.id}`" :title="t('v2.routes.actOffline')" :aria-label="t('v2.routes.actOffline')" @click.stop="onOffline(row)">
+                      <FcIcon name="ri-arrow-go-back-line" :size="13" />
+                    </FcButton>
+                  </div>
+                </td>
               </tr>
               <!-- 展开行：懒加载时序 spark + 三卡片 -->
               <tr v-if="isOpen(row.id)" class="rt-detail-row">
-                <td :colspan="8">
+                <td :colspan="9">
                   <div class="rt-detail" :data-testid="`route-detail-${row.id}`">
                     <div class="rt-spark-wrap">
                       <FcSkeleton v-if="sparkOf(row.id)?.status === 'loading'" variant="text" :rows="1" />
@@ -293,7 +396,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Plus } from '@element-plus/icons-vue'
@@ -330,6 +433,10 @@ import { fetchRouteTimeseries, fetchTrafficSummary, type RouteTrafficSummaryItem
 import { usePermission } from '@/composables/usePermission'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePublishSync } from '@/composables/usePublishSync'
+// S13-U8-B：谓词/过滤器定义串取名字（与 U4/U7 同一解析单源）
+import { definitionName } from './scgModel'
+// S13-U8-E：只预测返回形状（类型仅编译期；运行时走动态 import，见 runWho）
+import type { RouteSimulateResult } from '@/api/debug'
 
 /** LOW-3 祖先链：每行携带从根到直接父级的 id 链（根行为空链），供折叠可见性单出口判定 */
 type DisplayRow = RouteNode & { depth: number; ancestors: string[] }
@@ -667,12 +774,8 @@ function flowChips(row: DisplayRow): FlowChip[] {
   ]
 }
 
-/** 状态徽章：上游不可达优先于枚举状态显示 */
+/** 状态徽章：只显示生命周期状态（S13-U8 拆列——「上游不可达」移出状态列，只在健康列表达） */
 function statusBadge(row: DisplayRow): { label: string; tone: BadgeTone } {
-  const up = summaryOf(row.id)?.upstream
-  if (up && up.reachable === false) {
-    return { label: t('v2.routes.upstreamUnreachable'), tone: 'pending' }
-  }
   switch (row.status) {
     case 'PUBLISHED':
       return { label: t('v2.routes.statusPublished'), tone: 'success' }
@@ -685,13 +788,222 @@ function statusBadge(row: DisplayRow): { label: string; tone: BadgeTone } {
   }
 }
 
-/** 健康列：summary.upstream 缺失 → 未知；reachable=false → 不可达；否则正常 */
+/**
+ * 健康列四态（S13-U8 拆列）：可达（绿）/ 不可达（红）/ 降级（灰，S13-B5 行级 degraded）/
+ * 未知（traffic-summary 无该行）。降级优先于 upstream 判定——读数据源失败时 upstream
+ * 不可信，不得伪装成正常/未知。
+ */
 function healthBadge(row: DisplayRow): { label: string; tone: BadgeTone } {
-  const up = summaryOf(row.id)?.upstream
+  const s = summaryOf(row.id)
+  if (!s) return { label: t('v2.routes.healthUnknown'), tone: 'neutral' }
+  if (s.degraded === true) return { label: t('v2.routes.healthDegraded'), tone: 'neutral' }
+  const up = s.upstream
   if (!up) return { label: t('v2.routes.healthUnknown'), tone: 'neutral' }
   return up.reachable === false
     ? { label: t('v2.routes.healthBad'), tone: 'error' }
     : { label: t('v2.routes.healthOk'), tone: 'success' }
+}
+
+/** 健康列 title tooltip：可达=探测延迟；降级=degraded_reason 原文；其余不给 title */
+function healthTitle(row: DisplayRow): string | undefined {
+  const s = summaryOf(row.id)
+  if (!s) return undefined
+  if (s.degraded === true) return s.degraded_reason || t('v2.routes.healthDegraded')
+  const up = s.upstream
+  if (!up || up.reachable === false) return undefined
+  const ms = toNum(up.latency_ms)
+  return Number.isFinite(ms) ? t('v2.routes.healthOkTip', { ms }) : t('v2.routes.healthOk')
+}
+
+// ═══════ S13-U8-B 谓词/过滤器小标签 ═══════
+/** 单类可见上限：超过折「+N」（route-pred-more-{id} / route-filter-more-{id}） */
+const DEF_VISIBLE = 3
+interface DefChip { testid: string; label: string; title: string; more?: boolean }
+
+function pushDefChips(out: DefChip[], defs: string[], tid: string, moreTid: string) {
+  for (const d of defs.slice(0, DEF_VISIBLE)) out.push({ testid: tid, label: definitionName(d), title: d })
+  if (defs.length > DEF_VISIBLE) {
+    out.push({
+      testid: moreTid,
+      label: `+${defs.length - DEF_VISIBLE}`,
+      title: defs.slice(DEF_VISIBLE).join('\n'),
+      more: true
+    })
+  }
+}
+
+/** 路径列下方标签：谓词 + 过滤器（Path 已在路径列不重复；旧后端缺键 undefined 按无处理） */
+function defChips(row: DisplayRow): DefChip[] {
+  const out: DefChip[] = []
+  const preds = (row.predicates ?? []).filter((d) => definitionName(d) !== 'Path')
+  pushDefChips(out, preds, `route-pred-${row.id}`, `route-pred-more-${row.id}`)
+  pushDefChips(out, row.filters ?? [], `route-filter-${row.id}`, `route-filter-more-${row.id}`)
+  return out
+}
+
+// ═══════ S13-U8-C 遮蔽图标 ═══════
+/** 档位单出口：any certain → certain（红）；否则 possible（琥珀）；空 → null 不渲染 */
+function shadowLevel(row: DisplayRow): 'certain' | 'possible' | null {
+  const ws = row.shadow_warnings ?? []
+  if (!ws.length) return null
+  return ws.some((w) => w?.level === 'certain') ? 'certain' : 'possible'
+}
+
+/** title = 各条 message 换行拼接（后端原文原样） */
+function shadowTitle(row: DisplayRow): string {
+  return (row.shadow_warnings ?? []).map((w) => w?.message ?? '').join('\n')
+}
+
+/** 详情页跳转单出口（遮蔽图标 / qa-detail 共用；横幅在详情页） */
+function goDetail(id: string) {
+  void router.push(`/v2/routes/${id}/detail`)
+}
+
+/** qa-try 与展开卡 act-try 同一 query 构造（U6 只预测模式） */
+function goTry(row: DisplayRow) {
+  void router.push({ path: '/v2/debug', query: tryQuery(row) })
+}
+
+/** qa-edit：直达详情并开编辑（详情页识别 ?edit=1 自动 openEdit，S13-U8-F） */
+function goEdit(id: string) {
+  void router.push({ path: `/v2/routes/${id}/detail`, query: { edit: '1' } })
+}
+
+/**
+ * 悬停发布（S13-U8）：复用既有发布链——confirm(danger) → bulkPublishRoutes([id])（自带
+ * envelope 归一）→ 成功 toast + 同步轮询重启 + 重拉；失败（BulkResult.failed / 请求级）→
+ * error toast 不重拉。与 runBatchAction 单条语义一致，只是不经过选择集（不改动用户已勾选项）。
+ */
+async function onQuickPublish(row: DisplayRow) {
+  if (batchRunning.value) return
+  const agreed = await fcConfirm({
+    variant: 'danger',
+    title: t('v2.routes.qaPublishConfirm', { name: row.route_name })
+  })
+  if (!agreed) return
+  batchRunning.value = true
+  try {
+    const res = await bulkPublishRoutes([row.id])
+    if (res.failed.length) {
+      toast.error(res.failed[0]?.reason || t('v2.routes.qaPublishFailed'))
+      return
+    }
+    toast.success(t('v2.routes.qaPublishSuccess', { name: row.route_name }))
+    sync.start()
+    try {
+      await reload()
+      pruneSelection()
+    } catch {
+      // S7-3 守卫二同口径：收尾 reload 抛错固定文案 + loading 复位（不钉死骨架屏）
+      toast.error(t('v2.routes.batReloadFailed'))
+      loading.value = false
+    }
+  } catch (e) {
+    toast.error(e instanceof Error && e.message ? e.message : t('v2.routes.qaPublishFailed'))
+  } finally {
+    batchRunning.value = false
+  }
+}
+
+// ═══════ S13-U8-E「谁会接这个 URL」 ═══════
+const WHO_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'] as const
+
+/** 结果条模型：matched=false → 未命中；DISPATCH 赢家点名 resolved_target（缺显式文案） */
+interface WhoResult {
+  matched: boolean
+  method: string
+  path: string
+  /** 赢家名（BACKEND）或解析目标名（DISPATCH） */
+  primary: string
+  /** 经分发路由（DISPATCH 赢家且有解析目标时 = 分发路由名） */
+  viaName: string | null
+  /** DISPATCH 赢家未解析到后置路由 → 显式文案 */
+  dispatchNoTarget: boolean
+  /** 高亮行 id（赢家；无 id 场景 null 不高亮） */
+  winnerRouteId: string | null
+  /** 调试台深链（U6 只预测模式，原样入参） */
+  debugTo: { path: string; query: Record<string, string> } | null
+}
+const whoMethod = ref<string>('GET')
+const whoPath = ref('')
+const whoRunning = ref(false)
+const whoError = ref(false)
+const whoResult = ref<WhoResult | null>(null)
+const winnerId = ref<string | null>(null)
+
+/** 请求行「{method} {path} →」（箭头字形在 script 侧产出，模板不落裸文本） */
+const whoReqLine = computed(() => (whoResult.value?.matched ? `${whoResult.value.method} ${whoResult.value.path} →` : ''))
+
+// 输入变化即清结果与赢家高亮（陈旧答案比没有答案更误导）
+watch([whoPath, whoMethod], () => {
+  whoResult.value = null
+  whoError.value = false
+  winnerId.value = null
+})
+
+function summarizeWho(path: string, method: string, res: RouteSimulateResult): WhoResult {
+  const base = {
+    method,
+    path,
+    viaName: null as string | null,
+    dispatchNoTarget: false,
+    winnerRouteId: null as string | null,
+    debugTo: { path: '/v2/debug', query: { mode: 'sim', path, method } }
+  }
+  const route = res?.route
+  if (!res?.matched || !route) return { ...base, matched: false, primary: '' }
+  const target = res.dispatch?.resolved_target ?? null
+  if (route.route_type === 'DISPATCH') {
+    return {
+      ...base,
+      matched: true,
+      // 分发路由自身不转发：有解析目标点名目标名；无目标（dispatch.resolved_target=null）
+      // 也必须点名分发路由本身 + 显式说明（V 实播修复②：绝不渲染空白名）
+      primary: target?.route_name ?? route.route_name,
+      viaName: target ? route.route_name : null,
+      dispatchNoTarget: !target,
+      winnerRouteId: route.id ?? null
+    }
+  }
+  return { ...base, matched: true, primary: route.route_name, winnerRouteId: route.id ?? null }
+}
+
+async function runWho() {
+  if (whoRunning.value) return
+  const path = whoPath.value.trim()
+  if (!path) return
+  whoRunning.value = true
+  whoError.value = false
+  whoResult.value = null
+  winnerId.value = null
+  try {
+    // 动态 import（既有 List 测试零 mock 负担；只读接口，失败显式可重试 U1 口径）
+    const { routeSimulate } = await import('@/api/debug')
+    const res = await routeSimulate({ path, method: whoMethod.value, headers: {}, query: {} })
+    // 非对象载荷（空响应/形状异常）按失败处理，绝不伪装成「没有路由会接住」——
+    // 「未命中」必须只来自后端权威的 matched=false（V 实播修复①配套：失败要显式）
+    if (!res || typeof res !== 'object') throw new Error('simulate empty payload')
+    const result = summarizeWho(path, whoMethod.value, res)
+    whoResult.value = result
+    await applyWhoHighlight(result)
+  } catch {
+    whoResult.value = null
+    winnerId.value = null
+    whoError.value = true
+  } finally {
+    whoRunning.value = false
+  }
+}
+
+/** 赢家行高亮：data-winner + 树折叠时展开其祖先 + scrollIntoView（jsdom 缺 API 时跳过） */
+async function applyWhoHighlight(result: WhoResult) {
+  winnerId.value = result.winnerRouteId
+  const winner = rows.value.find((r) => r.id === result.winnerRouteId)
+  for (const id of winner?.ancestors ?? []) collapsedIds.delete(id)
+  if (!result.winnerRouteId) return
+  await nextTick()
+  const el = document.querySelector(`[data-testid="route-row-${result.winnerRouteId}"]`)
+  if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' })
 }
 
 /** 上游卡片标签：健康态 + 探测时延（正常 · 8 ms） */
@@ -1295,6 +1607,188 @@ th.col-num {
 
 .rt-wrap {
   flex-wrap: wrap;
+}
+
+/* —— S13-U8「谁会接这个 URL」工具条（表头上方；flex-wrap 防窄视口溢出）—— */
+.lst-who {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lst-who-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+
+.lst-who-select {
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--app-text);
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-sm);
+}
+
+.lst-who-input {
+  height: 28px;
+  min-width: 200px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--app-text);
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-sm);
+
+  &:focus {
+    border-color: var(--app-primary);
+    outline: none;
+  }
+}
+
+.lst-who-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-color-danger-text-on-tint);
+}
+
+.lst-who-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  border-radius: var(--app-radius-md);
+  background: color-mix(in srgb, var(--app-primary) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-primary) 25%, transparent);
+}
+
+.lst-who-req {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--app-text-secondary);
+}
+
+.lst-who-name {
+  color: var(--app-text);
+}
+
+.lst-who-via {
+  color: var(--app-text-tertiary);
+}
+
+.lst-who-none {
+  color: var(--app-text);
+}
+
+.lst-who-debug {
+  color: var(--app-accent-text-on-tint);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+/* —— S13-U8 谓词/过滤器小标签（路径列下方；wrap + max-width 不撑开窄视口）—— */
+.rt-pathcell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rt-defs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 260px;
+}
+
+.rt-def-chip {
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--app-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-full);
+
+  &.is-more {
+    color: var(--app-text-tertiary);
+  }
+}
+
+/* —— S13-U8 遮蔽图标（状态列旁；certain 红 / possible 琥珀）—— */
+.rt-shadow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+
+  &.is-certain {
+    color: var(--app-color-danger);
+  }
+
+  &.is-possible {
+    color: var(--app-color-warning);
+  }
+
+  &:hover {
+    opacity: 0.8;
+  }
+}
+
+/* —— S13-U8 悬停快捷操作（行尾；hover/focus-within/展开态显现，jsdom 契约=DOM 存在性）—— */
+.col-qa {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.rt-qa {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.rt-row:hover .rt-qa,
+.rt-row:focus-within .rt-qa,
+.rt-row.is-open .rt-qa {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rt-qa {
+    transition: none;
+  }
+}
+
+/* —— S13-U8 赢家行高亮（data-winner；置于 hover 规则后，同特异性靠源顺序生效）—— */
+.rt-table tbody[data-winner='true'] > .rt-row {
+  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--app-primary);
 }
 
 /* 焦点环兜底：本页内所有可聚焦元素统一 token 焦点环 */

@@ -208,9 +208,14 @@ describe('v2 routes/List — 合并渲染（tree + traffic-summary）', () => {
     expect(cell(wrapper, 'r5', 'route-p95').text()).toContain('—')
   })
 
-  it('上游不可达 → 状态徽章「上游不可达」+ 健康列「不可达」', async () => {
+  // S13-U8 拆列改写（契约变化点，唯一改动条）：状态列只显示生命周期状态——
+  // 「上游不可达」不再盖住状态徽章（原断言 route-status 含 upstreamUnreachable 已随
+  // 拆列退役），不可达信息只落在健康列 healthBad；文案 key upstreamUnreachable 本身
+  // 仍被 KEYS i18n 全表用例钉住（向后兼容，页面不再消费）。
+  it('上游不可达不盖状态列：状态徽章=已发布，不可达只在健康列', async () => {
     const { wrapper } = await factory()
-    expect(cell(wrapper, 'r2', 'route-status').text()).toContain(t('v2.routes.upstreamUnreachable'))
+    expect(cell(wrapper, 'r2', 'route-status').text()).toContain(t('v2.routes.statusPublished'))
+    expect(cell(wrapper, 'r2', 'route-status').text()).not.toContain(t('v2.routes.upstreamUnreachable'))
     expect(cell(wrapper, 'r2', 'route-health').text()).toContain(t('v2.routes.healthBad'))
   })
 

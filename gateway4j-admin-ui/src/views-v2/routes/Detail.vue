@@ -471,6 +471,9 @@ async function loadScgDetail() {
   }
 }
 
+/** S13-U8-F：?edit=1 直达编辑只落地一次（refresh 重拉不重复弹） */
+let autoEditDone = false
+
 /** 五源 Promise.allSettled 并行；树之外任何一源失败只降级自己的分区 */
 async function loadAll() {
   loading.value = true
@@ -498,6 +501,12 @@ async function loadAll() {
   applyVersions(verRes)
   applyAudit(auditRes)
   loading.value = false
+  // S13-U8-F：列表悬停「编辑」经 ?edit=1 直达编辑态——仅首次装载落地一次（refresh 重拉不
+  // 重复弹）；openEdit 内含 isPublished 双保险（已发布保持只读），canEdit=false 不弹。
+  if (!autoEditDone && route.query.edit === '1' && node.value) {
+    autoEditDone = true
+    if (canEdit('route')) openEdit()
+  }
 }
 
 /** 变更历史分区级重拉（dtl-history-error 重试入口，S13-U1；loadAll 与手动重试共用） */

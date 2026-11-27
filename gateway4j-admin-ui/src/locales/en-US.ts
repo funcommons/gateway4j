@@ -559,7 +559,23 @@ export default {
       delUndoCountdown: '{n}s',
       delUndoBtn: 'Undo',
       // P3-c dashboard drilldown accessible name (shared by monitor slow rows + overview topo nodes; mirrors zh-CN exactly)
-      viewDetail: 'View {name} details'
+      viewDetail: 'View {name} details',
+      // S13-U8 list page enhancements (15 keys: health split / predicate-filter chips / shadow icon / hover actions / who-serves; mirrors zh-CN exactly)
+      healthDegraded: 'Degraded',
+      healthOkTip: 'Upstream reachable · {ms} ms',
+      whoTitle: 'Who serves this URL?',
+      whoMethod: 'Method',
+      whoPlaceholder: 'Request path, e.g. /api/user/1',
+      whoGo: 'Who serves it',
+      whoError: 'Prediction failed, please retry',
+      whoNone: 'No route matches this URL',
+      whoDebug: 'See per-predicate truth table in the debug console',
+      whoViaDispatch: '(via dispatch route {name})',
+      whoDispatchNoTarget: '(dispatch route resolved no target)',
+      shadowAria: 'Route shadowing warnings, open details',
+      qaPublishConfirm: 'Publish route "{name}"?',
+      qaPublishSuccess: 'Published "{name}"',
+      qaPublishFailed: 'Failed to publish route'
     },
     tree: {
       typeDispatch: 'Dispatch',

@@ -556,7 +556,23 @@ export default {
       delUndoCountdown: '{n}s',
       delUndoBtn: '撤销',
       // P3-c 大盘下钻入口可访问名（monitor 慢路由行 + overview 拓扑节点共享一 key，与 en-US 严格同位）
-      viewDetail: '查看 {name} 详情'
+      viewDetail: '查看 {name} 详情',
+      // S13-U8 列表页增强（15 key：健康拆列 / 谓词过滤器标签 / 遮蔽图标 / 悬停操作 / 谁会接，与 en-US 严格同位）
+      healthDegraded: '降级',
+      healthOkTip: '上游探测正常 · {ms} ms',
+      whoTitle: '谁会接这个 URL？',
+      whoMethod: '请求方法',
+      whoPlaceholder: '输入请求路径，如 /api/user/1',
+      whoGo: '谁会接',
+      whoError: '预测失败，请重试',
+      whoNone: '没有路由会接住这个 URL',
+      whoDebug: '在调试台看逐谓词真值表',
+      whoViaDispatch: '（经分发路由 {name}）',
+      whoDispatchNoTarget: '（分发路由未解析到后置路由）',
+      shadowAria: '存在路由遮蔽告警，点击到详情查看',
+      qaPublishConfirm: '确定发布路由「{name}」？',
+      qaPublishSuccess: '已发布「{name}」',
+      qaPublishFailed: '发布路由失败'
     },
     tree: {
       typeDispatch: '分发',

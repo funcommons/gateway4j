@@ -32,6 +32,10 @@ export interface RouteTrafficSummaryItem {
   avg_latency_ms: number | null
   status_codes: RouteTrafficStatusCodes
   upstream: RouteTrafficUpstream | null
+  /** S13-B5 降级标记（键恒在，成功 false；读数据源失败 true + degraded_reason）；老后端缺省按未降级处理 */
+  degraded?: boolean
+  /** S13-B5 降级原因一句话（人话原文，界面原样展示为健康列 title） */
+  degraded_reason?: string
   /** prometheus = 实时指标；snapshot = 落库快照兜底 */
   source: 'prometheus' | 'snapshot'
   /** true = P95 为估算值（页面需出现快照兜底提示条） */
