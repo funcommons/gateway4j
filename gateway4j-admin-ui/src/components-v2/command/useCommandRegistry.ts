@@ -17,7 +17,10 @@ import { useAuthStore } from '@/store/auth'
  * 职责：
  * - 静态页组 = 侧栏 12 叶子（与 LayoutV2 NAV_GROUPS 同表同序；:id 参数页不入组）。
  *   权限过滤与侧栏 canAccess 同源：优先读路由 meta.permission，缺省回退条目自带码。
- * - 动作组 4 个恒显（无权限门槛）：create-route / import-export / theme-toggle / logout。
+ * - 动作组 5 个（无权限门槛）：create-route / create-dispatch-route（S13-U10 分发路由
+ *   次级入口）/ import-export / theme-toggle / logout。可见性（S13-U10 追改 · V 实播打回）：
+ *   浏览态整组；query 态有任一其它组命中时整组（H-2）；全空态只留标签命中 query 的动作，
+ *   一个没有才进 cmd-empty——具名动作本身是搜索目标（输「分发」必须能搜出「新建分发路由」）。
  * - 异步搜索：query 非空才发请求（打开/空 query 零调用）；trailing debounce 200ms
  *   （复用 @/composables useDebounce 默认值）；routes 走 listRoutes({ keyword })（S7-5
  *   服务端 route_name/path 过滤，平铺命中列表，树拍平后分发子路由同样可命中）+ 客户端
@@ -33,7 +36,7 @@ import { useAuthStore } from '@/store/auth'
  */
 
 export type CmdThemeMode = 'light' | 'dark'
-export type CmdActionKey = 'create-route' | 'import-export' | 'theme-toggle' | 'logout'
+export type CmdActionKey = 'create-route' | 'create-dispatch-route' | 'import-export' | 'theme-toggle' | 'logout'
 
 export const CMD_SEARCH_DEBOUNCE_MS = 200
 export const CMD_PLUGIN_PAGE_SIZE = 20
@@ -52,8 +55,9 @@ export interface CmdPageDef {
 export const CMD_PAGES: CmdPageDef[] = [
   { name: 'V2Overview', path: '/v2/overview', labelKey: 'v2.nav.overview', icon: 'ri-dashboard-line', permission: 'monitor:read' },
   { name: 'V2Routes', path: '/v2/routes', labelKey: 'v2.nav.routes', icon: 'ri-git-branch-line', permission: 'route:read' },
-  // S12-7c：创建入口统一指向纯 SCG 路由列表编辑器（name/path 与 src/router/index.ts 的
-  // V2RouteScg 注册行一致）；旧向导 /v2/routes/wizard 路由与页面保留，但不再是导航目标。
+  // S12-7c：创建主入口统一指向纯 SCG 路由列表编辑器（name/path 与 src/router/index.ts 的
+  // V2RouteScg 注册行一致）；旧向导 /v2/routes/wizard 路由与页面保留、不入本页组（侧栏 12
+  // 叶子契约不变），但仍是 create-dispatch-route 动作的目标（S13-U10 分发路由次级入口）。
   { name: 'V2RouteScg', path: '/v2/routes/new', labelKey: 'v2.nav.routeScg', icon: 'ri-magic-line', permission: 'route:edit' },
   { name: 'V2ImportExport', path: '/v2/import-export', labelKey: 'v2.nav.importExport', icon: 'ri-exchange-line', permission: 'route:edit' },
   { name: 'V2PluginChain', path: '/v2/plugins/chain', labelKey: 'v2.nav.pluginChain', icon: 'ri-stack-line', permission: 'plugin:read' },
@@ -75,6 +79,8 @@ export interface CmdActionDef {
 
 export const CMD_ACTIONS: CmdActionDef[] = [
   { key: 'create-route', labelKey: 'v2.cmd.action.createRoute', icon: 'ri-add-line' },
+  // S13-U10：分发路由次级入口（紧随 create-route）——指向旧向导建 DISPATCH 父路由
+  { key: 'create-dispatch-route', labelKey: 'v2.cmd.action.createDispatchRoute', icon: 'ri-git-merge-line' },
   { key: 'import-export', labelKey: 'v2.cmd.action.importExport', icon: 'ri-exchange-line' },
   { key: 'theme-toggle', labelKey: 'v2.cmd.action.themeToggle', icon: 'ri-contrast-2-line' },
   { key: 'logout', labelKey: 'v2.cmd.action.logout', icon: 'ri-logout-box-line' }
@@ -174,13 +180,16 @@ export function useCommandRegistry(hooks: CmdRegistryHooks) {
     return allowedPages.value.filter((d) => matches(`${t(d.labelKey)} ${d.name} ${d.path}`, q))
   })
 
-  /** 动作组恒显（无权限门槛、不按 query 过滤）：浏览态保留；命中态（任一组有命中）保留；
-   *  仅全空态（cmd-empty）随四组一起退场（契约 H-2 / H-5）。 */
+  /** 动作组（无权限门槛）：浏览态（空 query）整组保留；query 态有任一其它组命中时整组保留
+   *  （契约 H-2 语义不变）；全空态改为按标签过滤——只留 labelKey 命中 query 的动作，一个都
+   *  没有才随四组退场进 cmd-empty（S13-U10 追改 · V 实播打回：动作组里有了具名的「新建分发
+   *  路由」，它本身就是搜索目标，输「分发」落空态 = 入口不可发现；旧「全空态整组退场」口径
+   *  是 4 个通用动作时代定的，通用动作名不构成搜索目标）。 */
   const visibleActions = computed(() => {
     const q = query.value.trim()
     if (!q) return CMD_ACTIONS
     const otherHits = visiblePages.value.length + routeHits.value.length + pluginHits.value.length
-    return otherHits > 0 ? CMD_ACTIONS : []
+    return otherHits > 0 ? CMD_ACTIONS : CMD_ACTIONS.filter((a) => matches(t(a.labelKey), q))
   })
 
   function pageOption(def: CmdPageDef): CmdOption {
@@ -197,9 +206,11 @@ export function useCommandRegistry(hooks: CmdRegistryHooks) {
   function actionOption(def: CmdActionDef): CmdOption {
     const q = query.value.trim()
     const runners: Record<CmdActionKey, () => unknown> = {
-      // S12-7c：创建入口统一指向纯 SCG 路由列表编辑器 /v2/routes/new（用户裁决「不要向导」；
-      // 旧 /v2/routes/wizard 路由与页面保留，但不再是任何创建入口的目标）。
+      // S12-7c：创建主入口统一指向纯 SCG 路由列表编辑器 /v2/routes/new（用户裁决「不要向导」）。
       'create-route': () => router.push('/v2/routes/new'),
+      // S13-U10：分发路由走次级入口指向旧向导（建 DISPATCH 分发父路由，子路由在决策树挂；
+      // 主入口 /v2/routes/new 不变——batch 接口无 parent_route_id，建不了父子关系）。
+      'create-dispatch-route': () => router.push('/v2/routes/wizard'),
       'import-export': () => router.push('/v2/import-export'),
       'theme-toggle': () => hooks.toggleTheme(),
       logout: async () => {

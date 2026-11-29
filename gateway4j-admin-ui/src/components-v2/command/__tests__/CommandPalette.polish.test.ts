@@ -33,6 +33,9 @@
  *   = 首个路由命中，动作永不居首（修 OPT-2 V 发现的「Enter 落向导」怪相）。
  * - 红线（既有契约不破坏）：动作组在任一组有命中时仍渲染（H2 语义）；空 query 浏览态
  *   组序 pages → actions、首项 V2Overview 不变（H5/浏览态）。
+ *   【S13-U10 追改 · V 实播打回】全空态动作组不再整组退场：按标签过滤（只留 labelKey 命中
+ *   query 的动作，如输「分发」留 create-dispatch-route），全空才进 cmd-empty。本文件 E 组
+ *   用例的 query（'user'/'monitor'）都有其它组命中 → 仍走「整组」分支，断言不受影响。
  * - ⚠ 冲突点单列给 F 裁决：冻结契约 CommandPalette.test.ts describe「异步搜索路由/插件」
  *   用例「结果合并」中的 DOM 组序断言 `at('cmd-group-actions') <
  *   at('cmd-group-routes')`（该文件 G/H 段）与「动作组排尾」相悖——C 步落地排尾后该单条
@@ -465,6 +468,7 @@ describe('P3-a④ — query 态动作组排尾（首项=首个页/路由命中�
       'cmd-item-route-r1',
       'cmd-item-plugin-p1',
       'cmd-action-create-route',
+      'cmd-action-create-dispatch-route',
       'cmd-action-import-export',
       'cmd-action-theme-toggle',
       'cmd-action-logout'
@@ -490,14 +494,15 @@ describe('P3-a④ — query 态动作组排尾（首项=首个页/路由命中�
     )
   })
 
-  it('红线：空 query 浏览态顺序不变——12 页 + 4 动作，组序 pages→actions、首项 V2Overview', async () => {
+  it('红线：空 query 浏览态顺序不变——12 页 + 5 动作（S13-U10 起 +create-dispatch-route），组序 pages→actions、首项 V2Overview', async () => {
     const { wrapper } = await factory({ open: true })
     expect(groupOrder(wrapper), '浏览态组序不得变化').toEqual(['cmd-group-pages', 'cmd-group-actions'])
     const ids = optionIds(wrapper)
-    expect(ids.length).toBe(16)
+    expect(ids.length).toBe(17)
     expect(ids[0], '浏览态首项=V2Overview（不得被排尾改动波及）').toBe('cmd-item-page-V2Overview')
     expect(ids[12], '浏览态第 13 项起为动作组').toBe('cmd-action-create-route')
-    expect(ids[15]).toBe('cmd-action-logout')
+    expect(ids[13], 'S13-U10：分发路由次级入口紧随 create-route 之后').toBe('cmd-action-create-dispatch-route')
+    expect(ids[16]).toBe('cmd-action-logout')
   })
 
   it("红线 H2：query='monitor' 仅页命中（异步零命中）时动作组仍渲染且居于页组之后", async () => {
@@ -505,7 +510,7 @@ describe('P3-a④ — query 态动作组排尾（首项=首个页/路由命中�
     await typeQuery(wrapper, 'monitor')
     expect(groupOrder(wrapper), '仅页命中时动作组仍渲染且排在其后').toEqual(['cmd-group-pages', 'cmd-group-actions'])
     expect(optionIds(wrapper)[0]).toBe('cmd-item-page-V2Monitor')
-    expect(optionIds(wrapper).length, '页命中 1 + 动作 4').toBe(5)
+    expect(optionIds(wrapper).length, '页命中 1 + 动作 5（S13-U10 起 +1）').toBe(6)
   })
 })
 

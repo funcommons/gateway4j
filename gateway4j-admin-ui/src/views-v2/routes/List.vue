@@ -39,6 +39,14 @@
           </FcButton>
         </span>
         <template #actions>
+          <!-- S13-U10：分发路由次级入口（主入口 route-create 不变，S12-4 口径维持）——
+               旧向导 /v2/routes/wizard 重新成为「新建分发路由」的目标（S12-4 摘除全部入口后
+               DISPATCH 只能靠在 /v2/routes/new 手选类型才能建，无可发现入口）。
+               次级按钮排主按钮左侧；actions 槽 flex-wrap，375 宽换行不溢出 -->
+          <FcButton v-if="canEdit('route')" variant="secondary" data-testid="route-create-dispatch" @click="goCreateDispatch">
+            <FcIcon name="ri-git-merge-line" :size="14" />
+            <span>{{ t('v2.routes.createDispatch') }}</span>
+          </FcButton>
           <FcButton v-if="canEdit('route')" variant="primary" data-testid="route-create" :icon="Plus" @click="goCreate">
             {{ t('v2.routes.create') }}
           </FcButton>
@@ -646,6 +654,11 @@ function goCreate() {
   // S12-7c：入口摘除旧向导 → 跳纯 SCG 路由列表编辑器单页（/v2/routes/new，
   // ScgRoutesForm.vue）；旧 /v2/routes/wizard 路由与页面文件保留（契约 §10 裁决①）。
   void router.push('/v2/routes/new')
+}
+
+/** S13-U10：分发路由次级入口 → 旧向导（建 DISPATCH 分发父路由；主入口 goCreate 不变） */
+function goCreateDispatch() {
+  void router.push('/v2/routes/wizard')
 }
 
 function summaryOf(id: string): RouteTrafficSummaryItem | undefined {

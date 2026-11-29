@@ -28,7 +28,13 @@
  *   dispatch|canary|copy|blank>；wizard-next / wizard-prev / wizard-submit / wizard-draft；wizard-step-error
  *   （当前步校验错误条）；wizard-error（创建失败错误条）；route-name / route-path / route-upstream（input 元素
  *   本体）；wizard-plugin-<plugin_id>（chip，选中 aria-pressed="true"）；wizard-branch（DISPATCH 第 3 步分支区）；
- *   wizard-summary（发布步汇总）；wizard-forbidden（无权限整页态）
+ *   wizard-summary（发布步汇总）；wizard-forbidden（无权限整页态）；
+ *   S13-U10 追改（DISPATCH 首分支真表单，后端要求创建即 ≥1 条件且 target 非空）：
+ *   wizard-branch-type / wizard-branch-operator / wizard-branch-key / wizard-branch-value /
+ *   wizard-branch-target（FcSelect，候选 = listRoutes 拍平的 BACKEND×default）/ wizard-branch-target-error
+ *   （取数失败条，失败 ≠ 空态）/ wizard-branch-target-retry
+ * vm 通道（jsdom 无法驱动 FcSelect 交互面，RouteEditForm.test.ts ⑥ 先例）：branchForm /
+ *   targetOptions / targetsFailed / loadTargets 经 defineExpose 暴露
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
@@ -88,6 +94,17 @@ const plug = (pid: string, name: string, scope = 'ROUTE', status = 'ENABLED', ph
   ({ id: pid, plugin_id: pid, plugin_name: name, plugin_type: 'BUILTIN', plugin_phase: phase, scope, status, sort_order: 0, config: '{}' })
 const ROUTE_PLUGINS = [plug('p0', '签名校验'), plug('p1', '请求限流'), plug('p2', '链路追踪', 'ROUTE', 'ENABLED', 'POST'), plug('g0', '全局幂等', 'GLOBAL'), plug('p9', '停用插件', 'ROUTE', 'DISABLED')]
 
+// S13-U10 追改：目标候选夹具——BACKEND×default 两条 + DISPATCH 一条 + 非 default 环境一条
+// （候选必须排除后两者；id 对齐种子 user_service=-101）
+const routeRow = (id: string, name: string, path: string, route_type = 'BACKEND', environment = 'default') =>
+  ({ id, route_name: name, route_type, path, upstream_url: 'http://x:1', status: 'PUBLISHED', sort_order: 0, config_version: '1', environment, created_at: 0, updated_at: 0, plugins: [], children: [] })
+const TARGET_ROUTES = [
+  routeRow('-101', 'user_api', '/api/user/**'),
+  routeRow('-102', 'order_api', '/api/order/**'),
+  routeRow('-150', 'vip_dispatch', '/api/vip/**', 'DISPATCH'),
+  routeRow('-160', 'gray_api', '/api/gray/**', 'BACKEND', 'gray')
+]
+
 // 本仓库 vitest jsdom 不暴露 storage（沿 List.stream-refresh 惯例装替身）
 function installStorage() {
   const s = new MemoryStorage()
@@ -137,6 +154,13 @@ async function gotoStep3(w: VueWrapper<any>, opts: { upstream?: string } = {}) {
   await clickNext(w)
   if (opts.upstream !== undefined) await setInput(w, 'route-upstream', opts.upstream)
 }
+// S13-U10 追改：进入第 3 步（dispatch/DISPATCH）：name+path 已填；首分支由用例自控
+async function gotoStep3Dispatch(w: VueWrapper<any>) {
+  await selectTemplate(w, 'dispatch')
+  await setInput(w, 'route-name', 'vip_dispatch')
+  await setInput(w, 'route-path', '/api/vip/**')
+  await clickNext(w)
+}
 // 进入第 5 步：合法 upstream + 勾选 p0/p1
 async function gotoStep5(w: VueWrapper<any>) {
   await gotoStep3(w, { upstream: 'http://demo:8080' })
@@ -161,7 +185,12 @@ const KEYS = ['stepTemplate', 'stepMatch', 'stepTarget', 'stepPlugins', 'stepPub
   'tplCanary', 'tplCopy', 'tplBlank', 'prev', 'next', 'submit', 'saveDraft', 'draftSaved', 'draftRestored',
   'labelName', 'labelPath', 'labelUpstream', 'nameRequired', 'pathRequired', 'upstreamRequired', 'upstreamFormat',
   'pluginsInheritGlobal', 'summaryTitle', 'summaryTemplate', 'summaryPath', 'summaryUpstream', 'summaryPlugins',
-  'branchTitle', 'branchFirst', 'createFailed', 'forbidden'].map((k) => `v2.wizard.${k}`)
+  'branchTitle', 'branchFirst', 'createFailed', 'forbidden',
+  // S13-U10 追加（DISPATCH 首分支表单 + 校验 + 目标取数失败 + 汇总行）
+  'intro', 'branchType', 'branchOperator', 'branchKey', 'branchValue', 'branchTarget', 'branchTargetEmpty',
+  'branchKeyPlaceholder', 'branchValuePathPlaceholder', 'branchValueGenericPlaceholder',
+  'branchValueRequired', 'branchPathFormat', 'branchTargetRequired',
+  'branchTargetLoadFailed', 'branchTargetRetry', 'summaryBranch'].map((k) => `v2.wizard.${k}`)
 
 describe('v2 routes/Wizard — i18n key 全表双语存在（铁律 6）', () => {
   it.each(KEYS)('%s 在 zh-CN 与 en-US 都存在', (key) => {
@@ -239,8 +268,10 @@ describe('v2 routes/Wizard — 转发目标（第 3 步）', () => {
     expect(currentStep(wrapper)).toBe(4)
   })
 
-  // 后端 createRoute 无多分支字段（见文件头能力缺口）：v1 仅单分支形态，多分支留 S5a，不做数量断言
-  it('分发模板：第 3 步为分支配置简化形态（无上游输入），可进插件步', async () => {
+  // S13-U10 追改（原「分支配置简化形态，空表单可进插件步」用例按新契约改写）：
+  // 后端要求 DISPATCH 创建即 ≥1 条件且 target 非空（RouteService#validateRequiredFields），
+  // 首分支改为真表单且必填 → 空表单不放行；「可进插件步」意图保留 = 填合法首分支后放行
+  it('分发模板：第 3 步为分支配置形态（无上游输入）；空首分支阻断，填合法首分支后可进插件步', async () => {
     const { wrapper } = await factory()
     await selectTemplate(wrapper, 'dispatch')
     await setInput(wrapper, 'route-name', 'vip_dispatch')
@@ -252,8 +283,42 @@ describe('v2 routes/Wizard — 转发目标（第 3 步）', () => {
     expect(branch.text()).toContain(t('v2.wizard.branchTitle'))
     expect(branch.text()).toContain(t('v2.wizard.branchFirst'))
     expect(wrapper.find('input[data-testid="route-upstream"]').exists()).toBe(false)
+    // 新契约：空首分支不放行
+    await clickNext(wrapper)
+    expect(wrapper.find('[data-testid="wizard-step-error"]').exists()).toBe(true)
+    expect(currentStep(wrapper)).toBe(3)
+    // 填合法首分支（target 经 vm 通道：jsdom 无法驱动 FcSelect，RouteEditForm.test.ts ⑥ 先例）
+    await setInput(wrapper, 'wizard-branch-value', '/api/vip')
+    wrapper.vm.branchForm.target_route_id = '-101'
     await clickNext(wrapper)
     expect(currentStep(wrapper)).toBe(4)
+  })
+
+  it('S13-U10 追改①：DISPATCH 第 3 步渲染首分支表单，target 候选只含 BACKEND×default', async () => {
+    mocks.listRoutes.mockResolvedValue(TARGET_ROUTES)
+    const { wrapper } = await factory()
+    await gotoStep3Dispatch(wrapper)
+    for (const id of ['wizard-branch-type', 'wizard-branch-operator', 'wizard-branch-key', 'wizard-branch-value', 'wizard-branch-target']) {
+      expect(wrapper.find(`[data-testid="${id}"]`).exists(), `缺首分支控件 ${id}`).toBe(true)
+    }
+    // 默认 PATH+CONTAINS；PATH 态 key 输入禁用
+    expect(wrapper.vm.branchForm.condition_type).toBe('PATH')
+    expect(wrapper.vm.branchForm.operator).toBe('CONTAINS')
+    expect(wrapper.find('input[data-testid="wizard-branch-key"]').attributes('disabled')).toBeDefined()
+    // 候选经 vm 通道读（jsdom 无法驱动 FcSelect 下拉）：空首项 + 仅 BACKEND×default
+    const opts: Array<{ value: string; label: string }> = wrapper.vm.targetOptions
+    expect(opts.map((o) => o.value)).toEqual(['', '-101', '-102'])
+    expect(opts[0].label).toBe(t('v2.wizard.branchTargetEmpty'))
+    expect(opts[1].label).toBe('user_api（/api/user/**）')
+  })
+
+  it('S13-U10 追改②：填了 value 但未选目标点下一步 → wizard-step-error、不进第 4 步', async () => {
+    const { wrapper } = await factory()
+    await gotoStep3Dispatch(wrapper)
+    await setInput(wrapper, 'wizard-branch-value', '/api/vip')
+    await clickNext(wrapper)
+    expect(wrapper.find('[data-testid="wizard-step-error"]').text()).toContain(t('v2.wizard.branchTargetRequired'))
+    expect(currentStep(wrapper)).toBe(3)
   })
 })
 
@@ -311,6 +376,37 @@ describe('v2 routes/Wizard — 发布步汇总与创建', () => {
     })
     expect(mocks.toast.success).toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/v2/routes')
+  })
+
+  it('S13-U10 追改③：分发模板提交 payload 带 conditions[0]（PATH/CONTAINS 键值同值、target、priority=1）', async () => {
+    mocks.listRoutes.mockResolvedValue(TARGET_ROUTES)
+    const { wrapper } = await factory()
+    await gotoStep3Dispatch(wrapper)
+    await setInput(wrapper, 'wizard-branch-value', '/api/user')
+    wrapper.vm.branchForm.target_route_id = '-101'
+    await clickNext(wrapper)
+    await clickNext(wrapper)
+    // 汇总含首分支行（目标显示路由名）
+    expect(wrapper.find('[data-testid="wizard-summary"]').text()).toContain('PATH CONTAINS /api/user → user_api')
+    await wrapper.find('[data-testid="wizard-submit"]').trigger('click')
+    await flushPromises()
+    expect(mocks.createRoute).toHaveBeenCalledTimes(1)
+    const body = mocks.createRoute.mock.calls[0][0] as Record<string, unknown>
+    expect(body.conditions).toEqual([
+      { condition_type: 'PATH', operator: 'CONTAINS', condition_key: '/api/user', condition_value: '/api/user', target_route_id: '-101', priority: 1 }
+    ])
+    expect(mocks.toast.success).toHaveBeenCalled()
+  })
+
+  it('S13-U10 追改④：BACKEND 模板 payload 不含 conditions（防回归）', async () => {
+    const { wrapper } = await factory()
+    await gotoStep5(wrapper)
+    await wrapper.find('[data-testid="wizard-submit"]').trigger('click')
+    await flushPromises()
+    expect(mocks.createRoute).toHaveBeenCalledTimes(1)
+    const body = mocks.createRoute.mock.calls[0][0] as Record<string, unknown>
+    expect(body.conditions).toBeUndefined()
+    expect(body.route_type).toBe('BACKEND')
   })
 })
 

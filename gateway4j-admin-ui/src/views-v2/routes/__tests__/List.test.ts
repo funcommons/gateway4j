@@ -14,7 +14,8 @@
  *   statusOffline / statusChanging / upstreamUnreachable / flowMatch / pluginCount('{n} 插件') /
  *   decisionTree / healthOk / healthBad / healthUnknown / snapshotFallback / trafficLoadFailed / empty /
  *   cardUpstream / cardPlugins / cardActions / actDebug / actCanvas / actPublish / actCopy
- * DOM 契约（data-testid）：route-create（仅 canEdit('route')）；summary-source-hint；traffic-error；
+ * DOM 契约（data-testid）：route-create（仅 canEdit('route')）；route-create-dispatch（S13-U10
+ *   分发路由次级入口，同槽主按钮左侧，→ /v2/routes/wizard）；summary-source-hint；traffic-error；
  *   route-empty；route-row-<id>（内含 route-status / route-path / route-flow 内 3 个 flow-chip /
  *   route-hits / route-p95 / route-health）；route-expand-<id>；route-detail-<id>（route-spark-<id> +
  *   card-upstream / card-plugins / card-actions；动作 act-debug / act-canvas / act-publish / act-copy）

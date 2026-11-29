@@ -39,6 +39,7 @@
  * scg-root / scg-forbidden
  * scg-view-form / scg-view-yaml（双视图切换钮，aria-pressed 同步当前视图）
  * scg-yaml-hint / scg-form-view / scg-yaml-view / scg-yaml / scg-yaml-error
+ * scg-go-wizard（S13-U10：页头「分发路由」链接 → /v2/routes/wizard）
  * scg-environment / scg-remark / scg-tags（全局批次字段）
  * scg-add-route / scg-route-<i> / scg-name-<i> / scg-uri-<i> / scg-order-<i>
  * scg-metadata-<i> / scg-rm-route-<i>

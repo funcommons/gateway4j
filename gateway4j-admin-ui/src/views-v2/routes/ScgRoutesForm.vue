@@ -36,6 +36,10 @@
  *      change_description=批次备注 || '创建并发布'；部分失败如实展示、不回滚草稿、可单条重试）；
  *   E 成功结果卡（总览 + 逐行 状态胶囊/详情链接/重试发布；保留 scg-goto-list 与 DRAFT 引导）。
  *
+ * S13-U10 追加：页头说明区加「分发路由」链接（scg-go-wizard）→ /v2/routes/wizard。
+ *   背景：本页提交走 POST /v1/routes/batch（无 parent_route_id），建不了分发父子关系；
+ *   要建分发路由的用户从这条链接去旧向导（DISPATCH 父路由建好后再在决策树挂子路由）。
+ *
  * 依赖分层（避免重依赖进主 bundle，与旧 IngressForm 同法）：
  *   - 纯模型层 ./scgModel（载荷构造 / 校验 / YAML 文档映射）静态 import —— 零重依赖；
  *   - YAML 序列化层 ./scgYaml（js-yaml）动态 import → js-yaml 只进懒加载 chunk；
@@ -332,6 +336,11 @@ function gotoList() {
   void router.push('/v2/routes')
 }
 
+/** S13-U10：页头「分发路由」链接 → 旧向导（建 DISPATCH 分发父路由；本页建不了父子关系） */
+function goWizard() {
+  void router.push('/v2/routes/wizard')
+}
+
 function gotoDetail(routeId: string) {
   void router.push(`/v2/routes/${routeId}/detail`)
 }
@@ -362,6 +371,13 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
         <div class="scg-head-main">
           <h1 class="scg-title">{{ t('v2.scg.title') }}</h1>
           <p class="scg-hint" data-testid="scg-yaml-hint">{{ t('v2.scg.yamlHint') }}</p>
+          <!-- S13-U10：分发路由的可发现入口（本页 batch 接口无 parent_route_id，建不了
+               分发父子关系 → 需要向导的用户从这里去 /v2/routes/wizard） -->
+          <p class="scg-hint">
+            <button type="button" class="scg-go-wizard" data-testid="scg-go-wizard" @click="goWizard">
+              {{ t('v2.routes.goWizard') }}
+            </button>
+          </p>
         </div>
         <div class="scg-head-side">
           <!-- S13-U5-C：导入 SCG YAML 入口（视图切换旁） -->
@@ -785,6 +801,26 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
   margin: 0;
   font-size: 12px;
   color: var(--app-text-tertiary);
+}
+
+/* S13-U10：页头「分发路由」链接（行内链接形态，与 scg-success-link 同风格） */
+.scg-go-wizard {
+  padding: 0;
+  font-size: 12px;
+  color: var(--app-primary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.scg-go-wizard:hover {
+  text-decoration: underline;
+}
+
+.scg-go-wizard:focus-visible {
+  outline: 2px solid var(--app-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--app-radius-sm);
 }
 
 .scg-hint.is-error {

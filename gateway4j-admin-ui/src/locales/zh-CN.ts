@@ -366,6 +366,8 @@ export default {
       },
       action: {
         createRoute: '新建路由',
+        // S13-U10：分发路由次级入口（指向 /v2/routes/wizard 旧向导）
+        createDispatchRoute: '新建分发路由',
         importExport: '导入导出',
         themeToggle: '切换主题',
         logout: '退出登录'
@@ -470,6 +472,9 @@ export default {
     routes: {
       routeLoadFailed: '路由列表加载失败',
       create: '新建路由',
+      // S13-U10：分发路由次级入口（列表页按钮 + 新建页链接，目标 /v2/routes/wizard）
+      createDispatch: '新建分发路由',
+      goWizard: '要建分发路由？用分发路由向导 →',
       statusPublished: '已发布',
       statusDraft: '草稿',
       statusOffline: '已下线',
@@ -591,6 +596,8 @@ export default {
       notFound: '路由不存在或已被删除'
     },
     wizard: {
+      // S13-U10 追改：页顶定位说明（带首分支创建；更多分支在决策树挂——batch 接口无 parent_route_id）
+      intro: '分发路由向导：按条件把请求分发到不同后置路由。本向导创建分发父路由（DISPATCH）并带上首分支；更多分支在创建后到决策树（画布）里继续添加。',
       stepTemplate: '选择模板',
       stepMatch: '匹配条件',
       stepTarget: '转发目标',
@@ -626,7 +633,23 @@ export default {
       summaryUpstream: '上游',
       summaryPlugins: '插件数',
       branchTitle: '分支配置（首分支）',
-      branchFirst: 'v1 向导将创建分发父路由；更多分支可在创建后于决策树中继续添加',
+      // S13-U10 追改：首分支随父路由一并创建（后端要求 DISPATCH 创建即 ≥1 条件且 target 非空）
+      branchFirst: '本向导将创建分发父路由并带上这条首分支；更多分支在创建后到决策树里继续添加',
+      branchType: '条件类型',
+      branchOperator: '算子',
+      branchKey: '条件键',
+      branchValue: '条件值',
+      branchTarget: '目标路由',
+      branchTargetEmpty: '选择目标路由',
+      branchKeyPlaceholder: 'HTTP 头名或查询参数名（PATH 类型不需要）',
+      branchValuePathPlaceholder: '/api/user',
+      branchValueGenericPlaceholder: '期望值',
+      branchValueRequired: '请填写首分支条件值',
+      branchPathFormat: 'PATH 条件值需以 / 开头',
+      branchTargetRequired: '请选择首分支目标路由',
+      branchTargetLoadFailed: '目标路由列表加载失败',
+      branchTargetRetry: '重试',
+      summaryBranch: '首分支',
       createFailed: '路由创建失败',
       createSuccess: '路由创建成功，已加入路由列表（草稿态，发布后生效）',
       forbidden: '你没有路由编辑权限（route:edit），无法使用新建向导',

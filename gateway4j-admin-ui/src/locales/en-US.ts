@@ -369,6 +369,8 @@ export default {
       },
       action: {
         createRoute: 'New Route',
+        // S13-U10: dispatch route secondary entry (targets /v2/routes/wizard)
+        createDispatchRoute: 'New Dispatch Route',
         importExport: 'Import & Export',
         themeToggle: 'Toggle Theme',
         logout: 'Sign Out'
@@ -473,6 +475,9 @@ export default {
     routes: {
       routeLoadFailed: 'Failed to load the route list',
       create: 'New route',
+      // S13-U10: dispatch route secondary entry (list page button + form page link, target /v2/routes/wizard)
+      createDispatch: 'New Dispatch Route',
+      goWizard: 'Creating a dispatch route? Use the dispatch route wizard →',
       statusPublished: 'Published',
       statusDraft: 'Draft',
       statusOffline: 'Offline',
@@ -594,6 +599,9 @@ export default {
       notFound: 'Route not found or deleted'
     },
     wizard: {
+      // S13-U10: page positioning note (child routes attach in the decision tree — the batch API
+      // has no parent_route_id; same wording as branchFirst)
+      intro: 'Dispatch route wizard: route requests to different backend routes by conditions. This wizard creates the dispatch parent route (DISPATCH) together with a first branch; add more branches in the decision tree (canvas) afterwards.',
       stepTemplate: 'Choose a template',
       stepMatch: 'Match conditions',
       stepTarget: 'Forwarding target',
@@ -629,7 +637,24 @@ export default {
       summaryUpstream: 'Upstream',
       summaryPlugins: 'Plugins',
       branchTitle: 'Branch configuration (first branch)',
-      branchFirst: 'This wizard creates the dispatch parent route; add more branches in the decision tree afterwards',
+      // S13-U10: the first branch is created together with the parent route (the backend requires
+      // a DISPATCH route to carry at least one condition with a non-null target on create)
+      branchFirst: 'This wizard creates the dispatch parent route together with this first branch; add more branches in the decision tree afterwards',
+      branchType: 'Condition type',
+      branchOperator: 'Operator',
+      branchKey: 'Condition key',
+      branchValue: 'Condition value',
+      branchTarget: 'Target route',
+      branchTargetEmpty: 'Select a target route',
+      branchKeyPlaceholder: 'Header name or query param (not needed for PATH)',
+      branchValuePathPlaceholder: '/api/user',
+      branchValueGenericPlaceholder: 'Expected value',
+      branchValueRequired: 'Enter the first branch condition value',
+      branchPathFormat: 'A PATH condition value must start with /',
+      branchTargetRequired: 'Select the first branch target route',
+      branchTargetLoadFailed: 'Failed to load target routes',
+      branchTargetRetry: 'Retry',
+      summaryBranch: 'First branch',
       createFailed: 'Failed to create route',
       createSuccess: 'Route created and added to the list (draft — publish to take effect)',
       forbidden: 'You need route:edit permission to use the wizard',

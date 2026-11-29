@@ -2,13 +2,24 @@
   S4-C：v2 新建路由向导（原型 prototype-v2/03-route-wizard.html）。
   五步：模板 → 匹配 → 目标 → 插件 → 发布；右栏「实时预览 + 配置进度」（纯 CSS 形状，颜色/圆角/阴影全走 token）。
 
-  数据契约（以 src/api/routes.ts createRoute 真实签名为准）：
-    route_name ^[a-zA-Z0-9_]{2,50}$；path ^\/[^\s]+$；upstream_url ^https?:\/\/\S+$（仅 BACKEND 必填，
-    DISPATCH 不传）；plugin_ids: string[]；environment 不带（后端缺省 default）。
+  定位（S13-U10 回填）：本页不再是创建主入口（主入口 = /v2/routes/new 纯 SCG 单页，S12-4 裁决），
+  而是「新建分发路由」的次级入口目标——列表页 route-create-dispatch 按钮、⌘K create-dispatch-route
+  动作与本页页头链接 scg-go-wizard 都指向这里。
 
-  后端能力缺口（v1 向导裁剪，S4-T 测试头注释同源声明）：
-    1. createRoute 单次只建一条路由、无 branches/多分支字段 →「分发路由」模板 v1 仅创建 DISPATCH 父路由
-      （第 3 步为分支配置简化形态 wizard-branch），多分支留 S5a 决策树/画布继续补。
+  数据契约（S13-U10 追改复核，仍以 src/api/routes.ts createRoute 真实签名为准；后端
+  gateway4j-admin RouteController @PostMapping 无路径 = POST /v1/routes 仍在）：
+    route_name ^[a-zA-Z0-9_]{2,50}$；path ^\/[^\s]+$；upstream_url ^https?:\/\/\S+$（仅 BACKEND 必填，
+    DISPATCH 不传）；plugin_ids: string[]；environment 不带（后端缺省 default）；
+    DISPATCH 额外带 conditions[1 条首分支] = { condition_type:'PATH'|'HEADER'|'QUERY', operator,
+    condition_key, condition_value, target_route_id, priority:1 }（PATH 时 key=value 同值，照种子
+    api_gateway 行；BACKEND 模板不带 conditions 键）。
+
+  后端能力与约束（S13-U10 追改，S4-T 头注的「能力缺口 1」已由首分支表单闭合）：
+    1. DISPATCH 创建即须 ≥1 条件且 target 非空（RouteService#validateRequiredFields +
+      gw_route_condition.target_route_id NOT NULL）→「分发路由」模板第 3 步收 1 条首分支
+      （wizard-branch-* 真表单），随父路由一并创建；更多分支在创建后到决策树（画布）继续添加
+      ——/v2/routes/new 走 POST /v1/routes/batch（无 parent_route_id/conditions），建不了
+      分发父子关系，画布只编辑已有树。
     2. 灰度模板后端无专用权重/Header 切流字段、「复制」模板需要先选源路由（向导 v1 无源路由选择器）→
       canary/copy 渲染卡片但创建语义同 basic（BACKEND 单服务），能力补齐后接入。
 
@@ -24,6 +35,12 @@
     </div>
 
     <template v-else>
+      <!-- S13-U10：页面定位说明（本页 = 分发路由次级入口；父路由建好后子路由在决策树挂，
+           不是在 /v2/routes/new——batch 接口无 parent_route_id，文案与 wizard-branch 第 3 步同口径） -->
+      <p class="wiz-intro" data-testid="wizard-intro">
+        <FcIcon name="ri-git-merge-line" :size="14" />
+        <span>{{ t('v2.wizard.intro') }}</span>
+      </p>
       <!-- 步骤条：当前步 aria-current="step"，完成态打勾 -->
       <nav class="wiz-steps" :aria-label="t('v2.page.wizard')">
         <template v-for="st in STEPS" :key="st.n">
@@ -99,7 +116,9 @@
           <!-- 第 3 步：转发目标 -->
           <section v-else-if="step === 3" class="wiz-pane">
             <h2 class="wiz-pane-title">{{ t('v2.wizard.stepTarget') }}</h2>
-            <!-- DISPATCH：分支配置简化形态（后端缺口 1：无多分支创建，见文件头） -->
+            <!-- DISPATCH：首分支真表单（S13-U10 追改。后端约束 1：DISPATCH 创建即须 ≥1 条件且
+                 target 非空，RouteService#validateRequiredFields + 列 NOT NULL——旧「仅说明文字」
+                 形态从上线起就建不出路由）。更多分支创建后到决策树（画布）继续添加 -->
             <div v-if="isDispatch" class="wiz-branch" data-testid="wizard-branch">
               <p class="wiz-branch-title">
                 <FcIcon name="ri-share-forward-line" :size="14" />
@@ -109,6 +128,53 @@
               <div class="wiz-diagram" aria-hidden="true">
                 <i class="dg-dot" /><i class="dg-line" /><i class="dg-diamond" /><i class="dg-line" />
                 <span class="dg-stack"><i /><i /><i /></span>
+              </div>
+              <div class="wiz-branch-form" data-testid="wizard-branch-form">
+                <div class="wiz-field">
+                  <label class="wiz-label" for="wizard-branch-type">{{ t('v2.wizard.branchType') }}</label>
+                  <FcSelect id="wizard-branch-type" v-model="branchForm.condition_type" :options="branchTypeOptions" data-testid="wizard-branch-type" />
+                </div>
+                <div class="wiz-field">
+                  <label class="wiz-label" for="wizard-branch-operator">{{ t('v2.wizard.branchOperator') }}</label>
+                  <FcSelect id="wizard-branch-operator" v-model="branchForm.operator" :options="branchOperatorOptions" data-testid="wizard-branch-operator" />
+                </div>
+                <div class="wiz-field">
+                  <label class="wiz-label" for="wizard-branch-key">{{ t('v2.wizard.branchKey') }}</label>
+                  <FcInput
+                    id="wizard-branch-key"
+                    v-model="branchForm.condition_key"
+                    :disabled="branchForm.condition_type === 'PATH'"
+                    :placeholder="t('v2.wizard.branchKeyPlaceholder')"
+                    data-testid="wizard-branch-key"
+                  />
+                </div>
+                <div class="wiz-field">
+                  <label class="wiz-label" for="wizard-branch-value">{{ t('v2.wizard.branchValue') }}</label>
+                  <FcInput
+                    id="wizard-branch-value"
+                    v-model="branchForm.condition_value"
+                    :placeholder="branchValuePlaceholder"
+                    data-testid="wizard-branch-value"
+                  />
+                </div>
+                <div class="wiz-field">
+                  <label class="wiz-label" for="wizard-branch-target">{{ t('v2.wizard.branchTarget') }}</label>
+                  <FcSelect
+                    id="wizard-branch-target"
+                    v-model="branchForm.target_route_id"
+                    :options="targetOptions"
+                    :loading="targetsLoading"
+                    data-testid="wizard-branch-target"
+                  />
+                  <!-- 目标取数失败显式化（失败 ≠ 空态，U1 口径）：候选为空 + 行内可重试 -->
+                  <div v-if="targetsFailed" class="wiz-branch-err" data-testid="wizard-branch-target-error" role="alert">
+                    <FcIcon name="ri-error-warning-line" :size="13" />
+                    <span>{{ t('v2.wizard.branchTargetLoadFailed') }}</span>
+                    <FcButton variant="text" size="sm" data-testid="wizard-branch-target-retry" @click="loadTargets">
+                      {{ t('v2.wizard.branchTargetRetry') }}
+                    </FcButton>
+                  </div>
+                </div>
               </div>
             </div>
             <div v-else class="wiz-field">
@@ -159,6 +225,12 @@
                 <div class="wiz-sum-row">
                   <dt>{{ t('v2.wizard.summaryUpstream') }}</dt>
                   <dd class="wiz-mono">{{ isDispatch ? t('v2.wizard.placeholder') : form.upstream_url.trim() || '—' }}</dd>
+                </div>
+                <!-- S13-U10 追改：DISPATCH 首分支行（「PATH CONTAINS /api/user → user_service」，
+                     目标显示路由名；箭头在 script 侧 branchSummaryLine 产出，模板不落裸文本） -->
+                <div v-if="isDispatch" class="wiz-sum-row">
+                  <dt>{{ t('v2.wizard.summaryBranch') }}</dt>
+                  <dd class="wiz-mono">{{ branchSummaryLine }}</dd>
                 </div>
                 <div class="wiz-sum-row">
                   <dt>{{ t('v2.wizard.summaryPlugins') }}</dt>
@@ -244,8 +316,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { FcButton, FcIcon, FcInput, FcSectionCard, toast } from '@/components'
-import { createRoute } from '@/api/routes'
+import { FcButton, FcIcon, FcInput, FcSectionCard, FcSelect, toast } from '@/components'
+import { createRoute, listRoutes } from '@/api/routes'
+import type { RouteConditionDto, RouteNode } from '@/api/routes'
 import { listPlugins, type PluginItem } from '@/api/plugins'
 import { usePermission } from '@/composables/usePermission'
 
@@ -267,13 +340,37 @@ interface WizardDraft {
   form?: WizardDraftForm
 }
 
-/** createRoute 入参子集（DISPATCH 不带 upstream_url，见文件头契约） */
+/** createRoute 入参子集（DISPATCH 不带 upstream_url、带 1 条首分支 conditions，见文件头契约） */
 interface WizardCreatePayload {
   route_name: string
   route_type: 'DISPATCH' | 'BACKEND'
   path: string
   upstream_url?: string
   plugin_ids: string[]
+  conditions?: RouteConditionDto[]
+}
+
+/** S13-U10 追改：DISPATCH 首分支表单（三类型 = RouteEditForm 条件词汇的 PATH/HEADER/QUERY 子集；
+ *  七算子全套同源。PATH 默认 CONTAINS——种子 api_gateway 行同款） */
+type BranchCondType = 'PATH' | 'HEADER' | 'QUERY'
+const BRANCH_TYPES: BranchCondType[] = ['PATH', 'HEADER', 'QUERY']
+const OPERATORS: RouteConditionDto['operator'][] = ['EQ', 'NE', 'CONTAINS', 'REGEX', 'EXISTS', 'GT', 'LT']
+const OPERATOR_KEY: Record<string, string> = {
+  EQ: 'operatorEq',
+  NE: 'operatorNe',
+  CONTAINS: 'operatorContains',
+  REGEX: 'operatorRegex',
+  EXISTS: 'operatorExists',
+  GT: 'operatorGt',
+  LT: 'operatorLt'
+}
+
+interface BranchForm {
+  condition_type: BranchCondType
+  operator: RouteConditionDto['operator']
+  condition_key: string
+  condition_value: string
+  target_route_id: string
 }
 
 const { t } = useI18n()
@@ -313,6 +410,59 @@ const stepError = ref('')
 const submitError = ref('')
 const submitting = ref(false)
 
+// —— S13-U10 追改：DISPATCH 首分支（随父路由一并创建；空则后端 10605 拒绝）——
+const branchForm = reactive<BranchForm>({
+  condition_type: 'PATH',
+  operator: 'CONTAINS',
+  condition_key: '',
+  condition_value: '',
+  target_route_id: ''
+})
+
+// 目标候选数据面（复用第 4 步 listPlugins 的 mount 取数 + 失败显式化口径）：
+// listRoutes() 树拍平 → 仅 BACKEND × default 环境（向导不带 environment，后端归一 default）
+const targets = ref<RouteNode[]>([])
+const targetsLoading = ref(false)
+const targetsFailed = ref(false)
+
+function flattenRoutes(nodes: RouteNode[] | undefined, acc: RouteNode[] = []): RouteNode[] {
+  for (const n of nodes ?? []) {
+    acc.push(n)
+    if (n.children?.length) flattenRoutes(n.children, acc)
+  }
+  return acc
+}
+
+async function loadTargets() {
+  targetsLoading.value = true
+  try {
+    const tree = await listRoutes()
+    targets.value = flattenRoutes(tree).filter((r) => r.route_type === 'BACKEND' && (r.environment ?? 'default') === 'default')
+    targetsFailed.value = false
+  } catch {
+    // 失败 ≠ 空态：候选清空但亮行内失败条（wizard-branch-target-error），可重试
+    targets.value = []
+    targetsFailed.value = true
+  } finally {
+    targetsLoading.value = false
+  }
+}
+
+const branchTypeOptions = computed(() => BRANCH_TYPES.map((v) => ({ value: v, label: v })))
+const branchOperatorOptions = computed(() => OPERATORS.map((op) => ({ value: op, label: t(`v2.edit.${OPERATOR_KEY[op]}`) })))
+const branchValuePlaceholder = computed(() =>
+  t(branchForm.condition_type === 'PATH' ? 'v2.wizard.branchValuePathPlaceholder' : 'v2.wizard.branchValueGenericPlaceholder')
+)
+const targetOptions = computed(() => [
+  { value: '', label: t('v2.wizard.branchTargetEmpty') },
+  ...targets.value.map((r) => ({ value: r.id, label: `${r.route_name}（${r.path ?? ''}）` }))
+])
+/** 汇总行首分支串（目标显示路由名；箭头在 script 侧产出，模板不落裸文本——Debug.vue markChar 先例） */
+const branchSummaryLine = computed(() => {
+  const targetName = targets.value.find((r) => r.id === branchForm.target_route_id)?.route_name ?? branchForm.target_route_id
+  return `${branchForm.condition_type} ${branchForm.operator} ${branchForm.condition_value.trim() || '—'} → ${targetName}`
+})
+
 const isDispatch = computed(() => templateId.value === 'dispatch')
 /** 创建语义：v1 仅 dispatch 模板产出 DISPATCH 父路由；canary/copy 同 basic（文件头缺口 2） */
 const routeType = computed<'DISPATCH' | 'BACKEND'>(() => (isDispatch.value ? 'DISPATCH' : 'BACKEND'))
@@ -337,7 +487,16 @@ function validateStep(n: number): string | null {
     if (!NAME_RE.test(form.route_name.trim())) return t('v2.wizard.nameRequired')
     if (!PATH_RE.test(form.path.trim())) return t('v2.wizard.pathRequired')
   }
-  if (n === 3 && !isDispatch.value) {
+  if (n === 3) {
+    // S13-U10 追改：DISPATCH 首分支必填（value 非空、PATH 以 / 开头、target 已选），
+    // 放行空分支 = 后端 10605「分发路由必须包含至少一个条件」
+    if (isDispatch.value) {
+      const value = branchForm.condition_value.trim()
+      if (!value) return t('v2.wizard.branchValueRequired')
+      if (branchForm.condition_type === 'PATH' && !value.startsWith('/')) return t('v2.wizard.branchPathFormat')
+      if (!branchForm.target_route_id) return t('v2.wizard.branchTargetRequired')
+      return null
+    }
     const upstream = form.upstream_url.trim()
     if (!upstream) return t('v2.wizard.upstreamRequired')
     if (!UPSTREAM_RE.test(upstream)) return t('v2.wizard.upstreamFormat')
@@ -384,6 +543,7 @@ function stepDone(n: number): boolean {
 onMounted(() => {
   restoreDraft()
   void loadPlugins()
+  void loadTargets()
 })
 
 /** 插件数据源：listPlugins 首页全量拉取；chips 仅列 ROUTE 作用域且 ENABLED 状态（GLOBAL 由路由继承，不进选择） */
@@ -463,8 +623,23 @@ async function submit() {
       path: form.path.trim(),
       plugin_ids: [...selectedPlugins.value]
     }
-    // DISPATCH 不带 upstream_url（createRoute 契约）
-    if (!isDispatch.value) payload.upstream_url = form.upstream_url.trim()
+    // DISPATCH 不带 upstream_url（createRoute 契约），带 1 条首分支 conditions：
+    // PATH 时 key=value 同值（照种子 api_gateway 行）；HEADER/QUERY 时 key=头名/参数名。
+    // priority 恒 1（首分支）。BACKEND 模板 payload 不含 conditions 键（逐字节不变）。
+    if (!isDispatch.value) {
+      payload.upstream_url = form.upstream_url.trim()
+    } else {
+      payload.conditions = [
+        {
+          condition_type: branchForm.condition_type,
+          operator: branchForm.operator,
+          condition_key: branchForm.condition_type === 'PATH' ? branchForm.condition_value.trim() : branchForm.condition_key.trim(),
+          condition_value: branchForm.condition_value.trim(),
+          target_route_id: branchForm.target_route_id,
+          priority: 1
+        }
+      ]
+    }
     await createRoute(payload)
     toast.success(t('v2.wizard.createSuccess'))
     clearDraft()
@@ -475,6 +650,10 @@ async function submit() {
     submitting.value = false
   }
 }
+
+// vm 通道（jsdom 无法驱动 FcSelect 交互面，RouteEditForm.test.ts ⑥ 先例）：
+// 首分支表单状态与目标候选供测试经 wrapper.vm 驱动/断言
+defineExpose({ branchForm, targetOptions, targetsFailed, loadTargets })
 </script>
 
 <style scoped lang="scss">
@@ -528,6 +707,14 @@ async function submit() {
 
 .wiz-hint {
   display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--app-text-secondary);
+}
+
+/* S13-U10：页顶定位说明（与 wiz-hint 同配方；文字跨行时图标对齐首行） */
+.wiz-intro {
+  display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 10px 16px; font-size: 12px;
+  color: var(--app-text-secondary); background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light); border-radius: var(--app-radius-lg);
+  .el-icon, svg { flex-shrink: 0; margin-top: 1px; }
 }
 
 /* 错误条（步内校验 / 创建失败）——与 List.vue hint-banner 同一 token 配方 */
@@ -608,6 +795,18 @@ async function submit() {
   .wiz-branch-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--app-text); }
   .wiz-branch-desc { margin: 0; font-size: 12px; line-height: 1.7; color: var(--app-text-secondary); }
   .wiz-diagram { margin-top: 0; }
+}
+
+/* S13-U10 追改：首分支真表单（两列网格，375 宽降单列；字段样式复用 wiz-field/wiz-label） */
+.wiz-branch-form {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px;
+  .wiz-field { max-width: none; }
+  @media (max-width: 480px) { grid-template-columns: 1fr; }
+}
+
+.wiz-branch-err {
+  display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px;
+  color: var(--app-color-danger-text-on-tint);
 }
 
 /* —— 第 4 步：插件 chips —— */

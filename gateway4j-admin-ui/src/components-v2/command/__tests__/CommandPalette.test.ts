@@ -13,15 +13,22 @@
  * - API：props { open: boolean }（v-model:open），emits ['update:open']；组件自身在 window
  *   常驻监听 ⌘K / Ctrl+K toggle 与 Esc 关闭（与 open 状态无关，挂载即监听）。
  * - 分组（顺序固定）：pages（静态 = 侧栏 12 叶子：路由表 V2* 非参数页，权限过滤同侧栏
- *   canAccess，读 meta.permission）→ actions（静态 4 动作）→ routes → plugins（异步）。
- *   空组不渲染；query 非空时各组只留命中项。
+ *   canAccess，读 meta.permission）→ actions（静态 5 动作，S13-U10 起 +1）→ routes →
+ *   plugins（异步）。空组不渲染；query 非空时各组只留命中项。
  *   【P3-a 契约演进 · F 裁决】query 非空（搜索态）且任一异步组有命中时，动作组排尾：
  *   组序 pages→routes→plugins→actions（修「Enter 落向导」怪相）；浏览态（空 query）组序
  *   pages→actions→routes→plugins 不变，由 CommandPalette.polish.test.ts E 组红线钉死。
  *   「结果合并」用例原 actions<routes 断言与演进契约冲突，按裁决修订该单行（见该用例）。
- * - 动作集（无权限门槛，恒显）：create-route→push(/v2/routes/new)
- *   （S12-4 裁决：创建入口统一指向 K8s Ingress 风格单页，旧向导 /v2/routes/wizard 不再是入口；
- *   页面组叶子同步改为 V2RouteScg——侧栏与命令面板一致，旧向导只保留路由可直达）；
+ *   【S13-U10 追改 · V 实播打回】动作组不再「任意 query 下恒显」：有任一其它组命中时仍整组
+ *   保留（H2 语义不变）；**全空态改为按标签过滤**——只留 labelKey 命中 query 的动作，一个
+ *   都没有才进 cmd-empty。背景：动作组里有了具名的「新建分发路由」，它本身就是搜索目标，
+ *   输「分发」却落空态 = 入口不可发现（旧口径是 4 个通用动作时代定的，通用动作名不构成搜索目标）。
+ * - 动作集（无权限门槛；「恒显」限定为：浏览态整组 / 命中态整组 / 全空态按标签过滤，见上）：
+ *   create-route→push(/v2/routes/new)
+ *   （S12-4 裁决：创建主入口统一指向纯 SCG 路由列表编辑器单页）；
+ *   create-dispatch-route→push(/v2/routes/wizard)
+ *   （S13-U10：分发路由次级入口重新指向旧向导——S12-4 摘除全部入口后 DISPATCH 只能靠在
+ *   /v2/routes/new 手选类型才能建，无可发现入口；本动作把向导作为次级入口找回，主入口不变）；
  *   import-export→push(/v2/import-export)；theme-toggle→inject('fc-theme').setTheme(翻转)；
  *   logout→auth store logout()+push(/login)。
  *   【裁决】优化建议原文的「发布页」（V2Publish=/v2/publish/:id）是参数页，无静态直达入口，
@@ -37,17 +44,18 @@
  * - 命中片段高亮：命中片段包 class="cmd-hit"。
  * - a11y：cmd-root role="dialog" aria-modal="true"；打开自动聚焦 cmd-input；关闭后焦点还给
  *   打开前的触发元素；组件源码含 :focus-visible 焦点环（fs 断言）。
- * - i18n：全部可见文案走 i18n（铁律 6，zh-CN/en-US 同步）。新增 key 全表（12 个，v2 命名空间）：
+ * - i18n：全部可见文案走 i18n（铁律 6，zh-CN/en-US 同步）。新增 key 全表（13 个，v2 命名空间，
+ *   S13-U10 起 +v2.cmd.action.createDispatchRoute）：
  *   v2.cmd.placeholder / v2.cmd.empty / v2.cmd.loading / v2.cmd.footer /
  *   v2.cmd.group.pages / v2.cmd.group.actions / v2.cmd.group.routes / v2.cmd.group.plugins /
- *   v2.cmd.action.createRoute / v2.cmd.action.importExport / v2.cmd.action.themeToggle /
- *   v2.cmd.action.logout
+ *   v2.cmd.action.createRoute / v2.cmd.action.createDispatchRoute / v2.cmd.action.importExport /
+ *   v2.cmd.action.themeToggle / v2.cmd.action.logout
  *   （页面条目复用既有 v2.nav.*；顶栏触发器复用既有 v2.topbar.searchPlaceholder/kbd，
  *     不新增。）
  * - testid 全表（前缀 cmd-）：cmd-root / cmd-input / cmd-mask / cmd-listbox /
  *   cmd-group-{pages|actions|routes|plugins} / cmd-item-page-{V2路由name} /
  *   cmd-item-route-{路由id} / cmd-item-plugin-{插件id} /
- *   cmd-action-{create-route|import-export|theme-toggle|logout} / cmd-empty / cmd-loading
+ *   cmd-action-{create-route|create-dispatch-route|import-export|theme-toggle|logout} / cmd-empty / cmd-loading
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
@@ -201,10 +209,13 @@ const PARAM_PAGES: PageRow[] = [
   { path: '/v2/routes/canvas/:id', name: 'V2Canvas', permission: 'route:edit' },
   { path: '/v2/publish/:id', name: 'V2Publish', permission: 'route:edit' }
 ]
+/** 非侧栏叶子但保留直达的保留页：旧向导（S13-U10 起是 create-dispatch-route 动作的目标，
+ *  不入 pages 静态组——侧栏导航 12 叶子契约不变）。仅注册路由供动作 push 可达。 */
+const RESERVED_PAGES: PageRow[] = [{ path: '/v2/routes/wizard', name: 'V2RouteWizard', permission: 'route:edit' }]
 const stub = { template: '<div />' }
 
 function makeRouter(): Router {
-  const rows: RouteRecordRaw[] = [...SIDEBAR_PAGES, ...PARAM_PAGES].map((r) => ({
+  const rows: RouteRecordRaw[] = [...SIDEBAR_PAGES, ...PARAM_PAGES, ...RESERVED_PAGES].map((r) => ({
     path: r.path,
     name: r.name,
     component: stub,
@@ -250,6 +261,7 @@ const CMD_KEYS = [
   'v2.cmd.group.routes',
   'v2.cmd.group.plugins',
   'v2.cmd.action.createRoute',
+  'v2.cmd.action.createDispatchRoute',
   'v2.cmd.action.importExport',
   'v2.cmd.action.themeToggle',
   'v2.cmd.action.logout'
@@ -281,14 +293,15 @@ describe('CommandPalette — v-model:open 开关与静态渲染', () => {
     expect(tid(wrapper, 'cmd-empty').exists()).toBe(false)
   })
 
-  it('空 query 浏览态：pages(12 项)+actions(4 项) 两组渲染，routes/plugins 组与 cmd-empty 不渲染', async () => {
+  it('空 query 浏览态：pages(12 项)+actions(5 项，S13-U10 起 +1) 两组渲染，routes/plugins 组与 cmd-empty 不渲染', async () => {
     const { wrapper } = await factory({ open: true })
     expect(tid(wrapper, 'cmd-group-pages').exists()).toBe(true)
     expect(tid(wrapper, 'cmd-group-actions').exists()).toBe(true)
     expect(tid(wrapper, 'cmd-group-routes').exists()).toBe(false)
     expect(tid(wrapper, 'cmd-group-plugins').exists()).toBe(false)
     expect(tid(wrapper, 'cmd-empty').exists()).toBe(false)
-    expect(options(wrapper).length).toBe(16)
+    // 12 侧栏叶子 + 5 动作（create-route / create-dispatch-route / import-export / theme-toggle / logout）
+    expect(options(wrapper).length).toBe(17)
   })
 
   it('打开即聚焦 cmd-input（autofocus 契约）', async () => {
@@ -464,10 +477,11 @@ describe('CommandPalette — 静态页组（侧栏全部页面直达）', () => 
   })
 })
 
-// ═══════════ G. 动作组（4 个快捷动作）═══════════
+// ═══════════ G. 动作组（5 个快捷动作，S13-U10 起 +create-dispatch-route）═══════════
 describe('CommandPalette — 快捷动作组', () => {
   it.each([
     ['create-route', 'v2.cmd.action.createRoute'],
+    ['create-dispatch-route', 'v2.cmd.action.createDispatchRoute'],
     ['import-export', 'v2.cmd.action.importExport'],
     ['theme-toggle', 'v2.cmd.action.themeToggle'],
     ['logout', 'v2.cmd.action.logout']
@@ -478,11 +492,19 @@ describe('CommandPalette — 快捷动作组', () => {
     expect(item.text()).toContain(String(dig(zhCN, i18nKey)))
   })
 
-  it('执行 create-route → router 跳 /v2/routes/new 并关闭（S12-4：创建入口统一指向 Ingress 单页）', async () => {
+  it('执行 create-route → router 跳 /v2/routes/new 并关闭（S12-4：创建主入口统一指向纯 SCG 单页）', async () => {
     const { wrapper, router } = await factory({ open: true })
     await tid(wrapper, 'cmd-action-create-route').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/v2/routes/new')
+    expect(openEvents(wrapper)).toEqual([false])
+  })
+
+  it('S13-U10：执行 create-dispatch-route → router 跳 /v2/routes/wizard 并关闭（分发路由次级入口指向旧向导，主入口不变）', async () => {
+    const { wrapper, router } = await factory({ open: true })
+    await tid(wrapper, 'cmd-action-create-dispatch-route').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/v2/routes/wizard')
     expect(openEvents(wrapper)).toEqual([false])
   })
 
@@ -589,6 +611,34 @@ describe('CommandPalette — 异步搜索路由/插件', () => {
     expect(tid(wrapper, 'cmd-item-plugin-p1').exists()).toBe(true)
   })
 
+  it("S13-U10 追改：输入『分发』（页/路由/插件零命中）→ 只留标签命中的 cmd-action-create-dispatch-route，cmd-empty 不出现", async () => {
+    vi.useFakeTimers()
+    const { wrapper } = await factory({ open: true })
+    await tid(wrapper, 'cmd-input').setValue('分发')
+    await flushPromises()
+    vi.advanceTimersByTime(200)
+    await flushPromises()
+    // 全空态新口径：动作组按标签过滤——「分发」命中 create-dispatch-route 的标签「新建分发路由」
+    expect(tid(wrapper, 'cmd-action-create-dispatch-route').exists(), '具名动作必须可被自己的标签搜到').toBe(true)
+    expect(tid(wrapper, 'cmd-action-create-route').exists(), '标签不含查询词的动作不出现').toBe(false)
+    expect(tid(wrapper, 'cmd-action-logout').exists()).toBe(false)
+    expect(tid(wrapper, 'cmd-empty').exists(), '还有动作命中时不得进全空态').toBe(false)
+    expect(tid(wrapper, 'cmd-group-pages').exists()).toBe(false)
+  })
+
+  it("输入不命中任何组（含动作标签）的词 → 仍进 cmd-empty，动作组不硬留", async () => {
+    vi.useFakeTimers()
+    const { wrapper } = await factory({ open: true })
+    await tid(wrapper, 'cmd-input').setValue('qqqq')
+    await flushPromises()
+    vi.advanceTimersByTime(200)
+    await flushPromises()
+    expect(tid(wrapper, 'cmd-empty').exists(), '标签过滤后无动作命中 → 空态照旧').toBe(true)
+    for (const g of ['pages', 'actions', 'routes', 'plugins']) {
+      expect(tid(wrapper, `cmd-group-${g}`).exists(), `空态下 cmd-group-${g} 不应渲染`).toBe(false)
+    }
+  })
+
   it('空结果：查询「zzzz」→ cmd-empty 渲染，四组全部不渲染', async () => {
     const { wrapper } = await factory({ open: true })
     await tid(wrapper, 'cmd-input').setValue('zzzz')
@@ -635,7 +685,8 @@ describe('CommandPalette — a11y 语义与源码契约', () => {
     const listbox = wrapper.find('[role="listbox"]')
     expect(listbox.exists()).toBe(true)
     const opts = options(wrapper)
-    expect(opts.length).toBe(16)
+    // 12 侧栏叶子 + 5 动作（S13-U10 起 +create-dispatch-route）
+    expect(opts.length).toBe(17)
     for (const opt of opts) {
       expect(opt.attributes('id'), 'option 必须带 id').toBeTruthy()
     }
