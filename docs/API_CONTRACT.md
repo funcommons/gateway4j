@@ -180,6 +180,7 @@
 | upstream_url | String | 后端地址 |
 | predicates | Array&lt;String&gt; | **S13-B1 新增**：SCG 原生谓词定义串（`Host=api.example.com`…；`Path=` 已抽取至 `path` 不重复出现），按 sort_order→id 有序；无则空数组 |
 | filters | Array&lt;String&gt; | **S13-B1 新增**：SCG 原生过滤器定义串（`AddRequestHeader=X-Foo, bar`…），按 sort_order→id 有序；无则空数组 |
+| shadow_warnings | Array | **S13-B3 新增**：遮蔽告警（键恒存在，仅已发布 BACKEND 节点非空；判定口径见 §20.4，装载口径见 §20.5） |
 | status | String | 状态 |
 | sort_order | Integer | 排序 |
 | remark | String | 描述 |
@@ -290,7 +291,9 @@
 
 ### 4.4 DELETE /v1/routes/{id}
 
-删除路由（仅 DRAFT/OFFLINE 状态可删除）。**需携带 Idempotency-Key**
+删除路由（DRAFT/OFFLINE 可删除；**PUBLISHED 拒收** → `10605`「已发布路由不可删除，
+请先下线」——与 §4.5 发布仅接受 DRAFT/OFFLINE 的状态机配套，见 §20.6/§20.7）。
+**需携带 Idempotency-Key**
 
 > **S13-B2 删除级联**：删除时连带**逻辑删除**该路由的分发条件行、插件绑定行
 >（既有行为）、**SCG 谓词行（gw_route_predicate）、过滤器行（gw_route_filter）与
@@ -313,6 +316,11 @@
 ### 4.5 POST /v1/routes/{id}/publish
 
 发布路由。**需携带 Idempotency-Key**
+
+> **可发布状态口径（S13-U9 实播裁决，后端口径为准）**：仅 **DRAFT / OFFLINE** 可发布；
+> PUBLISHED / CHANGING → `10605`「仅 DRAFT/OFFLINE 状态可发布」（`RouteService#publishRoute`）。
+> 已发布路由要先 `POST /v1/routes/{id}/offline` 才能改/再发布。配套：PUBLISHED 不可
+> DELETE（§4.4）。批量发布 `POST /v1/routes/bulk-publish` 逐条走同一逻辑。
 
 **请求**（可选，2026-10-29 起）：`{"change_description": "..."}`（String，**UI 侧必填，
 API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 framework4j-audit 切面
@@ -603,7 +611,7 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | p95_latency_ms | Number | P95 延迟 |
 | p99_latency_ms | Number | P99 延迟 |
 | qps | Number | 当前 QPS |
-| upstream | Object\|null | **P2-6 可选扩展**：上游主动探测结果 `{reachable:Boolean, latency_ms:Number, checked_at:Number(ms)}`；探测未覆盖（非 PUBLISHED BACKEND）、HASH 过期（TTL 90s）、Redis 不可达时为 null。探测详情见 §18.3 |
+| upstream | Object\|null | **P2-6 可选扩展**：上游主动探测结果 `{reachable:Boolean, latency_ms:Number, checked_at:Number(ms)}`；探测未覆盖（非 PUBLISHED BACKEND）、HASH 过期（TTL 90s）、Redis 不可达时为 null。探测详情见 §18.2；行级 `degraded` 见 §20.9 |
 
 ### 6.2 GET /v1/monitor/routes/{id}/metrics
 
@@ -1260,6 +1268,7 @@ signature = HMAC-SHA256(secret, accessKey + timestamp + nonce + bodyMd5)
 | §13 标记的 V1.1.0/V1.2.0 端点 | ✅ 全部已实现 |
 | §14 路由导入导出（3 端点） | ✅ 已实现（V1.3.0 新增） |
 | §15 开放 API（5 端点） | ✅ 已实现（V1.3.0 新增） |
+| §20 S13 操作体验批：scg-capabilities / scg-validate / scg-shadow-check（3 新端点）+ §4.1/§4.3/§4.4/§6/§14/§18 字段扩展 | ✅ 已实现（S13 批 B1–B5，2026-11-29；契约见 §20） |
 
 ### 16.2 结构性改造项状态
 
@@ -1271,6 +1280,10 @@ signature = HMAC-SHA256(secret, accessKey + timestamp + nonce + bodyMd5)
 | GatewayPlugin.configSchema() | ✅ 已完成（默认 "{\"type\":\"object\"}"） |
 | Monitor topology 实际 edges | ✅ 已完成 |
 | Monitor status Micrometer 指标 | ✅ 已完成 |
+| 路由树/详情/PATCH 携带 SCG 谓词/过滤器/metadata（S13-B1/B2，§20.5–§20.7） | ✅ 已完成 |
+| SCG 诊断：capabilities / validate / shadow-check + 列表与详情 shadow_warnings（S13-B3，§20.1–§20.5） | ✅ 已完成 |
+| 模拟器重写：逐谓词真值表 / 转发预览 / 候选草稿（S13-B4，§20.8） | ✅ 已完成 |
+| 监控降级标记 / 健康探测 GET 兜底 / 审计操作人归因（S13-B5，§20.9 + §18.2/§18.3 注记） | ✅ 已完成 |
 
 ### 16.3 内置插件清单更新（30 种）
 
@@ -1408,6 +1421,12 @@ DISPATCH 排序在前（order = -1_000_000 + sort_order）、BACKEND 按 sort_or
 | plugins | Object | 插件链装配预览：`{global_pre:[...], route:[...], global_post:[...]}`。route 段含命中路由的路由级绑定（DISPATCH 时合并目标子路由绑定）：`{plugin_id, plugin_name, plugin_type, plugin_phase, plugin_status, sort_order, binding_config, bound_route_id, bound_route_name}` |
 | request | Object | 回显 `{path, method}` |
 
+> **S13 指向注记（原文保留，部分表述已过期）**：S13-B4 起 `POST /v1/monitor/route-simulate`
+> 已重写为逐谓词真值表 + 转发预览 + 候选草稿（§20.8）——上文「S10 批新增的
+> HOST/METHOD/COOKIE/REMOTE_ADDR… 亦为请求谓词，管理面 Trace-lite 暂不现场求值」自
+> S13 起**不再成立**：HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值，REMOTE_ADDR 可由
+> 入参 `remote_address` 求值，路由级 SCG 谓词逐条求值；BODY/GROOVY/COOKIE 仍跳过。
+
 ### 18.2 GET /v1/monitor/routes/status 行内 `upstream` 扩展（P2-6 上游主动探测第一阶）
 
 见 §6.1 表格 `upstream` 行。探测由管理面 `@Scheduled` 每 **30s** 一轮（fixedDelay）对全部
@@ -1416,6 +1435,13 @@ Redis HASH `gateway4j:upstream:health`（field=route_id，value
 `{"reachable":Boolean,"latency_ms":Number,"checked_at":Number(ms)}`，key TTL **90s**）。
 可达口径：HTTP 应答 status < 500（含 3xx/4xx——服务在应答即可达）；连接拒绝/超时/5xx =
 不可达。探测调度异常吞掉 + 限频日志（60s 一条），HASH 停摆后自动过期，行内退 null。
+
+> **S13-B5 口径修正**：HEAD 兜底条件从「HEAD 抛异常」放宽为「HEAD **非 2xx/3xx**
+>（405/501/5xx 等）**也兜底 GET 一次、以 GET 的应答为准**」（不少实现不支持 HEAD，
+> HEAD 的状态码不说明实例死活，`UpstreamHealthProbe#probeByHead`）——实拍 HEAD 405 /
+> GET 200 的上游从「不可达」变可达。GET 口径不变（status < 500 可达；3xx 不跟随）。
+> 上文「可达口径：HTTP 应答 status < 500」自 S13 起仅指 GET 兜底路径，HEAD 直达路径
+> 为 2xx/3xx。读失败降级标记见 §20.9（行级 `degraded`）。
 
 ### 18.3 GET /v1/audit/logs（P2-6 变更记录升级，契约固定给前端系统设置-变更记录 Tab）
 
@@ -1441,7 +1467,7 @@ Redis HASH `gateway4j:upstream:health`（field=route_id，value
 | records[].id | String | **Long→String 契约**（全局 Jackson 序列化） |
 | records[].action | String | 操作动作 |
 | records[].target_type / target_id | String | 目标 |
-| records[].actor | String | 操作人 |
+| records[].actor | String | 操作人。**S13-B5 起归因修复**：由 `OperatorAttributionConfiguration` 的请求包装器在读头那一刻惰性从登录态（`OperatorResolver`：TokenContext → Bearer JWT 自解析）取用户名——前端**无需也不应**带 `X-User-Id` 头，伪造该头无效（鉴权身份覆盖自报头）；确无登录态（开放 API HMAC 调用等）仍为 `anonymous` |
 | records[].result | String | SUCCESS/ERROR |
 | records[].error_message / ip / trace_id | String | 补充信息 |
 | records[].timestamp / created_at | String | ISO-8601 时间（timestamp=sink 操作时间，created_at=落库时间） |
@@ -1814,3 +1840,560 @@ K8s `pathType` → SCG `Path=` 谓词值的对照（**1:1 形态下由用户自�
 > **S12-2 修复的历史坑**：修复前 gateway4j 分发层按**字面全等**比对路径，`/seg/{id}`
 > 这类变量段路由在分发层匹配不到 → **静默 404**（SCG 注册层却能匹配）。现已统一为
 > PathPattern 语义，并显式化仲裁顺序（精确优先 → DISPATCH 优先 → 注册顺序）。
+
+---
+
+## 20. S13 操作体验批契约（V1.9.0 / 2026-11-29）
+
+> 背景与用户裁决见 `docs/ui-v2/实施契约.md` §11（用户指令：「以直观、方便、可视化、
+> 免文档为目标」，2026-11-26 裁决缺陷 1–4 + 建议 1–10 **全部开批**）。
+>
+> **本批口径**：①界面展示 = 网关真实生效（配置可见、顺序真实、诊断如实）；②诊断/模拟
+> **复用引擎的 SCG 工厂**（`ScgRoutePredicateSupport` / `ScgRouteFilterSupport` 的
+> 无副作用 `check`），禁止自研近似；③遮蔽只提示不改仲裁行为，诊断与模拟只读；
+> ④失败要显式（降级带 `degraded` 标记，不假装空数据是事实）。
+>
+> **实现状态**：后端五票 B1–B5 已全部落地（B1 `a4eebde` 读写模型 / B2 `5dc1a50`
+> 生命周期连带 / B3 `0d30bcc` 诊断能力 / B4 `9ff1dec` 模拟器重写 / B5 `cdb09fd`
+> 小修包）；§4.1/§4.3/§4.4/§14 已随相应票补注记。**本批无 schema 变更**
+> （`V1.7.1__route_filter_and_metadata.sql` 之后再无迁移，`docs/DATABASE_DESIGN.md`
+> 不动）。字段名/错误码以代码为准，锚点类在各方小节给出。
+
+### 20.1 SCG 能力清单 GET /v1/routes/scg-capabilities
+
+回答「引擎支持哪些谓词与过滤器」。`supported=true` 名单取自引擎支持类
+（`ScgRoutePredicateSupport#supportedPredicateNames` / `ScgRouteFilterSupport#supportedFilterNames`），
+并上「SCG 自带但本仓不收」的工厂（`supported=false` + `reason` + `alternative?`
+指向本仓等价插件）。需 Bearer Token。
+
+**响应 data**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| degraded | Boolean | 键恒在。本 JVM 无 spring-cloud-gateway classpath（`ScgDiagnoseConfiguration` 的 `@ConditionalOnClass` 守卫整体跳过）→ `true` + `reason`，`predicates`/`filters` 为空数组（**不假装空数据是事实**）；正常部署恒 `false`（见 §20.3） |
+| reason | String | 仅 `degraded=true` 时出现 |
+| predicates | Array | 谓词能力条目，按 `name` 升序 |
+| filters | Array | 过滤器能力条目，同形，按 `name` 升序 |
+
+条目结构（`supported` 二态决定携带哪些可选键）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| name | String | 谓词/过滤器名（= SCG 工厂 `name()`，大小写敏感） |
+| supported | Boolean | `true` = 引擎支持；`false` = SCG 自带但本仓不收 |
+| note | String | 仅 `supported=true` 且有条目说明时：目前仅 `Path` 一条——「落在路由的 path 字段：一条路由只能有一个 Path=，不支持 /a,/b 多 pattern」（`Path=` 由写路径抽取落 `gw_route.path`，引擎不持 Path 工厂但管理面支持；**只进谓词名单**，filters 名单不补） |
+| reason | String | 仅 `supported=false`：不收的原因（如「需要 CircuitBreakerFactory bean，定义串装配不出来」） |
+| alternative | String | 仅 `supported=false` 且有本仓等价物：等价插件（见下表）；无等价物则无此键 |
+
+**supported=false 名单**（`ScgDiagnoseService` 常量，引擎名单变化时以引擎为准）：
+
+| 名单 | 条目 | alternative |
+|---|---|---|
+| 谓词 | `ReadBody` / `Weight` / `CloudFoundryRouteService` | 无（三条均无等价 alternative） |
+| 过滤器 | `CircuitBreaker` | 熔断插件（circuit-breaker）/ Sentinel 插件（sentinel） |
+| 过滤器 | `RequestRateLimiter` | 限流插件（rate-limiter） |
+| 过滤器 | `LocalResponseCache` | 缓存插件（cache，响应缓存） |
+| 过滤器 | `ModifyRequestBody` / `ModifyResponseBody` | 请求改写（request）/ 参数映射（param-mapping）/ 请求加密（cryptor-request）；响应改写（modify-response） |
+| 过滤器 | `TokenRelay` | OAuth2 插件（oauth2） |
+| 过滤器 | `JsonToGrpc` / `RequestHeaderToRequestUri` | 无 |
+| 过滤器 | `RemoveJsonAttributesResponseBody` | 响应改写插件（modify-response） |
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "degraded": false,
+    "predicates": [
+      { "name": "After", "supported": true },
+      { "name": "Host", "supported": true },
+      { "name": "Path", "supported": true,
+        "note": "落在路由的 path 字段：一条路由只能有一个 Path=，不支持 /a,/b 多 pattern" },
+      { "name": "ReadBody", "supported": false,
+        "reason": "需要读请求体缓存装配，定义串表达不了" }
+    ],
+    "filters": [
+      { "name": "AddRequestHeader", "supported": true },
+      { "name": "AddRequestHeadersIfNotPresent", "supported": true },
+      { "name": "CircuitBreaker", "supported": false,
+        "reason": "需要 CircuitBreakerFactory bean，定义串装配不出来",
+        "alternative": "熔断插件（circuit-breaker）/ Sentinel插件（sentinel）" },
+      { "name": "RedirectTo", "supported": true },
+      { "name": "StripPrefix", "supported": true }
+    ]
+  },
+  "error": null,
+  "trace_id": "5f2c1a9e-8b34-4d21-9f60-2a7c33d1e8b4",
+  "timestamp": 1764374400000
+}
+```
+
+> **名单规模：谓词 `supported=true` = 引擎 10 工厂（After/Before/Between/Cookie/Header/
+> Host/Method/Query/RemoteAddr/XForwardedRemoteAddr）+ `Path` 补入共 11 条；
+> 过滤器 `supported=true` = 引擎 30 工厂（`ScgRouteFilterSupport#defaultFactories`：
+> AddRequestHeader、AddRequestHeadersIfNotPresent、AddRequestParameter、AddResponseHeader、
+> MapRequestHeader、RemoveRequestHeader、RemoveResponseHeader、RemoveRequestParameter、
+> SetRequestHeader、SetResponseHeader、SetRequestHostHeader、SetRequestUri、SetPath、
+> RewritePath、RewriteResponseHeader、RewriteRequestParameter、RewriteLocationResponseHeader、
+> PrefixPath、StripPrefix、PreserveHostHeader、RedirectTo、SetStatus、DedupeResponseHeader、
+> RequestHeaderSize、RequestSize、SecureHeaders、SaveSession、FallbackHeaders、
+> CacheRequestBody、Retry）。
+
+### 20.2 SCG 定义串批量校验 POST /v1/routes/scg-validate
+
+回答「这条定义串合法吗」——逐条无副作用判定（与引擎 `build*` 共用同一段判定
+`diagnose()`，不打 WARN、不构建/不注册），顺序与入参一致。需 Bearer Token。
+
+**请求体**（两键均可省，缺省按空集）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| predicates | Array&lt;String&gt; | 否 | 谓词定义串列表，**≤100 条** |
+| filters | Array&lt;String&gt; | 否 | 过滤器定义串列表，**≤100 条**（与谓词各自计） |
+
+**响应 data**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| degraded | Boolean | 同 §20.1（降级时 `results` 为空数组） |
+| reason | String | 仅 `degraded=true` 时出现 |
+| results | Array | `predicates` 逐条（入参顺序）后接 `filters` 逐条（入参顺序） |
+
+`results[]` 单项（**键恒在**，无值时为 `null`）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| kind | String | `predicate` / `filter` |
+| definition | String | 原样回显入参定义串 |
+| name | String | 解析出的名字（解析不出时为空白/残串） |
+| status | String | `OK`（可绑定）/ `UNKNOWN`（名字不在支持名单）/ `INVALID`（名字支持但参数坏）/ `UNSUPPORTED`（名字命中 §20.1 不收名单） |
+| message | String | `INVALID`/`UNSUPPORTED` 时中文一句话原因，其余 `null` |
+| suggestion | String | 仅 `UNKNOWN`：编辑距离 ≤2 的最近支持名（没有像的则 `null`）；`UNSUPPORTED` 恒 `null` |
+| alternative | String | 仅 `UNSUPPORTED`：本仓等价插件（可能 `null` = 无等价物） |
+
+**`Path=` 特例（走写路径同口径）**：`Path=` 开头的谓词在调引擎 `check` **之前**拦截，
+复用 `ScgRouteDefinitionSupport#pathPatternProblem`（与 batch/PATCH 同一份规则）——
+合法单 pattern → `OK`；空值/含空白/不以 `/` 开头/超 500 → `INVALID`；
+`Path=/a,/b` 多 pattern → `INVALID`（单值列不支持，请拆路由）。
+
+**错误码**：
+
+| 错误码 | 触发条件 |
+|---|---|
+| `10100`（`PARAM_ERROR`） | `predicates` 或 `filters` 任一 **>100 条**（「一次最多校验 100 条（谓词与过滤器各自 ≤100 条）」） |
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "degraded": false,
+    "results": [
+      { "kind": "predicate", "definition": "Path=/api/**", "name": "Path",
+        "status": "OK", "message": null, "suggestion": null, "alternative": null },
+      { "kind": "predicate", "definition": "Query=foo", "name": "Query",
+        "status": "INVALID",
+        "message": "谓词缺少必填参数「regexp」（对齐 SCG Config 的 @NotEmpty/@NotNull 约束）",
+        "suggestion": null, "alternative": null },
+      { "kind": "predicate", "definition": "Hst=api.example.com", "name": "Hst",
+        "status": "UNKNOWN", "message": "未知的谓词名「Hst」（不在引擎支持名单）",
+        "suggestion": "Host", "alternative": null },
+      { "kind": "filter", "definition": "CircuitBreaker=myCb", "name": "CircuitBreaker",
+        "status": "UNSUPPORTED",
+        "message": "需要 CircuitBreakerFactory bean，定义串装配不出来",
+        "suggestion": null,
+        "alternative": "熔断插件（circuit-breaker）/ Sentinel插件（sentinel）" }
+    ]
+  },
+  "error": null,
+  "trace_id": "3d9b6c04-77e2-4a55-8c11-90ef4ab52d07",
+  "timestamp": 1764374400000
+}
+```
+
+> **说明（S13-B5 引擎侧两处判定修复，check 与 build* 同时生效）**：
+> ① **`Query=` 谓词恒不匹配缺陷已修**——SCG 4.3.1
+> `QueryRoutePredicateFactory.shortcutFieldOrder()=[param,regexp,predicate]`，第三位
+> `predicate` 在定义串里表达不了、SCG 自己留 null，支持类旧的
+> `findIncompleteArgument` 启发式（要求 shortcutFieldOrder 每位非空）比 SCG 严 →
+> 一切 `Query=` 判 INVALID（网关侧恒不匹配）。修后只对 Config 字段带
+> `@NotEmpty/@NotNull/@NotBlank` 的报缺参；带 `@AssertTrue` 跨字段校验的工厂（如
+> `Query.isValid`）交 jakarta 校验（`ScgRoutePredicateSupport#findIncompleteArgument`）。
+> ② **内置绑定器补齐 SCG `GatewayAutoConfiguration` 声明的两个 `KeyValueConverter`**
+> （`support.KeyValueConverter` 与 `support.config.KeyValueConverter`，见
+> `ScgRoutePredicateSupport#buildConversionService`）——此前内置绑定器绑不出
+> `AddRequestHeadersIfNotPresent=X-Foo:bar` 的 key-values（假 INVALID），现与网关侧
+> （ConfigurationService 带 auto-config 转换器）口径一致。
+
+### 20.3 管理端 JVM 复用引擎 SCG 工厂的部署注意
+
+§20.1/§20.2 的判定跑在**管理端 JVM**（admin-boot，Servlet 栈）。自 **S13-B3** 起：
+
+- **admin-boot fat jar 带 `spring-cloud-gateway-server` 裸 jar**（`gateway4j-admin-boot/pom.xml`
+  直接依赖，传递带入 `reactor-extra`）——仅为在管理端复用引擎的 SCG 工厂做诊断/模拟；
+  **管理端永远不做数据面**。
+- **数据面装配由属性门 `gateway4j.engine.data-plane.enabled` 控制**
+  （`gateway4j-engine` 的 `GatewayFilterBeansConfiguration`，`@ConditionalOnProperty`
+  **缺省 true**——gateway-boot 零变化；**admin 必须显式为 `false`**）。没有这扇门，
+  admin-boot 补裸 jar 后引擎自己的 `@ConditionalOnClass(GlobalFilter)` 守卫会翻真，
+  开始装配数据面桥接过滤器（缺 `ConfigService` → 上下文起不来，S13-B3 首轮重建实测）。
+- **admin `application.yml` 把 SCG 12 个 autoconfig 关死**：
+  `spring.cloud.gateway.server.webflux.enabled=false`（挡 GatewayAutoConfiguration /
+  GatewayClassPathWarningAutoConfiguration / GatewayMetricsAutoConfiguration /
+  GatewayDiscoveryClientAutoConfiguration 四个）+ `…webflux.redis.enabled=false` /
+  `…webflux.stream.enabled=false` / `…webflux.function.enabled=false`（双保险）+
+  `…webflux.globalcors.add-to-simple-url-handler-mapping=false` +
+  `…webflux.filter.local-response-cache.enabled=false`，并在
+  `spring.autoconfigure.exclude` 排除 **`GatewayNoLoadBalancerClientAutoConfiguration`**
+  （SCG 全部 autoconfig 里唯一「类级条件可能为真且无属性开关」的一个）。
+- **守卫测试** `ScgDiagnoseSmokeTest`（admin-boot）：诊断 bean 在、数据面 bean 不在
+  （属性门关闸）、`scg-capabilities` 数据段 `degraded=false`。
+- 将来若把裸 jar 从 admin-boot 摘掉，诊断接口按 `degraded=true` 降级（§20.1），
+  启动不失败（`spring.autoconfigure.exclude` 对不在候选列表的类不报错）。
+
+### 20.4 遮蔽检查 POST /v1/routes/scg-shadow-check
+
+回答「我这条路由发布后，会不会被排在前面的路由先接住」。**只读诊断，不改仲裁行为**；
+与列表树/详情的 `shadow_warnings`（§20.5）共用同一判定逻辑
+（`ShadowCheckService`，逻辑单源）。需 Bearer Token。
+
+**请求体**（全部可选；`route_id` 与草稿字段可同时给——以库存路由为底、草稿字段覆盖对应值）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| route_id | String | 否 | 已存路由 ID——以该路由为待查主体；不存在 → `10601` |
+| path | String | 否 | 草稿路径（覆盖库存值；最终为 null/blank → 空告警，无路径锚点不判） |
+| route_type | String | 否 | 草稿类型，缺省 `BACKEND` |
+| order | Integer | 否 | 草稿排序号（= sort_order），缺省 1（无库存行时）；库存行取其 sort_order |
+| environment | String | 否 | 环境标识，缺省 `default`（仅同环境路由参与比较） |
+| parent_route_id | String | 否 | 未保存草稿打算挂的分发路由 ID——**该分发路由及其祖先链不参与遮蔽判定**（子路由经父接住是设计，不是遮蔽）；不带时取库存路由的 parent_route_id |
+
+**响应 data**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| warnings | Array | 告警列表，按对方**引擎顺序**排列；无告警为空数组 |
+
+`warnings[]` 单项：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| route_id | String | 对方路由 ID（雪花 → String 契约） |
+| route_name | String | 对方路由名 |
+| path | String | 对方 path |
+| route_type | String | 对方类型 DISPATCH/BACKEND |
+| level | String | `certain`（必然遮蔽）/ `possible`（可能遮蔽，需人工确认） |
+| message | String | 中文一句话（含对方路由名/id/path 与落选细节） |
+
+**判定口径**（对方 = 已参与比较的路由，我 = 待查路由）：
+
+- **排序同引擎**（`DynamicRouteLocator` 逐字一致）：DISPATCH 恒在前
+  （引擎 order = `-1_000_000 + sort_order`）、BACKEND 按 sort_order；并列按 id 升序，
+  引擎取**第一个**全部谓词命中的路由 →「排在我前面」= 对方引擎 order 更小，或
+  order 相同且 id 更小（草稿无 id 时同 order 的库存路由视为在前——新路由拿到的雪花 id
+  恒大于存量 id）。排在我后面的不产生告警。
+- **certain**：对方排前 ∧ 对方 path 与我相同或为我的**超集**（前缀 + `/**` / `/{*x}` 尾）
+  ∧ 对方**无额外 SCG 谓词** → 任何命中我的请求都必然先命中对方。
+- **possible**：对方排前且路径**部分重叠**（段级结构判定，保守取向：拿不准的语法按兼容算）；
+  或路径全覆盖但对方还有额外谓词（是否命中取决于请求）；或对方 path 为 null
+  （不按路径限制，按谓词匹配）。
+- **参与比较的路由**：仅同环境 `PUBLISHED` 路由（DISPATCH 与 BACKEND 都算）；
+  DRAFT/OFFLINE 不遮蔽别人但可作待查对象；待查路由的**祖先链**
+  （`parent_route_id` 传递闭包，≤5 层 = `GatewayConstants.MAX_DISPATCH_DEPTH`，带环保护）
+  不参与；**祖先分发路由不算遮蔽**。
+- **预算保护**：参与集合 **>500 条**（`MAX_PARTICIPANTS`）→ 跳过判定返回空告警
+  + 一行 INFO 日志（防路由树规模失控时的 O(n²) 结构比对）；列表树按环境分别预算。
+
+**错误码**：
+
+| 错误码 | 触发条件 |
+|---|---|
+| `10601`（`ROUTE_NOT_FOUND`） | `route_id` 指向的路由不存在 |
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "warnings": [
+      {
+        "route_id": "2124846057075699714",
+        "route_name": "api_gateway_1",
+        "path": "/api/**",
+        "route_type": "BACKEND",
+        "level": "certain",
+        "message": "已发布路由「api_gateway_1」(id=2124846057075699714, path=/api/**)排在本路由之前且路径完全覆盖本路由（对方无额外谓词）：命中本路由（path=/api/user/vip/**）的请求都会先被它接走（先转发到其上游 http://user-service:8080）"
+      }
+    ]
+  },
+  "error": null,
+  "trace_id": "b81d3f2a-4c97-4e08-a5d3-6f1b90c47e22",
+  "timestamp": 1764374400000
+}
+```
+
+### 20.5 路由树与详情的 SCG 读模型（GET /v1/routes、GET /v1/routes/{id}）
+
+字段定义见 §4.1（`predicates`/`filters` 行，S13-B1 注记）。本节补 S13-B3 增量与本批装载口径：
+
+| 字段 | 出现位置 | 类型 | 说明 |
+|---|---|---|---|
+| predicates | 树节点 + 详情/PATCH 响应 | Array&lt;String&gt; | SCG 原生谓词定义串（`Path=` 已抽取至 `path` 不重复出现），组内 `sort_order→id` 有序（决定论 = SCG 数组声明顺序语义）；无则**空数组**（键恒在） |
+| filters | 同上 | Array&lt;String&gt; | SCG 原生过滤器定义串，同上 |
+| shadow_warnings | 树节点 + 详情 | Array | **S13-B3 新增**，键恒存在；仅**已发布 BACKEND** 路由非空，其余恒空数组。条目结构同 §20.4 `warnings[]`（level/message 等） |
+
+- **批量装载禁 N+1**（`RouteScgService#loadDefinitionsByRoute`）：整页/整树的路由
+  **恰好两条 IN 查询**（谓词一条、过滤器一条），内存按 route_id 分组——
+  `RouteServiceTest` 钉死「路由数 1→5，mapper 调用次数不变」。
+- **shadow_warnings 装载**（`ShadowCheckService#attachToTree` / `#warningsForRoute`）：
+  全部节点共享一次路由查询 + 一次批量定义装载；祖先链来自树形嵌套（零额外 SQL）；
+  每环境参与者超 500 → 该环境节点空数组 + 一行 INFO。详情（`GET /v1/routes/{id}`）
+  仅已发布 BACKEND 计算告警，其余空数组。
+- **带出范围**：`predicates`/`filters` 仅路由详情 `GET /v1/routes/{id}` 与 PATCH 响应
+  填充（Route 实体瞬态字段 `@TableField(exist = false)`，其它返回 Route 的端点不填充、
+  保持 null）；列表树节点两者恒为数组。`shadow_warnings` 树与详情都恒为数组。
+
+### 20.6 PATCH /v1/routes/{id} 的 SCG 改写补充口径
+
+字段定义见 §4.3（S13-B1 注记的 `predicates`/`filters`/`metadata`/`sort_order` 四行）。
+本节补 S13-B2 收尾的三条口径与错误码：
+
+1. **DISPATCH 去 `Path=` 护栏**：携带 `predicates` 且抽取结果**无 `Path=`**（或 `Path=`
+   被剥空）而目标是 DISPATCH 路由 → `10100` 拒收（「分发路由没有路径时永远无法命中」）；
+   BACKEND 允许无 `Path=`（SCG 原生语义：只靠 Host 等谓词匹配）。
+2. **path 列定向置空**：携带 `predicates` 且无 `Path=` 时，既有 `gw_route.path` 走
+   `LambdaUpdateWrapper.set(path, null)` 定向 UPDATE 真正写 NULL
+   （`RouteService#clearPath`）——MyBatis-Plus 默认更新策略 NOT_NULL 会跳过 null 列，
+   普通 `updateById` 会留旧值（S13-B1 V 实播真库抓到的缺陷，Testcontainers 冒烟钉住）。
+3. **`sortOrder` 下限 0**：PATCH 的 `@Min` 由 1 放宽为 0，与 §19.1 batch（缺省 0）对齐；
+   单条创建 `POST /v1/routes` 的 `@Min(1)` 维持不变（本批不动）。
+
+**错误码**（从代码抛点取）：
+
+| 错误码 | 触发条件 |
+|---|---|
+| `10100`（`PARAM_ERROR`） | 定义串超长（>500）、多个 `Path=`、`Path=/a,/b` 多 pattern、`Path=` 值非法（空/含空白/不以 `/` 开头）；同时携带 `path` 与 `Path=` 抽取结果不一致（「路径请只通过 Path= 谓词表达…」）；DISPATCH 去 `Path=` 护栏；`metadata` 非 JSON object |
+| `10402`（`ROUTE_VERSION_CONFLICT`） | 携带 `expected_version` 且 ≠ 当前 `config_version`（P1-5 乐观锁，既有） |
+| `10601`（`ROUTE_NOT_FOUND`） | 路由不存在 |
+| `10605`（`CONFIG_SYNC_FAILED`） | 已发布路由拒改（「已发布路由不可直接修改，请先下线」——携带 `predicates`/`filters`/`metadata` 的 PATCH 打在 PUBLISHED 上仍在任何写入前整单拒收） |
+
+```json
+{
+  "predicates": ["Host=api.example.com", "Method=GET,POST"],
+  "filters": ["StripPrefix=0"],
+  "metadata": { "team": "core" },
+  "sort_order": 0,
+  "remark": "S13 后可整段改写 SCG 定义"
+}
+```
+
+> 响应为路由对象（裸对象，无信封），**S13-B1 起带填充后的 `predicates`/`filters`**
+>（含已抽取走的 `Path=` 不在其中——它落在 `path` 字段），口径见 §20.5。
+
+### 20.7 生命周期连带、导入与回滚（S13-B2）
+
+端点本身不变（§4.4.1 duplicate / §4.4 DELETE / §14 导入导出 / §14.4 快照回滚），本节收拢
+SCG 谓词/过滤器/metadata 的连带口径（`RouteScgService` 统一收口，均与主操作同一事务）：
+
+- **复制 `POST /v1/routes/{id}/duplicate`**：除基础字段、分发条件、插件绑定、tags、
+  environment 外，连带复制 **metadata**（null 落缺省 `"{}"`）与 **SCG 谓词/过滤器定义串**
+  ——相对顺序保持，副本行 sort_order 从 0 重建；已逻辑删除的行不进副本
+  （`@TableLogic` 在 SQL 层剔除）。画布不复制。
+- **删除 `DELETE /v1/routes/{id}`**：逻辑删除该路由的条件行、插件绑定行（既有）之外，
+  连带**逻辑删除** SCG 谓词行（`gw_route_predicate`）、过滤器行（`gw_route_filter`）
+  与**画布行**（`gw_route_canvas`）——不再留孤儿行。`POST /v1/routes/bulk-delete`
+  与画布「应用到路由树」的删除分支复用同一条删除逻辑，级联自然覆盖。
+- **导出 `GET /v1/routes/export` / 导入 `POST /v1/routes/import` / 预检**：路由包节点
+  增加 `predicates`、`filters`、`metadata`（缺省兼容旧包）——字段表与示例见 §14
+  （已随 S13-B2 补注记）；导出整包批量装载（恰好两条 IN 查询，含嵌套子路由）；
+  导入写库前逐节点结构解析（坏定义 / `path` 与 `Path=` 不一致 → `10100` **整单拒收**），
+  预检新增 `invalid_definitions` 逐条报全。
+- **快照 `POST /v1/routes/import/snapshot` / 回滚 `POST /v1/routes/import/rollback`**：
+  快照节点（`SnapshotRoute`，存 `gw_import_snapshot.snapshot_data` JSONB，schema 自
+  V1.3.0 未变）同增 `predicates`/`filters`/`metadata` 三字段；旧快照（无三字段，
+  反序列化为 null）回滚**不写任何 SCG 行**、metadata 归一缺省 `"{}"`——旧行为完全不变。
+
+#### ⚠️ 回滚端点是全表硬删重建（绝不能对开发/生产库实跑）
+
+`POST /v1/routes/import/rollback` 在一个事务里对**六个表物理 `DELETE` 全表**后按快照重建：
+
+```
+gw_route / gw_route_condition / gw_route_plugin_binding / gw_route_canvas /
+gw_route_predicate / gw_route_filter   （各 mapper 的 deleteAllHard()）
+```
+
+- 物理删除（非逻辑删）——回滚语义即「恢复到快照时点」；谓词/过滤器两表随之全表硬删，
+  是因为路由重建为**新雪花 id**，旧 id 行若只逻辑删会以 `is_deleted=0` 活行永久留库成孤儿。
+- S13-B2 顺带修复：全表 `DELETE` 自 framework4j v1.10.1 起被 MyBatis-Plus
+  `BlockAttackInnerInterceptor` 拦截（真库上该端点一直是坏的）——六个 `deleteAllHard`
+  改写为 `DELETE … WHERE id IS NOT NULL`（恒真条件绕开拦截，Testcontainers 真库冒烟钉住）。
+- **后果须知**：快照只含路由域（路由/条件/绑定/SCG 定义/metadata），**不含插件、全局插件、
+  配置**；回滚把当前全部路由数据（含快照时点之后新建的一切路由）物理清空后重建，
+  **绝不能对开发/生产库实跑**——请仅在隔离环境演练，生产容灾走数据库备份。
+- 响应 `{snapshot_id, route_count}` / `{restored:N}`；限流 30/min（ip）。错误码：
+  `10601`（快照不存在）、`10605`（快照数据损坏）。
+
+### 20.8 路由模拟重写 POST /v1/monitor/route-simulate（S13-B4）
+
+回答「这个请求会被谁接住」+ **逐谓词真值表** + **转发预览**。匹配/求值语义与数据面
+`DynamicRouteLocator` 同源（引擎 SCG 工厂 + 模拟 exchange，禁自研近似；引擎新增
+`route/simulate/{SimulatedServerHttpRequest,Response,WebExchange}`，不依赖 spring-test）。
+需 Bearer Token。§18.1 的 Trace-lite 形态（原 `matched`/`route`/`evaluated`/
+`dispatch`/`plugins`/`request` 六键）**全部保留**，本节只写新增与语义变更。
+
+**响应形态注意：本端点返回裸 Map，无 `{code,...}` 信封**（与 `GET /v1/routes`、
+`GET /v1/routes/{id}`、`PATCH /v1/routes/{id}`、publish/offline/duplicate/delete 等
+路由域端点同类——成功即业务 JSON 本体，失败才走统一失败信封）。
+
+**请求体**（全部可选）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| path | String | 否 | 模拟请求路径；只补前导 `/`、不剥尾斜杠（SCG `matchTrailingSlash=true` 口径） |
+| method | String | 否 | 缺省/空白按 `GET`（统一大写化） |
+| headers | Map&lt;String,String&gt; | 否 | SCG Host/Header 谓词 + DISPATCH HEADER/HOST 条件求值输入 |
+| query | Map&lt;String,String&gt; | 否 | SCG Query 谓词 + DISPATCH QUERY 条件求值输入 |
+| remote_address | String | 否 | **S13-B4 新增**：驱动 SCG `RemoteAddr` 谓词与 DISPATCH `REMOTE_ADDR` 条件求值 |
+| candidate | Object | 否 | **S13-B4 新增**：未保存草稿候选，见下表 |
+
+`candidate{}`（候选草稿；按顶层路由参与排序，可赢可输）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| route_id | String | 否 | 指向已发布路由时**继承其 upstream_url**（候选未给上游时） |
+| route_name | String | 否 | 缺省「候选草稿」 |
+| route_type | String | 否 | 缺省 `BACKEND` |
+| path | String | 否 | 草稿路径（null = 不限路径，靠谓词） |
+| predicates | Array&lt;String&gt; | 否 | 草稿谓词定义串（含 `Path=`，无需抽取） |
+| filters | Array&lt;String&gt; | 否 | 草稿过滤器定义串 |
+| order | Integer | 否 | 缺省 0；候选按引擎 order 插入同一比较序列，**无 id 时并列排在库存路由之后** |
+| parent_route_id | String | 否 | **只回显**（定位用，不参与本版求值；非法值不阻断） |
+| upstream_url | String | 否 | 候选上游 |
+
+**响应**（裸 Map）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| matched | Boolean | 是否有路由接住请求（既有） |
+| route | Object\|null | 赢家摘要 `{id, route_name, route_type, path, upstream_url}`；**候选赢时追加 `candidate:true` 与 `parent_route_id`**（候选回显） |
+| evaluated | Array | 按引擎顺序逐路由 trace（既有），**每项新增五键**：`registered` / `note`（未注册时） / `candidate`（仅候选） / `predicates` / `filters`；原 `route_id`/`route_name`/`route_type`/`matched`/`path_matched`/`reason` 不变 |
+| dispatch | Object | 仅命中 DISPATCH（既有，结构不变）；**候选 DISPATCH 返回空段** `{conditions:[], weight_candidates:[], resolved_target:null}`（分发子路由不在本票范围） |
+| plugins | Object | 插件链装配预览（既有；候选无绑定 → `route:[]`） |
+| forward_preview | Object\|null | **S13-B4 新增**：赢家为**已注册 BACKEND** 时的转发预览，见下表；其余为 null |
+| skipped_filters | Array&lt;String&gt; | **S13-B4 新增**：顶层冗余键 = `forward_preview.skipped_filters`（无赢家 BACKEND 时空数组） |
+| request | Object | 回显 `{path, method, remote_address}`（remote_address 未给为 null） |
+
+`evaluated[]` 新增键：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| registered | Boolean | 与 `DynamicRouteLocator.toScgRoute` 的不注册分支**逐条同口径**：非法 path pattern / 无 path 且无有效 SCG 谓词 / BACKEND 缺或坏上游 / 未知类型 → `false`（候选草稿豁免 PUBLISHED 过滤——用户问的是「若发布，会归它吗」） |
+| note | String | 仅 `registered=false`：不注册原因（中文一句话） |
+| candidate | Boolean | 仅候选行出现，恒 `true` |
+| predicates | Array | **逐谓词真值表**，见下 |
+| filters | Array&lt;String&gt; | 该路由的过滤器定义串（原样，候选为草稿所给） |
+
+`predicates[]` 单项：`{definition, matched, status, note?}`——首项 `Path=<path>`
+（path=null 的路由无此项），其后每条 SCG 定义串用
+`ScgRoutePredicateSupport#buildPredicate(单条)` 构造**同一个** `AsyncPredicate`
+对模拟 exchange 求值（单条求值 5s 超时按不命中并标注；**不用**聚合入口——聚合拿不到逐条真值）。
+三类结果：`OK`（正常真值）；**坏定义串 fail-open**——`status=INVALID` + `matched=false` +
+note「引擎跳过（fail-open）：不参与 AND，其余谓词照常生效」（UNKNOWN 名字与语法坏，
+**不计入** AND 链）；**已知名坏参**——`status=INVALID` + `matched=false` + note「恒不匹配
+（参与 AND，整条路由不可命中）」（引擎装 neverMatch，与 SCG「路由加载失败→不注册」效果等价）。
+
+`forward_preview{}`（真实过滤器链执行）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| target_url | String\|null | 转发地址——镜像 SCG `RouteToRequestUrlFilter`：只换请求 URI 的 scheme/host/port 为上游的，**path/query 全保留请求侧**（过滤器改写后的形态，如 `StripPrefix=1` 后的实际转发路径）；链被终止或上游非法/`lb:` 无实例时为 null |
+| terminated_by | String | 仅链被终止时：终止过滤器名（`RedirectTo` 3xx+Location+`setComplete`、恒不放行 DenyFilter 503 不调 chain → 链止于此；**SCG 4.3.1 的 SetStatus 不终止链**——`chain.filter().then(set status)` 后置写状态） |
+| status | Number | 链执行后模拟响应的状态码（SetStatus/RedirectTo 写入时才有） |
+| location | String | 仅 RedirectTo 等 Location 写入时 |
+| note | String | 仅过滤器链执行异常时（「其后过滤器按未执行处理」） |
+| applied_filters | Array&lt;String&gt; | 实际执行过的定义串（按行序） |
+| skipped_filters | Array&lt;String&gt; | 未执行的（终止之后的 + 装配期被引擎跳过的未知名） |
+
+**DISPATCH 条件求值**（委托引擎 `RouteConditionMatcher`，与数据面同一份实现）：
+HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值；**REMOTE_ADDR 有
+`remote_address` 输入时现场 CIDR 求值**（缺失仍标注跳过）；**BODY/GROOVY/COOKIE 仍跳过**
+（模拟请求模型没有这些输入；**绝不把用户 Groovy 脚本拿到管理 JVM 执行**）；WEIGHT 非请求
+谓词仅列 `{weight}` 候选不掷点。**四参重载保留、`DebugReplayService` 零改动**（调试台
+「真实回放」不受影响）。
+
+```json
+{
+  "matched": true,
+  "route": {
+    "id": "2124846057075699714",
+    "route_name": "api_gateway_1",
+    "route_type": "BACKEND",
+    "path": "/api/**",
+    "upstream_url": "http://user-service:8080"
+  },
+  "evaluated": [
+    {
+      "route_id": "2124846057075699714",
+      "route_name": "api_gateway_1",
+      "route_type": "BACKEND",
+      "registered": true,
+      "matched": true,
+      "path_matched": true,
+      "predicates": [
+        { "definition": "Path=/api/**", "matched": true, "status": "OK" },
+        { "definition": "Host=api.example.com", "matched": true, "status": "OK" },
+        { "definition": "Foo=bar", "matched": false, "status": "INVALID",
+          "note": "未知的谓词名「Foo」（不在引擎支持名单）……；引擎跳过（fail-open）：不参与 AND，其余谓词照常生效" }
+      ],
+      "filters": ["StripPrefix=0", "AddRequestHeader=X-Foo, bar"],
+      "reason": "path 匹配且排序最前（命中）"
+    }
+  ],
+  "plugins": { "global_pre": [], "route": [], "global_post": [] },
+  "forward_preview": {
+    "target_url": "http://user-service:8080/api/user/1",
+    "applied_filters": ["StripPrefix=0", "AddRequestHeader=X-Foo, bar"],
+    "skipped_filters": []
+  },
+  "skipped_filters": [],
+  "request": { "path": "/api/user/1", "method": "GET", "remote_address": "10.0.0.8" }
+}
+```
+
+### 20.9 监控接口降级标记（degraded）与两则口径变更（S13-B5）
+
+**降级显式化**——读数据源失败不再静默按空/按 0。以下接口/层全部带 `degraded`
+（**键恒在**：成功 `false`；读数据源失败 `true` + `degraded_reason` 中文一句话）：
+
+| 接口 | degraded 粒度 | 降级判定（代码口径） |
+|---|---|---|
+| `GET /v1/monitor/topology` | 响应级 | 任一路由的合成指标快照分量读失败（Redis 不可用）→ `true`；节点/边照常返回（尽量保留已拿到的部分数据） |
+| `GET /v1/monitor/routes/traffic-summary` | **行级** | 该行的快照读失败 / 上游健康读失败 / Prometheus 分量失败 → 行内 `degraded:true`；非降级行也带 `degraded:false`（键恒在） |
+| `GET /v1/monitor/timeseries` | 响应级 | Prometheus 查询失败回退快照、或快照本身读失败 → `true`；**`quantile_fallback`（分位按 avg 退化填充）是设计内退化，不算降级** |
+| `GET /v1/monitor/gateway/timeseries` | 响应级 | 同上（网关级聚合） |
+| `GET /v1/monitor/routes/{id}/metrics` | 响应级 | 快照读失败（兼容端点，响应形状不变） |
+| `GET /v1/monitor/routes/status` | **行级** | 该行的合成指标快照读失败 **或** 上游健康态读失败 → `true`（多因以「；」连接）；`upstream` 字段口径不变（探测未覆盖/未跑 → null） |
+| `GET /v1/config/sync-status`、`GET /v1/routes/{id}/sync-status` | 响应级 | 网关水位读失败（Redis 拒连/坏 JSON）或 DB 版本查询失败 → `true`；**key 缺失/TTL 过期是「水位未知」的真实事实（`available:false` 已表达），不算降级** |
+
+判定实现统一收口：指标快照 `MetricsSnapshotReader.SnapshotResult`、上游健康
+`UpstreamHealthProbe.HealthSnapshot`、同步水位 `ConfigSyncStatusService`——
+「真失败（Redis 拒连/数据源缺失/坏 JSON）」才算降级；「key 不存在/TTL 过期/尚未打流量
+（ZERO 快照）」是真实事实，`degraded=false`。
+
+**两则口径变更**（原文注记见 §18.2 / §18.3）：
+
+1. **上游健康探测**（§18.2，S13-B5）：HEAD 探测从「HEAD 抛异常才 GET 兜底」改为
+   **HEAD 非 2xx/3xx（405/501/5xx 等）也兜底 GET 一次、以 GET 的应答为准**
+   （`UpstreamHealthProbe#probeByHead`）——实拍 HEAD 405 / GET 200 的上游从
+   「不可达」变可达；GET 口径不变（status < 500 可达；连接拒绝/超时/5xx = 不可达；
+   3xx 不跟随）。
+2. **审计操作人归因**（§18.3，S13-B5）：根因是 framework4j-audit 从请求头
+   `X-User-Id` 取 actor 而前端从不带 → 全量 anonymous；且 `TokenContext` 由
+   DispatcherServlet **之内**的 TokenInterceptor 装配、JWT 载荷无用户名，filter 时点
+   拿不到。改为 `OperatorAttributionConfiguration` 的请求包装器在 actor 头**被读取的
+   那一刻**（审计切面在 handler 内执行时）惰性经 `OperatorResolver` 取登录用户名
+   （TokenContext claims → Bearer JWT 自解析 → anonymous）；**伪造 `X-User-Id` 头无效**
+   （鉴权身份覆盖自报头；无登录态不透传自报头）；无 token 零审计行。开放 API HMAC
+   签名调用等确无登录态的场景仍是 anonymous。守卫测试
+   `AuditActorAttributionSmokeTest`（带 token PATCH → `audit_log.actor='admin'`）。
+
