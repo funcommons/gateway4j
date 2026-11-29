@@ -1,0 +1,20 @@
+用例: 02-10_自动刷新开关_最近刷新时间_24_小时制_P0_护栏___FAIL
+时间: 2026-11-29T03:23:47.027Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk1OTI5ODE5NjExLCJub25jZSI6IjUxOTBjYmNjLWVjZmUtNGQ4Zi1iYThjLTcwNDc4YmJhMjAyMCIsImlhdCI6MTc5NTkyMjYxOTYxMSwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiI0M2Q4ZjRjYS1mMmNlLTQ4NmEtODFhNy03NWFhN2U3ZTFiMzcifQ.KiMaOWkikyUzhKh5MZEMHj20mJcHQ9t1U7mk7LrNlMQ
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json

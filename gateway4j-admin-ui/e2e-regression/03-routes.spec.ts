@@ -33,6 +33,16 @@ import { test, expect, loginV2, shot, writeEvidence, uniq, apiCall, confirmPubli
  *     保留、可直达），与「哪个是入口」无关 → 不因入口切换而失效。
  *   - 新建入口的端到端验证（表单填写 → 提交 → 落库 → 谓词行 → 清理）**待 S12-8 补**
  *     （需等 S12-7b 批量 API + S12-7c 新表单落地后再写，现在写必然红）。
+ *
+ * ── S13-U10（2026-11-29）分发路由次级入口 ──────────────────────────────────
+ *   - 旧向导 /v2/routes/wizard 重新成为「新建分发路由」的次级入口目标（主入口 03-06 不变）：
+ *     列表页 route-create-dispatch 按钮、⌘K create-dispatch-route、新建页 scg-go-wizard 都指向它。
+ *   - **03-06b 新增**：钉「次级入口 → 向导」链路（向导第 3 步首分支表单的端到端建路由
+ *     由 V 实播覆盖：/tmp/s13/u10-live.mjs；本用例不落库，不污染基线）。
+ *   - **S13-U7 契约同步**：已发布路由「编辑」禁用（title 提示先下线，后端 10605）→
+ *     **03-11 / 03-12 / 03-18 改了**：编辑靶从已发布种子 -100 改为草稿种子 -104 payment_service
+ *     （-100 仍被 03-12 用来钉「禁用 + 原因」）；03-18 第 3 步改断言首分支表单（U10）。
+ *     其余用例零改动（03-13/03-14 自建草稿路由，不受影响）。
  */
 
 /** 路由树递归按名找 id（v2 列表/树接口返回嵌套 children） */
@@ -96,17 +106,43 @@ test.describe('BL-03 路由管理', () => {
   })
 
   test('03-02 状态过滤标签切换生效（全部/已发布/草稿/已下线，v2 裁除变更中）', async ({ page, shot, diag }) => {
-    const counts: Record<string, number> = {}
-    for (const label of ['全部', '已发布', '草稿', '已下线']) {
-      await page.getByRole('radio', { name: label }).click()
-      await page.waitForTimeout(700)
-      counts[label] = await page.locator('[data-testid^="route-row-"]').count()
+    // 「已下线」不能靠历史泄漏数据（2026-11-29 清回基线 route=7 后种子无 OFFLINE 路由 → 旧断言假红）：
+    // 库里没有 OFFLINE 路由时用 API 现造一条（建 → 发布 → 下线），用例末尾删掉，不污染基线
+    const tree = await apiCall(page, 'GET', '/v1/routes')
+    const countStatus = (nodes: any[], st: string): number =>
+      (nodes || []).reduce((n, r) => n + (r.status === st ? 1 : 0) + countStatus(r.children, st), 0)
+    // GET /v1/routes 返回裸树数组（旧信封形态兼容取 data）
+    const nodes = Array.isArray(tree.payload) ? tree.payload : (tree.payload?.data ?? [])
+    const hasOffline = countStatus(nodes, 'OFFLINE') > 0
+    let made = ''
+    if (!hasOffline) {
+      const name = uniq('e2e_offseed')
+      const created = await apiCall(page, 'POST', '/v1/routes', {
+        route_name: name, route_type: 'BACKEND', path: `/e2e/${name}/**`,
+        upstream_url: 'http://127.0.0.1:19000', sort_order: 10,
+      })
+      made = String(created.payload?.id)
+      await apiCall(page, 'POST', `/v1/routes/${made}/publish`, { change_description: 'e2e 03-02 造已下线样本' })
+      await apiCall(page, 'POST', `/v1/routes/${made}/offline`)
+      await page.goto('/v2/routes')
+      await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
+      await page.waitForTimeout(800)
     }
-    await shot('routes', '03-02-status-filter')
-    writeEvidence('routes', '03-02-status-filter', diag,
-      `各状态过滤行数: ${JSON.stringify(counts)}; v2 FcSegmented 仅 4 段（旧「变更中」不随迁）`)
-    expect(counts['草稿'], '草稿过滤后应能命中种子数据中的草稿路由').toBeGreaterThan(0)
-    expect(counts['已下线'], '已下线过滤后应能命中种子/历史下线路由').toBeGreaterThan(0)
+    const counts: Record<string, number> = {}
+    try {
+      for (const label of ['全部', '已发布', '草稿', '已下线']) {
+        await page.getByRole('radio', { name: label }).click()
+        await page.waitForTimeout(700)
+        counts[label] = await page.locator('[data-testid^="route-row-"]').count()
+      }
+      await shot('routes', '03-02-status-filter')
+      writeEvidence('routes', '03-02-status-filter', diag,
+        `各状态过滤行数: ${JSON.stringify(counts)}; v2 FcSegmented 仅 4 段（旧「变更中」不随迁）; 已下线样本=${hasOffline ? '库里既有' : 'API 现造'}`)
+      expect(counts['草稿'], '草稿过滤后应能命中种子数据中的草稿路由').toBeGreaterThan(0)
+      expect(counts['已下线'], '已下线过滤后应能命中已下线路由').toBeGreaterThan(0)
+    } finally {
+      if (made) await apiCall(page, 'DELETE', `/v1/routes/${made}`)
+    }
   })
 
   test('03-03 搜索框按路由名过滤（大小写不敏感）', async ({ page, shot, diag }) => {
@@ -155,6 +191,22 @@ test.describe('BL-03 路由管理', () => {
     await expect(page, '点击「新建路由」应跳 /v2/routes/new').toHaveURL(/\/v2\/routes\/new$/, { timeout: 10_000 })
     await shot('routes', '03-06-create-button')
     writeEvidence('routes', '03-06-create-button', diag, '点击后跳转 /v2/routes/new（旧向导不再作为入口）')
+  })
+
+  test('03-06b 路由列表应提供「新建分发路由」次级入口 → 分发路由向导', async ({ page, shot, diag }) => {
+    // S13-U10：旧向导 /v2/routes/wizard 重新成为「新建分发路由」的次级入口目标（主入口 03-06 不变）。
+    // 分发路由在 /v2/routes/new（batch 接口无 parent_route_id/conditions）建不出来，
+    // S12-4 摘除全部入口后 DISPATCH 只能靠种子数据——本用例钉「次级入口 → 向导」这条链路。
+    const dispatch = page.getByTestId('route-create-dispatch')
+    await expect(dispatch, '路由列表应提供「新建分发路由」次级按钮').toBeVisible({ timeout: 10_000 })
+    await expect(dispatch, '次级按钮文案应含「分发」').toContainText('分发')
+    await expect(page.getByTestId('route-create'), '主入口「新建路由」必须与次级入口并存').toBeVisible()
+    await dispatch.click()
+    await expect(page, '点击「新建分发路由」应跳 /v2/routes/wizard').toHaveURL(/\/v2\/routes\/wizard$/, { timeout: 10_000 })
+    await expect(page.getByTestId('wizard-step-1'), '向导第 1 步应渲染').toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('wizard-intro'), '向导页顶应有分发路由定位说明').toBeVisible()
+    await shot('routes', '03-06b-create-dispatch-entry')
+    writeEvidence('routes', '03-06b-create-dispatch-entry', diag, '点击后跳转 /v2/routes/wizard（S13-U10 分发路由次级入口）')
   })
 
   test('03-07 新建路由：第 1 步必选模板 + 必填项分步校验', async ({ page, shot, diag }) => {
@@ -241,7 +293,8 @@ test.describe('BL-03 路由管理', () => {
   })
 
   test('03-11 编辑态：基础信息/分发条件/插件绑定三分区 + 插件链只读区均可打开', async ({ page, shot, diag }) => {
-    await page.goto('/v2/routes/-100/detail')
+    // S13-U7 起已发布路由「编辑」禁用（title 提示先下线）——编辑态改用草稿种子 -104 payment_service
+    await page.goto('/v2/routes/-104/detail')
     await expect(page.getByTestId('dtl-name')).toBeVisible({ timeout: 20_000 })
     await page.getByTestId('dtl-action-edit').click()
     await expect(page.getByTestId('dtl-edit-panel')).toBeVisible({ timeout: 10_000 })
@@ -259,19 +312,27 @@ test.describe('BL-03 路由管理', () => {
     }
     await expect(page.getByTestId('ref-chain'), '插件链只读区应常驻').toBeVisible()
     writeEvidence('routes', '03-11-editor-tabs', diag,
-      'v2 Detail 内嵌 RouteEditForm：三分区 Tab 切换正常 + ref-chain 只读区可见')
+      'v2 Detail 内嵌 RouteEditForm：三分区 Tab 切换正常 + ref-chain 只读区可见（S13-U7 起编辑靶为草稿 -104）')
   })
 
-  test('03-12 编辑已有路由：应能加载出基本信息表单（D3 已修复）', async ({ page, shot, diag }) => {
+  test('03-12 编辑已有路由：已发布路由编辑禁用（S13-U7）+ 草稿路由能加载出基本信息表单（D3 已修复）', async ({ page, shot, diag }) => {
+    // S13-U7 实播裁决：已发布路由不可改（后端 10605），按钮禁用并说明原因——先钉这条
     await page.goto('/v2/routes/-100/detail')
     await expect(page.getByTestId('dtl-name')).toHaveText('api_gateway')
     await expect(page.getByTestId('dtl-status')).toHaveText('PUBLISHED')
+    const editPublished = page.getByTestId('dtl-action-edit')
+    await expect(editPublished, '已发布路由的「编辑」应禁用').toBeDisabled()
+    await expect(editPublished, '禁用应说明原因（请先下线）').toHaveAttribute('title', /下线/)
+    // 草稿路由（种子 -104 payment_service）编辑态正常回填
+    await page.goto('/v2/routes/-104/detail')
+    await expect(page.getByTestId('dtl-name')).toHaveText('payment_service')
     await page.getByTestId('dtl-action-edit').click()
     await expect(page.getByTestId('dtl-edit-panel')).toBeVisible({ timeout: 10_000 })
     await shot('routes', '03-12-edit-existing-route-load')
     // FcInput testid 落原生 input：裸 getByTestId 断言值（禁再包 .locator('input')）
-    await expect(page.getByTestId('ref-input-route_name'), '编辑已有路由时基本信息表单应回填').toHaveValue('api_gateway', { timeout: 10_000 })
-    writeEvidence('routes', '03-12-edit-existing-route-load', diag)
+    await expect(page.getByTestId('ref-input-route_name'), '编辑已有路由时基本信息表单应回填').toHaveValue('payment_service', { timeout: 10_000 })
+    writeEvidence('routes', '03-12-edit-existing-route-load', diag,
+      '已发布 -100 编辑禁用+原因；草稿 -104 编辑面板回填 route_name（S13-U7 契约）')
   })
 
   test('03-13 编辑已有路由：后端更新能力（PATCH）正常', async ({ page, shot, diag }) => {
@@ -408,9 +469,13 @@ test.describe('BL-03 路由管理', () => {
     await page.getByTestId('wizard-next').click()
     await expect(page.getByTestId('wizard-step-3')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByTestId('wizard-branch'), '分发模板应出现分支配置形态').toBeVisible({ timeout: 10_000 })
+    // S13-U10：第 3 步是真能填的「首分支」表单（后端要求 DISPATCH 创建即 ≥1 条件且目标非空）
+    // FcSelect 两层结构：断言取 .first()（步 2 铁律）
+    await expect(page.getByTestId('wizard-branch-type').first(), '首分支条件类型选择应在').toBeVisible()
+    await expect(page.getByTestId('wizard-branch-target').first(), '首分支目标路由选择应在').toBeVisible()
     await shot('routes', '03-18-dispatch-type-parent-select', true)
-    // 编辑态：分发路由 -100 的父路由选择控件在
-    await page.goto('/v2/routes/-100/detail')
+    // 编辑态：分发子路由的父路由选择控件在（S13-U7 起已发布路由编辑禁用 → 用草稿种子 -104，父 = -100）
+    await page.goto('/v2/routes/-104/detail')
     await expect(page.getByTestId('dtl-name')).toBeVisible({ timeout: 20_000 })
     await page.getByTestId('dtl-action-edit').click()
     await expect(page.getByTestId('ref-form')).toBeVisible({ timeout: 10_000 })
@@ -418,6 +483,6 @@ test.describe('BL-03 路由管理', () => {
     const parent = page.getByTestId('ref-input-parent_route_id').first()
     await expect(parent, '编辑态应提供「父路由」选择项').toBeVisible({ timeout: 10_000 })
     writeEvidence('routes', '03-18-dispatch-type-parent-select', diag,
-      '向导分发模板→wizard-branch 分支配置可见；编辑态 ref-input-parent_route_id 可见')
+      '向导分发模板→wizard-branch 首分支表单可见；编辑态 ref-input-parent_route_id 可见（S13-U7/U10 契约）')
   })
 })

@@ -1,0 +1,17 @@
+用例: 02-06-monitor-qps-chart
+时间: 2026-11-29T03:46:14.851Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk1OTMxMTczNTE0LCJub25jZSI6IjhiNDgyYTlhLTYyMjYtNDJiZC04NTM4LWMzNzIwYzlkMGQwYyIsImlhdCI6MTc5NTkyMzk3MzUxNCwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiJlZWI3MTIzYi0xOWNhLTQyY2UtYmNlNy0yOTA1NDg5OTJjZTQifQ.mwzx9D3ObicQAookAg2NYRuePYD2H46zoZve3f2eqY8

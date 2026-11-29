@@ -146,10 +146,12 @@ test.describe('BL-05 导入导出', () => {
     await shot('importExport', '05-08-import-done')
     // v2 路由列表：/v2/routes，客户端过滤搜索框（aria-label「搜路径 / 名称…」）
     await page.goto('/v2/routes')
-    await page.waitForTimeout(1800)
+    // 固定 sleep 在高负载机器上不够（2026-11-29 两轮回归各假红一次）→ 改轮询等待列表与命中行
+    await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
     await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(1200)
-    const found = await page.locator('[data-testid^="route-row-"]').filter({ hasText: name }).count()
+    const importedRow = page.locator('[data-testid^="route-row-"]').filter({ hasText: name })
+    await expect(importedRow, '导入的路由应出现在路由列表（轮询 30s）').toHaveCount(1, { timeout: 30_000 })
+    const found = await importedRow.count()
     await shot('importExport', '05-08-imported-route-in-list')
     writeEvidence('importExport', '05-08-imported-route-in-list', diag, `导入后列表命中行数: ${found}; 路由名: ${name}`)
     expect(found, '导入的路由应出现在路由列表').toBeGreaterThan(0)
