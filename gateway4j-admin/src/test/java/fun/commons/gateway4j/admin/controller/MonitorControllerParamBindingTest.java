@@ -4,8 +4,11 @@ import fun.commons.gateway4j.admin.service.MonitorTimeseriesService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteSimulateService;
 import fun.commons.gateway4j.admin.service.RouteTrafficSummaryService;
+import fun.commons.gateway4j.admin.service.TopologyChainService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
+import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
+import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +46,8 @@ class MonitorControllerParamBindingTest {
         MonitorController controller = new MonitorController(routeService,
                 mock(RouteConditionMapper.class), timeseriesService,
                 mock(RouteSimulateService.class), mock(RouteTrafficSummaryService.class),
-                mock(UpstreamHealthProbe.class));
+                mock(UpstreamHealthProbe.class),
+                new TopologyChainService(mock(PluginMapper.class), mock(RoutePluginBindingMapper.class)));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

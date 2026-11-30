@@ -7,8 +7,11 @@ import fun.commons.gateway4j.admin.service.MonitorTimeseriesService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteSimulateService;
 import fun.commons.gateway4j.admin.service.RouteTrafficSummaryService;
+import fun.commons.gateway4j.admin.service.TopologyChainService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
+import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
+import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,13 +63,16 @@ class MonitorGatewayTimeseriesControllerTest {
     @Mock private RouteSimulateService routeSimulateService;
     @Mock private RouteTrafficSummaryService trafficSummaryService;
     @Mock private UpstreamHealthProbe upstreamHealthProbe;
+    @Mock private PluginMapper pluginMapper;
+    @Mock private RoutePluginBindingMapper bindingMapper;
 
     private MonitorController controller;
 
     @BeforeEach
     void setUp() {
         controller = new MonitorController(routeService, conditionMapper, timeseriesService,
-                routeSimulateService, trafficSummaryService, upstreamHealthProbe);
+                routeSimulateService, trafficSummaryService, upstreamHealthProbe,
+                new TopologyChainService(pluginMapper, bindingMapper));
     }
 
     /** 显式 24h/5m 透传 service → ApiResponse.success 包装（code=0 信封、data 原样）。 */

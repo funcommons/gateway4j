@@ -7,6 +7,7 @@ import fun.commons.gateway4j.admin.service.MonitorTimeseriesService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteSimulateService;
 import fun.commons.gateway4j.admin.service.RouteTrafficSummaryService;
+import fun.commons.gateway4j.admin.service.TopologyChainService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
@@ -25,19 +26,22 @@ public class MonitorController {
     private final RouteSimulateService routeSimulateService;
     private final RouteTrafficSummaryService trafficSummaryService;
     private final UpstreamHealthProbe upstreamHealthProbe;
+    private final TopologyChainService topologyChainService;
 
     public MonitorController(RouteService routeService,
                              RouteConditionMapper conditionMapper,
                              MonitorTimeseriesService timeseriesService,
                              RouteSimulateService routeSimulateService,
                              RouteTrafficSummaryService trafficSummaryService,
-                             UpstreamHealthProbe upstreamHealthProbe) {
+                             UpstreamHealthProbe upstreamHealthProbe,
+                             TopologyChainService topologyChainService) {
         this.routeService = routeService;
         this.conditionMapper = conditionMapper;
         this.timeseriesService = timeseriesService;
         this.routeSimulateService = routeSimulateService;
         this.trafficSummaryService = trafficSummaryService;
         this.upstreamHealthProbe = upstreamHealthProbe;
+        this.topologyChainService = topologyChainService;
     }
 
     @GetMapping("/routes/status")
@@ -173,11 +177,19 @@ public class MonitorController {
      * 拓扑（S13-B5）：节点 status 的合成指标来自本地注册表 + Redis 快照；快照读失败
      * （Redis 不可用）不再静默按 0——响应带 {@code degraded:true} + 中文一句话 reason，
      * 节点/边照常返回（尽量保留已拿到的部分数据）。
+     *
+     * <p>S14-B2：顶层 {@code global_chain:{pre,post}}（GLOBAL+ENABLED 插件按 phase 分桶）
+     * + 每节点 {@code route_plugins:{pre,post}}（该路由绑定 ∧ 底层插件 ENABLED；键恒在）。
+     * 插件链数据由 {@link TopologyChainService} 提供（插件/绑定各一次查询）；读取失败 →
+     * {@code global_chain=null} + {@code plugins_degraded:true} + 节点空链，拓扑其余部分
+     * 照常。{@code plugins_degraded} 与既有 {@code degraded}（指标快照语义）互不相干。</p>
      */
     @GetMapping("/topology")
     public Map<String, Object> getTopology() {
         List<Route> routes = routeService.listRoutes(null, null, null);
         List<RouteCondition> conditions = conditionMapper.selectList(null);
+        TopologyChainService.ChainData chains = topologyChainService.load(
+                routes.stream().map(Route::getId).toList());
 
         Map<Long, Route> routeMap = new HashMap<>();
         for (Route route : routes) {
@@ -198,6 +210,8 @@ public class MonitorController {
             node.put("name", route.getRouteName());
             node.put("type", route.getRouteType());
             node.put("status", metrics.total() > 0 && metrics.errorRate() > 0.05 ? "ERROR" : "HEALTHY");
+            node.put("route_plugins", chains.routeChains()
+                    .getOrDefault(route.getId(), TopologyChainService.emptyChain()));
             nodes.add(node);
         }
 
@@ -218,6 +232,8 @@ public class MonitorController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("nodes", nodes);
         result.put("edges", edges);
+        result.put("global_chain", chains.globalChain());
+        result.put("plugins_degraded", chains.degraded());
         result.put("degraded", degraded);
         if (degraded) {
             result.put("degraded_reason", degradedReason);
