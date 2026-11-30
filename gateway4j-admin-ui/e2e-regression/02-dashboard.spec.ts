@@ -18,12 +18,14 @@ import { test, expect, loginV2, writeEvidence } from './helpers'
  *   02-05 指标工具栏       → monitor 时序工具条 mon-range-seg + mon-autorefresh-switch + mon-last-refresh
  *                             （路由选择器/粒度分段 c 类缺口：网关级无按路由下拉，粒度随时间档映射不外露）
  *   02-06 趋势图渲染       → monitor mon-chart-qps 手绘 SVG polyline（v2 弃 ECharts canvas）
- *   02-07 拓扑渲染         → overview topo-canvas + topo-node-*（SVG 关系图）
+ *   02-07 拓扑渲染         → overview topo-canvas + topo-node-*（SVG 关系图；S14-U2 起
+ *                             固定合成节点为 client/gateway/chain 三个）
  *   02-08 状态行点击跳详情 → c 类：monitor/overview 均无行点击跳转入口（源码无 @click 处理器），
  *                             进详情入口归路由列表 act-detail（03 已覆盖），缺口不造数
  *   02-09 范围切换重渲染   → monitor mon-range-seg 切档 → time_range=7d 重拉落 API 证据
  *   02-10 自动刷新+最近刷新 → monitor mon-autorefresh-switch + mon-last-refresh（24 小时制 P0 护栏随迁）
- *   02-11 拓扑节点数对账   → overview topo-node 数 = /v1/monitor/topology nodes + 2（固定 client/gateway 合成节点）
+ *   02-11 拓扑节点数对账   → overview topo-node 数 = /v1/monitor/topology nodes + 3（S14-U2 起
+ *                             固定合成节点 client/gateway/chain 三个，原 +2）
  *   02-12 未选路由空态     → detail dtl-charts 四联图 4 图卡恒渲染（有图或显式空态，绝不空白）
  *
  * 覆盖缺口（v2 产品裁减留痕，契约 §4.5）：旧「路由状态 Tab」的路由级运行状态表
@@ -132,7 +134,7 @@ test.describe('BL-02 监控大盘', () => {
   test('02-07 拓扑渲染（overview SVG 关系图，原 VueFlow 拓扑 Tab 重定位）', async ({ page, shot, diag }) => {
     await page.goto('/v2/overview')
     await expect(page.getByTestId('topo-canvas')).toBeVisible({ timeout: 20_000 })
-    // v2 拓扑为手绘 SVG（非 VueFlow）：client/gateway 固定节点 + 后端动态节点（可达 15s，重页防超时）
+    // v2 拓扑为手绘 SVG（非 VueFlow）：client/gateway/chain 固定节点 + 后端动态节点（可达 15s，重页防超时）
     const nodes = page.locator('[data-testid^="topo-node-"]')
     await expect(nodes.first()).toBeVisible({ timeout: 15_000 })
     const n = await nodes.count()
@@ -140,7 +142,7 @@ test.describe('BL-02 监控大盘', () => {
     writeEvidence('dashboard', '02-07-overview-topology', diag, `拓扑节点数: ${n}`)
   })
 
-  test('02-11 拓扑节点数与后端 /v1/monitor/topology 一致（含固定 client/gateway 合成节点）', async ({ page, shot, diag }) => {
+  test('02-11 拓扑节点数与后端 /v1/monitor/topology 一致（含固定 client/gateway/chain 合成节点）', async ({ page, shot, diag }) => {
     await page.goto('/v2/overview')
     const nodes = page.locator('[data-testid^="topo-node-"]')
     await expect(nodes.first()).toBeVisible({ timeout: 20_000 })
@@ -151,15 +153,15 @@ test.describe('BL-02 监控大盘', () => {
       const j = await r.json()
       return (j.nodes ?? (j.data ?? {}).nodes ?? []).length
     })
-    // 动态节点随拓扑接口异步挂载（client/gateway 合成节点先行渲染，立即计数必竞态）
-    // —— 轮询 UI 计数至与 后端+2 对平（后端 0 节点时 2===0+2 即刻对平，不误伤空库）
+    // 动态节点随拓扑接口异步挂载（client/gateway/chain 合成节点先行渲染，立即计数必竞态）
+    // —— 轮询 UI 计数至与 后端+3 对平（后端 0 节点时 3===0+3 即刻对平，不误伤空库）
     await expect
       .poll(() => nodes.count(), { timeout: 20_000 })
-      .toBe(api + 2)
+      .toBe(api + 3)
     const uiNodes = await nodes.count()
     await shot('dashboard', '02-11-overview-topology-count')
-    // v2 在后端 nodes 之上恒补 client/gateway 两个合成节点（Overview.vue 布局层固定注入）
-    expect(uiNodes, `拓扑节点数应=后端 ${api} + 2 合成节点(client/gateway)`).toBe(api + 2)
+    // S14-U2：v2 在后端 nodes 之上恒补 client/gateway/chain 三个合成节点（Overview.vue 布局层固定注入）
+    expect(uiNodes, `拓扑节点数应=后端 ${api} + 3 合成节点(client/gateway/chain)`).toBe(api + 3)
     writeEvidence('dashboard', '02-11-overview-topology-count', diag, `UI 节点数=${uiNodes}, 后端节点数=${api}`)
   })
 

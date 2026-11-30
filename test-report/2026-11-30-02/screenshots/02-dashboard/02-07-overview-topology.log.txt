@@ -1,0 +1,21 @@
+用例: 02-07-overview-topology
+时间: 2026-11-30T05:15:00.078Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk2MDIyODk3ODkyLCJub25jZSI6IjAxMjMyYWI0LWVlOTYtNDNhNy04ODZjLTdlM2JiNmE2NDRjMSIsImlhdCI6MTc5NjAxNTY5Nzg5MiwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiJmMDg2MTFhOC1jNTNiLTQ1ZjAtYTVlOS1iNTJmYTI4OTczMTYifQ.HT7jf8NZMFrIlvNo4XaxB3hJNd13sNask8V8POqVUpE :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+
+--- Extra ---
+拓扑节点数: 3

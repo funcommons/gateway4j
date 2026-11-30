@@ -1,0 +1,25 @@
+用例: 02-11-overview-topology-count
+时间: 2026-11-30T05:15:10.603Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk2MDIyOTA5MDA2LCJub25jZSI6ImNlODdmMTEzLTU2MTMtNGEzZS04ZWFmLWQ2NTdkM2QyNzkwZiIsImlhdCI6MTc5NjAxNTcwOTAwNiwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiJlNmJkMzYyNi04NGRlLTQwNWMtYTZlMy02NjM0YmYzY2JhODQifQ.TTgqQeYbx9UkeG6i5bBAShf_Z5uUP03HJt3yphpMF3I :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/audit/logs?page=1&pageSize=5
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/topology
+200 GET /v1/monitor/topology
+
+--- Extra ---
+UI 节点数=10, 后端节点数=7

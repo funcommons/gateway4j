@@ -34,15 +34,19 @@
  *
  * ── testid 全表 ──────────────────────────────────────────────────────────
  * kpi-requests/kpi-qps/kpi-p95/kpi-upstream（KPI 4 卡）；overview-source-hint；overview-error；
- * topo-canvas；topo-node-client；topo-node-gateway；topo-node-dispatch-<routeId>；topo-node-backend-<routeId>；
+ * topo-canvas；topo-node-client；topo-node-gateway；topo-node-chain-global（S14-U2 插件链合成节点）；
+ * topo-node-dispatch-<routeId>；topo-node-backend-<routeId>；
+ * topo-chain-pre / topo-chain-post（链节点两行正文，title=全名单）/ topo-chain-degraded（降级正文）；
+ * topo-route-plugins-<routeId>（路由节点绑定插件 chips 行，route_plugins 任一非空才渲染）；
  * topo-up-<routeId>（后置节点内上游 chip，S2 单上游端点语义：upstream!=null 才渲染，无池节点/实例数）；
  * topo-edge-<src>-<dst>（src/dst ∈ client|gw|routeId）；topo-qps/topo-p95（节点内，traffic 合并值）；
  * topo-dot（节点/chip 内健康点，data-state='ok'|'warn'）；pending-card/pending-list/pending-count（徽标总数）/
  * pending-publish/pending-upstream；events-card/event-item；upstream-card/upstream-row-<routeId>/upstream-pbar
  *
  * ── 其它 DOM 细节契约 ────────────────────────────────────────────────────
- * - 连线 derivation：client→gw 固定 1 条；gw→每个 DISPATCH 根节点 + 每个无父 BACKEND 各 1 条；
- *   分发→后置按 topology.edges（默认数据 2 条）⇒ 默认共 6 条。上游 chip 挂节点内，不设 upstream 边。
+ * - 连线 derivation：client→gw→chain 固定 2 条（S14-U2 起 gw→根改锚 gw→chain→根）；
+ *   chain→每个 DISPATCH 根节点 + 每个无父 BACKEND 各 1 条；
+ *   分发→后置按 topology.edges（默认数据 2 条）⇒ 默认共 7 条。上游 chip 挂节点内，不设 upstream 边。
  * - snapshot 提示：凡 source==='snapshot' 即提示（S6 不等 quantile_fallback，比 S3 现条件宽松，勿回退）。
  * - pending：待发布=status∈{DRAFT,CHANGING} 计数 + 不可达上游=upstream.reachable===false 计数。
  * - upstream-pbar 宽度 = Math.round(x/y*100)+'%'。
@@ -147,7 +151,11 @@ function defaultAuditPage() {
 async function factory() {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/v2/overview', component: Overview as any }]
+    routes: [
+      { path: '/v2/overview', component: Overview as any },
+      // S14-U2 链节点下钻落点（stub）：注册真实 path 形状，点击后可断言 currentRoute
+      { path: '/v2/plugins/chain', component: { template: '<div />' } }
+    ]
   })
   await router.push('/v2/overview')
   await router.isReady()
@@ -166,7 +174,8 @@ beforeEach(() => {
 })
 
 const KEYS = ['kpiRequests', 'kpiQps', 'kpiP95', 'kpiUpstream', 'canvasTitle', 'canvasHint', 'clientLabel',
-  'nodeGateway', 'nodeDispatch', 'nodeBackend', 'nodeUpstream', 'pendingTitle', 'pendingPublish', 'pendingUpstream',
+  'nodeGateway', 'nodeChain', 'chainPre', 'chainPost', 'chainDegraded', 'routePlugins', 'postTag', 'chainAria',
+  'nodeDispatch', 'nodeBackend', 'nodeUpstream', 'pendingTitle', 'pendingPublish', 'pendingUpstream',
   'pendingEmpty', 'eventsTitle', 'eventsEmpty', 'healthTitle', 'seeAll', 'upstreamOk', 'upstreamBad',
   'snapshotHint', 'loadFailed'].map((k) => `v2.overview.${k}`)
 
@@ -224,20 +233,22 @@ describe('v2 overview — 拓扑画布（固定坐标 SVG：客户端→网关�
     expect(one(wrapper, 'topo-up-b3').exists()).toBe(false)
   })
 
-  it('连线 6 条（client→gw、gw→d1、gw→b3、gw→dr1、d1→b1、d1→b2），路由边标签含目标 path（取 traffic-summary）', async () => {
+  // S14-U2 改写（原「连线 6 条」）：gw→根 边统一改锚 gw→chain→根 ⇒ 7 条，testid 由
+  // topo-edge-gw-{id} 变 topo-edge-chain-{id}，新增 gw→chain 无标签边；标签与条件边契约不变
+  it('连线 7 条（client→gw、gw→chain、chain→d1、chain→b3、chain→dr1、d1→b1、d1→b2），路由边标签含目标 path（取 traffic-summary）', async () => {
     const { wrapper } = await factory()
     const canvas = one(wrapper, 'topo-canvas')
     expect(canvas.exists()).toBe(true)
     expect(canvas.text()).toContain(t('v2.overview.canvasTitle'))
     expect(canvas.text()).toContain(t('v2.overview.canvasHint'))
-    expect(wrapper.findAll('[data-testid^="topo-edge-"]').length).toBe(6)
-    for (const tid of ['topo-edge-client-gw', 'topo-edge-gw-d1', 'topo-edge-gw-b3', 'topo-edge-gw-dr1', 'topo-edge-d1-b1', 'topo-edge-d1-b2']) {
+    expect(wrapper.findAll('[data-testid^="topo-edge-"]').length).toBe(7)
+    for (const tid of ['topo-edge-client-gw', 'topo-edge-gw-chain', 'topo-edge-chain-d1', 'topo-edge-chain-b3', 'topo-edge-chain-dr1', 'topo-edge-d1-b1', 'topo-edge-d1-b2']) {
       expect(one(wrapper, tid).exists(), `缺少边 ${tid}`).toBe(true)
     }
-    expect(one(wrapper, 'topo-edge-gw-d1').text()).toContain('/api/**')
+    expect(one(wrapper, 'topo-edge-chain-d1').text()).toContain('/api/**')
     expect(one(wrapper, 'topo-edge-d1-b1').text()).toContain('/api/user/**')
     expect(one(wrapper, 'topo-edge-d1-b2').text()).toContain('/api/order/**')
-    expect(one(wrapper, 'topo-edge-gw-b3').text()).toContain('/api/product/**')
+    expect(one(wrapper, 'topo-edge-chain-b3').text()).toContain('/api/product/**')
   })
 
   it('节点 stats 合并 traffic：QPS/P95 数字 + topo-dot data-state（可达 ok/不可达 warn）；无 P95 → —', async () => {
@@ -254,6 +265,141 @@ describe('v2 overview — 拓扑画布（固定坐标 SVG：客户端→网关�
     expect(d1.find('[data-testid="topo-qps"]').text()).toContain('221')
     expect(d1.find('[data-testid="topo-p95"]').text()).toContain('—')
     expect(one(wrapper, 'topo-node-backend-dr1').find('[data-testid="topo-p95"]').text()).toContain('—')
+  })
+})
+
+// ── S14-U2：拓扑「插件链（全局）」节点（契约 §12：global_chain / plugins_degraded / route_plugins）──
+/** 带链 topology（契约示例同款：3 前置 + 2 后置；旧字段不动，兼容口径并存） */
+function topologyWithChain() {
+  return {
+    ...defaultTopology(),
+    global_chain: { pre: ['跟踪插件', '日志插件', '缓存插件'], post: ['日志插件（后置）', '跟踪插件（后置）'] }
+  }
+}
+
+describe('v2 overview — 插件链节点（S14-U2：位于网关与路由根之间，两行链内容 + 下钻 /v2/plugins/chain）', () => {
+  it('①有链：topo-node-chain-global 存在且 x 夹在 gateway 与首个根节点之间；两行含「前置 3」「后置 2」与前几个名字，title=全名单', async () => {
+    mocks.getTopology.mockResolvedValue(topologyWithChain())
+    const { wrapper } = await factory()
+    const chain = one(wrapper, 'topo-node-chain-global')
+    expect(chain.exists(), '缺 topo-node-chain-global 节点').toBe(true)
+    expect(chain.text()).toContain(t('v2.overview.nodeChain'))
+    // 列坐标：动态列整体右移一层 ⇒ gateway(176) < chain(348) < 动态根(568)
+    const leftOf = (tid: string) => Number((/left: (\d+(?:\.\d+)?)px/.exec(one(wrapper, tid).attributes('style') ?? '') ?? [])[1])
+    expect(leftOf('topo-node-gateway')).toBeLessThan(leftOf('topo-node-chain-global'))
+    expect(leftOf('topo-node-chain-global')).toBeLessThan(leftOf('topo-node-dispatch-d1'))
+    // 两行正文：前置 N：前 3 个名字 › 连接；title = 该方向全名单（› 连接）
+    const pre = one(wrapper, 'topo-chain-pre')
+    expect(pre.text()).toContain('前置 3')
+    expect(pre.text()).toContain('跟踪插件 › 日志插件 › 缓存插件')
+    expect(pre.attributes('title')).toBe('跟踪插件 › 日志插件 › 缓存插件')
+    const post = one(wrapper, 'topo-chain-post')
+    expect(post.text()).toContain('后置 2')
+    expect(post.text()).toContain('日志插件（后置）')
+    expect(post.attributes('title')).toBe('日志插件（后置） › 跟踪插件（后置）')
+  })
+
+  it('①连线：gw→chain 与 chain→各根 存在，原 topo-edge-gw-{id} 不再存在；chain→根标签不变、条件边不变', async () => {
+    mocks.getTopology.mockResolvedValue(topologyWithChain())
+    const { wrapper } = await factory()
+    expect(one(wrapper, 'topo-edge-gw-chain').exists(), '缺 gw→chain 边').toBe(true)
+    for (const tid of ['topo-edge-chain-d1', 'topo-edge-chain-b3', 'topo-edge-chain-dr1']) {
+      expect(one(wrapper, tid).exists(), `缺 ${tid}`).toBe(true)
+    }
+    for (const tid of ['topo-edge-gw-d1', 'topo-edge-gw-b3', 'topo-edge-gw-dr1']) {
+      expect(one(wrapper, tid).exists(), `${tid} 应已改锚为 chain→{id}`).toBe(false)
+    }
+    expect(one(wrapper, 'topo-edge-chain-d1').text()).toContain('/api/**')
+    expect(one(wrapper, 'topo-edge-d1-b1').exists(), '分发→后置条件边不变').toBe(true)
+  })
+
+  it('②整节点可点：click → /v2/plugins/chain，role=link + aria-label=chainAria + tabindex=0', async () => {
+    const { wrapper, router } = await factory()
+    const chain = one(wrapper, 'topo-node-chain-global')
+    expect(chain.exists()).toBe(true)
+    expect(chain.attributes('role')).toBe('link')
+    expect(chain.attributes('aria-label')).toBe(t('v2.overview.chainAria'))
+    expect(chain.attributes('tabindex')).toBe('0')
+    await chain.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path, '单击链节点应下钻 /v2/plugins/chain').toBe('/v2/plugins/chain')
+  })
+
+  it('②键盘等价：Enter → /v2/plugins/chain', async () => {
+    const { wrapper, router } = await factory()
+    await one(wrapper, 'topo-node-chain-global').trigger('keydown.enter')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
+  })
+
+  it('②双击不下钻路由详情（routeId=null）：dblclick 后仍留在 /v2/overview', async () => {
+    const { wrapper, router } = await factory()
+    await one(wrapper, 'topo-node-chain-global').trigger('dblclick')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/v2/overview')
+  })
+
+  it('③plugins_degraded:true + global_chain:null → topo-chain-degraded 可见（两行退场），根节点/连线仍在且节点仍可点', async () => {
+    mocks.getTopology.mockResolvedValue({ ...defaultTopology(), global_chain: null, plugins_degraded: true })
+    const { wrapper, router } = await factory()
+    const deg = one(wrapper, 'topo-chain-degraded')
+    expect(deg.exists(), '降级提示应可见').toBe(true)
+    expect(deg.text()).toContain(t('v2.overview.chainDegraded'))
+    expect(one(wrapper, 'topo-chain-pre').exists()).toBe(false)
+    expect(one(wrapper, 'topo-chain-post').exists()).toBe(false)
+    expect(one(wrapper, 'topo-node-dispatch-d1').exists(), '插件降级不拖垮拓扑').toBe(true)
+    expect(one(wrapper, 'topo-edge-chain-d1').exists()).toBe(true)
+    await one(wrapper, 'topo-node-chain-global').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path, '降级时链节点仍可点').toBe('/v2/plugins/chain')
+  })
+
+  it('④route_plugins 非空 → topo-route-plugins-{id} 行：路由插件标 + 名字 chips，后置 chip 带「后置」小标；节点高度 +22', async () => {
+    const topo = defaultTopology()
+    const b1 = topo.nodes.find((n) => n.id === 'b1') as Record<string, unknown>
+    b1.route_plugins = { pre: ['日志插件'], post: ['响应改写插件'] }
+    mocks.getTopology.mockResolvedValue(topo)
+    const { wrapper } = await factory()
+    const row = one(wrapper, 'topo-route-plugins-b1')
+    expect(row.exists(), '有绑定的路由节点应出「路由插件」行').toBe(true)
+    expect(row.text()).toContain(t('v2.overview.routePlugins'))
+    expect(row.text()).toContain('日志插件')
+    expect(row.text()).toContain('响应改写插件')
+    const postChips = row.findAll('.tn-chip.is-post')
+    expect(postChips.length).toBe(1)
+    expect(postChips[0].text()).toContain(t('v2.overview.postTag'))
+    expect(postChips[0].attributes('title')).toBe('响应改写插件')
+    // 高度 +22：b1（上游 chip 34 + 插件行 22）= 140px；d1 无插件行保持 84px
+    expect(one(wrapper, 'topo-node-backend-b1').attributes('style')).toContain('height: 140px')
+    expect(one(wrapper, 'topo-node-dispatch-d1').attributes('style')).toContain('height: 84px')
+  })
+
+  it('④route_plugins 全空/缺省 → 不渲染路由插件行（默认 fixture 旧形状）', async () => {
+    const { wrapper } = await factory()
+    expect(wrapper.find('[data-testid^="topo-route-plugins-"]').exists()).toBe(false)
+  })
+
+  it('链名单超 3 个：正文截前 3 个 + 末尾 …，title 仍含全名单；空方向显示 0', async () => {
+    mocks.getTopology.mockResolvedValue({
+      ...defaultTopology(),
+      global_chain: { pre: ['跟踪插件', '日志插件', '缓存插件', '签名插件'], post: [] }
+    })
+    const { wrapper } = await factory()
+    const pre = one(wrapper, 'topo-chain-pre')
+    expect(pre.text()).toContain('前置 4')
+    expect(pre.text()).toContain('跟踪插件 › 日志插件 › 缓存插件…')
+    expect(pre.text()).not.toContain('签名插件')
+    expect(pre.attributes('title')).toBe('跟踪插件 › 日志插件 › 缓存插件 › 签名插件')
+    expect(one(wrapper, 'topo-chain-post').text()).toContain('后置 0')
+  })
+
+  it('⑤旧响应（无 global_chain / plugins_degraded 新字段）→ 链节点显示前置 0 / 后置 0，不崩不降级', async () => {
+    const { wrapper } = await factory()
+    const chain = one(wrapper, 'topo-node-chain-global')
+    expect(chain.exists()).toBe(true)
+    expect(one(wrapper, 'topo-chain-pre').text()).toContain('前置 0')
+    expect(one(wrapper, 'topo-chain-post').text()).toContain('后置 0')
+    expect(one(wrapper, 'topo-chain-degraded').exists()).toBe(false)
   })
 })
 

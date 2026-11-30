@@ -35,8 +35,20 @@ export interface RouteMetricsPoint {
   p99_latency_ms?: number
 }
 
-export interface TopologyNode { id: string; name: string; type: string; status: string }
+export interface TopologyNode {
+  id: string
+  name: string
+  type: string
+  status: string
+  /** S14-U2：该路由绑定的启用插件名（旧版后端不下发 → undefined，前端按空处理） */
+  route_plugins?: TopologyRoutePlugins | null
+}
 export interface TopologyEdge { source_id: string; target_id: string; condition: string }
+
+/** S14-U2：路由节点绑定的启用插件名（后端 S14-B2 下发；旧版后端不下发 → undefined，前端按空处理） */
+export interface TopologyRoutePlugins { pre: string[]; post: string[] }
+/** S14-U2：全局插件链（scope=GLOBAL ∧ status=ENABLED，按 plugin_phase 分桶） */
+export interface TopologyGlobalChain { pre: string[]; post: string[] }
 
 export function getRouteMetrics(id: string, timeRange = '1h', granularity = '1m') {
   return envelope<{ route_id: string; data_points: RouteMetricsPoint[] }>(
@@ -45,7 +57,13 @@ export function getRouteMetrics(id: string, timeRange = '1h', granularity = '1m'
 }
 
 export function getTopology() {
-  return envelope<{ nodes: TopologyNode[]; edges: TopologyEdge[] }>(http.get('/v1/monitor/topology'))
+  return envelope<{
+    nodes: TopologyNode[]
+    edges: TopologyEdge[]
+    /** S14-U2 全局插件链；null 且 plugins_degraded=true = 插件数据不可用（旧版后端缺省 → undefined） */
+    global_chain?: TopologyGlobalChain | null
+    plugins_degraded?: boolean
+  }>(http.get('/v1/monitor/topology'))
 }
 
 // ===== P1-6: 时序指标（Prometheus → 快照兜底，由后端声明 source 口径）=====

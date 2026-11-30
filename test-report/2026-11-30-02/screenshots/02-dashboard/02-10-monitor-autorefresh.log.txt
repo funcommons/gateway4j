@@ -1,0 +1,23 @@
+用例: 02-10-monitor-autorefresh
+时间: 2026-11-30T05:14:57.605Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk2MDIyODkwMjM1LCJub25jZSI6ImI2Yjk5ZTdiLTI5YmYtNDk4MS05YWYzLWQ4MzEyMTBjNmJiZiIsImlhdCI6MTc5NjAxNTY5MDIzNSwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIwYmY5MDRhNC1lOThhLTRlZTItYjRmOC02MTJmNzRhYTJhNWUifQ.SDDF0jrMkNuiShD6dUwhEstJuUQDXe7a-KrvIDMFfvA
+200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/routes/status
+
+--- Extra ---
+before=最近刷新 13:14:50 / after=最近刷新 13:14:56

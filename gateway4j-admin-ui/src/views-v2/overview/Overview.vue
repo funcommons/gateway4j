@@ -36,21 +36,24 @@
                 </g>
               </svg>
               <!-- OPT-1：路由节点（dispatch/backend，routeId 非空）双击/Enter 下钻路由详情；
-                   client/gateway 固定虚拟节点无 routeId，无 tabindex 不进 Tab 序，双击原地；
-                   单击不导航（双击裁决，Overview.drilldown.test.ts 钉死）。
-                   P3-c：可访问名与可点节点同体（节点名命名插值，与 monitor 慢路由行共享
-                   v2.routes.viewDetail key）；固定节点无名 —— 与 inert 裁决一致，读屏不误暗示下钻 -->
+                   client/gateway/chain 固定虚拟节点无 routeId，双击不下钻路由详情；
+                   单击不导航（双击裁决，Overview.drilldown.test.ts 钉死）—— 唯一例外是
+                   S14-U2 插件链节点：单击/Enter → /v2/plugins/chain（整节点可点 role=link）。
+                   P3-c：可访问名与可点节点同体（路由节点名命名插值，与 monitor 慢路由行共享
+                   v2.routes.viewDetail key）；client/gateway 固定节点无名保持 inert -->
               <div
                 v-for="n in nodes"
                 :key="n.key"
                 class="topo-node"
-                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null }]"
+                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain' }]"
                 :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.w}px`, height: `${n.h}px` }"
                 :data-testid="`topo-node-${n.key}`"
-                :tabindex="n.routeId != null ? 0 : undefined"
-                :aria-label="n.routeId != null ? t('v2.routes.viewDetail', { name: n.name }) : undefined"
+                :role="n.kind === 'chain' ? 'link' : undefined"
+                :tabindex="n.routeId != null || n.kind === 'chain' ? 0 : undefined"
+                :aria-label="n.kind === 'chain' ? t('v2.overview.chainAria') : n.routeId != null ? t('v2.routes.viewDetail', { name: n.name }) : undefined"
                 @dblclick="openNodeDetail(n)"
-                @keydown.enter="openNodeDetail(n)"
+                @click="onNodeClick(n)"
+                @keydown.enter="onNodeEnter(n)"
               >
                 <div class="tn-title">
                   <FcIcon :name="n.icon" :size="13" />
@@ -58,6 +61,16 @@
                   <span v-if="n.typeLabel" class="tn-type">{{ n.typeLabel }}</span>
                 </div>
                 <div v-if="n.meta" class="tn-meta">{{ n.meta }}</div>
+                <!-- S14-U2：插件链节点正文 —— 全局链两行（title=全名单悬停可见）/ 降级一行 -->
+                <template v-if="n.kind === 'chain'">
+                  <div v-if="pluginsDegraded" class="tn-chain-degraded" data-testid="topo-chain-degraded">
+                    {{ t('v2.overview.chainDegraded') }}
+                  </div>
+                  <template v-else>
+                    <div class="tn-chain-line" data-testid="topo-chain-pre" :title="chainPreTitle">{{ chainPreText }}</div>
+                    <div class="tn-chain-line" data-testid="topo-chain-post" :title="chainPostTitle">{{ chainPostText }}</div>
+                  </template>
+                </template>
                 <div v-if="n.showStats" class="tn-stats">
                   <span>QPS <b data-testid="topo-qps">{{ n.qpsText }}</b></span>
                   <span>P95 <b data-testid="topo-p95">{{ n.p95Text }}</b></span>
@@ -67,6 +80,14 @@
                   <span class="topo-dot" data-testid="topo-dot" :data-state="dotState(n.up)"></span>
                   <span>{{ t('v2.overview.nodeUpstream') }}</span>
                   <span v-if="upMs(n.up)" class="tn-up-ms">{{ upMs(n.up) }}</span>
+                </div>
+                <!-- S14-U2：路由节点绑定插件行 —— route_plugins 任一非空才渲染（高度 +22），后置 chip 带「后置」小标 -->
+                <div v-if="n.plugins" class="tn-plugins" :data-testid="`topo-route-plugins-${n.eid}`">
+                  <span class="tn-plugins-lb">{{ t('v2.overview.routePlugins') }}</span>
+                  <span v-for="p in n.plugins.pre" :key="p" class="tn-chip" :title="p">{{ p }}</span>
+                  <span v-for="p in n.plugins.post" :key="`post-${p}`" class="tn-chip is-post" :title="p">
+                    {{ p }}<i class="tn-chip-tag" :title="t('v2.overview.postTag')">{{ t('v2.overview.postTag') }}</i>
+                  </span>
                 </div>
               </div>
             </div>
@@ -141,13 +162,13 @@ import { FcIcon, FcSection } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUpstream } from '@/api/v2'
-import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type AuditLogItem } from '@/api/misc'
+import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type TopologyGlobalChain, type AuditLogItem } from '@/api/misc'
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 
 /**
  * S6-C：v2 拓扑总览。数据三源独立降级（traffic-summary / topology / audit），任一失败不拖垮整页。
  * 连线为前端 derivation（后端 topology 无固定网关/客户端节点）：
- * client→gw 固定 1 条 + gw→每个无父节点（DISPATCH 根 / 无父 BACKEND）+ topology.edges 条件边。
+ * client→gw→chain 固定 2 条（S14-U2 起 gw→根改锚 chain→根）+ topology.edges 条件边。
  * 边标签优先 traffic-summary.path（S2 口径），无流量数据回退 edge.condition。
  */
 const { t } = useI18n()
@@ -158,6 +179,9 @@ const trafficFailed = ref(false)
 const topoNodes = ref<TopologyNode[]>([])
 const topoEdges = ref<TopologyEdge[]>([])
 const topoFailed = ref(false)
+// S14-U2：全局插件链 + 插件降级位（旧版后端不下发 → null/false，链节点按「前置 0 / 后置 0」渲染不崩）
+const chainInfo = ref<TopologyGlobalChain | null>(null)
+const pluginsDegraded = ref(false)
 const events = ref<AuditLogItem[]>([])
 const eventsFailed = ref(false)
 
@@ -184,10 +208,15 @@ async function loadTopology() {
     const res = await getTopology()
     topoNodes.value = res?.nodes ?? []
     topoEdges.value = res?.edges ?? []
+    // S14-U2：链数据与拓扑主体同源但独立降级（plugins_degraded=true 不拖垮节点/连线）
+    chainInfo.value = res?.global_chain ?? null
+    pluginsDegraded.value = res?.plugins_degraded === true
     topoFailed.value = false
   } catch {
     topoNodes.value = []
     topoEdges.value = []
+    chainInfo.value = null
+    pluginsDegraded.value = false
     topoFailed.value = true
   }
 }
@@ -287,12 +316,26 @@ function fmtTime(v: string | number): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-// ── 拓扑布局：固定 client/gateway + 动态节点分层（列=拓扑深度，行=同层序号）──
+// ── S14-U2：全局插件链节点正文（前置/后置各一行：数量 + 前 3 个名字，悬停 title=全名单）──
+const chainPreNames = computed(() => chainInfo.value?.pre ?? [])
+const chainPostNames = computed(() => chainInfo.value?.post ?? [])
+/** 「前置 N」/「后置 N」+ 前 3 个名字 › 连接；超 3 个末尾加 …；N=0 只显示数量（缺省按空处理不崩） */
+function chainLine(names: string[], key: string): string {
+  const label = t(key, { n: names.length })
+  if (!names.length) return label
+  return `${label}：${names.slice(0, 3).join(' › ')}${names.length > 3 ? '…' : ''}`
+}
+const chainPreText = computed(() => chainLine(chainPreNames.value, 'v2.overview.chainPre'))
+const chainPostText = computed(() => chainLine(chainPostNames.value, 'v2.overview.chainPost'))
+const chainPreTitle = computed(() => chainPreNames.value.join(' › '))
+const chainPostTitle = computed(() => chainPostNames.value.join(' › '))
+
+// ── 拓扑布局：固定 client/gateway/chain + 动态节点分层（列=拓扑深度，行=同层序号）──
 interface LaidNode {
-  key: string // 节点 testid 后缀：client / gateway / dispatch-<id> / backend-<id>
-  eid: string // 边端点与上游 chip 名：client / gw / <routeId>（gw 与 gateway testid 故意不同名）
-  routeId: string | null // 下钻参数（OPT-1）：路由节点 = eid；client/gateway 固定虚拟节点为 null 不导航
-  kind: 'client' | 'gateway' | 'dispatch' | 'backend'
+  key: string // 节点 testid 后缀：client / gateway / chain-global / dispatch-<id> / backend-<id>
+  eid: string // 边端点与上游 chip 名：client / gw / chain / <routeId>（gw 与 gateway testid 故意不同名）
+  routeId: string | null // 下钻参数（OPT-1）：路由节点 = eid；client/gateway/chain 固定虚拟节点为 null 不走路由下钻
+  kind: 'client' | 'gateway' | 'chain' | 'dispatch' | 'backend'
   name: string
   typeLabel: string
   icon: string
@@ -301,6 +344,8 @@ interface LaidNode {
   qpsText: string
   p95Text: string
   up: RouteTrafficUpstream | null
+  /** S14-U2：路由绑定插件名（route_plugins 任一非空才有行）；固定节点与全空路由为 null 不渲染 */
+  plugins: { pre: string[]; post: string[] } | null
   x: number
   y: number
   w: number
@@ -309,33 +354,34 @@ interface LaidNode {
 
 const ROW_PITCH = 136
 const TOP_PAD = 20
-/** 列横坐标：client 第 0 列 / gateway 第 1 列 / 动态根从第 2 列起逐层推进（嵌套最深 5 层可延展） */
+/** 列横坐标：client 第 0 列 / gateway 第 1 列 / chain 第 2 列（S14-U2 动态列整体右移一层）/ 动态根从第 3 列起逐层推进 */
 const colX = (depth: number) => (depth === 0 ? 20 : depth === 1 ? 176 : 348 + (depth - 2) * 220)
-const KIND_W: Record<LaidNode['kind'], number> = { client: 112, gateway: 148, dispatch: 168, backend: 188 }
+const KIND_W: Record<LaidNode['kind'], number> = { client: 112, gateway: 148, chain: 188, dispatch: 168, backend: 188 }
 
 const nodes = computed<LaidNode[]>(() => {
   const trafficById = new Map(traffic.value.map((s) => [s.route_id, s]))
   const parentOf = new Map<string, string>()
   for (const e of topoEdges.value) parentOf.set(e.target_id, e.source_id)
 
-  // 深度 = 沿 parent 链逐跳 +1（无父 → 第 2 列；seen 防环）
+  // 深度 = 沿 parent 链逐跳 +1（无父 → 第 3 列，第 2 列让给 S14-U2 插件链节点；seen 防环）
   const depthOf = (id: string): number => {
-    let d = 2
+    let d = 3
     let p = parentOf.get(id)
     const seen = new Set([id])
     while (p != null && !seen.has(p)) { seen.add(p); d += 1; p = parentOf.get(p) }
     return d
   }
 
-  // 行号：client/gateway 先占第 0/1 层第 0 行，动态层独立计数，同层按 topology.nodes 原序
+  // 行号：client/gateway/chain 先占第 0/1/2 列第 0 行，动态层独立计数，同层按 topology.nodes 原序
   const layerRows = new Map<number, number>()
   const nextRow = (depth: number) => { const r = layerRows.get(depth) ?? 0; layerRows.set(depth, r + 1); return r }
   nextRow(0)
   nextRow(1)
+  nextRow(2)
 
   // 固定节点缺省字段工厂
   const base = (p: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind' | 'name' | 'icon'>): LaidNode =>
-    ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
+    ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
 
   const laid: LaidNode[] = [
     base({ key: 'client', eid: 'client', kind: 'client', name: t('v2.overview.clientLabel'), icon: 'ri-global-line' }),
@@ -344,6 +390,11 @@ const nodes = computed<LaidNode[]>(() => {
       showStats: true, x: colX(1), w: KIND_W.gateway, h: 76,
       qpsText: trafficFailed.value ? '—' : String(Math.round(sumQps.value)),
       p95Text: trafficFailed.value ? '—' : formatMs(Math.round(meanP95.value))
+    }),
+    // S14-U2：全局插件链节点，位于网关集群与路由根之间；正文两行/降级一行在模板按 chainInfo 渲染
+    base({
+      key: 'chain-global', eid: 'chain', kind: 'chain', name: t('v2.overview.nodeChain'), icon: 'ri-plug-line',
+      x: colX(2), w: KIND_W.chain, h: 72
     })
   ]
 
@@ -353,6 +404,10 @@ const nodes = computed<LaidNode[]>(() => {
     const kind = isDispatch ? 'dispatch' : 'backend'
     const s = trafficById.get(raw.id)
     const up = s?.upstream ?? null
+    // S14-U2：路由绑定插件（旧后端 route_plugins 缺省/键缺 → 按空，两行全空不渲染行不涨高）
+    const rpPre = Array.isArray(raw.route_plugins?.pre) ? raw.route_plugins!.pre : []
+    const rpPost = Array.isArray(raw.route_plugins?.post) ? raw.route_plugins!.post : []
+    const hasPlugins = rpPre.length > 0 || rpPost.length > 0
     laid.push({
       key: isDispatch ? `dispatch-${raw.id}` : `backend-${raw.id}`, eid: raw.id, kind, routeId: raw.id,
       name: raw.name || s?.route_name || raw.id,
@@ -363,10 +418,11 @@ const nodes = computed<LaidNode[]>(() => {
       qpsText: formatQps(s),
       p95Text: formatMs(toNum(s?.p95_latency_ms)),
       up,
+      plugins: hasPlugins ? { pre: rpPre, post: rpPost } : null,
       x: colX(depthOf(raw.id)),
       y: TOP_PAD + nextRow(depthOf(raw.id)) * ROW_PITCH,
       w: KIND_W[kind],
-      h: 84 + (up ? 34 : 0)
+      h: 84 + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
     })
   }
   return laid
@@ -384,10 +440,27 @@ function openRouteDetail(id: string | null | undefined): void {
   void router.push(`/v2/routes/${id}/detail`)
 }
 
-/** 节点激活：仅带 routeId 的路由节点（dispatch/backend）可下钻；client/gateway 固定
- * 虚拟节点 routeId=null 原地不动；单击未接任何导航 handler（双击裁决留「选中」语义空位） */
+/** 节点激活：仅带 routeId 的路由节点（dispatch/backend）可下钻；client/gateway/chain 固定
+ * 虚拟节点 routeId=null 不走路由下钻；单击仍不导航（双击裁决留「选中」语义空位）——
+ * 唯一例外 S14-U2 插件链节点：单击/Enter → /v2/plugins/chain */
 function openNodeDetail(n: LaidNode): void {
   openRouteDetail(n.routeId)
+}
+
+/** S14-U2：链节点整节点可点（role=link + Enter 键盘等价，与路由下钻同款可访问性） */
+function openChainDetail(): void {
+  void router.push('/v2/plugins/chain')
+}
+
+/** 单击：路由节点不导航（双击裁决），仅链节点下钻插件链页 */
+function onNodeClick(n: LaidNode): void {
+  if (n.kind === 'chain') openChainDetail()
+}
+
+/** Enter：链节点 = 单击语义；路由节点 = 双击的键盘等价（OPT-1 既有裁决） */
+function onNodeEnter(n: LaidNode): void {
+  if (n.kind === 'chain') openChainDetail()
+  else openNodeDetail(n)
 }
 
 const canvasH = computed(() => Math.max(480, nodes.value.reduce((m, n) => Math.max(m, n.y + n.h), 0) + TOP_PAD))
@@ -426,12 +499,15 @@ const edges = computed<LaidEdge[]>(() => {
 
   const client = nodeByEid.get('client')
   const gw = nodeByEid.get('gw')
+  const chain = nodeByEid.get('chain')
   if (client && gw) push(client, gw, '')
+  // S14-U2：gw → 插件链（无标签）
+  if (gw && chain) push(gw, chain, '')
 
-  // gw → 每个根节点（无父的 DISPATCH / 无父直连 BACKEND）
+  // chain → 每个根节点（无父的 DISPATCH / 无父直连 BACKEND），标签契约不变
   for (const n of nodes.value) {
-    if (n.kind === 'client' || n.kind === 'gateway' || parented.has(n.eid)) continue
-    if (gw) push(gw, n, trafficById.get(n.eid)?.path || '')
+    if (n.kind === 'client' || n.kind === 'gateway' || n.kind === 'chain' || parented.has(n.eid)) continue
+    if (chain) push(chain, n, trafficById.get(n.eid)?.path || '')
   }
 
   // 分发→后置条件边（嵌套分发同样按 edges 走），标签优先 traffic.path，回退 condition 原文
@@ -601,6 +677,11 @@ const edges = computed<LaidEdge[]>(() => {
     border-color: color-mix(in srgb, var(--app-color-warning) 45%, transparent);
     background: color-mix(in srgb, var(--app-color-warning) 5%, var(--app-bg-card));
   }
+  /* S14-U2：插件链节点 —— 主色淡染与分发/网关区分（正逢主色档第三空位） */
+  &.is-chain {
+    border-color: color-mix(in srgb, var(--app-primary) 45%, transparent);
+    background: color-mix(in srgb, var(--app-primary) 4%, var(--app-bg-card));
+  }
   &.is-client {
     opacity: 0.6;
   }
@@ -652,6 +733,44 @@ const edges = computed<LaidEdge[]>(() => {
 }
 .tn-up-ms {
   margin-left: auto; font-variant-numeric: tabular-nums;
+}
+/* S14-U2：插件链节点两行正文（数量 + 前 3 个名字，超宽省略号、全名单在 title 悬停） */
+.tn-chain-line {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--app-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tn-chain-degraded {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--app-color-warning-text);
+}
+/* S14-U2：路由节点绑定插件 chips 行（单行不换行保高度确定性 +22，超宽裁切、全名在 title） */
+.tn-plugins {
+  display: flex; align-items: center; gap: 4px; margin-top: 6px;
+  font-size: 10.5px; overflow: hidden; white-space: nowrap;
+}
+.tn-plugins-lb {
+  flex: none; color: var(--app-text-tertiary);
+}
+.tn-chip {
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  max-width: 86px; padding: 1px 6px;
+  color: var(--app-text-secondary); background: var(--app-bg-muted);
+  border-radius: var(--app-radius-full);
+  overflow: hidden; text-overflow: ellipsis;
+
+  &.is-post {
+    color: color-mix(in srgb, var(--ov-violet) 60%, var(--app-text));
+    background: color-mix(in srgb, var(--ov-violet) 10%, transparent);
+  }
+}
+.tn-chip-tag {
+  flex: none; font-style: normal; font-size: 9.5px;
+  color: color-mix(in srgb, var(--ov-violet) 70%, var(--app-text));
 }
 .topo-dot {
   flex: none;
