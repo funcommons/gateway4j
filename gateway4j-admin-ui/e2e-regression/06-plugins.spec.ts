@@ -12,8 +12,10 @@ import { test, expect, loginV2, v2Confirm, shot, writeEvidence, uniq, apiCall } 
  *     筛选 keyword=FcInput(300ms 防抖自动触发)、type/status/scope=FcSegmented(radio)。
  *   - 新建/编辑：/v2/plugins/editor/new 与 /v2/plugins/editor/{行主键 id}（ped-*），
  *     手写校验 Wizard 模式 → ped-err-{prop}；Groovy 脚本区随类型 GROOVY 显示（默认类型即 GROOVY）。
- *   - 内置插件目录：/v2/plugins/chain 市场区（chn-market / chn-mkt-{plugin_id}），
- *     已安装内置显示「配置」(chn-mkt-config-{id})，安装钮对已安装置灰显示「已安装」。
+ *   - 内置插件目录：/v2/plugins/chain 市场区（chn-market / chn-mkt-{plugin_id}）。
+ *     S14-1（2026-11-30）起市场是目录：安装钮拆除（无 chn-mkt-install-*），已安装内置
+ *     显示「已安装」tag（chn-mkt-installed-{id}），「配置」保留（chn-mkt-config-{id}）；
+ *     全局安装入口移至插件链全局泳道选择器（chn-add-pre-global → chn-add-picker）。
  *
  * 旧缺陷在 v2 的去向：
  *   D2 列表「新建插件」入口不渲染 —— v2 已修复（plg-create）
@@ -217,20 +219,15 @@ test.describe('BL-06 插件管理', () => {
 
   test('06-13 内置插件市场：目录卡片渲染且配置弹窗渲染 schema 动态表单', async ({ page, shot, diag }) => {
     // 旧 /plugins/builtin 目录页 → v2 收敛进 /v2/plugins/chain 市场区；
-    // 旧 D21（config_schema 字符串致动态表单恒空）后端已修复 → 断言动态控件真实渲染
+    // 旧 D21（config_schema 字符串致动态表单恒空）后端已修复 → 断言动态控件真实渲染。
+    // S14-1：种子已有内置安装（security 等 GLOBAL 行）→ 已安装卡直接带「配置」，
+    // 原先「无可配置项先安装」的兜底随安装钮拆除一并删除。
     await page.goto('/v2/plugins/chain')
     await page.waitForTimeout(2500)
     const cards = await page.locator('[data-testid^="chn-mkt-"]').count()
     await shot('plugins', '06-13-builtin-market', true)
     expect(cards, '市场区应渲染内置插件卡片').toBeGreaterThan(0)
-    // 优先点已安装内置的「配置」；万一无已安装项则先安装第一个可安装项再配置
-    let cfg = page.locator('[data-testid^="chn-mkt-config-"]').first()
-    if ((await cfg.count()) === 0) {
-      const install = page.locator('[data-testid^="chn-mkt-install-"]:not([disabled])').first()
-      await install.click()
-      await page.waitForTimeout(3000)
-      cfg = page.locator('[data-testid^="chn-mkt-config-"]').first()
-    }
+    const cfg = page.locator('[data-testid^="chn-mkt-config-"]').first()
     await expect(cfg, '已安装内置卡片应提供「配置」按钮').toBeVisible({ timeout: 10_000 })
     await cfg.click()
     await expect(page.getByTestId('chn-cfg-dialog')).toBeVisible({ timeout: 10_000 })
@@ -249,27 +246,30 @@ test.describe('BL-06 插件管理', () => {
     writeEvidence('plugins', '06-13-builtin-market', diag, `内置插件市场卡片数: ${cards}`)
   })
 
-  test('06-14 内置插件市场：安装入口对已安装内置置灰（目录/安装语义）', async ({ page, shot, diag }) => {
-    // 旧 06-14 打 builtin 目录搜索过滤；v2 市场区无搜索框，
-    // 改打「目录/安装入口语义」：已安装内置的安装钮置灰显示「已安装」，目录分组渲染
+  test('06-14 内置插件市场：目录语义（无安装钮、已安装内置带「已安装」标识、配置入口在）', async ({ page, shot, diag }) => {
+    // 旧 06-14 打 builtin 目录搜索过滤；v2 市场区无搜索框，改打「目录语义」。
+    // S14-1（2026-11-30）：市场只拆「安装」钮留作目录——security 为种子安装的内置插件
+    // （gw_plugin id=-1）→ 带 chn-mkt-installed-security「已安装」tag，「配置」保留，
+    // 全市场不应再有任何 chn-mkt-install-*。
     await page.goto('/v2/plugins/chain')
     await page.waitForTimeout(2500)
     const market = page.getByTestId('chn-market')
     await expect(market).toBeVisible({ timeout: 10_000 })
     const cats = await page.locator('[data-testid^="chn-market-cat-"]').count()
     const cards = await page.locator('[data-testid^="chn-mkt-"]').count()
-    // security 为种子安装的内置插件（gw_plugin id=-1）→ 安装钮应置灰且文案「已安装」
-    const installSecurity = page.getByTestId('chn-mkt-install-security')
-    await expect(installSecurity).toBeVisible({ timeout: 10_000 })
-    const disabled = await installSecurity.isDisabled()
-    const label = (await installSecurity.innerText()).trim()
-    await shot('plugins', '06-14-builtin-install-state', true)
-    writeEvidence('plugins', '06-14-builtin-install-state', diag,
-      `目录分组=${cats}, 卡片=${cards}; security 安装钮 disabled=${disabled}, 文案="${label}"`)
+    const installs = await page.locator('[data-testid^="chn-mkt-install-"]').count()
+    const installedTag = page.getByTestId('chn-mkt-installed-security')
+    await expect(installedTag, '已安装内置应带「已安装」标识 tag').toBeVisible({ timeout: 10_000 })
+    const tagText = (await installedTag.innerText()).trim()
+    const cfgSecurity = page.getByTestId('chn-mkt-config-security')
+    await expect(cfgSecurity, '已安装内置应保留「配置」入口').toBeVisible({ timeout: 10_000 })
+    await shot('plugins', '06-14-builtin-market-catalog', true)
+    writeEvidence('plugins', '06-14-builtin-market-catalog', diag,
+      `目录分组=${cats}, 卡片=${cards}; 安装钮=${installs}; security tag="${tagText}"`)
     expect(cats, '市场区应按分类分组渲染').toBeGreaterThan(0)
     expect(cards, '市场区应渲染内置插件卡片').toBeGreaterThan(0)
-    expect(disabled, '已安装内置的安装入口应置灰').toBe(true)
-    expect(label, '已安装内置的安装入口文案应为「已装」').toBe('已装')
+    expect(installs, 'S14-1：市场不应再有安装钮（chn-mkt-install-*）').toBe(0)
+    expect(tagText, '已安装内置的标识文案应为「已安装」').toBe('已安装')
   })
 
   // ── c 类注释保留（旧 /plugins/global 随 v2 裁决不迁移，契约 §4.5）────────

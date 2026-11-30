@@ -163,6 +163,27 @@
  *   徽标保留（routesLoaded 不回退）；
  * - listRoutes 失败（routes=[] 且 routesLoaded 仍 false）→ 徽标不渲染（数量未知不造数）。
  *
+ * ══════════ S14-1-T 追加段（插件链作用域隔离：单行模型四态选择器）══════════
+ * 契约：docs/ui-v2/实施契约.md §12 S14-1（2026-11-30 用户裁决，单行模型修订版）。
+ * 单行模型事实（实施前后端只读核实）：gw_plugin.plugin_id 全表唯一（uk_plugin_id WHERE
+ * is_deleted=0 + PluginService.validatePluginIdUnique 不看 scope）→ 同一插件要么 GLOBAL 行、
+ * 要么 ROUTE 行，不能两者兼有；引擎 PluginConfigCache 按 scope 分桶。
+ * 本段【按 S14-1 裁决改写了 6 处既有断言】（作用域隔离是本步目的，旧语义作废）：
+ *   1. H2 全局视图五泳道 → 三泳道（全局前置/转发/全局后置；路由泳道不渲染）+ chn-scope-route-hint
+ *   2. H8 安装钮用例 → 市场目录语义（无 chn-mkt-install-*、已装带 chn-mkt-installed-*、配置保留）
+ *   3. H14 路由泳道占位 → 全局视图只有 pre-global/post-global 两个可编辑泳道占位
+ *   4. H16 点击路由级后的泳道存在性 → 根 testid 不变（V-fix）+ 泳道头 chn-lane-locked-pre-global
+ *   5. S10b-B4 绑定卡开关启停 → 路由卡「解绑」（开关全退场，绝不调 enable/disablePlugin）
+ *   6. S10b-B6 路由级五泳道 DOM 序 → 根 testid 恒定（V-fix 改回原五根），锁定 testid 在泳道头
+ * 其余既有用例零改动。新增 S14-1-P 段覆盖选择器四态（见文末）。
+ * mock 面随迁：vi.mock('@/api/routes') 解禁 bindPlugin/unbindPlugin（原 S10b 禁用名单成员，
+ * S14-1 起页面 import）。
+ * S14-1/V-fix（2026-11-30 V 实播回打）：①泳道根 testid 两种视图恒为 chn-lane-{key}，
+ *   data-locked 落根、chn-lane-locked-{key} 挪到泳道头；②后端事实（实播抓到）：
+ *   POST /v1/plugins 忽略请求 status（PluginCreateRequest 无该字段，实体缺省 DISABLED），
+ *   deletePlugin 对 BUILTIN 行抛「内置插件不可删除」→ 路由卡加单侧「启用」
+ *   chn-enable-{binding_id} → enablePlugin(行 id)，不给「停用」；选择器加 pickScopeNote 说明。
+ *
  * ══════════ P4a-1-T 追加段（v2 编辑器深链反转 + 配置/删除）══════════
  * 契约：docs/ui-v2/实施契约.md §4 P4 表 P4a 行裁决①②③（2026-11-07）。先红是预期。
  * 本段【按 T 裁决权修改了 3 处既有断言】（深链反转是本步目的，旧页跳转语义作废）：
@@ -226,6 +247,9 @@ const mocks = vi.hoisted(() => ({
   listRoutes: vi.fn(),
   listBindings: vi.fn(),
   sortRoutePlugins: vi.fn(),
+  // S14-1-T 追加：绑定增删（路由卡「解绑」+ 泳道选择器路由泳道「添加」）
+  bindPlugin: vi.fn(),
+  unbindPlugin: vi.fn(),
   // P4a-1-T 追加：配置/删除桥接面（原 S10a 禁用名单成员，P4a-1 起对 Chain 解禁 —— 见头注 P4a-1 段）
   updatePlugin: vi.fn(),
   deletePlugin: vi.fn(),
@@ -251,11 +275,13 @@ vi.mock('@/api/plugins', () => ({
   validateConfig: mocks.validateConfig,
   getBuiltinSchema: mocks.getBuiltinSchema
 }))
-// S10b-T：路由级 binding 面（只导出页面允许 import 的 3 个成员；bindPlugin/updateBinding/
-// unbindPlugin/getPluginChain 等属禁用名单 —— 页面 import 即红，见头注 S10b 段）
+// S10b-T：路由级 binding 面；S14-1 起解禁 bindPlugin/unbindPlugin（路由卡解绑 + 泳道选择器
+// 路由泳道添加；updateBinding/getPluginChain/getRoute 仍是禁用名单 —— 页面 import 即红）
 vi.mock('@/api/routes', () => ({
   listRoutes: mocks.listRoutes,
   listBindings: mocks.listBindings,
+  bindPlugin: mocks.bindPlugin,
+  unbindPlugin: mocks.unbindPlugin,
   sortRoutePlugins: mocks.sortRoutePlugins
 }))
 vi.mock('@/composables/useFcConfirm', () => ({
@@ -421,6 +447,9 @@ beforeEach(() => {
   mocks.listRoutes.mockReset().mockImplementation(() => Promise.resolve(defaultRoutes().map((r) => ({ ...r }))))
   mocks.listBindings.mockReset().mockImplementation(() => Promise.resolve(defaultBindings().map((b) => ({ ...b }))))
   mocks.sortRoutePlugins.mockReset().mockResolvedValue({})
+  // S14-1-T：绑定增删默认成功
+  mocks.bindPlugin.mockReset().mockResolvedValue({})
+  mocks.unbindPlugin.mockReset().mockResolvedValue({})
   mocks.listPlugins.mockImplementation((params?: { scope?: string }) =>
     params?.scope === 'GLOBAL'
       ? Promise.resolve(pageOf(defaultGlobalRows().map((r) => ({ ...r }))))
@@ -450,23 +479,26 @@ describe('v2 chain — i18n key 全表双语存在（铁律 6）', () => {
   })
 })
 
-// ── H2 ────────────────────────────────────────────────────────────────────
-describe('H2 — 五泳道列序（DOM 顺序 = 执行顺序）', () => {
-  it('五列固定顺序：全局前置 → 路由前置 → 转发 → 路由后置 → 全局后置 + lane key 断言 + 全局取数', async () => {
+// ── H2（S14-1 改写：全局视图三泳道 + 作用域提示句；原断言「五泳道恒渲染」随作用域隔离裁决作废）──
+describe('H2 — 泳道列序（DOM 顺序 = 执行顺序；S14-1 全局视图只渲染全局泳道）', () => {
+  it('S14-1: 全局视图三列固定顺序 全局前置 → 转发 → 全局后置；路由两条泳道不渲染；切换器下有作用域提示句 + 全局取数', async () => {
     const { wrapper } = await factory()
     expect(one(wrapper, 'chn-page').exists()).toBe(true)
     // 数据源 = listPlugins({ scope:'GLOBAL' })（裁决③；page/pageSize 不约束具体值）
     expect(mocks.listPlugins).toHaveBeenCalledWith(expect.objectContaining({ scope: 'GLOBAL' }))
-    const lanes = wrapper.findAll('[data-testid^="chn-lane-"]').map((l) => l.attributes('data-testid'))
-    expect(lanes).toEqual([
-      'chn-lane-pre-global', 'chn-lane-pre-route', 'chn-lane-forward', 'chn-lane-post-route', 'chn-lane-post-global'
-    ])
+    const lanes = wrapper.findAll('.chain-grid > [data-testid^="chn-lane-"]').map((l) => l.attributes('data-testid'))
+    expect(lanes).toEqual(['chn-lane-pre-global', 'chn-lane-forward', 'chn-lane-post-global'])
     // 泳道头标签走 i18n
     expect(one(wrapper, 'chn-lane-pre-global').text()).toContain(t('v2.chain.lanePreGlobal'))
-    expect(one(wrapper, 'chn-lane-pre-route').text()).toContain(t('v2.chain.lanePreRoute'))
     expect(one(wrapper, 'chn-lane-forward').text()).toContain(t('v2.chain.laneForward'))
-    expect(one(wrapper, 'chn-lane-post-route').text()).toContain(t('v2.chain.lanePostRoute'))
     expect(one(wrapper, 'chn-lane-post-global').text()).toContain(t('v2.chain.lanePostGlobal'))
+    // S14-1：路由泳道在全局视图不渲染（绑定按路由装载，归路由级视图）
+    expect(one(wrapper, 'chn-lane-pre-route').exists()).toBe(false)
+    expect(one(wrapper, 'chn-lane-post-route').exists()).toBe(false)
+    // S14-1：作用域切换器下的提示句
+    const hint = one(wrapper, 'chn-scope-route-hint')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain(t('v2.chain.scopeRouteHint'))
     // 裁决④：无「保存编排」两段式，只有一句如实 syncHint
     expect(one(wrapper, 'chn-page').text()).toContain(t('v2.chain.syncHint'))
   })
@@ -580,22 +612,18 @@ describe('H8 — 市场·内置（listBuiltinTypes 按 category 分组）', () =
     expect(one(wrapper, 'chn-mkt-jwt').text()).toContain(t('v2.chain.marketBuiltin'))
   })
 
-  it('已装（gw_plugin 有同 plugin_id 行）→ 安装钮 disabled + marketInstalled；未装 → 可安装，点击 createPlugin({ plugin_id, scope:\'GLOBAL\' }) 并 reload', async () => {
+  it('S14-1: 市场是目录——无安装钮（chn-mkt-install-* 全退场）；已装内置带「已安装」tag（chn-mkt-installed-*）；「配置」保留', async () => {
     const { wrapper } = await factory()
-    const installedBtn = one(wrapper, 'chn-mkt-install-sign')
-    expect(installedBtn.exists()).toBe(true)
-    expect(installedBtn.attributes('disabled')).toBeDefined()
-    expect(installedBtn.text()).toContain(t('v2.chain.marketInstalled'))
-    const installBtn = one(wrapper, 'chn-mkt-install-jwt')
-    expect(installBtn.exists()).toBe(true)
-    expect(installBtn.attributes('disabled')).toBeUndefined()
-    expect(installBtn.text()).toContain(t('v2.chain.marketInstall'))
-    await installBtn.trigger('click')
-    await flushPromises()
-    expect(mocks.createPlugin).toHaveBeenCalledTimes(1)
-    expect(mocks.createPlugin).toHaveBeenCalledWith(expect.objectContaining({ plugin_id: 'jwt', scope: 'GLOBAL' }))
-    // 安装成功后 reload，新卡落泳道
-    expect(mocks.listPlugins).toHaveBeenCalledTimes(2)
+    // S14-1：安装钮整体拆除（原「已装 disabled + marketInstalled / 未装可装」语义作废）
+    expect(wrapper.find('[data-testid^="chn-mkt-install-"]').exists()).toBe(false)
+    // 已装内置（sign 有 GLOBAL 行）→「已安装」tag；未装（jwt）无 tag
+    const tag = one(wrapper, 'chn-mkt-installed-sign')
+    expect(tag.exists()).toBe(true)
+    expect(tag.text()).toContain(t('v2.chain.installedTag'))
+    expect(one(wrapper, 'chn-mkt-installed-jwt').exists()).toBe(false)
+    // 「配置」保留（P4a-1 语义不变；defaultGlobalRows 里 sign 行 id='sign'，openBuiltinConfig 可命中）
+    expect(one(wrapper, 'chn-mkt-config-sign').exists()).toBe(true)
+    expect(one(wrapper, 'chn-mkt-config-sign').text()).toContain(t('v2.chain.marketConfig'))
   })
 })
 
@@ -733,20 +761,17 @@ describe('H13 — 只读权限（canEdit(\'plugin\')=false）', () => {
   })
 })
 
-// ── H14 ───────────────────────────────────────────────────────────────────
-describe('H14 — 空泳道「从市场添加」占位', () => {
-  it('空泳道（路由前置/路由后置）渲染 dashed 占位 chn-add-*；非空泳道恒渲染（对齐原型 06）', async () => {
+// ── H14（S14-1 改写：占位升级为可点按钮 + 全局视图只有全局泳道带占位）─────────
+describe('H14 — 泳道「从市场添加」可点占位（S14-1）', () => {
+  it('S14-1: 全局视图可编辑泳道（pre-global/post-global）渲染可点占位 chn-add-*；路由泳道（不渲染）无占位', async () => {
     const { wrapper } = await factory()
-    for (const laneKey of ['pre-route', 'post-route']) {
-      const lane = one(wrapper, `chn-lane-${laneKey}`)
-      expect(lane.findAll('[data-testid^="chn-card-"]').length).toBe(0)
-      const add = lane.find(`[data-testid="chn-add-${laneKey}"]`)
-      expect(add.exists(), `空泳道占位 chn-add-${laneKey}`).toBe(true)
-      expect(add.text()).toContain(t('v2.chain.addFromMarket'))
-    }
-    // 非空泳道也渲染占位（原型 06：lane1 有卡仍带「＋ 从市场添加」）
+    // 全局两条泳道恒渲染占位（原型 06：有卡也带「＋ 从市场添加」；S14-1 起可点击打开选择器）
+    expect(one(wrapper, 'chn-add-pre-global').exists()).toBe(true)
     expect(one(wrapper, 'chn-add-pre-global').text()).toContain(t('v2.chain.addFromMarket'))
     expect(one(wrapper, 'chn-add-post-global').exists()).toBe(true)
+    // S14-1：路由泳道在全局视图不渲染 → 无占位
+    expect(one(wrapper, 'chn-add-pre-route').exists()).toBe(false)
+    expect(one(wrapper, 'chn-add-post-route').exists()).toBe(false)
   })
 })
 
@@ -781,8 +806,10 @@ describe('H16 — scope tab（S10a 只渲染，路由级内容归 S10b）', () =
     await routeTab.trigger('click')
     await flushPromises()
     expect(one(wrapper, 'chn-page').exists()).toBe(true)
-    // S10a 裁决：点击路由级 tab 无动作或渲染 routeScopeWip 占位 —— 泳道保持全局内容即可
+    // S14-1/V-fix：根 testid 两种视图恒为 chn-lane-{key}（换视图不换 testid），
+    // 锁定语义在根 data-locked + 泳道头 chn-lane-locked-* 上
     expect(one(wrapper, 'chn-lane-pre-global').exists()).toBe(true)
+    expect(one(wrapper, 'chn-lane-locked-pre-global').exists()).toBe(true)
   })
 })
 
@@ -988,35 +1015,46 @@ describe('S10b-B3 — 绑定卡归位/卡序/徽标', () => {
   })
 })
 
-// ── S10b-B4 ───────────────────────────────────────────────────────────────
-describe('S10b-B4 — 绑定启停（作用于底层 gw_plugin 行，confirm 模式沿用）', () => {
-  it('ENABLED 行卡：confirm(danger) + disablePlugin(\'82\')（行主键，非 binding_id \'902\'）；DISABLED 行卡：无 confirm + enablePlugin(\'83\')；成功重拉绑定', async () => {
+// ── S10b-B4（S14-1 改写：绑定卡开关拆除 →「解绑」；开关实际关底层全局行，绑定表无 enabled 列）──
+describe('S10b-B4 — 路由卡「解绑」（S14-1：无开关，confirm(danger) → unbindPlugin → 重拉绑定）', () => {
+  it('S14-1: 路由级视图无任何 chn-switch-*；路由卡有 chn-unbind-{binding_id}；点击 → confirm(danger) → unbindPlugin(\'5001\',\'902\')（binding_id）→ 绑定重拉；绝不调 enable/disablePlugin', async () => {
     const { wrapper } = await factory()
     await selectRoute(wrapper)
+    // S14-1：开关全退场（路由卡 + 锁定的全局泳道卡都没有）
+    expect(wrapper.find('[data-testid^="chn-switch-"]').exists()).toBe(false)
+    expect(one(wrapper, 'chn-unbind-902').exists()).toBe(true)
+    expect(one(wrapper, 'chn-unbind-902').text()).toContain(t('v2.chain.unbind'))
     mocks.listBindings.mockClear()
-    await one(wrapper, 'chn-switch-902').trigger('click')
+    await one(wrapper, 'chn-unbind-902').trigger('click')
     await flushPromises()
     expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
     expect(mocks.fcConfirm).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' }))
-    expect(mocks.disablePlugin).toHaveBeenCalledTimes(1)
-    expect(mocks.disablePlugin).toHaveBeenCalledWith('82')
+    expect(mocks.unbindPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.unbindPlugin).toHaveBeenCalledWith('5001', '902')
+    // S14-1 铁律：解绑绝不触碰底层插件行启停
+    expect(mocks.disablePlugin).not.toHaveBeenCalled()
     expect(mocks.enablePlugin).not.toHaveBeenCalled()
+    // 成功后重拉绑定
     expect(mocks.listBindings).toHaveBeenCalledTimes(1)
-    await one(wrapper, 'chn-switch-903').trigger('click')
-    await flushPromises()
-    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
-    expect(mocks.enablePlugin).toHaveBeenCalledTimes(1)
-    expect(mocks.enablePlugin).toHaveBeenCalledWith('83')
   })
 
-  it('启停失败 → chn-action-error 文案取 e?.message', async () => {
-    mocks.disablePlugin.mockRejectedValueOnce(new Error('row locked'))
+  it('S14-1: confirm 拒绝 → unbindPlugin 不调；解绑失败 → chn-action-error 文案取 e?.message', async () => {
+    mocks.fcConfirm.mockResolvedValue(false)
     const { wrapper } = await factory()
     await selectRoute(wrapper)
-    await one(wrapper, 'chn-switch-902').trigger('click')
+    await one(wrapper, 'chn-unbind-901').trigger('click')
     await flushPromises()
-    expect(one(wrapper, 'chn-action-error').exists()).toBe(true)
-    expect(one(wrapper, 'chn-action-error').text()).toContain('row locked')
+    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
+    expect(mocks.unbindPlugin).not.toHaveBeenCalled()
+
+    mocks.fcConfirm.mockResolvedValue(true) // 恢复确认通过（同一 mock 供 w2 使用）
+    const { wrapper: w2 } = await factory()
+    await selectRoute(w2)
+    mocks.unbindPlugin.mockRejectedValueOnce(new Error('binding locked'))
+    await one(w2, 'chn-unbind-901').trigger('click')
+    await flushPromises()
+    expect(one(w2, 'chn-action-error').exists()).toBe(true)
+    expect(one(w2, 'chn-action-error').text()).toContain('binding locked')
   })
 })
 
@@ -1061,7 +1099,9 @@ describe('S10b-B6 — join 语义与 POST 相序（PluginExecutionFilter.compose
     // join 语义本体钉在文案里（引擎 compose：POST = 路由绑定先、全局后）
     expect(String(dig(zhCN, 'v2.chain.routeJoinHint'))).toContain('全局后置')
     expect(String(dig(enUS, 'v2.chain.routeJoinHint'))).toMatch(/global POST/i)
-    const lanes = wrapper.findAll('[data-testid^="chn-lane-"]').map((l) => l.attributes('data-testid'))
+    // S14-1/V-fix：泳道根 testid 两种视图恒为 chn-lane-{key}（执行顺序 = DOM 序不变）；
+    // 选择器取 grid 直接子节点（section 根），排除泳道头上的 chn-lane-locked-* 嵌套 testid
+    const lanes = wrapper.findAll('.chain-grid > [data-testid^="chn-lane-"]').map((l) => l.attributes('data-testid'))
     expect(lanes).toEqual([
       'chn-lane-pre-global', 'chn-lane-pre-route', 'chn-lane-forward', 'chn-lane-post-route', 'chn-lane-post-global'
     ])
@@ -1369,5 +1409,268 @@ describe('P4a-1-K — 管理钮深链修正（/v2/plugins/editor/{行主键}，�
     await one(wrapper, 'chn-mkt-manage-groovy-x').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/v2/plugins/editor/7002')
+  })
+})
+
+// ═══════════════ S14-1-T：插件链作用域隔离（锁定泳道 + 单行模型四态选择器）═══════════════
+// 契约：§12 S14-1（2026-11-30 用户裁决，单行模型修订版）；改写清单见文件头注 S14-1 段。
+
+const S14_KEYS = ['scopeRouteHint', 'laneLockedNote', 'unbind', 'unbindConfirm', 'addPickerTitle',
+  'pickAdd', 'pickAdded', 'installedTag', 'pickerEmpty', 'pickGlobalTag', 'pickGlobalNote',
+  'pickRouteTag', 'pickRouteNote', 'pickScopeNote'].map((k) => `v2.chain.${k}`)
+
+// ── S14 i18n ──────────────────────────────────────────────────────────────
+describe('S14-1 — i18n 新增 key 双语存在（铁律 6，v2.chain.* 树）', () => {
+  it.each(S14_KEYS)('%s 在 zh-CN 与 en-US 都存在', (key) => {
+    expect(dig(zhCN, key), `zh-CN 缺少 ${key}`).toBeDefined()
+    expect(dig(enUS, key), `en-US 缺少 ${key}`).toBeDefined()
+  })
+
+  it('addPickerTitle 带命名插值 {lane}（zh/en 同构）', () => {
+    expect(String(dig(zhCN, 'v2.chain.addPickerTitle'))).toContain('{lane}')
+    expect(String(dig(enUS, 'v2.chain.addPickerTitle'))).toContain('{lane}')
+  })
+})
+
+// ── S14-L：路由级视图全局泳道灰显只读（V-fix：根 testid 恒定，锁定 testid 在泳道头）──
+describe('S14-1-L — 路由级视图全局泳道锁定（根 data-locked=true，泳道头 chn-lane-locked-*）', () => {
+  it('S14-1②: 泳道根恒为 chn-lane-{key} 且 data-locked=true；chn-lane-locked-{key} 挂在泳道头（锁标旁）；卡片无把手/无开关/不可拖，无「从市场添加」', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    for (const key of ['pre-global', 'post-global']) {
+      // 根：testid 稳定（换视图不换 testid），锁定语义走 data-locked
+      const lane = one(wrapper, `chn-lane-${key}`)
+      expect(lane.exists(), `泳道根 chn-lane-${key}`).toBe(true)
+      expect(lane.attributes('data-locked')).toBe('true')
+      expect(lane.classes()).toContain('is-locked')
+      expect(lane.text()).toContain(t('v2.chain.laneLockedNote'))
+      expect(lane.find('[data-testid^="chn-add-"]').exists()).toBe(false)
+      // 泳道头：chn-lane-locked-{key} 挂在 header.lane-h（锁图标旁）
+      const head = lane.find(`[data-testid="chn-lane-locked-${key}"]`)
+      expect(head.exists(), `泳道头 chn-lane-locked-${key}`).toBe(true)
+      expect(head.classes()).toContain('lane-h')
+      expect(head.text()).toContain(t(`v2.chain.lane${key === 'pre-global' ? 'PreGlobal' : 'PostGlobal'}`))
+      // 只读卡
+      const card = lane.find('[data-testid^="chn-card-"]')
+      expect(card.exists(), '锁定泳道仍展示全局插件卡（只读）').toBe(true)
+      expect(card.attributes('draggable')).not.toBe('true')
+      expect(lane.find('.pg-grip').exists()).toBe(false)
+    }
+    // 锁定泳道全局卡只读展示（defaultGlobalRows 的 sign 在 pre-global）
+    expect(one(wrapper, 'chn-lane-pre-global').find('[data-testid="chn-card-sign"]').exists()).toBe(true)
+  })
+
+  it('S14-1②: 锁定泳道卡片 dragstart/drop 不触发排序（guard 双保险）', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    const cards = one(wrapper, 'chn-lane-pre-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[1].trigger('drop')
+    await flushPromises()
+    expect(mocks.sortGlobalPlugins).not.toHaveBeenCalled()
+  })
+})
+
+// ── S14-E：路由卡「启用」（V-fix：新行落 DISABLED 且本页无开关 → 单侧启用入口）──
+describe('S14-1-E — 路由卡「启用」（chn-enable-{binding_id} → enablePlugin(行 id) → 重拉绑定）', () => {
+  it('S14-1/V-fix: 底层 DISABLED 的绑定卡（903 → 行 83）有「已停用」tag + chn-enable-903；点击 → enablePlugin(\'83\') → 绑定重拉；不调 bind/unbind/disablePlugin', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    const card = one(wrapper, 'chn-card-903')
+    expect(card.attributes('data-state')).toBe('disabled')
+    expect(card.text()).toContain(t('v2.chain.disabledLabel'))
+    const btn = one(wrapper, 'chn-enable-903')
+    expect(btn.exists(), '底层停用的路由卡应有启用钮 chn-enable-903').toBe(true)
+    expect(btn.text()).toContain(t('common.enable'))
+    // ENABLED 底层的绑定卡（901/902）无启用钮
+    expect(one(wrapper, 'chn-enable-901').exists()).toBe(false)
+    expect(one(wrapper, 'chn-enable-902').exists()).toBe(false)
+    mocks.listBindings.mockClear()
+    await btn.trigger('click')
+    await flushPromises()
+    expect(mocks.enablePlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.enablePlugin).toHaveBeenCalledWith('83') // 行主键 targetId，非 binding_id 903
+    expect(mocks.bindPlugin).not.toHaveBeenCalled()
+    expect(mocks.unbindPlugin).not.toHaveBeenCalled()
+    expect(mocks.disablePlugin).not.toHaveBeenCalled() // 无「停用」侧
+    expect(mocks.listBindings).toHaveBeenCalledTimes(1) // refreshRouteData 重拉
+  })
+
+  it('S14-1/V-fix: 启用失败 → chn-action-error（e.message）', async () => {
+    mocks.enablePlugin.mockRejectedValueOnce(new Error('enable rejected'))
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    await one(wrapper, 'chn-enable-903').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'chn-action-error').exists()).toBe(true)
+    expect(one(wrapper, 'chn-action-error').text()).toContain('enable rejected')
+  })
+})
+
+// ── S14-P：泳道选择器（单行模型四态）──────────────────────────────────────
+/** S14-P 取数分支：全局页/全量行页都可注入自定义行 */
+function mockS14ListPlugins(globalRows: ReturnType<typeof makePlugin>[], allRows: ReturnType<typeof makePlugin>[]) {
+  mocks.listPlugins.mockImplementation((params?: { scope?: string }) =>
+    params?.scope === 'GLOBAL'
+      ? Promise.resolve(pageOf(globalRows.map((r) => ({ ...r }))))
+      : Promise.resolve(pageOf(allRows.map((r) => ({ ...r }))))
+  )
+}
+
+describe('S14-1-P1 — 路由泳道选择器：阶段过滤 + GLOBAL 行置灰 + 无行 create→bind', () => {
+  it('S14-1④: 点 chn-add-post-route → chn-add-picker 打开（标题带泳道名）只列 POST 类型；GLOBAL 行置灰「全局生效」绝不入绑；无行项「添加」→ createPlugin(ROUTE/POST/ENABLED) 取新行 id → bindPlugin', async () => {
+    mocks.createPlugin.mockResolvedValue({ data: { id: '95' } })
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    await one(wrapper, 'chn-add-post-route').trigger('click')
+    await flushPromises()
+    const picker = one(wrapper, 'chn-add-picker')
+    expect(picker.exists(), '选择器弹窗 chn-add-picker').toBe(true)
+    // 标题带泳道名（t() helper 不插值，手工替换 {lane}）
+    expect(one(wrapper, 'chn-page').text())
+      .toContain(String(dig(zhCN, 'v2.chain.addPickerTitle')).replace('{lane}', t('v2.chain.lanePostRoute')))
+    // V-fix：弹窗含作用域/默认停用说明句（pickScopeNote）
+    expect(picker.text()).toContain(t('v2.chain.pickScopeNote'))
+    // 阶段过滤：POST 类型（logging/cache）在列，PRE 类型（jwt/sign）不在
+    expect(one(wrapper, 'chn-pick-global-logging').exists()).toBe(true)
+    expect(one(wrapper, 'chn-pick-cache').exists()).toBe(true)
+    expect(one(wrapper, 'chn-pick-jwt').exists()).toBe(false)
+    expect(one(wrapper, 'chn-pick-sign').exists()).toBe(false)
+    // GLOBAL 行（logging）置灰「全局生效」+ 说明句（说明在行内 note 位，弹窗根上断言），无添加钮
+    const grey = one(wrapper, 'chn-pick-global-logging')
+    expect(grey.text()).toContain(t('v2.chain.pickGlobalTag'))
+    expect(picker.text()).toContain(t('v2.chain.pickGlobalNote'))
+    expect(one(wrapper, 'chn-pick-logging').exists()).toBe(false)
+    // 无行项（cache）点「添加」→ createPlugin(ROUTE 行, phase=泳道阶段) → bindPlugin(新行 id)
+    mocks.bindPlugin.mockClear()
+    await one(wrapper, 'chn-pick-cache').trigger('click')
+    await flushPromises()
+    expect(mocks.createPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.createPlugin).toHaveBeenCalledWith(expect.objectContaining({
+      plugin_id: 'cache', plugin_type: 'BUILTIN', plugin_phase: 'POST', scope: 'ROUTE', status: 'ENABLED', config: '{}'
+    }))
+    expect(mocks.bindPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.bindPlugin).toHaveBeenCalledWith('5001', { plugin_id: '95', binding_config: '{}' })
+    // S14-1 铁律：绝不以 GLOBAL 行 id（logging 行）调 bindPlugin
+    expect(mocks.bindPlugin).not.toHaveBeenCalledWith('5001', expect.objectContaining({ plugin_id: 'logging' }))
+    // 成功后绑定重拉（refreshRouteData）+ 弹窗关闭
+    expect(mocks.listBindings).toHaveBeenCalledTimes(2)
+    expect(one(wrapper, 'chn-add-picker').exists()).toBe(false)
+  })
+
+  it('S14-1④: createPlugin 失败 → bindPlugin 不调 + chn-action-error + 弹窗保持', async () => {
+    mocks.createPlugin.mockRejectedValueOnce(new Error('plugin id taken'))
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    await one(wrapper, 'chn-add-post-route').trigger('click')
+    await flushPromises()
+    await one(wrapper, 'chn-pick-cache').trigger('click')
+    await flushPromises()
+    expect(mocks.bindPlugin).not.toHaveBeenCalled()
+    expect(one(wrapper, 'chn-action-error').text()).toContain('plugin id taken')
+    expect(one(wrapper, 'chn-add-picker').exists()).toBe(true)
+  })
+})
+
+describe('S14-1-P2/P3 — 路由泳道选择器：既有 ROUTE 行（未绑直绑 / 已绑置灰）', () => {
+  /** ROUTE 行 fixture：行主键 820 ≠ plugin_id rt-post（错位防传参），POST 阶段落 post-route 泳道 */
+  function rtRow(over: Record<string, unknown> = {}) {
+    return { ...makePlugin({ plugin_id: 'rt-post', plugin_name: '路由后置插件', plugin_phase: 'POST', scope: 'ROUTE', sort_order: 1 }), id: '820', ...over }
+  }
+  function mockRtPost(bound: boolean) {
+    mockS14ListPlugins(defaultGlobalRows(), [rtRow()])
+    mocks.listBuiltinTypes.mockResolvedValue([
+      makeBuiltinType('rt-post', { plugin_name: '路由后置插件', plugin_phase: 'POST', description: 'route-scoped post plugin' })
+    ])
+    mocks.listBindings.mockResolvedValue(bound
+      ? [{ binding_id: '910', route_id: '5001', plugin_id: '820', plugin_name: '路由后置插件', plugin_phase: 'POST', sort_order: 1, binding_config: '{}' }]
+      : [])
+  }
+
+  it('S14-1④: ROUTE 行未绑 →「添加」直接用该行 id（820）bindPlugin，不 createPlugin', async () => {
+    mockRtPost(false)
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    await one(wrapper, 'chn-add-post-route').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'chn-pick-rt-post').exists()).toBe(true)
+    expect(one(wrapper, 'chn-pick-added-rt-post').exists()).toBe(false)
+    await one(wrapper, 'chn-pick-rt-post').trigger('click')
+    await flushPromises()
+    expect(mocks.createPlugin).not.toHaveBeenCalled()
+    expect(mocks.bindPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.bindPlugin).toHaveBeenCalledWith('5001', { plugin_id: '820', binding_config: '{}' })
+  })
+
+  it('S14-1④: ROUTE 行已绑当前路由 → 置灰 chn-pick-added-*「已添加」，无添加钮不重绑', async () => {
+    mockRtPost(true)
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    await one(wrapper, 'chn-add-post-route').trigger('click')
+    await flushPromises()
+    const grey = one(wrapper, 'chn-pick-added-rt-post')
+    expect(grey.exists()).toBe(true)
+    expect(grey.text()).toContain(t('v2.chain.pickAdded'))
+    expect(one(wrapper, 'chn-pick-rt-post').exists()).toBe(false)
+    expect(mocks.bindPlugin).not.toHaveBeenCalled()
+    expect(mocks.createPlugin).not.toHaveBeenCalled()
+  })
+})
+
+describe('S14-1-P4 — 全局泳道选择器：无行安装 / GLOBAL 行置灰 / ROUTE 行置灰', () => {
+  it('S14-1⑤: 点 chn-add-pre-global（全局视图）→ 选择器只列 PRE 类型；无行项「添加」= installBuiltin（createPlugin GLOBAL 行 + reload）；GLOBAL 行置灰「已安装」；ROUTE 行置灰「路由级插件」', async () => {
+    mockS14ListPlugins(defaultGlobalRows(), [
+      ...routeBoundRows(),
+      // ROUTE 行的全局泳道形态：dingtalk 类（种子里即 ROUTE 行）
+      makePlugin({ plugin_id: 'rt-pre', plugin_name: '路由级前置', plugin_phase: 'PRE', scope: 'ROUTE', sort_order: 5 })
+    ])
+    mocks.listBuiltinTypes.mockResolvedValue([
+      makeBuiltinType('jwt', { plugin_name: 'JWT 鉴权', plugin_phase: 'PRE', description: 'token 校验' }),
+      makeBuiltinType('sign', { plugin_name: '签名校验', plugin_phase: 'PRE', description: 'HMAC 签名' }),
+      makeBuiltinType('rt-pre', { plugin_name: '路由级前置', plugin_phase: 'PRE', description: 'route-scoped' }),
+      makeBuiltinType('logging', { plugin_name: '日志采样', plugin_phase: 'POST', description: '访问日志' })
+    ])
+    const { wrapper } = await factory()
+    await one(wrapper, 'chn-add-pre-global').trigger('click')
+    await flushPromises()
+    const picker = one(wrapper, 'chn-add-picker')
+    expect(picker.exists()).toBe(true)
+    // 阶段过滤：PRE 在列，POST（logging）不在
+    expect(one(wrapper, 'chn-pick-jwt').exists()).toBe(true)
+    expect(one(wrapper, 'chn-pick-logging').exists()).toBe(false)
+    // GLOBAL 行（sign）置灰「已安装」（installedTag）
+    const greyAdded = one(wrapper, 'chn-pick-added-sign')
+    expect(greyAdded.exists()).toBe(true)
+    expect(greyAdded.text()).toContain(t('v2.chain.installedTag'))
+    expect(one(wrapper, 'chn-pick-sign').exists()).toBe(false)
+    // ROUTE 行（rt-pre）置灰「路由级插件」+ 说明句（说明在行内 note 位，弹窗根上断言），无添加钮
+    const greyRoute = one(wrapper, 'chn-pick-route-rt-pre')
+    expect(greyRoute.exists()).toBe(true)
+    expect(greyRoute.text()).toContain(t('v2.chain.pickRouteTag'))
+    expect(picker.text()).toContain(t('v2.chain.pickRouteNote'))
+    expect(one(wrapper, 'chn-pick-rt-pre').exists()).toBe(false)
+    // 无行项（jwt）点「添加」= installBuiltin：createPlugin GLOBAL 行 + reload 落泳道
+    await one(wrapper, 'chn-pick-jwt').trigger('click')
+    await flushPromises()
+    expect(mocks.createPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.createPlugin).toHaveBeenCalledWith(expect.objectContaining({ plugin_id: 'jwt', scope: 'GLOBAL' }))
+    // listPlugins 次数 = 挂载全局取数 1 + 打开全局选择器补拉全量行 1（S14-1 判态）+ 安装成功 reload 1
+    expect(mocks.listPlugins).toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'chn-add-picker').exists()).toBe(false)
+  })
+})
+
+describe('S14-1-P5 — 选择器空目录', () => {
+  it('S14-1: 该阶段无内置类型 → pickerEmpty 空态，无任何 pick 行', async () => {
+    mocks.listBuiltinTypes.mockResolvedValue([
+      makeBuiltinType('jwt', { plugin_name: 'JWT 鉴权', plugin_phase: 'PRE', description: 'token 校验' })
+    ])
+    const { wrapper } = await factory()
+    await one(wrapper, 'chn-add-post-global').trigger('click')
+    await flushPromises()
+    const picker = one(wrapper, 'chn-add-picker')
+    expect(picker.exists()).toBe(true)
+    expect(picker.text()).toContain(t('v2.chain.pickerEmpty'))
+    expect(wrapper.find('[data-testid^="chn-pick-"]').exists()).toBe(false)
   })
 })

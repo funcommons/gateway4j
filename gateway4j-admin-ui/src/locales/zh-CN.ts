@@ -850,7 +850,9 @@ export default {
       edgeWeightLabel: '权重 {n}%'
     },
     // S10a：插件链编排（v2.chain.*，与 en-US 严格同步；泳道=执行顺序，缺口不造数。
-    // 48 key 至 S10b/P4a-1/S13-U1；S13-U3 起另补泳道 SCG 细条 4 key = 52）
+    // 48 key 至 S10b/P4a-1/S13-U1；S13-U3 起另补泳道 SCG 细条 4 key = 52；
+    // S14-1 起插件链作用域隔离另补 13 key = 65；marketInstall/marketInstalled 键保留
+    // （页面已拆安装钮，仅存量 KEYS it.each 依赖））
     chain: {
       routesLoadFailed: '路由清单加载失败',
       subtitle: '请求按「全局前置 → 路由前置 → 转发 → 路由后置 → 全局后置」顺序穿过每一环 —— 拖 ⠿ 调顺序，开关即时启停',
@@ -907,7 +909,24 @@ export default {
       scgLaneReq: 'SCG 过滤器 · 请求方向 — 先于所有插件执行',
       scgLaneRes: 'SCG 过滤器 · 响应方向 — 晚于所有插件执行',
       scgLaneGeneric: 'SCG 过滤器是路由级的，不属于全局作用域；选中路由后在此显示其实际配置',
-      scgLaneNone: '本路由没有该方向的 SCG 过滤器'
+      scgLaneNone: '本路由没有该方向的 SCG 过滤器',
+      // S14-1：插件链作用域隔离（单行模型：gw_plugin.plugin_id 全表唯一 → 一个插件要么全局、
+      // 要么路由级；选择器四态；全局视图三列；路由级视图全局泳道灰显只读；与 en-US 严格同步。
+      // S14-1/V-fix 补 pickScopeNote：新行落 DISABLED（后端忽略请求 status），启用入口在路由卡）
+      scopeRouteHint: '路由级插件在「路由级」视图按路由配置',
+      laneLockedNote: '全局插件对所有路由生效，请到「全局」视图修改',
+      unbind: '解绑',
+      unbindConfirm: '确认解绑该插件？解绑后该路由不再执行此插件',
+      addPickerTitle: '添加到{lane}',
+      pickAdd: '添加',
+      pickAdded: '已添加',
+      installedTag: '已安装',
+      pickerEmpty: '该阶段暂无可添加的内置插件',
+      pickGlobalTag: '全局生效',
+      pickGlobalNote: '已对所有路由生效，无需绑定',
+      pickRouteTag: '路由级插件',
+      pickRouteNote: '作用域在创建时确定；如需全局生效请在插件管理新建全局插件',
+      pickScopeNote: '作用域在添加时确定，创建后不可改：全局泳道 = 对所有路由生效；路由泳道 = 仅绑定的路由生效。新添加的插件默认停用，配置后请启用。'
     },
     // P4a-1：插件编辑器（v2.plugins.*，与 en-US 严格同步；不引用 plugin.* 旧树。
     // 43 key 契约见 Editor.test.ts 头注，另补 validateScript/jarDropHint 两个页面文案 key；

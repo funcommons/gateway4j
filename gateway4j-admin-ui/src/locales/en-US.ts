@@ -855,7 +855,9 @@ export default {
       edgeWeightLabel: 'Weight {n}%'
     },
     // S10a: plugin chain (v2.chain.* kept strictly in sync with zh-CN; lanes = execution order, no invented metrics.
-    // 48 keys through S10b/P4a-1/S13-U1; S13-U3 adds 4 SCG lane strip keys = 52)
+    // 48 keys through S10b/P4a-1/S13-U1; S13-U3 adds 4 SCG lane strip keys = 52;
+    // S14-1 adds 13 plugin chain scope isolation keys = 65; marketInstall/marketInstalled keys kept
+    // (the market install button is removed from the page; legacy KEYS it.each still depends on them))
     chain: {
       routesLoadFailed: 'Failed to load the route list',
       subtitle: 'Requests pass through each hop in order: global pre → route pre → forward → route post → global post. Drag to reorder; toggles apply instantly.',
@@ -912,7 +914,24 @@ export default {
       scgLaneReq: 'SCG filters · request direction — before all plugins',
       scgLaneRes: 'SCG filters · response direction — after all plugins',
       scgLaneGeneric: 'SCG filters are route-level, not part of the global scope; select a route to list its actual filters',
-      scgLaneNone: 'This route has no SCG filter in this direction'
+      scgLaneNone: 'This route has no SCG filter in this direction',
+      // S14-1: plugin chain scope isolation (single-row model: gw_plugin.plugin_id is unique per table →
+      // a plugin is either global or route-level; picker has four states; global view renders three
+      // lanes; route view shows global lanes locked read-only; kept strictly in sync with zh-CN)
+      scopeRouteHint: 'Route-level plugins are configured per route in the "Route-level" view',
+      laneLockedNote: 'Global plugins apply to all routes; edit them in the "Global" view',
+      unbind: 'Unbind',
+      unbindConfirm: 'Unbind this plugin? This route will no longer run it',
+      addPickerTitle: 'Add to {lane}',
+      pickAdd: 'Add',
+      pickAdded: 'Added',
+      installedTag: 'Installed',
+      pickerEmpty: 'No built-in plugins available for this phase',
+      pickGlobalTag: 'Global',
+      pickGlobalNote: 'Already applies to all routes; no binding needed',
+      pickRouteTag: 'Route-level plugin',
+      pickRouteNote: 'Scope is fixed at creation; to make it global, create a global plugin in plugin management',
+      pickScopeNote: 'Scope is fixed when the plugin is added and cannot be changed afterwards: the global lane applies to all routes; a route lane applies only to the bound route. Newly added plugins are disabled by default — enable them after configuring.'
     },
     // P4a-1: plugin editor (v2.plugins.*, kept strictly in sync with zh-CN; no references to the legacy plugin.* tree.
     // 43-key contract listed in the Editor.test.ts header; validateScript/jarDropHint added as page copy;
