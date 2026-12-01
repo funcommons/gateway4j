@@ -4,13 +4,23 @@ import fun.commons.framework4j.accesstoken.exception.AuthException;
 import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.web.ApiError;
 import fun.commons.framework4j.web.ApiResponse;
+import fun.commons.framework4j.web.TraceContext;
 import fun.commons.framework4j.web.exception.GlobalExceptionHandler;
 import fun.commons.gateway4j.common.exception.BusinessException;
+import io.lettuce.core.RedisCommandTimeoutException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ElementKind;
 import jakarta.validation.Path;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.exceptions.PersistenceException;
+import org.mybatis.spring.MyBatisSystemException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
@@ -18,6 +28,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +45,11 @@ import java.util.Map;
  *   <li>参数校验异常（D9）：字段级 errors 键转换为 API 契约的 snake_case
  *       （Hibernate 属性路径为 routeName → 前端表单键 route_name），并把类级约束
  *       （如 BACKEND 路由 path/upstream_url 必填）还原为对应字段。</li>
+ *   <li>瞬时基础设施异常（S14-B3）：Redis/PG 等本机依赖抖动抛出的 Spring DAO 瞬时
+ *       资源异常（QueryTimeout / 连接失败，含 cause 链穿透，如 MyBatis
+ *       PersistenceException 包裹形态）与 lettuce Redis 命令超时 → HTTP 200 +
+ *       10001「系统繁忙」稳定信封，日志降为 WARN 一行；客户端已断开
+ *       （AsyncRequestNotUsableException）→ WARN 一行、不写响应体。</li>
  * </ul>
  */
 @Slf4j
@@ -84,6 +100,86 @@ public class AdminGlobalExceptionHandler extends GlobalExceptionHandler {
     public ApiResponse<?> handleBusinessException(BusinessException e) {
         log.warn("[业务异常] code={}, message={}", e.getCode(), e.getMessage());
         return ApiResponse.fail(e.getCode(), e.getMessage());
+    }
+
+    /**
+     * 瞬时基础设施异常（S14-B3）→ HTTP 200 + 10001「系统繁忙」稳定信封，data=null。
+     * <p>
+     * 本机 Docker 端口转发抖动等场景下，PostgreSQL 超时被 spring-tx 翻译为
+     * {@link QueryTimeoutException}（{@code TransientDataAccessException} 的直接子类），
+     * 连接失败为 {@code CannotGetJdbcConnectionException}（{@link DataAccessResourceFailureException}
+     * 子类，spring-data-redis 3.x 的 {@code RedisConnectionFailureException} 同样继承后者），
+     * lettuce 的 {@link RedisCommandTimeoutException} 则在 Spring DAO 体系之外。framework4j-web
+     * v1.10.1 的 {@code DataAccessExceptionAdvice} 只接管 DuplicateKey / BadSqlGrammar /
+     * DataIntegrityViolation，上述类型此前全部落入 {@code handleException(Exception)} 兜底 →
+     * ERROR + HTTP 500；HTTP 状态不稳定导致前端的信封分类与退避重试（code=10001）失效。
+     * <p>
+     * 包装层必须显式声明：Spring 的 {@code @ExceptionHandler} 解析沿异常类层级向上找最近
+     * 已映射祖先类型（{@code PersistenceException} → {@code Exception} 即命中兜底），
+     * <b>不会</b>再下钻 cause 链，因此 MyBatis/MP 的统一包装
+     * {@link PersistenceException} / {@link MyBatisSystemException} 必须列入注解并由
+     * {@link #findTransientInfraCause} 穿透 cause 链判定；判定未命中瞬时类型时原样复刻
+     * framework4j 兜底语义（ERROR 两行 + HTTP 500 + 10001），不吞掉真实故障。
+     * 未列出的异常（NPE、IllegalState 等）不受本分支影响。日志：瞬时故障降为 WARN 一行
+     * （类型 + 命中根因 + 路径 + traceId），堆栈仅 DEBUG。鉴权（102xx）与业务（106xx）路径零改动。
+     */
+    @ExceptionHandler({QueryTimeoutException.class,
+            TransientDataAccessResourceException.class,
+            DataAccessResourceFailureException.class,
+            RecoverableDataAccessException.class,
+            RedisCommandTimeoutException.class,
+            PersistenceException.class,
+            MyBatisSystemException.class})
+    public ResponseEntity<ApiResponse<?>> handleTransientInfraException(Exception e, HttpServletRequest request) {
+        Throwable infraCause = findTransientInfraCause(e);
+        if (infraCause == null) {
+            // 包装层不含瞬时类型（如真实 SQL 语法错误）：保持 framework4j 兜底语义
+            log.error("[系统异常] 兜底捕获，实际异常类型: {}", e.getClass().getName(), e);
+            return ResponseEntity.internalServerError()
+                    .body(ApiResponse.fail(ApiCode.SYSTEM_BUSY, "系统繁忙，请稍后重试"));
+        }
+        log.warn("[瞬时基础设施异常] type={}, infraCause={}, path={}, traceId={}",
+                e.getClass().getName(), infraCause.getClass().getName(),
+                request.getRequestURI(), TraceContext.getTraceId());
+        log.debug("[瞬时基础设施异常] 堆栈", e);
+        return ResponseEntity.ok(ApiResponse.fail(ApiCode.SYSTEM_BUSY, "系统繁忙，请稍后重试"));
+    }
+
+    /** 瞬时基础设施异常类型表（cause 链判定与注解声明保持一致）。 */
+    private static final List<Class<? extends Throwable>> TRANSIENT_INFRA_EXCEPTION_TYPES = List.of(
+            QueryTimeoutException.class,
+            TransientDataAccessResourceException.class,
+            DataAccessResourceFailureException.class,
+            RecoverableDataAccessException.class,
+            RedisCommandTimeoutException.class);
+
+    /**
+     * 穿透 cause 链寻找瞬时基础设施异常（MyBatis/MP 包装形态：
+     * {@code PersistenceException} 包 {@code QueryTimeoutException} 等）。
+     */
+    private static Throwable findTransientInfraCause(Throwable t) {
+        while (t != null) {
+            for (Class<? extends Throwable> type : TRANSIENT_INFRA_EXCEPTION_TYPES) {
+                if (type.isInstance(t)) {
+                    return t;
+                }
+            }
+            t = (t.getCause() == t) ? null : t.getCause();
+        }
+        return null;
+    }
+
+    /**
+     * 客户端已断开（S14-B3）→ WARN 一行，返回 void（requestHandled）不写响应体。
+     * <p>
+     * 前端刷新/断网时响应已不可用，此前落入 {@code handleException(Exception)} 兜底：ERROR
+     * 一行 + 尝试写 500 信封失败，再叠加 {@code ExceptionHandlerExceptionResolver} 的
+     * "Failure in @ExceptionHandler" WARN —— 控制台双份噪音。返回 void 后不再尝试写 body。
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleAsyncRequestNotUsable(AsyncRequestNotUsableException e, HttpServletRequest request) {
+        log.warn("[客户端已断开] type={}, path={}, traceId={}（响应已不可用，不写响应体）",
+                e.getClass().getName(), request.getRequestURI(), TraceContext.getTraceId());
     }
 
     /**
