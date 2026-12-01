@@ -4,9 +4,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -29,19 +26,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>environment 列缺省 'default'：不带该列的 INSERT（旧客户端/旧导入包路径）落 default。</li>
  * </ol>
  *
- * <p>同 AdminBootApplicationSmokeTest 先例：Testcontainers 需要本机 Docker，
- * 暂不挂入 CI backend job，单独运行：
+ * <p>S15-B2 起：不再每类起一只 postgres 容器——改用进程级共享单例
+ * {@link SharedContainers} 上的本类专属全新库
+ * {@code t_routeenvironmentmigrationtest}（Flyway 手工全量迁移，隔离语义不变）。
+ * Testcontainers 需要本机 Docker，暂不挂入 CI backend job，单独运行：
  * <pre>mvn -pl gateway4j-admin-boot -am test -Dtest=RouteEnvironmentMigrationTest -Dsurefire.failIfNoSpecifiedTests=false</pre>
  */
-@Testcontainers
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RouteEnvironmentMigrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17")
-            .withDatabaseName("gateway4j_env_test")
-            .withUsername("admin")
-            .withPassword("test@2026");
 
     private Connection connection;
 
@@ -51,13 +43,14 @@ class RouteEnvironmentMigrationTest {
 
     @BeforeAll
     void migrateAndConnect() throws SQLException {
+        String url = SharedContainers.freshDatabaseUrl(RouteEnvironmentMigrationTest.class);
         Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .dataSource(url, SharedContainers.postgresUsername(), SharedContainers.postgresPassword())
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
         connection = DriverManager.getConnection(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                url, SharedContainers.postgresUsername(), SharedContainers.postgresPassword());
     }
 
     private long insertRoute(String name, String environment, int isDeleted) throws SQLException {

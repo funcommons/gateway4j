@@ -4,9 +4,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -44,11 +41,12 @@ import static org.assertj.core.api.Assertions.within;
  * </ol>
  *
  * <p>同 PluginGlobalDeprecationMigrationTest 先例：分段 Flyway（先 target 1.5.1
- * 种缺陷行再放行到最新）；Testcontainers 需要本机 Docker，暂不挂入 CI backend
- * job，单独运行：
+ * 种缺陷行再放行到最新）。S15-B2 起：不再每类起一只 postgres 容器——改用进程级
+ * 共享单例 {@link SharedContainers} 上的本类专属全新库
+ * {@code t_auditlogtimezonemigrationtest}（分段迁移语义不变，隔离语义不变）。
+ * Testcontainers 需要本机 Docker，暂不挂入 CI backend job，单独运行：
  * <pre>mvn -pl gateway4j-admin-boot -am test -Dtest=AuditLogTimezoneMigrationTest -Dsurefire.failIfNoSpecifiedTests=false</pre>
  */
-@Testcontainers
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AuditLogTimezoneMigrationTest {
 
@@ -62,28 +60,24 @@ class AuditLogTimezoneMigrationTest {
     private static final String POST_MIGRATION_ROW_HASH = "seed-post-migration-hash";
     private static final long SEED_ROUTE_ID = 990001L;
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17")
-            .withDatabaseName("gateway4j_audit_tz_test")
-            .withUsername("admin")
-            .withPassword("test@2026");
-
     private Connection connection;
 
     @BeforeAll
     void migrateSeedBugRowsThenMigrateToLatest() throws SQLException {
+        String url = SharedContainers.freshDatabaseUrl(AuditLogTimezoneMigrationTest.class);
+        String user = SharedContainers.postgresUsername();
+        String password = SharedContainers.postgresPassword();
         // 分段迁移：停在 V1.5.1（缺陷形态库）→ 种 bug 行 + 对照行 → 放行 V1.5.2 订正
         Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .dataSource(url, user, password)
                 .locations("classpath:db/migration")
                 .target("1.5.1")
                 .load()
                 .migrate();
-        connection = DriverManager.getConnection(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        connection = DriverManager.getConnection(url, user, password);
         seedBugFormRows();
         Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .dataSource(url, user, password)
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();

@@ -1,8 +1,5 @@
 package fun.commons.gateway4j.adminboot;
 
-import com.github.dockerjava.api.model.ExposedPort;
-import com.github.dockerjava.api.model.PortBinding;
-import com.github.dockerjava.api.model.Ports;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fun.commons.framework4j.datasource.manager.MultiDataSourceManager;
@@ -17,11 +14,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.testcontainers.containers.ContainerState;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.Map;
@@ -41,58 +33,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>无 token 的请求 → 401（10200），且不产生新的 UPDATE_ROUTE 行（匿名语义不被破坏）。</li>
  * </ol>
  *
- * <p>基座沿用 {@link AdminBootApplicationSmokeTest}（postgres:17 + redis:7、宿主映射
- * 端口安全段避碰撞）。运行方式（需要本机 Docker）：</p>
+ * <p>S15-B2 起：容器改进程级共享单例 {@link SharedContainers}（本类独享全新库
+ * {@code t_auditactorattributionsmoketest} + 独立 Redis db index），不再每类起
+ * 一对容器/绑宿主端口段；真链路隔离语义不变。运行方式（需要本机 Docker）：</p>
  * <pre>mvn -o test -pl gateway4j-admin-boot -am -Dtest=AuditActorAttributionSmokeTest -Dsurefire.failIfNoSpecifiedTests=false</pre>
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Testcontainers
 class AuditActorAttributionSmokeTest {
-
-    static final int POSTGRES_HOST_PORT_RANGE_START = 15432;
-    static final int POSTGRES_HOST_PORT_RANGE_END = 15531;
-    static final int REDIS_HOST_PORT_RANGE_START = 16379;
-    static final int REDIS_HOST_PORT_RANGE_END = 16478;
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17")
-            .withDatabaseName("gateway4j")
-            .withUsername("admin")
-            .withPassword("test@2026")
-            .withCreateContainerCmdModifier(cmd -> cmd.withPortBindings(new PortBinding(
-                    Ports.Binding.bindPortRange(POSTGRES_HOST_PORT_RANGE_START, POSTGRES_HOST_PORT_RANGE_END),
-                    new ExposedPort(5432))));
-
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7")
-            .withExposedPorts(6379)
-            .withCreateContainerCmdModifier(cmd -> cmd.withPortBindings(new PortBinding(
-                    Ports.Binding.bindPortRange(REDIS_HOST_PORT_RANGE_START, REDIS_HOST_PORT_RANGE_END),
-                    new ExposedPort(6379))));
-
-    private static void assertMappedPortWithinSafeRange(ContainerState container, int containerPort,
-                                                        int rangeStart, int rangeEnd, String name) {
-        Integer mapped = container.getMappedPort(containerPort);
-        if (mapped == null || mapped < rangeStart || mapped > rangeEnd) {
-            throw new IllegalStateException(String.format(
-                    "%s 容器宿主映射端口越界：期望 %d-%d（安全段），实际 %s",
-                    name, rangeStart, rangeEnd, mapped));
-        }
-    }
 
     @DynamicPropertySource
     static void overrideFramework4jConnections(DynamicPropertyRegistry registry) {
-        assertMappedPortWithinSafeRange(POSTGRES, 5432,
-                POSTGRES_HOST_PORT_RANGE_START, POSTGRES_HOST_PORT_RANGE_END, "postgres");
-        assertMappedPortWithinSafeRange(REDIS, 6379,
-                REDIS_HOST_PORT_RANGE_START, REDIS_HOST_PORT_RANGE_END, "redis");
-
-        registry.add("framework4j.datasource.datasources.default.url", POSTGRES::getJdbcUrl);
-        registry.add("framework4j.datasource.datasources.default.username", POSTGRES::getUsername);
-        registry.add("framework4j.datasource.datasources.default.password", POSTGRES::getPassword);
-        registry.add("framework4j.redis.datasources.default.host", REDIS::getHost);
-        registry.add("framework4j.redis.datasources.default.port", () -> REDIS.getMappedPort(6379));
+        // S15-B2 共享容器：本类专属全新库 + 独立 Redis db index（值每类不同 → 上下文互不复用）
+        registry.add("framework4j.datasource.datasources.default.url",
+                () -> SharedContainers.freshDatabaseUrl(AuditActorAttributionSmokeTest.class));
+        registry.add("framework4j.datasource.datasources.default.username", SharedContainers::postgresUsername);
+        registry.add("framework4j.datasource.datasources.default.password", SharedContainers::postgresPassword);
+        registry.add("framework4j.redis.datasources.default.host", SharedContainers::redisHost);
+        registry.add("framework4j.redis.datasources.default.port", SharedContainers::redisPort);
+        registry.add("framework4j.redis.datasources.default.database",
+                () -> SharedContainers.redisDatabase(AuditActorAttributionSmokeTest.class));
     }
 
     @Autowired
