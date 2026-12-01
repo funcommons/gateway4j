@@ -426,6 +426,7 @@ import {
   updatePlugin, deletePlugin, validateConfig, type PluginItem, type BuiltinTypeMeta
 } from '@/api/plugins'
 import { listRoutes, listBindings, bindPlugin, unbindPlugin, sortRoutePlugins, type RouteNode } from '@/api/routes'
+import { withTransientRetry } from '@/api/http'
 import { definitionName, definitionArgs, partitionFiltersByDirection } from '@/views-v2/routes/scgModel'
 import { getBuiltinCategory, BUILTIN_CATEGORIES, type BuiltinCategoryKey } from '@/views-v2/plugins/builtinCategories'
 
@@ -649,11 +650,13 @@ async function enterRouteScope() {
   await loadRouteOptions()
 }
 
-/** 路由清单拉取（enterRouteScope 首拉 + chn-routes-retry 重试共用一份） */
+/** 路由清单拉取（enterRouteScope 首拉 + chn-routes-retry 重试共用一份）。
+ *  S14-U3：套 withTransientRetry —— 瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）
+ *  退避重试至多 2 次，耗尽才落 chn-routes-error（可点重试）；非瞬时失败首次即错误条。 */
 async function loadRouteOptions() {
   routesLoadFailed.value = false
   try {
-    routes.value = (await listRoutes()) ?? []
+    routes.value = (await withTransientRetry(() => listRoutes())) ?? []
     routesLoaded.value = true
   } catch {
     routes.value = []

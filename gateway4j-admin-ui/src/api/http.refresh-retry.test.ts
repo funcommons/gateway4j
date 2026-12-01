@@ -246,3 +246,22 @@ describe('http.ts — 死锁护栏不回归（S13-U1 改动不得破坏既有修
     // catch → logout()），拦截器只负责「不重入 + reject」，与既有死锁修复契约一致
   })
 })
+
+// ══ S14-U3 追补：10207 令牌格式错误（framework4j accesstoken 运行时码，admin 2026-11-30
+// 日志实拍 `[认证异常] code=10207, message=令牌格式错误`）是确定性鉴权失败，加入码表后
+// 刷新链必须「仅 1 次即登出、零退避」——不得当瞬时故障白等 800/1600ms 再登出。
+describe('http.ts — 10207 令牌格式错误：确定性鉴权失败立即登出（S14-U3 追补）', () => {
+  it('刷新桩抛 BusinessError(10207) → 恰 1 次刷新即登出 + kicked 旗标（不推进退避时钟即落定 = 零重试）', async () => {
+    vi.useFakeTimers()
+    installRefresh(async () => { throw new BusinessError(10207, '令牌格式错误') })
+    const p = settled(http.get('/v1/routes'))
+    // 若 10207 被误判瞬时，此处会卡在 800ms 退避上永不落定（用例超时失败）
+    await p
+    expect(refreshCalls).toBe(1)
+    expect(getToken()).toBeNull()
+    expect(sessionStorage.getItem(KICKED_KEY)).toBe('1')
+    // 时钟零推进兜底断言：耗尽型瞬时失败需要 2400ms+，这里连 1ms 都没走
+    await vi.advanceTimersByTimeAsync(0)
+    expect(refreshCalls).toBe(1)
+  })
+})

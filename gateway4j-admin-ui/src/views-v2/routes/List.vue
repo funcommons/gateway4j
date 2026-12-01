@@ -438,7 +438,7 @@ import {
   type RouteNode
 } from '@/api/routes'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
-import { envelope } from '@/api/http'
+import { envelope, withTransientRetry } from '@/api/http'
 import { fetchRouteTimeseries, fetchTrafficSummary, type RouteTrafficSummaryItem } from '@/api/v2'
 import { usePermission } from '@/composables/usePermission'
 import { useFcConfirm } from '@/composables/useFcConfirm'
@@ -634,10 +634,16 @@ const syncIcon = computed(() => {
   }
 })
 
-/** 路由树与流量聚合并行加载；任一失败互不拖垮（降级：空态 / 错误条 + 流量列 —） */
+/** 路由树与流量聚合并行加载；任一失败互不拖垮（降级：空态 / 错误条 + 流量列 —）。
+ *  S14-U3：两源都套 withTransientRetry —— 后端瞬时故障（HTTP 5xx / 信封 10001 两形态 /
+ *  网络错误）先退避重试至多 2 次，耗尽才落 routes-error / traffic-error 显式失败条（可点
+ *  重试）；非瞬时失败（普通 Error / 4xx / 校验类）不重试，首次失败即出错误条（既有语义）。 */
 async function reload() {
   loading.value = true
-  const [routeRes, trafficRes] = await Promise.allSettled([listRoutes(), fetchTrafficSummary()])
+  const [routeRes, trafficRes] = await Promise.allSettled([
+    withTransientRetry(() => listRoutes()),
+    withTransientRetry(() => fetchTrafficSummary())
+  ])
   rows.value = routeRes.status === 'fulfilled' ? flattenTree(routeRes.value) : []
   routesFailed.value = routeRes.status === 'rejected'
   if (trafficRes.status === 'fulfilled') {

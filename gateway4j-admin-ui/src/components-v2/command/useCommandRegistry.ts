@@ -5,6 +5,7 @@ import { useDebounce } from '@/composables'
 import { usePermission } from '@/composables/usePermission'
 import { listRoutes, type RouteNode } from '@/api/routes'
 import { listPlugins, type PluginItem } from '@/api/plugins'
+import { withTransientRetry } from '@/api/http'
 import { useAuthStore } from '@/store/auth'
 
 /**
@@ -286,11 +287,15 @@ export function useCommandRegistry(hooks: CmdRegistryHooks) {
       }
       const seq = ++searchSeq
       loading.value = true
+      // S14-U3：两路搜索都套 withTransientRetry —— 后端瞬时故障（HTTP 5xx / 信封 10001
+      // 两形态 / 网络错误）先退避重试至多 2 次；耗尽才落 searchError（「搜索失败，请重试」，
+      // 下次输入自然重查），不登出、不吞成功一侧结果。非瞬时失败不重试，首次失败即错误态
+      // （CommandPalette.polish 既有用例以普通 Error 钉了「1 次即错误态」，零改动兼容）。
       const [routesRes, pluginsRes] = await Promise.allSettled([
         // S7-5：服务端 keyword 过滤（消全量拉带宽）；下方客户端 matches 过滤保留兜底
         // （服务端漏网行不得透传，LEAK_ROW 守卫钉）
-        listRoutes({ keyword: q }),
-        listPlugins({ page: 1, pageSize: CMD_PLUGIN_PAGE_SIZE, keyword: q })
+        withTransientRetry(() => listRoutes({ keyword: q })),
+        withTransientRetry(() => listPlugins({ page: 1, pageSize: CMD_PLUGIN_PAGE_SIZE, keyword: q }))
       ])
       if (seq !== searchSeq) return
       loading.value = false

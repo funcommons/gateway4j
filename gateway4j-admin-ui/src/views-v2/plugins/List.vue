@@ -39,6 +39,10 @@
         <FcIcon name="ri-error-warning-line" :size="14" />
         <span>{{ t('v2.plugins.loadFailed') }}</span>
         <span class="plg-banner-msg">{{ loadError }}</span>
+        <!-- S14-U3: load failure must offer a clickable retry (same icon button as usr-retry / rol-retry) -->
+        <FcButton variant="text" size="sm" data-testid="plg-load-retry" @click="reload()">
+          <FcIcon name="ri-refresh-line" :size="14" />
+        </FcButton>
       </div>
       <template v-else>
         <!-- Row-level DOM contract: data-testid=plg-row-<id> must sit on the <tr>; el-table has no

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,6 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+import { BusinessError } from '@/api/http'
 
 /**
  * S13-U1-T：路由列表页首屏主数据加载失败要显式（契约 §11 S13-U1）。
@@ -150,5 +151,75 @@ describe('v2 routes/List — 既有 traffic-error 补重试钮', () => {
     await flushPromises()
     expect(mocks.fetchTrafficSummary).toHaveBeenCalledTimes(2)
     expect(one(wrapper, 'traffic-error').exists()).toBe(false)
+  })
+})
+
+// ══ S14-U3-T：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽才出 LoadErrorBar；非瞬时失败（上方 describe 的普通 Error）保持「1 次即错误条」零改动。
+// 形态 A（HTTP 500+信封）与形态 B（HTTP 200+信封）在 BusinessError(10001) 汇合后才到视图层
+// —— 两形态的汇合本身由 src/api/http.transient-retry.test.ts 以真实拦截器+adapter 实驱钉死。
+describe('v2 routes/List — 瞬时故障退避重试（S14-U3）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('信封 10001 失败 2 次 → 自动重试第 3 次成功：行恢复、错误条全程不出现', async () => {
+    mocks.listRoutes
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce([makeNode('r1')])
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.listRoutes).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'routes-error').exists(), '仍在退避重试窗口内，不得先出错误条').toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.listRoutes).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1600)
+    await flushPromises()
+    expect(mocks.listRoutes, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'routes-error').exists(), '重试成功后不得出错误条').toBe(false)
+    expect(one(wrapper, 'route-row-r1').exists(), '重试成功后行恢复').toBe(true)
+  })
+
+  it('HTTP 500 型瞬时耗尽（连续 10001）→ routes-error LoadErrorBar 可见且带重试钮；route-empty 空态不得同显', async () => {
+    mocks.listRoutes.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(mocks.listRoutes, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    const err = one(wrapper, 'routes-error')
+    expect(err.exists(), '耗尽后必须出显式失败条').toBe(true)
+    expect(err.text()).toContain(t('v2.routes.routeLoadFailed'))
+    expect(one(wrapper, 'routes-error-retry').exists(), '失败条必须可点重试').toBe(true)
+    expect(one(wrapper, 'route-empty').exists(), '失败不得渲染成「暂无路由」空态').toBe(false)
+    expect(one(wrapper, 'route-row-r1').exists()).toBe(false)
+  })
+
+  it('瞬时耗尽不登出：kicked 旗标不置位、token 保留（加载失败 ≠ 会话失效）', async () => {
+    localStorage.setItem('gw4j_token', 't1')
+    sessionStorage.removeItem('gw4j_kicked')
+    mocks.listRoutes.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(one(wrapper, 'routes-error').exists()).toBe(true)
+    expect(sessionStorage.getItem('gw4j_kicked'), '绝不登出：耗尽只落失败条').toBeNull()
+    expect(localStorage.getItem('gw4j_token'), 'token 不得被清').toBe('t1')
+  })
+
+  it('流量聚合 10001 同口径：退避重试 2 次仍失败 → traffic-error 显式（与树加载互不拖垮）', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1')])
+    mocks.fetchTrafficSummary.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(mocks.fetchTrafficSummary, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'traffic-error').exists(), '流量耗尽后出显式失败条').toBe(true)
+    expect(one(wrapper, 'traffic-error-retry').exists(), '失败条必须可点重试').toBe(true)
+    expect(one(wrapper, 'routes-error').exists(), '树成功侧不受拖垮').toBe(false)
+    expect(one(wrapper, 'route-row-r1').exists()).toBe(true)
   })
 })

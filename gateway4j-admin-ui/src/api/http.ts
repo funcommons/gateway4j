@@ -175,11 +175,13 @@ const REFRESH_PATH = '/v1/auth/refresh'
 // 用户被直接登出、表单内容全丢。裁决：
 //  - 瞬时故障（5xx / 网络错误与超时 / 非鉴权类业务码如 10001）→ 重试，最多再加 2 次，
 //    退避约 800ms / 1600ms；期间保持单飞（并发 401 共享同一次刷新周期，见 runRefreshCycle）。
-//  - 确定性鉴权失败（刷新请求本身 401 / 10200 未登录 / 10201 已过期 / 10205 他处登录）
-//    → 维持现状立即登出，不重试空耗。
+//  - 确定性鉴权失败（刷新请求本身 401 / 10200 未登录 / 10201 已过期 / 10205 他处登录 /
+//    10207 令牌格式错误）→ 维持现状立即登出，不重试空耗。
 //  - 重试耗尽才登出；登出前不在登录页 → 置 KICKED_KEY（Login 页消费成可见提示）。
-/** 确定性鉴权失败的业务码集合（命中即不重试） */
-export const AUTH_REFRESH_FAILURE_CODES = [10200, 10201, 10205]
+/** 确定性鉴权失败的业务码集合（命中即不重试）：10200 未登录 / 10201 已过期 / 10205 他处登录 /
+ *  10207 令牌格式错误（framework4j accesstoken 运行时码；admin 2026-11-30 日志实拍
+ *  `[认证异常] code=10207, message=令牌格式错误`，framework4j 源码表未列到 —— S14-U3 追补） */
+export const AUTH_REFRESH_FAILURE_CODES = [10200, 10201, 10205, 10207]
 /** 瞬时失败重试退避（ms）：第 1 次失败后 ~800ms 重试，再 ~1600ms 重试最后一次 */
 export const REFRESH_RETRY_DELAYS_MS = [800, 1600]
 /** 被登出原因旗标（sessionStorage）：Login 页挂载时消费成可见提示，用后即清 */
@@ -194,6 +196,36 @@ function isDeterministicAuthFailure(err: unknown): boolean {
   return (err as { status?: number } | null)?.status === 401
 }
 
+// ===== S14-U3：只读首屏/搜索加载的瞬时故障识别与重试 =====
+// 根因（2026-11-29 实拍）：本机 Docker 端口转发抖动 → 后端 Redis/PG 间歇超时，
+// framework4j 把这类异常兜底成「未知系统异常」。前端要同时兜住两种形态：
+//   形态 A：HTTP 500 + 信封 {code:10001,...}（现行后端）→ 响应拦截器在错误链上把
+//           data.code 透传 → BusinessError(10001)（分类器看得到 code，不是只看 status）；
+//   形态 B：HTTP 200 + 信封 {code:10001,...}（后端改造后）→ 成功链 → envelope() →
+//           BusinessError(10001)。
+// 两种形态在 BusinessError(10001) 汇合 —— 识别一处即覆盖两形态。
+/** 瞬时系统繁忙的业务码（framework4j「未知系统异常」兜底码） */
+export const TRANSIENT_SYSTEM_BUSY_CODE = 10001
+/** axios 网络层错误码（超时 ECONNABORTED / 连接类失败 ERR_NETWORK）；ERR_CANCELED 是主动取消，不算瞬时 */
+const NETWORK_ERROR_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'])
+
+/**
+ * S14-U3：只读加载的瞬时失败判定 —— 只有【明确可判瞬时】的失败才值得自动退避重试：
+ *  - 信封 10001（形态 A / B 汇合后的同一 BusinessError）；
+ *  - 无信封 HTTP 5xx（拦截器兜底 plain Error 上挂的 status）；
+ *  - 网络错误 / 超时（axios 错误码，拦截器对无响应失败原样透传到 plain Error 上）。
+ * 其余（4xx、确定性鉴权类业务码 10200/10201/10205/10207（与刷新链 AUTH_REFRESH_FAILURE_CODES
+ * 同表同口径）、校验/权限类业务码、无任何形态的普通 Error）一律【不】重试：
+ * 既有「失败 1 次即出错误条」的确定性语义不被拖慢成退避周期（List.load-failure 等既有
+ * 用例以普通 Error 钉了「1 次即失败」，收窄判定正是为了零改动兼容）。
+ */
+export function isTransientFailure(err: unknown): boolean {
+  if (err instanceof BusinessError) return err.code === TRANSIENT_SYSTEM_BUSY_CODE
+  const e = err as { status?: number; code?: string } | null
+  if (typeof e?.status === 'number' && e.status >= 500) return true
+  return e?.code != null && NETWORK_ERROR_CODES.has(e.code)
+}
+
 /**
  * S13-U1（主 agent 审查补充）：刷新类调用的统一重试外壳 —— 拦截器的刷新周期与
  * store/auth.ts 的 init() 会话恢复【共用同一份分类与退避】，不复制第二份。
@@ -202,7 +234,15 @@ function isDeterministicAuthFailure(err: unknown): boolean {
  * 与超时 / 非鉴权类业务码如 10001）→ 退避 REFRESH_RETRY_DELAYS_MS 重试；耗尽返回 null
  * （不抛），由调用方决定登出口径。
  */
-export async function withRefreshRetry<T>(fn: () => Promise<T | null>): Promise<T | null> {
+export async function withRefreshRetry<T>(
+  fn: () => Promise<T | null>,
+  /**
+   * S14-U3：瞬时判定器参数化 —— 缺省保持刷新链的宽口径（非鉴权类失败一律瞬时重试，
+   * 既有 http.refresh-retry / auth.init-retry 用例零改动）；只读加载路径传收窄版
+   * isTransientFailure（同一引擎同一退避表，只换判定，不另造第二套循环）。
+   */
+  isTransient: (e: unknown) => boolean = (e) => !isDeterministicAuthFailure(e)
+): Promise<T | null> {
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await fn()
@@ -210,10 +250,39 @@ export async function withRefreshRetry<T>(fn: () => Promise<T | null>): Promise<
       return r
     } catch (e) {
       const exhausted = attempt >= REFRESH_RETRY_DELAYS_MS.length
-      if (exhausted || isDeterministicAuthFailure(e)) return null
+      if (exhausted || !isTransient(e)) return null
       await sleep(REFRESH_RETRY_DELAYS_MS[attempt])
     }
   }
+}
+
+/**
+ * S14-U3：只读首屏/搜索加载的瞬时重试外壳 —— 复用 withRefreshRetry 的引擎（单飞循环、
+ * 800/1600ms 退避表、参数化判定传 isTransientFailure），不复制第二套重试实现。
+ * 与刷新版契约差异：加载版【上抛】而非吞成 null ——
+ *  - fn 成功 → 透传结果；fn 恒不返回 null（null 只在耗尽 / 确定性失败时出现）；
+ *  - 瞬时失败（HTTP 5xx / 信封 10001 两形态 / 网络错误与超时）→ 退避重试至多 2 次，
+ *    耗尽后抛【最后一次】的错误，由调用方落既有显式失败态（LoadErrorBar / searchError），
+ *    绝不静默空态、绝不登出；
+ *  - 确定性鉴权失败（401 / 10200 / 10201 / 10205 / 10207）→ 立即原样抛出（不重试；登出/回登录
+ *    已由拦截器与守卫负责，这里不重复处理）。
+ */
+export async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
+  let last: unknown
+  const r = await withRefreshRetry(
+    async () => {
+      try {
+        // 包一层对象：fn 的成功结果永不为 null，null 语义完全留给重试引擎（耗尽/确定性失败）
+        return { v: await fn() } as { v: T }
+      } catch (e) {
+        last = e
+        throw e
+      }
+    },
+    isTransientFailure
+  )
+  if (r == null) throw last instanceof Error ? last : new Error('Request failed')
+  return r.v
 }
 
 /**
@@ -307,6 +376,10 @@ http.interceptors.response.use(
     // S13-U1：无信封错误上挂 status（刷新失败分类需要识别裸 401；对既有 reject 形态零改动）
     const plain = new Error(msg)
     if (status) (plain as Error & { status?: number }).status = status
+    // S14-U3：无响应失败（网络错误/超时，axios 用 code 表达）原样透传 code ——
+    // isTransientFailure 据此把 ECONNABORTED/ETIMEDOUT/ERR_NETWORK 识别为瞬时；有响应失败
+    // 的 code（ERR_BAD_REQUEST 等）不透传，避免污染既有 reject 形态。
+    else if (err?.code) (plain as Error & { code?: string }).code = err.code
     return Promise.reject(plain)
   }
 )

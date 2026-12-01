@@ -189,3 +189,56 @@ describe('auth.init — 无存量 refresh token：维持现状（直接登出、
     expect(sessionStorageMock.getItem('gw4j_kicked')).toBeNull()
   })
 })
+
+// ══ S14-U3-T：信封 10001（系统繁忙）全周期钉死 —— 后端瞬时故障有 HTTP 500+信封（形态 A，
+// 拦截器把 code 透传成 BusinessError）与 HTTP 200+信封（形态 B，envelope() 抛 BusinessError）
+// 两种形态，经 api/auth.refreshToken（envelope）后在 store 层汇合为同一 BusinessError(10001)
+// —— 两形态的汇合由 src/api/http.transient-retry.test.ts 以真实拦截器+adapter 实驱钉死。
+describe('auth.init — 信封 10001 全周期（S14-U3）：重试 2 次后恢复 / 耗尽才登出', () => {
+  it('10001 连续失败 2 次 → 第 3 次成功：会话恢复、无 kicked 旗标（约 800+1600ms 退避）', async () => {
+    vi.useFakeTimers()
+    mocks.refreshToken
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce(LOGIN_RESPONSE)
+    const s = useAuthStore()
+    s.token = 'OLD_T'
+    const p = s.init()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await p
+    expect(mocks.refreshToken, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(s.token).toBe('NEW_T')
+    expect(s.user?.username).toBe('admin')
+    expect(s.isLogin).toBe(true)
+    expect(sessionStorageMock.getItem('gw4j_kicked')).toBeNull()
+  })
+
+  it('10001 连续 3 次 → 耗尽登出 + kicked 旗标（10001 全程按瞬时，绝不提前放弃/误判鉴权失败）', async () => {
+    vi.useFakeTimers()
+    mocks.refreshToken.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const s = useAuthStore()
+    s.token = 'OLD_T'
+    const p = s.init()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await p
+    expect(mocks.refreshToken).toHaveBeenCalledTimes(3)
+    expect(s.isLogin).toBe(false)
+    expect(sessionStorageMock.getItem('gw4j_kicked')).toBe('1')
+  })
+})
+
+// ══ S14-U3 追补：10207 令牌格式错误入确定性码表（见 http.ts AUTH_REFRESH_FAILURE_CODES）。
+describe('auth.init — 10207 令牌格式错误：确定性鉴权失败立即登出（S14-U3 追补）', () => {
+  it('信封 code=10207 → 恰 1 次刷新即登出 + kicked 旗标（不重试、零退避）', async () => {
+    vi.useFakeTimers()
+    mocks.refreshToken.mockRejectedValue(new BusinessError(10207, '令牌格式错误'))
+    const s = useAuthStore()
+    s.token = 'OLD_T'
+    localStorageMock.setItem('gw4j_refresh', 'RT')
+    // 不推进退避时钟即必须落定；若 10207 被当瞬时，sleep(800) 未决会挂死本用例
+    await s.init()
+    expect(mocks.refreshToken).toHaveBeenCalledTimes(1)
+    expect(s.isLogin).toBe(false)
+    expect(sessionStorageMock.getItem('gw4j_kicked')).toBe('1')
+  })
+})

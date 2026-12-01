@@ -804,3 +804,21 @@ describe('P4a-2 — SDK-only 源码契约（S9a 先例）', () => {
     }
   })
 })
+
+// ══ S14-U3-T：plg-load-error 失败条补「可点重试」钮（同 Users usr-retry / Roles rol-retry
+// 图标钮款）。既有「reject → plg-load-error」用例零改动；本段只钉重试钮的存在与行为。
+describe('S14-U3 — plg-load-error 失败条可点重试', () => {
+  it('listPlugins reject → plg-load-retry 存在；点击重拉，成功后错误条退场、行恢复', async () => {
+    mocks.listPlugins.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(pageOf([makeRow({ id: '7001' })]))
+    const { wrapper } = await factory()
+    expect(need(wrapper, 'plg-load-error', '加载错误条').exists()).toBe(true)
+    const retry = one(wrapper, 'plg-load-retry')
+    expect(retry.exists(), '失败条必须带可点重试钮').toBe(true)
+    expect(mocks.listPlugins).toHaveBeenCalledTimes(1)
+    await retry.trigger('click')
+    await flushPromises()
+    expect(mocks.listPlugins).toHaveBeenCalledTimes(2)
+    expect(one(wrapper, 'plg-load-error').exists(), '重拉成功后错误条退场').toBe(false)
+    expect(one(wrapper, 'plg-row-7001').exists(), '重拉成功后行恢复').toBe(true)
+  })
+})
