@@ -533,3 +533,21 @@ export function scgShadowCheck(payload: {
 }) {
   return envelope<ScgShadowCheckResponse>(http.post('/v1/routes/scg-shadow-check', payload))
 }
+
+// ===== S15-U3：按需探测上游（发布前检查「上游可达性」行，读语义 POST）=====
+// 后端同步探测 upstream_url（HEAD→GET 兜底、5s+5s 上限），不写 Redis、不影响定时探测快照。
+/** 探测结果（framework4j Long→String：latency_ms / checked_at 是字符串、status_code 是数字 ——
+ *  展示层用 Number() 转；envelope 的 normalizeNumericFields 只归一监控指标键，不含这两个） */
+export interface UpstreamProbeResult {
+  url: string
+  reachable: boolean
+  status_code: number | null
+  latency_ms: number | string
+  method: 'HEAD' | 'GET'
+  checked_at: string | number
+  error: string | null
+}
+
+export function probeRouteUpstream(id: string) {
+  return envelope<UpstreamProbeResult>(http.post(`/v1/routes/${id}/upstream-probe`))
+}

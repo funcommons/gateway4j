@@ -731,7 +731,13 @@ export default {
       precheckUpstreamOk: 'Upstream is reachable',
       precheckUpstreamUnreachable: 'Upstream is currently unreachable',
       precheckUpstreamUnknown: 'Upstream reachability unknown',
-      precheckItemError: 'This check is temporarily unavailable'
+      precheckItemError: 'This check is temporarily unavailable',
+      // S15-U3: on-demand upstream probe (draft/offline "unknown" row; read-only POST, no auto probe)
+      probeBtn: 'Probe upstream',
+      probeRetry: 'Re-probe',
+      probeRunning: 'Probing…',
+      probeOk: 'Upstream reachable',
+      probeUnreachable: 'Upstream unreachable'
     },
     detail: {
       notFound: 'Route not found or deleted',

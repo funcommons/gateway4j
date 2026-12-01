@@ -726,7 +726,13 @@ export default {
       precheckUpstreamOk: '上游当前可达',
       precheckUpstreamUnreachable: '上游当前不可达',
       precheckUpstreamUnknown: '上游可达性未知',
-      precheckItemError: '该项检查暂不可用'
+      precheckItemError: '该项检查暂不可用',
+      // S15-U3：按需探测上游（草稿/离线「未知」行；读语义 POST，不做自动探测）
+      probeBtn: '探测上游',
+      probeRetry: '重新探测',
+      probeRunning: '探测中…',
+      probeOk: '上游可达',
+      probeUnreachable: '上游不可达'
     },
     detail: {
       notFound: '路由不存在或已被删除',

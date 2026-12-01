@@ -124,6 +124,21 @@
                 <div class="pub-precheck-item-head">
                   <span class="pub-precheck-dot" />
                   <b>{{ checkLabel(item.key) }}</b>
+                  <!-- S15-U3：草稿/离线（行缺失/降级 → skipped「未知」）时按需探测上游；
+                       不自动外呼，结果出来后改「重新探测」可再点；探测结果永不 fail -->
+                  <FcButton
+                    v-if="item.key === 'upstream' && canProbeUpstream && !precheckRunning"
+                    class="pub-probe-btn"
+                    variant="text"
+                    size="sm"
+                    data-testid="pub-probe-btn"
+                    :disabled="probeState === 'running'"
+                    :aria-busy="probeState === 'running' ? 'true' : undefined"
+                    @click="probeUpstream"
+                  >
+                    <FcIcon :name="probeState === 'running' ? 'ri-loader-4-line' : 'ri-radar-line'" :size="13" />
+                    <span>{{ probeBtnLabel }}</span>
+                  </FcButton>
                   <FcButton
                     v-if="item.state === 'error'"
                     class="pub-precheck-item-retry"
@@ -303,7 +318,8 @@ import { ElMessage } from 'element-plus'
 import { FcButton, FcIcon, FcInput, FcSection, FcSectionCard } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { BusinessError } from '@/api/http'
-import { getRoute, listRoutes, publishRoute, getRouteVersions, getRouteVersionDiff, scgValidate, scgShadowCheck } from '@/api/routes'
+import { getRoute, listRoutes, publishRoute, getRouteVersions, getRouteVersionDiff, scgValidate, scgShadowCheck, probeRouteUpstream } from '@/api/routes'
+import type { UpstreamProbeResult } from '@/api/routes'
 import type { RouteDetail, RouteNode, RouteVersionDto, RouteVersionDiffRow, ScgValidateResult } from '@/api/routes'
 import { fetchTrafficSummary } from '@/api/v2'
 import type { RouteTrafficSummaryItem } from '@/api/v2'
@@ -463,7 +479,8 @@ function findNode(nodes: RouteNode[], id: string): RouteNode | null {
 
 // ══ S13-U9 C：发布前检查（definitions / effective / shadow / upstream）══
 type CheckKey = 'definitions' | 'effective' | 'shadow' | 'upstream'
-type CheckState = 'pass' | 'warn' | 'fail' | 'skipped' | 'error'
+// S15-U3：'running' = 上游按需探测进行中（仅 upstream 行会进入；不参与计数/放行判定）
+type CheckState = 'pass' | 'warn' | 'fail' | 'skipped' | 'error' | 'running'
 
 interface CheckLine {
   text: string
@@ -522,6 +539,9 @@ async function runPrecheck() {
       item.state = 'skipped'
       item.lines = []
     }
+    // S15-U3：「重新检查」清场上一轮探测结果（probeEligible 由 runUpstreamCheck 重新判定）
+    probeState.value = 'idle'
+    probeResult.value = null
     await Promise.allSettled([runDefsCheck(), runShadowCheck()])
     runEffectiveCheck()
     runUpstreamCheck()
@@ -540,8 +560,12 @@ async function retryCheck(key: CheckKey) {
   if (key === 'definitions') await runDefsCheck()
   else if (key === 'shadow') await runShadowCheck()
   else if (key === 'upstream') {
-    await loadTrafficRow()
-    runUpstreamCheck()
+    // S15-U3：error 若来自探测端点失败（而非 traffic-summary 失败）→ 重发探测，不重拉监控行
+    if (probeState.value === 'error') await probeUpstream()
+    else {
+      await loadTrafficRow()
+      runUpstreamCheck()
+    }
   }
   precheckDone.value = true
 }
@@ -674,10 +698,66 @@ async function runShadowCheck() {
   }
 }
 
-/** 上游可达性：行缺失 / 降级 / upstream 缺 → 「未知」skipped（不提醒不阻止）；不可达 → 提醒 */
+// ══ S15-U3：上游按需探测（草稿/离线路由「未知」行的显式出口；不做自动探测，只按需外呼）══
+// 状态枚举沿 CheckState（pass|warn|fail|skipped|error + 新增 running）；探测结果永不 fail
+// —— 不影响「可发布」判定（failedCheckCount 只数 fail）。挂死上游 HEAD 5s + GET 5s 上限 10s，
+// 客户端走 http 实例默认 30s 超时（≥15s 门槛），无请求级覆写。
+const probeEligible = ref(false)
+const probeState = ref<'idle' | 'running' | 'done' | 'error'>('idle')
+const probeResult = ref<UpstreamProbeResult | null>(null)
+
+/** 探测钮可见 = 该行因行缺失/降级落过「未知」（runUpstreamCheck 置位）；结果出来后仍显示（重新探测） */
+const canProbeUpstream = computed(() => probeEligible.value && probeState.value !== 'running')
+const probeBtnLabel = computed(() => {
+  if (probeState.value === 'running') return t('v2.publish.probeRunning')
+  if (probeState.value === 'done' || probeState.value === 'error') return t('v2.publish.probeRetry')
+  return t('v2.publish.probeBtn')
+})
+
+/** 「上游可达 · HEAD 200 · 12ms」——latency_ms 按 Long→String 约定 Number() 化（status_code 亦然） */
+const probeLineText = computed(() => {
+  const r = probeResult.value
+  if (!r) return ''
+  const ms = Number(r.latency_ms)
+  const msPart = Number.isFinite(ms) ? ` · ${ms}ms` : ''
+  return r.reachable
+    ? `${t('v2.publish.probeOk')} · ${r.method} ${r.status_code ?? '—'}${msPart}`
+    : t('v2.publish.probeUnreachable')
+})
+
+/** 按需探测：进行中钮 disabled + aria-busy；可达 pass / 不可达 warn（不阻止发布）/ 调用失败 error */
+async function probeUpstream() {
+  if (probeState.value === 'running') return
+  const item = itemOf('upstream')
+  probeState.value = 'running'
+  item.state = 'running'
+  item.lines = [{ text: t('v2.publish.probeRunning'), tone: 'muted' }]
+  try {
+    const r = await probeRouteUpstream(routeId.value)
+    probeResult.value = r ?? null
+    probeState.value = 'done'
+    if (r?.reachable) {
+      item.state = 'pass'
+      item.lines = [{ text: probeLineText.value, tone: 'ok', testid: 'pub-probe-result' }]
+    } else {
+      // 不可达 → warn（不阻止发布）：「上游不可达 · {error 原文}」同一结果行
+      item.state = 'warn'
+      const text = r?.error ? `${probeLineText.value} · ${r.error}` : probeLineText.value
+      item.lines = [{ text, tone: 'warning', testid: 'pub-probe-result' }]
+    }
+  } catch {
+    probeResult.value = null
+    probeState.value = 'error'
+    item.state = 'error'
+    item.lines = [{ text: t('v2.publish.precheckItemError'), tone: 'error' }]
+  }
+}
+
+/** 上游可达性：行缺失 / 降级 / upstream 缺 → 「未知」skipped（不提醒不阻止；S15-U3 起出探测钮）；不可达 → 提醒 */
 function runUpstreamCheck() {
   const item = itemOf('upstream')
   if (trafficFailed.value) {
+    probeEligible.value = false
     item.state = 'error'
     item.lines = [{ text: t('v2.publish.precheckItemError'), tone: 'error' }]
     return
@@ -685,10 +765,12 @@ function runUpstreamCheck() {
   const row = trafficRow.value
   const up = row?.upstream ?? null
   if (!row || row.degraded === true || !up || typeof up.reachable !== 'boolean') {
+    probeEligible.value = true
     item.state = 'skipped'
     item.lines = [{ text: t('v2.publish.precheckUpstreamUnknown'), tone: 'muted' }]
     return
   }
+  probeEligible.value = false
   if (up.reachable) {
     item.state = 'pass'
     item.lines = [{ text: t('v2.publish.precheckUpstreamOk'), tone: 'ok' }]
@@ -1099,6 +1181,13 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 .pub-precheck-item.is-fail .pub-precheck-dot { background: var(--app-color-danger); }
 .pub-precheck-item.is-error .pub-precheck-dot {
   background: color-mix(in srgb, var(--app-color-danger) 45%, transparent);
+}
+/* S15-U3：探测进行中（仅 upstream 行；灰点=既有未定态配色，钮转「探测中…」+ aria-busy） */
+.pub-precheck-item.is-running .pub-precheck-dot { background: var(--app-text-quaternary); }
+.pub-probe-btn {
+  height: 22px;
+  padding: 0 6px;
+  margin-left: auto;
 }
 .pub-precheck-item-retry {
   height: 22px;
