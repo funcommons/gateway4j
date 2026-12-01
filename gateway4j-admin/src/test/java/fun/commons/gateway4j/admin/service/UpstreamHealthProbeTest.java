@@ -17,6 +17,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -228,5 +229,111 @@ class UpstreamHealthProbeTest {
     void readAllEmptyWhenRedisManagerAbsent() {
         when(redisManagerProvider.getIfAvailable()).thenReturn(null);
         assertTrue(probe.readAll().isEmpty());
+    }
+
+    // ------------------------------------------------------------------
+    // S15-B3：probe(String url) 单 URL 同步探测——按需探测端点与定时探测共用
+    // 同一段 HEAD→GET 兜底逻辑；只探测、绝不写 Redis（快照仍由 probeOne 独占）。
+    // ------------------------------------------------------------------
+
+    @Test
+    void probeHead200ReturnsReachableHeadResultAndSkipsRedis() {
+        UpstreamHealthProbe.ProbeResult r = probe.probe(url());
+
+        assertTrue(r.reachable(), "HEAD 200 → 可达");
+        assertEquals("HEAD", r.method(), "HEAD 一锤定音，method=HEAD");
+        assertEquals(200, r.statusCode());
+        assertNull(r.error(), "可达时 error 为 null");
+        assertTrue(r.latencyMs() > 0, "latency_ms 必须 > 0，实际: " + r.latencyMs());
+        assertTrue(r.checkedAt() > 0, "checked_at 必须 > 0");
+        verify(hashOperations, never()).put(anyString(), any(), any());
+    }
+
+    @Test
+    void probeHead405FallsBackToGet200AndReportsGetMethod() {
+        headStatus = 405;
+        getStatus = 200;
+
+        UpstreamHealthProbe.ProbeResult r = probe.probe(url());
+
+        assertTrue(r.reachable(), "HEAD 405 → GET 200 → 可达");
+        assertEquals("GET", r.method(), "结果由兜底 GET 决定 → method=GET");
+        assertEquals(200, r.statusCode());
+        assertNull(r.error());
+        assertEquals(1, getCount, "应恰好兜底一次 GET");
+    }
+
+    @Test
+    void probeConnectionRefusedReportsUnreachableWithError() {
+        server.stop(0);
+
+        UpstreamHealthProbe.ProbeResult r = probe.probe(url());
+
+        assertFalse(r.reachable(), "连接拒绝 → 不可达");
+        assertNull(r.statusCode(), "没有应答 → status_code 为 null");
+        assertEquals("GET", r.method(), "HEAD 抛异常后由 GET 兜底决定 → method=GET");
+        assertTrue(r.error() != null && r.error().contains("Connection refused"),
+                "error 应含 Connection refused，实际: " + r.error());
+        assertTrue(r.latencyMs() > 0);
+    }
+
+    @Test
+    void probeHeadAbortedThenGet200IsReachable() {
+        headAbort = true;
+        getStatus = 200;
+
+        UpstreamHealthProbe.ProbeResult r = probe.probe(url());
+
+        assertTrue(r.reachable(), "HEAD 断连 → GET 200 → 可达");
+        assertEquals("GET", r.method());
+        assertEquals(200, r.statusCode());
+    }
+
+    @Test
+    void probeGet5xxStaysUnreachableWithStatusCarried() {
+        headStatus = 503;
+        getStatus = 500;
+
+        UpstreamHealthProbe.ProbeResult r = probe.probe(url());
+
+        assertFalse(r.reachable(), "HEAD 5xx → GET 5xx → 不可达");
+        assertEquals("GET", r.method());
+        assertEquals(500, r.statusCode(), "不可达但拿到了应答 → status_code=500");
+        assertTrue(r.error() != null && !r.error().isBlank(), "不可达应带 error 说明");
+    }
+
+    /** accept 后不响应的 stub：连接建得上但一直不回包（HEAD 5s + GET 兜底再 5s，共约 10s）。 */
+    @Test
+    void probeAgainstSilentStubReportsTimeout() throws Exception {
+        List<java.net.Socket> held = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (ServerSocket silent = new ServerSocket(0)) {
+            Thread acceptor = new Thread(() -> {
+                while (!silent.isClosed()) {
+                    try {
+                        held.add(silent.accept());
+                    } catch (Exception e) {
+                        return;
+                    }
+                }
+            });
+            acceptor.setDaemon(true);
+            acceptor.start();
+
+            UpstreamHealthProbe.ProbeResult r = probe.probe(
+                    "http://127.0.0.1:" + silent.getLocalPort() + "/health");
+
+            assertFalse(r.reachable(), "accept 后不响应 → 超时 → 不可达");
+            assertTrue(r.error() != null && r.error().contains("timed out"),
+                    "error 应含 timed out，实际: " + r.error());
+            assertTrue(r.latencyMs() > 0);
+        } finally {
+            for (java.net.Socket socket : held) {
+                try {
+                    socket.close();
+                } catch (Exception ignored) {
+                    // stub 收尾，不干扰断言
+                }
+            }
+        }
     }
 }

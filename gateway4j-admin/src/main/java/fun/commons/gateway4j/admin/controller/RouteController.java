@@ -3,10 +3,12 @@ package fun.commons.gateway4j.admin.controller;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
+import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.framework4j.accesstoken.context.TokenContext;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.ratelimit.annotation.RateLimit;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.ImportSnapshotService;
@@ -21,6 +23,7 @@ import fun.commons.gateway4j.admin.service.RouteTransferService;
 import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
 import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
+import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
@@ -67,6 +70,8 @@ public class RouteController {
     private final ScgDiagnoseService scgDiagnoseService;
     /** S13-B3：遮蔽诊断（scg-shadow-check 与列表/详情 shadow_warnings 逻辑单源）。 */
     private final ShadowCheckService shadowCheckService;
+    /** S15-B3：按需探测上游（upstream-probe 端点委托；与定时探测同源 probe 逻辑）。 */
+    private final UpstreamHealthProbe upstreamHealthProbe;
 
     /**
      * S13-B1：SCG 定义串共享结构校验器（无状态；与 RouteBatchService 同一实例化方式，
@@ -85,7 +90,8 @@ public class RouteController {
                            ConfigSyncStatusService configSyncStatusService,
                            RouteBatchService routeBatchService,
                            ScgDiagnoseService scgDiagnoseService,
-                           ShadowCheckService shadowCheckService) {
+                           ShadowCheckService shadowCheckService,
+                           UpstreamHealthProbe upstreamHealthProbe) {
         this.routeService = routeService;
         this.routeCanvasService = routeCanvasService;
         this.routeCanvasApplyService = routeCanvasApplyService;
@@ -98,10 +104,11 @@ public class RouteController {
         this.routeBatchService = routeBatchService;
         this.scgDiagnoseService = scgDiagnoseService;
         this.shadowCheckService = shadowCheckService;
+        this.upstreamHealthProbe = upstreamHealthProbe;
     }
 
     /** 旧 8 参构造（存量调用方兼容，同 ImportRequest/BulkIdsRequest 旧参构造风格）：
-     * 同步状态/batch/SCG 诊断/遮蔽诊断服务缺省 null（对应能力在本实例上不可用）。 */
+     * 同步状态/batch/SCG 诊断/遮蔽诊断/按需探测服务缺省 null（对应能力在本实例上不可用）。 */
     public RouteController(RouteService routeService, RouteCanvasService routeCanvasService,
                            RouteCanvasApplyService routeCanvasApplyService,
                            RouteBindingService routeBindingService,
@@ -111,7 +118,7 @@ public class RouteController {
                            RouteVersionService routeVersionService) {
         this(routeService, routeCanvasService, routeCanvasApplyService, routeBindingService,
                 routeTransferService, importSnapshotService, routeEnvironmentDiffService,
-                routeVersionService, null, null, null, null);
+                routeVersionService, null, null, null, null, null);
     }
 
     @GetMapping
@@ -411,6 +418,44 @@ public class RouteController {
     /** scg-shadow-check 入参（route_id 与草稿字段二选一或组合；parent_route_id 见上）。 */
     public record ScgShadowCheckRequest(Long routeId, String path, String routeType,
                                         Integer order, String environment, Long parentRouteId) {}
+
+    // ==================== S15-B3：发布前检查按需探测上游 ====================
+
+    /**
+     * 按需探测某路由的 {@code upstream_url}（发布前检查卡「上游可达性」行）：
+     * 复用定时探测的 HEAD→GET 兜底与 5s 超时口径（{@link UpstreamHealthProbe#probe}），
+     * 同步返回单次结果。<b>只探测不落任何状态</b>——不写 Redis 健康 HASH、不影响
+     * /v1/monitor/routes/status 的定时探测快照（快照仍由定时探测独占）。
+     *
+     * <p><b>读语义 POST</b>（同 route-simulate / scg-shadow-check）：无状态变更 →
+     * 不挂 {@code @Auditable}、无 Idempotency-Key 要求；鉴权走类级 {@code @RequiresToken}。
+     * 错误：路由不存在 → 10601（ROUTE_NOT_FOUND）；无上游地址（分发根路由等 uri 空）→
+     * 10100（{@code ApiCode.PARAM_ERROR}，配置不完整类错误，「该路由没有上游地址」）。
+     * 探测本身不可达不是错误——信封层照常成功，reachable=false + error 带原因。
+     * 契约见 docs/API_CONTRACT.md §21.1。</p>
+     */
+    @PostMapping("/{id}/upstream-probe")
+    public ApiResponse<Map<String, Object>> upstreamProbe(@PathVariable Long id) {
+        Route route = routeService.getById(id);
+        if (route == null) {
+            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
+        }
+        String url = route.getUpstreamUrl();
+        if (url == null || url.isBlank()) {
+            throw new ApiException(ApiCode.PARAM_ERROR, "该路由没有上游地址");
+        }
+        UpstreamHealthProbe.ProbeResult result = upstreamHealthProbe.probe(url);
+        // LinkedHashMap：error/status_code 允许 null（Map.of 拒 null value）；键 snake_case 直给
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("url", url);
+        data.put("reachable", result.reachable());
+        data.put("status_code", result.statusCode());
+        data.put("latency_ms", result.latencyMs());
+        data.put("method", result.method());
+        data.put("checked_at", result.checkedAt());
+        data.put("error", result.error());
+        return ApiResponse.success(data);
+    }
 
     // ==================== 契约 §4 S5a：路由版本快照 ====================
 

@@ -114,17 +114,22 @@ public class UpstreamHealthProbe {
         if (url == null || url.isBlank()) {
             return;
         }
-        long start = System.currentTimeMillis();
-        boolean reachable = probeByHead(url);
-        long latency = System.currentTimeMillis() - start;
-        writeHealth(template, String.valueOf(route.getId()), reachable, latency);
+        ProbeResult result = probe(url);
+        writeHealth(template, String.valueOf(route.getId()), result.reachable(), result.latencyMs());
     }
 
     /**
-     * HEAD 探测：2xx/3xx 直接判可达；非 2xx/3xx（405/501/5xx 等——不少实现不支持
-     * HEAD，HEAD 的状态码不说明实例死活）或 HEAD 抛异常 → GET 兜底一次，以 GET 为准。
+     * S15-B3：对单个 URL 做一次同步探测（按需探测端点与定时探测 {@link #probeOne}
+     * 共用同一段逻辑，HEAD→GET 兜底口径与 5s 超时完全同源）。<b>只探测不写 Redis</b>
+     * ——健康 HASH 快照仍由定时探测独占，本方法无任何副作用。
+     *
+     * <p>口径：HEAD 2xx/3xx 直接判可达（method=HEAD）；HEAD 非 2xx/3xx（405/501/5xx
+     * 等——不少实现不支持 HEAD）或 HEAD 抛异常 → GET 兜底一次，以 GET 的应答为准
+     * （status &lt; 500 可达，method=GET）；连接拒绝/超时/5xx = 不可达，error 带出
+     * 底层原因（如 {@code Connection refused} / {@code Request timed out}）。</p>
      */
-    private boolean probeByHead(String url) {
+    public ProbeResult probe(String url) {
+        long startNanos = System.nanoTime();
         try {
             HttpRequest head = HttpRequest.newBuilder(URI.create(url.trim()))
                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
@@ -132,26 +137,74 @@ public class UpstreamHealthProbe {
                     .build();
             int status = httpClient.send(head, HttpResponse.BodyHandlers.discarding()).statusCode();
             if (status >= 200 && status < 400) {
-                return true;
+                return result(startNanos, true, status, "HEAD", null);
             }
         } catch (Exception headFailed) {
             // IO/断连类失败也值得 GET 兜底一次（既有语义）
         }
-        return probeByGet(url);
+        return probeByGet(url, startNanos);
     }
 
     /** GET 兜底：以 GET 的应答为准（status &lt; 500 可达，同既有口径）；再失败 = 不可达。 */
-    private boolean probeByGet(String url) {
+    private ProbeResult probeByGet(String url, long startNanos) {
         try {
             HttpRequest get = HttpRequest.newBuilder(URI.create(url.trim()))
                     .GET()
                     .timeout(TIMEOUT)
                     .build();
-            return isReachable(httpClient.send(get, HttpResponse.BodyHandlers.discarding()));
+            HttpResponse<Void> response =
+                    httpClient.send(get, HttpResponse.BodyHandlers.discarding());
+            int status = response.statusCode();
+            boolean reachable = status < 500;
+            return result(startNanos, reachable, status, "GET",
+                    reachable ? null : "上游应答 " + status + "（5xx 视为不可达）");
         } catch (Exception getFailed) {
-            return false;
+            return result(startNanos, false, null, "GET", describe(getFailed));
         }
     }
+
+    /**
+     * 不可达原因文案：连接拒绝类（{@link java.net.ConnectException}）无论有无 message
+     * 都归一为「Connection refused」（macOS JDK 的拒连异常 message 为 null，但语义即拒连）；
+     * 其余取异常链上第一条非空 message（超时为 {@code Request timed out}），全空回落类名。
+     */
+    private static String describe(Throwable failed) {
+        for (Throwable cur = failed; cur != null; cur = cur.getCause()) {
+            if (cur instanceof java.net.ConnectException) {
+                String message = cur.getMessage();
+                return message == null || message.isBlank() ? "Connection refused" : message;
+            }
+        }
+        for (Throwable cur = failed; cur != null; cur = cur.getCause()) {
+            String message = cur.getMessage();
+            if (message != null && !message.isBlank()) {
+                return message;
+            }
+        }
+        return failed.getClass().getSimpleName();
+    }
+
+    /** 汇总探测结果：latency 覆盖 HEAD+兜底 GET 全程（毫秒，&lt;1ms 记 1——契约要求 &gt;0）。 */
+    private static ProbeResult result(long startNanos, boolean reachable, Integer statusCode,
+                                      String method, String error) {
+        long latencyMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+        return new ProbeResult(reachable, statusCode, latencyMs, method,
+                System.currentTimeMillis(), error);
+    }
+
+    /**
+     * S15-B3 单次探测结果（定时探测与按需端点共用；定时快照仍只落
+     * reachable/latency_ms/checked_at 三个字段，形状零变化）。
+     *
+     * @param reachable  可达与否（HEAD 2xx/3xx，或兜底 GET status &lt; 500）
+     * @param statusCode 最终决定结果的那次应答的状态码；连接拒绝/超时（无应答）为 null
+     * @param latencyMs  HEAD+兜底 GET 全程耗时（毫秒，恒 &gt; 0）
+     * @param method     决定结果的探测方法：HEAD（一锤定音）或 GET（兜底）
+     * @param checkedAt  探测完成时刻（epoch ms）
+     * @param error      不可达原因（连接拒绝/超时的底层消息、5xx 说明）；可达为 null
+     */
+    public record ProbeResult(boolean reachable, Integer statusCode, long latencyMs,
+                              String method, long checkedAt, String error) {}
 
     private void writeHealth(StringRedisTemplate template, String routeId,
                              boolean reachable, long latencyMs) {
@@ -161,10 +214,6 @@ public class UpstreamHealthProbe {
         value.put("checked_at", System.currentTimeMillis());
         template.opsForHash().put(HEALTH_KEY, routeId, JsonUtils.toCompactJson(value));
         template.expire(HEALTH_KEY, TTL);
-    }
-
-    private boolean isReachable(HttpResponse<Void> response) {
-        return response.statusCode() < 500;
     }
 
     /** 异常限频日志：同因 60s 内只记一次 WARN。 */

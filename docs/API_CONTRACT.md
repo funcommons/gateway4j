@@ -2424,3 +2424,51 @@ HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值；**REMOTE_ADDR 
    签名调用等确无登录态的场景仍是 anonymous。守卫测试
    `AuditActorAttributionSmokeTest`（带 token PATCH → `audit_log.actor='admin'`）。
 
+## 21. S15 发布前检查批契约（2026-12-02）
+
+> 背景见 `docs/ui-v2/实施契约.md` §13（S15-B3 / U3：发布前检查卡「上游可达性」行
+> 从「未知」升级为可按需探测）。本批无 schema 变更；`docs/ui-v2/实施契约.md` 契约
+> 事实源不动。
+
+### 21.1 按需探测上游 POST /v1/routes/{id}/upstream-probe（S15-B3）
+
+发布前检查的**主动按需探测**：对某路由 `upstream_url` 立即做一次同步探测并返回结果。
+与定时探测（§18.2 `GET /v1/monitor/routes/status` 行内 `upstream`）**同源逻辑、互不影响**
+——`UpstreamHealthProbe` 抽出 `ProbeResult probe(String url)` 供 `probeOne`（定时 30s 轮询）
+与新端点共用 HEAD→GET 兜底与 5s 超时口径；**本端点不写 Redis 健康 HASH、不触碰定时
+探测快照**（快照仍由定时探测独占，TTL 90s 口径不变）。
+
+- **方法/路径**：`POST /v1/routes/{id}/upstream-probe`（无请求体）
+- **鉴权**：类级 `@RequiresToken("BEARER")` 既有口径
+- **读语义 POST**（同 `route-simulate` / `scg-shadow-check`）：无状态变更 → 不挂
+  `@Auditable`、无 Idempotency-Key 要求；探测本身可能耗时最长 ~10s（HEAD 5s + 兜底
+  GET 5s），前端按 loading 处理
+- **探测口径**（与定时探测完全一致，S13-B5 后版本）：HEAD 2xx/3xx → 可达
+  （`method=HEAD`）；HEAD 非 2xx/3xx（405/501/5xx 等）或抛异常 → **GET 兜底一次**，
+  以 GET 应答为准（`method=GET`，status < 500 可达；3xx 不跟随）；连接拒绝/超时/5xx
+  = 不可达。`latency_ms` 覆盖 HEAD+兜底 GET 全程（毫秒，恒 > 0）
+
+**出参**（`data`，键恒在；`error`/`status_code` 无应答时为 null）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `url` | String | 本次实际探测的上游地址（`gw_route.upstream_url`） |
+| `reachable` | Boolean | 可达与否（**探测失败不是接口错误**——信封层照常 `code=0`） |
+| `status_code` | Number\|null | 决定结果的那次应答状态码；连接拒绝/超时（无应答）为 null |
+| `latency_ms` | Number | 探测耗时（毫秒，恒 > 0） |
+| `method` | String | `HEAD`（一锤定音）或 `GET`（兜底兜出来的结果） |
+| `checked_at` | Number | 探测完成时刻（epoch ms） |
+| `error` | String\|null | 不可达原因（如 `Connection refused` / `Request timed out` / 5xx 说明）；可达为 null |
+
+**错误码**：
+
+| code | 场景 | 说明 |
+|---|---|---|
+| `10601`（`ROUTE_NOT_FOUND`） | 路由不存在 | 与 `GET /v1/routes/{id}` 同款 |
+| `10100`（`PARAM_ERROR`） | 无上游地址 | uri 空（分发根路由等）→「该路由没有上游地址」；选 `ApiCode.PARAM_ERROR`：路由**配置不完整**属参数/配置类错误（§19.1.5 既有口径 `10100` 承载配置校验失败），message 覆写为业务文案 |
+
+**锚点**：`RouteController#upstreamProbe`（`gateway4j-admin`）、
+`UpstreamHealthProbe#probe` / `ProbeResult`；测试
+`RouteControllerUpstreamProbeTest`（本地 stub：HEAD 200 / HEAD 405→GET 200 /
+连接拒绝 + 超时；注解契约钉）与 `UpstreamHealthProbeTest`（probe() 直测 + Redis 零写入断言）。
+
