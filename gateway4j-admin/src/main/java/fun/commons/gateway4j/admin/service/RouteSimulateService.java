@@ -190,12 +190,17 @@ public class RouteSimulateService {
         result.put("matched", matched != null);
         result.put("route", matched != null ? routeSummary(matched, candidateRoute == matched) : null);
         result.put("evaluated", evaluated);
+        Route resolvedDispatchTarget = null;
         if (matched != null && TYPE_DISPATCH.equals(matched.getRouteType())) {
-            result.put("dispatch", candidateRoute == matched
-                    ? emptyDispatch()
-                    : resolveDispatch(matched, exchange, remoteAddress));
+            if (candidateRoute == matched) {
+                result.put("dispatch", emptyDispatch());
+            } else {
+                DispatchResolution resolution = resolveDispatch(matched, exchange, remoteAddress);
+                result.put("dispatch", resolution.section());
+                resolvedDispatchTarget = resolution.targetRoute();
+            }
         }
-        result.put("plugins", collectPlugins(matched, candidateRoute == matched));
+        result.put("plugins", collectPlugins(matched, candidateRoute == matched, resolvedDispatchTarget));
         Map<String, Object> forwardPreview = null;
         List<String> skippedFilters = List.of();
         if (matched != null && matchedPlan != null && TYPE_BACKEND.equals(matched.getRouteType())
@@ -620,9 +625,15 @@ public class RouteSimulateService {
      * 求值语义委托引擎 {@code RouteConditionMatcher}（对模拟 exchange 现场求值，
      * 与数据面同一份实现）；BODY/GROOVY/COOKIE 维持 Trace-lite 跳过；
      * REMOTE_ADDR 有 remote_address 输入时现场求值，缺失仍标记跳过。
+     *
+     * <p>返回 trace 段 + 解析到的目标子路由（S14-B4：插件装配段需要同一条
+     * 解析结论，避免二次求值；targetRoute 为 null = 引擎将 404）。</p>
      */
-    private Map<String, Object> resolveDispatch(Route dispatchRoute, SimulatedServerWebExchange exchange,
-                                                String remoteAddress) {
+    private record DispatchResolution(Map<String, Object> section, Route targetRoute) {
+    }
+
+    private DispatchResolution resolveDispatch(Route dispatchRoute, SimulatedServerWebExchange exchange,
+                                               String remoteAddress) {
         List<RouteCondition> conditions = conditionMapper.selectList(
                 new LambdaQueryWrapper<RouteCondition>()
                         .eq(RouteCondition::getRouteId, dispatchRoute.getId())
@@ -636,6 +647,7 @@ public class RouteSimulateService {
         List<Map<String, Object>> trace = new ArrayList<>();
         List<Map<String, Object>> weightCandidates = new ArrayList<>();
         Map<String, Object> resolvedTarget = null;
+        Route resolvedTargetRoute = null;
 
         for (RouteCondition condition : conditions) {
             if ("WEIGHT".equals(condition.getConditionType())) {
@@ -657,6 +669,7 @@ public class RouteSimulateService {
                     item.put("reason", evaluation.reason() + "，但目标路由缺失/未发布（engine continue）");
                 } else {
                     resolvedTarget = routeSummary(target, false);
+                    resolvedTargetRoute = target;
                 }
             }
             trace.add(item);
@@ -666,7 +679,7 @@ public class RouteSimulateService {
         dispatch.put("conditions", trace);
         dispatch.put("weight_candidates", weightCandidates);
         dispatch.put("resolved_target", resolvedTarget);
-        return dispatch;
+        return new DispatchResolution(dispatch, resolvedTargetRoute);
     }
 
     private Map<String, Object> conditionItem(RouteCondition condition, boolean matched, String reason) {
@@ -759,23 +772,28 @@ public class RouteSimulateService {
     }
 
     /**
-     * 插件链装配预览：global_pre（GLOBAL+PRE+ENABLED）、route（命中路由的路由级绑定，
-     * DISPATCH 命中时合并目标子路由绑定）、global_post。候选草稿无绑定 → route=[]。
+     * 插件链装配预览（S14-B4 与引擎 {@code PluginExecutionFilter#compose} 同口径）：
+     * global_pre（GLOBAL+PRE+ENABLED）、route（实际接住路由的路由级绑定）、global_post。
+     *
+     * <ul>
+     *   <li>BACKEND 赢家 → 自身的路由级绑定；</li>
+     *   <li>DISPATCH 赢家 → 引擎把 {@code ROUTE_ID_KEY} 置为<b>解析到的目标子路由</b>
+     *       id（DispatchRoutingFilter#forward），插件链只装该子路由的绑定；未解析出
+     *       目标时引擎 404、插件链不执行 → route=[]；</li>
+     *   <li>GLOBAL 作用域行排除——全局位已执行，路由位不重复装配（防双跑）。</li>
+     * </ul>
+     *
+     * <p>候选草稿无绑定 → route=[]。</p>
      */
-    private Map<String, Object> collectPlugins(Route matched, boolean candidate) {
+    private Map<String, Object> collectPlugins(Route matched, boolean candidate, Route dispatchTarget) {
         List<Map<String, Object>> routePlugins = new ArrayList<>();
         if (matched != null && !candidate && matched.getId() != null) {
-            appendRouteBindings(matched, routePlugins);
             if (TYPE_DISPATCH.equals(matched.getRouteType())) {
-                for (RouteCondition condition : conditionMapper.selectList(
-                        new LambdaQueryWrapper<RouteCondition>()
-                                .eq(RouteCondition::getRouteId, matched.getId()))) {
-                    Route target = condition.getTargetRouteId() == null ? null
-                            : routeService.getById(condition.getTargetRouteId());
-                    if (target != null) {
-                        appendRouteBindings(target, routePlugins);
-                    }
+                if (dispatchTarget != null) {
+                    appendRouteBindings(dispatchTarget, routePlugins);
                 }
+            } else {
+                appendRouteBindings(matched, routePlugins);
             }
         }
 
@@ -793,6 +811,11 @@ public class RouteSimulateService {
                         .orderByAsc(RoutePluginBinding::getSortOrder))) {
             Plugin plugin = binding.getPluginId() == null ? null
                     : pluginService.getById(binding.getPluginId());
+            // S14-B4：GLOBAL 作用域行不进路由位（引擎 getRouteBoundPluginRows 同口径排除，
+            // 全局位已执行，重复装配会对命中路由双跑）
+            if (plugin != null && "GLOBAL".equals(plugin.getScope())) {
+                continue;
+            }
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("plugin_id", binding.getPluginId() != null ? String.valueOf(binding.getPluginId()) : null);
             item.put("plugin_name", plugin != null ? plugin.getPluginName() : null);

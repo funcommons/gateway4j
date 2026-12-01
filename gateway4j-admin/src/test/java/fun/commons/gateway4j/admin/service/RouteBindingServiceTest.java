@@ -102,6 +102,39 @@ class RouteBindingServiceTest {
         assertEquals(0, result.getSortOrder());
     }
 
+    /**
+     * S14-B4：GLOBAL 作用域插件对所有路由生效（引擎全局位已执行），再绑定到路由
+     * 会对命中路由双跑——bindPlugin 必须以 10605 拒绝。
+     */
+    @Test
+    void bindPluginRejectsGlobalScopePlugin() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
+        when(pluginService.getById(5L)).thenReturn(Plugin.builder().id(5L).pluginName("logging")
+                .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").build());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bindingService.bindPlugin(1L, 5L, "{}"));
+
+        assertEquals(10605, ex.getCode(), "错误码 = CONFIG_SYNC_FAILED(10605)");
+        assertTrue(ex.getMessage().contains("无需绑定"), "message 应含『无需绑定』，实际: " + ex.getMessage());
+        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+    }
+
+    /** 既有 ROUTE 作用域绑定零改动：显式 scope=ROUTE 的插件照常可绑。 */
+    @Test
+    void bindPluginRouteScopeExplicitStillSaves() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
+        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L)
+                .pluginPhase("PRE").scope("ROUTE").status("ENABLED").build());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.insert(any(RoutePluginBinding.class))).thenAnswer(inv -> {
+            inv.getArgument(0, RoutePluginBinding.class).setId(10L);
+            return 1;
+        });
+        RoutePluginBinding result = bindingService.bindPlugin(1L, 3L, "{}");
+        assertEquals(10L, result.getId());
+    }
+
     @Test
     void updateBindingNotFound() {
         when(bindingMapper.selectById(9L)).thenReturn(null);

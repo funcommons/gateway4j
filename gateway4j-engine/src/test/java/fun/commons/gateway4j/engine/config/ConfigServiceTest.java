@@ -3,9 +3,11 @@ package fun.commons.gateway4j.engine.config;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.engine.config.cache.PluginConfigCache;
 import fun.commons.gateway4j.engine.config.cache.RouteConfigCache;
 import fun.commons.gateway4j.engine.config.event.ConfigChangeEvent;
+import fun.commons.gateway4j.engine.plugin.runtime.PluginInstanceRegistry;
 import fun.commons.gateway4j.engine.route.dispatcher.RouteDispatcher;
 import fun.commons.gateway4j.engine.route.matcher.RouteConditionMatcher;
 import fun.commons.gateway4j.engine.route.matcher.RoutePathMatcher;
@@ -206,5 +208,58 @@ class ConfigServiceTest {
         };
         configService.setEnvironment(mock);
         assertEquals("staging", configService.getEnvironment(), "gateway4j.env 应经 EnvironmentAware 注入");
+    }
+
+    // ==================== S14-B4：路由绑定不装 GLOBAL 作用域行（防双跑） ====================
+
+    private ConfigService serviceWithBindings(java.util.function.Supplier<List<Plugin>> pluginRows,
+                                              java.util.function.Supplier<List<RoutePluginBinding>> bindingRows) {
+        RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
+        return new ConfigService(new RouteConfigCache(), new PluginConfigCache(), dispatcher, event -> {},
+                () -> routes, () -> conditions, pluginRows, bindingRows, new PluginInstanceRegistry());
+    }
+
+    @Test
+    void routeBoundRowsExcludeGlobalScopeButKeepRouteRowsAndEnabledFilter() {
+        List<Plugin> pluginRows = List.of(
+                // 历史 seed 场景：GLOBAL 作用域插件同时被路由绑定（若不过滤会对命中路由双跑）
+                Plugin.builder().id(1L).pluginId("logging").pluginName("logging")
+                        .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                        .status("ENABLED").sortOrder(1).config("{}").build(),
+                Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
+                        .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                        .status("ENABLED").sortOrder(1).config("{}").build(),
+                Plugin.builder().id(4L).pluginId("disabled").pluginName("disabled")
+                        .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                        .status("DISABLED").sortOrder(2).config("{}").build());
+        List<RoutePluginBinding> bindingRows = List.of(
+                RoutePluginBinding.builder().id(2L).routeId(7L).pluginId(1L).sortOrder(0).build(),
+                RoutePluginBinding.builder().id(3L).routeId(7L).pluginId(3L).sortOrder(1).build(),
+                RoutePluginBinding.builder().id(4L).routeId(7L).pluginId(4L).sortOrder(2).build());
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        List<Plugin> rows = withBindings.getRouteBoundPluginRows(7L);
+        assertEquals(1, rows.size(),
+                "GLOBAL 行不进路由链（全局位已执行）；既有 ENABLED 过滤不变");
+        assertEquals(3L, rows.get(0).getId(), "ROUTE 作用域的 ENABLED 行照常返回");
+        assertEquals(1, withBindings.getGlobalPlugins("PRE").size(),
+                "全局位不受影响：GLOBAL ENABLED 行仍由 getGlobalPlugins 装配");
+    }
+
+    @Test
+    void routeBoundRowsForOtherRouteUnaffected() {
+        List<Plugin> pluginRows = List.of(Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
+                .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                .status("ENABLED").sortOrder(1).config("{}").build());
+        List<RoutePluginBinding> bindingRows = List.of(
+                RoutePluginBinding.builder().id(3L).routeId(8L).pluginId(3L).sortOrder(0).build());
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        assertTrue(withBindings.getRouteBoundPluginRows(7L).isEmpty(), "别的路由的绑定不串");
+        assertEquals(1, withBindings.getRouteBoundPluginRows(8L).size());
     }
 }

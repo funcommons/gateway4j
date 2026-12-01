@@ -3,8 +3,10 @@ package fun.commons.gateway4j.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
+import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.engine.route.filter.ScgRouteFilterSupport;
 import fun.commons.gateway4j.engine.route.matcher.RoutePathMatcher;
 import fun.commons.gateway4j.engine.route.predicate.ScgRoutePredicateSupport;
@@ -126,7 +128,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
                         .conditionValue("v2").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> result = service.simulate("/api/user/1", "GET",
                 Map.of("X-Version", "v2"), Map.of());
@@ -159,7 +160,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
                         .conditionValue("v2").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> result = service.simulate("/api/user/1", "GET", Map.of(), Map.of());
 
@@ -184,7 +184,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("GROOVY").operator("EQ").conditionKey("")
                         .conditionValue("true").priority(1).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> result = service.simulate("/api/x", "POST", Map.of(), Map.of());
 
@@ -207,7 +206,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("WEIGHT").operator("EQ").conditionKey("20")
                         .priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> result = service.simulate("/pay/now", "GET", Map.of(), Map.of());
 
@@ -230,7 +228,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("QUERY").operator("EQ").conditionKey("channel")
                         .conditionValue("app").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of("channel", "app"));
 
@@ -267,7 +264,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("HOST").operator("EQ").conditionKey("")
                         .conditionValue("**.example.com").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         // ** 至少一段任意子域；Host 头 trim+lowercase 后整串匹配（键名大小写不敏感查找）
         Map<String, Object> hit = service.simulate("/api/x", "GET",
@@ -319,7 +315,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("HOST").operator("EQ").conditionKey("")
                         .conditionValue("api.example.com").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         // 无通配符走 matchOperator（EQ=精确域名）；Host 实际值 lowercase 后命中小写 pattern
         Map<String, Object> hit = service.simulate("/api/x", "GET",
@@ -346,7 +341,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("METHOD").operator("EQ").conditionKey("")
                         .conditionValue("post").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         // expected 统一大写后比较 → post 等价 POST
         Map<String, Object> hit = service.simulate("/api/x", "POST", Map.of(), Map.of());
@@ -390,7 +384,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("BETWEEN").operator("EQ").conditionKey("")
                         .conditionValue("2000-01-01T00:00:00Z").priority(6).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
@@ -490,7 +483,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(10L).targetRouteId(11L)
                         .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
                         .conditionValue("v2").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(legacy);
 
         Map<String, Object> result = service.simulate("/api/user/1", "GET",
                 Map.of("X-Version", "v2"), Map.of());
@@ -762,6 +754,98 @@ class RouteSimulateServiceTest {
         assertNull(result.get("forward_preview"));
     }
 
+    // ===== S14-B4：模拟器 plugins.route 与引擎 compose 同口径 =====
+
+    /**
+     * DISPATCH 赢家：引擎 compose 只装「解析到的目标子路由」的绑定
+     * （DispatchRoutingFilter 把 ROUTE_ID_KEY 置为解析目标 id，PluginExecutionFilter
+     * 据此取路由绑定；未解析出目标 → 引擎 404，插件链不执行）。因此 plugins.route
+     * 只含解析目标的绑定、不含未命中的其他条件目标，并排除 GLOBAL 作用域行
+     * （全局位已执行，路由位不重复装配）。
+     */
+    @Test
+    void dispatchWinnerRoutePluginsOnlyResolvedTargetExcludingGlobalRows() {
+        Route dispatch = Route.builder().id(50L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").sortOrder(0).build();
+        Route v1 = Route.builder().id(51L).routeName("v1").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://v1:1").sortOrder(0).build();
+        Route v2 = Route.builder().id(52L).routeName("v2").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://v2:1").sortOrder(0).build();
+        publish(dispatch, v1, v2);
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RouteCondition.builder().routeId(50L).targetRouteId(51L)
+                        .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
+                        .conditionValue("v1").priority(0).build(),
+                RouteCondition.builder().routeId(50L).targetRouteId(52L)
+                        .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
+                        .conditionValue("v2").priority(1).build()));
+
+        // 解析目标 v2 的绑定：1 条 ROUTE 行 + 1 条 GLOBAL 行（新口径引擎只取解析目标，
+        // 且 GLOBAL 行被排除 → 恰剩 1 条；旧口径会对 matched/51/52 各取一次 → 条目翻倍）
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RoutePluginBinding.builder().id(2L).routeId(52L).pluginId(200L).sortOrder(0).build(),
+                RoutePluginBinding.builder().id(3L).routeId(52L).pluginId(300L).sortOrder(1).build()));
+        when(pluginService.getById(200L)).thenReturn(Plugin.builder().id(200L).pluginName("b")
+                .pluginPhase("PRE").scope("ROUTE").status("ENABLED").build());
+        when(pluginService.getById(300L)).thenReturn(Plugin.builder().id(300L).pluginName("logging")
+                .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").build());
+
+        Map<String, Object> result = service.simulate("/api/x", "GET",
+                Map.of("X-Version", "v2"), Map.of());
+
+        assertEquals(true, result.get("matched"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dispatchTrace = (Map<String, Object>) result.get("dispatch");
+        assertEquals("52", ((Map<?, ?>) dispatchTrace.get("resolved_target")).get("id"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
+        List<?> route = (List<?>) plugins.get("route");
+        assertEquals(1, route.size(),
+                "DISPATCH 赢家：plugins.route 只含解析目标子路由（v2）的绑定，不含未命中的 v1");
+        assertEquals("200", ((Map<?, ?>) route.get(0)).get("plugin_id"), "GLOBAL 作用域行被排除");
+    }
+
+    /** DISPATCH 赢家但无目标解析（引擎 404、插件链不执行）：plugins.route 为空。 */
+    @Test
+    void dispatchWinnerWithoutResolvedTargetHasEmptyRoutePlugins() {
+        Route dispatch = Route.builder().id(55L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").sortOrder(0).build();
+        publish(dispatch);
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+
+        Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
+
+        assertEquals(true, result.get("matched"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
+        assertEquals(List.of(), plugins.get("route"), "引擎 404 前插件链不执行 → 无路由绑定可列");
+    }
+
+    /** BACKEND 赢家：plugins.route 含自身 ROUTE 绑定，排除 GLOBAL 作用域行（防双跑口径）。 */
+    @Test
+    void backendWinnerRoutePluginsExcludeGlobalScopeRows() {
+        publish(Route.builder().id(60L).routeName("api").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        // 路由 60 的绑定：1 条 ROUTE 行 + 1 条 GLOBAL 行 → GLOBAL 被排除后恰剩 1 条
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RoutePluginBinding.builder().id(1L).routeId(60L).pluginId(400L).sortOrder(0).build(),
+                RoutePluginBinding.builder().id(2L).routeId(60L).pluginId(500L).sortOrder(1).build()));
+        when(pluginService.getById(400L)).thenReturn(Plugin.builder().id(400L).pluginName("jwt")
+                .pluginPhase("PRE").scope("ROUTE").status("ENABLED").build());
+        when(pluginService.getById(500L)).thenReturn(Plugin.builder().id(500L).pluginName("logging")
+                .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").build());
+
+        Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
+
+        assertEquals(true, result.get("matched"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
+        List<?> route = (List<?>) plugins.get("route");
+        assertEquals(1, route.size(), "GLOBAL 作用域绑定行被排除（全局位已执行）");
+        assertEquals("400", ((Map<?, ?>) route.get(0)).get("plugin_id"));
+    }
+
     /** REMOTE_ADDR DISPATCH 条件：有 remote_address 现场求值（engine matcher）。 */
     @Test
     void remoteAddrDispatchConditionEvaluates() {
@@ -774,7 +858,6 @@ class RouteSimulateServiceTest {
                 RouteCondition.builder().routeId(31L).targetRouteId(11L)
                         .conditionType("REMOTE_ADDR").operator("EQ").conditionKey("")
                         .conditionValue("10.0.0.0/8").priority(0).build()));
-        when(routeService.getById(11L)).thenReturn(backend);
 
         Map<String, Object> hit = service.simulate("/api/x", "GET", Map.of(), Map.of(), "10.0.0.5", null);
         assertEquals("11", ((Map<?, ?>) ((Map<?, ?>) hit.get("dispatch")).get("resolved_target")).get("id"));

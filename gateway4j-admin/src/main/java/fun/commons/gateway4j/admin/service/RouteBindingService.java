@@ -65,6 +65,11 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         if (plugin == null) {
             throw new BusinessException(ErrorCode.PLUGIN_NOT_FOUND);
         }
+        // S14-B4 绑定到 GLOBAL 行双跑修复：全局插件对所有路由生效（引擎全局位已执行），
+        // 再绑定到路由会对命中路由执行两次——绑定入口直接拒绝（既有绑定/解绑/排序零改动）。
+        if ("GLOBAL".equals(plugin.getScope())) {
+            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "全局插件对所有路由生效，无需绑定");
+        }
         Integer maxOrder = getBaseMapper().selectList(new LambdaQueryWrapper<RoutePluginBinding>()
                         .eq(RoutePluginBinding::getRouteId, routeId)
                         .orderByDesc(RoutePluginBinding::getSortOrder)

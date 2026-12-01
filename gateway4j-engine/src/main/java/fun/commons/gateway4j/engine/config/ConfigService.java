@@ -303,7 +303,13 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         return pluginCache.getGlobalPlugins(phase);
     }
 
-    /** Enabled plugin rows bound to the given route, ordered by binding sort_order. */
+    /**
+     * Enabled plugin rows bound to the given route, ordered by binding sort_order.
+     *
+     * <p>S14-B4 绑定到 GLOBAL 行双跑修复：单行模型下一个插件要么 GLOBAL（全局位
+     * 已执行，见 {@link #getGlobalPlugins(String)}）要么 ROUTE；历史上绑定到路由的
+     * GLOBAL 行在此排除，避免同一插件对命中路由执行两次。既有 ENABLED 过滤不变。</p>
+     */
     public List<Plugin> getRouteBoundPluginRows(Long routeId) {
         if (routeId == null) {
             return List.of();
@@ -312,7 +318,8 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
                 .filter(b -> routeId.equals(b.getRouteId()))
                 .sorted(Comparator.comparing(b -> b.getSortOrder() != null ? b.getSortOrder() : 0))
                 .map(b -> pluginCache.getPlugin(b.getPluginId()))
-                .filter(p -> p != null && "ENABLED".equals(p.getStatus()))
+                .filter(p -> p != null && "ENABLED".equals(p.getStatus())
+                        && !"GLOBAL".equals(p.getScope()))
                 .toList();
     }
 

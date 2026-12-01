@@ -128,6 +128,38 @@ class PluginExecutionFilterTest {
         assertTrue(execution.contains("gpre:PRE"));
     }
 
+    /**
+     * S14-B4 绑定到 GLOBAL 行双跑修复：GLOBAL 作用域的插件行历史上被绑定到路由
+     * （如种子 order_service→logging）时，旧口径会对命中路由执行两次（全局位一次 +
+     * 路由位一次）。新口径下路由绑定只装 ROUTE 行——同一插件 id 在整条链里至多出现一次。
+     */
+    @Test
+    void globallyScopedPluginBoundToRouteRunsExactlyOnce() {
+        // route 7 绑定两条：plugin 1（GLOBAL，历史遗留）与 plugin 3（ROUTE）
+        plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
+                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                .status("ENABLED").sortOrder(5).config("{}").build());
+        plugins.add(Plugin.builder().id(2L).pluginId("gpost").pluginName("g")
+                .pluginType("BUILTIN").pluginPhase("POST").scope("GLOBAL")
+                .status("ENABLED").sortOrder(5).config("{}").build());
+        plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("r")
+                .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                .status("ENABLED").sortOrder(1).config("{}").build());
+        bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(1L).sortOrder(0).build());
+        bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(3L).sortOrder(1).build());
+        routes.add(Route.builder().id(7L).routeName("r7").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://127.0.0.1:1").status("PUBLISHED").build());
+        configService.loadAllConfig();
+
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+
+        assertEquals(1, execution.stream().filter("gpre:PRE"::equals).count(),
+                "绑定到路由的 GLOBAL 行不得经路由位二次执行（全局位已执行）");
+        assertTrue(execution.contains("rpre:PRE"), "ROUTE 作用域绑定照常执行");
+        assertEquals(List.of("gpre:PRE", "rpre:PRE", "gpost:POST"), execution,
+                "整条链中同一插件 id 只出现一次，顺序不变");
+    }
+
     @Test
     void unknownPluginIdIsSkippedNotFatal() {
         register("gpre", "PRE", "GLOBAL");
