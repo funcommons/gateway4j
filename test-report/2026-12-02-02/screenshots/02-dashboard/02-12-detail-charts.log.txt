@@ -1,0 +1,28 @@
+用例: 02-12-detail-charts
+时间: 2026-12-01T18:28:18.876Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk2MTU2ODk3Mzg4LCJub25jZSI6ImFhMTQxNzRlLWU5YWItNGI3NS05Mzg1LTVjYTBlZDJjODA5OCIsImlhdCI6MTc5NjE0OTY5NzM4OCwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIyYjkzNzdiMC0wYTlkLTQ5MjgtODE5NS04ZWUyYzVmZWZlYmYifQ.lJ7KpU2ZzPjv38lzrucaueVPigGSskLrmIAwa2RfG4o :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/monitor/timeseries?routeId=-100&timeRange=24h&granularity=1h
+200 GET /v1/routes/-100/sync-status
+200 GET /v1/routes/-100/versions
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/routes
+200 GET /v1/routes/-100
+200 GET /v1/audit/logs?page=1&pageSize=5&target=-100
+
+--- Extra ---
+图卡数=4, 时序错误条=false
