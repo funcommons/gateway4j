@@ -10,6 +10,11 @@ import { REPORT_ROOT } from './e2e-regression/helpers'
  */
 export default defineConfig({
   testDir: './e2e-regression',
+  // S15-1 套件自清理：setup 记录跑前快照基线到 REPORT_ROOT/snapshots-before.json
+  // 并把该目录锁进 GW_REPORT_DIR（保证 setup/用例/teardown 同目录）；teardown 按名
+  // 清 e2e_ 路由 + 快照差集 + 软删 e2e_ 插件行，任何失败只 WARN 不变红（见两文件头注）。
+  globalSetup: './e2e-regression/global-setup.ts',
+  globalTeardown: './e2e-regression/global-teardown.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,

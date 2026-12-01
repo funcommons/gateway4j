@@ -1,4 +1,4 @@
-import { test, expect, loginV2, v2Confirm, shot, writeEvidence, uniq, apiCall } from './helpers'
+import { test, expect, loginV2, v2Confirm, writeEvidence, uniq, apiCall } from './helpers'
 
 /**
  * BL-06 插件管理（v2 迁移版，P4e 步 2）
@@ -256,28 +256,50 @@ test.describe('BL-06 插件管理', () => {
   })
 
   test('06-11 插件删除：确认后从列表消失', async ({ page, shot, diag }) => {
+    // S15-1：条件式清理改 try/finally —— 此前只有「删除入口可见」才清，断言失败
+    // （删除后行仍在 / 删除入口没渲染）时自建的 e2e_delgvy_* 行直接泄漏；现在无论
+    // 断言成败都在 finally 里按创建响应的主键兜底删（删除已成功时软删行查不到，
+    // DELETE 报错即结束，零操作）。残留兜底由 global-teardown ③ 物理清理。
     const id = uniq('e2e_delgvy')
-    await apiCall(page, 'POST', '/v1/plugins', {
-      plugin_name: id, plugin_id: id, plugin_type: 'GROOVY', plugin_phase: 'PRE',
-      scope: 'ROUTE', sort_order: 1, config: '{}', script_content: 'def x = 1; return true',
-    })
-    await page.reload()
-    await page.waitForTimeout(2000)
-    await page.getByTestId('plg-f-keyword').fill(id)
-    await page.waitForTimeout(2000)
-    const del = page.locator('[data-testid^="plg-act-delete-"]').first()
-    const visible = await del.isVisible().catch(() => false)
-    if (visible) {
-      await del.click()
-      await page.waitForTimeout(800)
-      await shot('plugins', '06-11-plugin-delete-confirm')
-      await v2Confirm(page).click()
-      await page.waitForTimeout(3000)
+    let rowPk: number | null = null
+    try {
+      const created = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id, plugin_id: id, plugin_type: 'GROOVY', plugin_phase: 'PRE',
+        scope: 'ROUTE', sort_order: 1, config: '{}', script_content: 'def x = 1; return true',
+      })
+      rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
+      await page.reload()
+      await page.waitForTimeout(2000)
+      await page.getByTestId('plg-f-keyword').fill(id)
+      await page.waitForTimeout(2000)
+      const del = page.locator('[data-testid^="plg-act-delete-"]').first()
+      const visible = await del.isVisible().catch(() => false)
+      if (visible) {
+        await del.click()
+        await page.waitForTimeout(800)
+        await shot('plugins', '06-11-plugin-delete-confirm')
+        await v2Confirm(page).click()
+        await page.waitForTimeout(3000)
+      }
+      await shot('plugins', '06-11-plugin-delete-result')
+      const still = await page.getByText(id).count()
+      writeEvidence('plugins', '06-11-plugin-delete-result', diag, `删除入口可见=${visible}; 删除后仍可见次数=${still}`)
+      expect(still, '删除后列表中不应再出现该插件').toBe(0)
+    } finally {
+      // 兜底清理（best-effort，不掩盖用例本身的失败断言）：行已删（软删）时 DELETE
+      // 报错即结束；仍活着则直接删，ENABLED 先禁用再删（后端拒绝删启用中插件）。
+      if (rowPk != null) {
+        try {
+          const del2 = await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          if (!del2.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          }
+        } catch {
+          // 页面/上下文已不可用时放弃清理，靠 global-teardown 兜底
+        }
+      }
     }
-    await shot('plugins', '06-11-plugin-delete-result')
-    const still = await page.getByText(id).count()
-    writeEvidence('plugins', '06-11-plugin-delete-result', diag, `删除入口可见=${visible}; 删除后仍可见次数=${still}`)
-    expect(still, '删除后列表中不应再出现该插件').toBe(0)
   })
 
   test('06-13 内置插件市场：目录卡片渲染且配置弹窗渲染 schema 动态表单', async ({ page, shot, diag }) => {
