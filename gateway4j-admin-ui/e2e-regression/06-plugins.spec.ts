@@ -20,9 +20,10 @@ import { test, expect, loginV2, v2Confirm, shot, writeEvidence, uniq, apiCall } 
  * 旧缺陷在 v2 的去向：
  *   D2 列表「新建插件」入口不渲染 —— v2 已修复（plg-create）
  *   D6 后端忽略 keyword 过滤参数 —— keyword 已修复（06-03 严格断言 0 行）；
- *     ⚠ 新发现后端缺陷（本步不修，记 P1 清单）：UI 发 snake_case plugin_type/plugin_phase，
- *       PluginController 绑定 camelCase pluginType/pluginPhase → 类型/阶段过滤被静默忽略
- *       （06-04 从严断言降级为掺杂如实记录；status/scope 为单词参数不受影响，06-05 仍严格断言）
+ *     类型/阶段过滤同根缺陷（UI 发 snake_case plugin_type/plugin_phase，Controller 曾绑
+ *     camelCase 形参 → 静默忽略、三类型查询同页）已由 ca4bb0f（2026-11-09）修复，
+ *     curl 实测 plugin_type=GROOVY → total 只回 Groovy 行 → 06-04 恢复从严断言
+ *     （自建夹具，不再依赖 06-07 残留行；status/scope 为单词参数不受影响，06-05 仍严格断言）
  *   06-04 时序 flake（S14-U4 已修）：点击筛选后的固定 2s 等待慢环境等不到重载落地 →
  *       改锚定筛选请求 + expect 轮询等行渲染（见 06-04 用例内注）
  *   D21 config_schema 回 JSON 字符串致动态表单恒空 —— 后端已修复（parseSchema 放 JSON 对象）→ 06-13 断言动态控件
@@ -77,30 +78,63 @@ test.describe('BL-06 插件管理', () => {
   })
 
   test('06-04 类型筛选应生效', async ({ page, shot, diag }) => {
+    // S14-U5 自建夹具：不再依赖 06-07 留下的 e2e_gvy_* 行（清理基线后两轮全量 06-04 都首败，
+    // --last-failed 复跑能过只因 06-07 残留还在）。开头经 API 自建一条 Groovy 插件行
+    // （payload 同 06-07；PluginCreateRequest 无 status 字段 → 库默认 DISABLED，可直接删），
+    // finally 里 DELETE 兜底清理（若处于 ENABLED 先禁用再删——后端拒绝删启用中插件）。
+    // 断言从严：ca4bb0f（2026-11-09）修复了 plugin_type 参数绑定后，筛选 Groovy 应
+    // 全表同类型且含夹具行；「容忍掺杂」的降级断言随之废弃。
     // FcSegmented：testid 落 radiogroup 根，选项为 role=radio 按钮。
-    // ⚠ 已知后端缺陷（本步不修，记 P1 清单）：UI 发 plugin_type=GROOVY（snake_case），
-    //   PluginController 绑定 camelCase pluginType → 类型/阶段过滤参数被静默忽略
-    //   （实测 plugin_type=BUILTIN/JAR/GROOVY 三种查询返回完全同一页数据，total 恒 32）。
-    //   故从严断言「全表同类型」降级为「控件可切换 + 结果集含 Groovy 行 + 掺杂如实记录」。
-    // S14-U4：点击后的固定 waitForTimeout(2000) 改轮询（全量轮 113/1 时序 flake 根因：
-    //   慢环境 2s 内筛选重载未落地 → 数到 0 行）。改为锚定筛选请求 + expect 自动重试
-    //   等表格重载完成（骨架退场、行数 > 0），断言语义不变。
-    const filtered = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes('plugin_type=GROOVY'))
-    await page.getByTestId('plg-f-type').getByRole('radio', { name: 'Groovy' }).click()
-    await filtered
-    await expect(page.getByTestId('plg-skeleton')).toBeHidden({ timeout: 20_000 })
-    await expect(page.locator('[data-testid^="plg-row-"]').first()).toBeVisible({ timeout: 20_000 })
-    const n = await page.locator('[data-testid^="plg-row-"]').count()
-    const types = (await page.locator('[data-testid^="plg-type-"]').allInnerTexts()).map(s => s.trim())
-    const groovy = types.filter(t => t === 'Groovy').length
-    const polluted = types.filter(t => t !== 'Groovy')
-    await shot('plugins', '06-04-type-filter')
-    writeEvidence('plugins', '06-04-type-filter', diag,
-      `选中类型=Groovy; UI 行数=${n}; Groovy 行=${groovy}; 混入非 Groovy 行=[${polluted.join('/')}]（后端 plugin_type 过滤缺陷）`)
-    expect(n, '类型筛选后应有结果').toBeGreaterThan(0)
-    expect(groovy, '结果集应含 Groovy 类型行').toBeGreaterThan(0)
-    expect(groovy, 'Groovy 行应多于掺杂的非 Groovy 行（后端 plugin_type 过滤被忽略，P1 清单已记录）')
-      .toBeGreaterThan(polluted.length)
+    // S14-U4：锚定筛选请求 + expect 自动重试等表格重载完成（骨架退场、行渲染），
+    // 不用固定 waitForTimeout（保留）。
+    const id = uniq('e2e_gvy')
+    let rowPk: number | null = null
+    try {
+      const created = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id,
+        plugin_id: id,
+        plugin_type: 'GROOVY',
+        plugin_phase: 'PRE',
+        scope: 'ROUTE',
+        sort_order: 1,
+        config: '{}',
+        script_content: 'def x = 1; return true',
+      })
+      rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
+      expect(created.ok, '夹具：预置 Groovy 插件行应创建成功').toBe(true)
+      expect(rowPk, '夹具：创建响应应回主键 id 供清理').toBeTruthy()
+
+      const filtered = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes('plugin_type=GROOVY'))
+      await page.getByTestId('plg-f-type').getByRole('radio', { name: 'Groovy' }).click()
+      await filtered
+      await expect(page.getByTestId('plg-skeleton')).toBeHidden({ timeout: 20_000 })
+      await expect(page.locator('[data-testid^="plg-row-"]').first()).toBeVisible({ timeout: 20_000 })
+      const n = await page.locator('[data-testid^="plg-row-"]').count()
+      const types = (await page.locator('[data-testid^="plg-type-"]').allInnerTexts()).map(s => s.trim())
+      const polluted = types.filter(t => t !== 'Groovy')
+      const mine = page.locator('[data-testid^="plg-row-"]').filter({ hasText: id })
+      await expect(mine, '筛选结果应含自建夹具行（按 plugin_id 定位）').toHaveCount(1)
+      await shot('plugins', '06-04-type-filter')
+      writeEvidence('plugins', '06-04-type-filter', diag,
+        `夹具 plugin_id=${id} (pk=${rowPk}); 选中类型=Groovy; UI 行数=${n}; 混入非 Groovy 行=[${polluted.join('/')}]`)
+      expect(n, '类型筛选后应有结果').toBeGreaterThanOrEqual(1)
+      expect(polluted, '筛选 Groovy 后所有可见行类型都应为 Groovy（plugin_type 过滤已由 ca4bb0f 修复）')
+        .toEqual([])
+    } finally {
+      // 兜底清理（best-effort，不掩盖用例本身的失败断言）：新建行缺省 DISABLED 可直接删；
+      // 若已 ENABLED 则先禁用再删（后端对启用中插件拒绝 DELETE）。
+      if (rowPk != null) {
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          }
+        } catch {
+          // 页面/上下文已不可用时放弃清理，靠跑后 DB 残留检查兜底
+        }
+      }
+    }
   })
 
   test('06-05 状态筛选应生效', async ({ page, shot, diag }) => {
@@ -126,20 +160,41 @@ test.describe('BL-06 插件管理', () => {
   })
 
   test('06-07 新建插件：后端创建能力（POST /v1/plugins）正常', async ({ page, shot, diag }) => {
+    // S14-U5：用例末尾自清理——此前用例末尾不删，每轮全量都泄漏一条 e2e_gvy_* 行
+    // （曾间接充当 06-04 的依赖数据，06-04 自建夹具后不再需要）。
     const id = uniq('e2e_gvy')
-    const res = await apiCall(page, 'POST', '/v1/plugins', {
-      plugin_name: id,
-      plugin_id: id,
-      plugin_type: 'GROOVY',
-      plugin_phase: 'PRE',
-      scope: 'ROUTE',
-      sort_order: 1,
-      config: '{}',
-      script_content: 'def x = 1; return true',
-    })
-    await shot('plugins', '06-07-plugin-create-api')
-    writeEvidence('plugins', '06-07-plugin-create-api', diag, `POST /v1/plugins status=${res.status} payload=${JSON.stringify(res.payload).slice(0, 250)}`)
-    expect(res.ok, '后端应能创建 Groovy 插件').toBe(true)
+    let rowPk: number | null = null
+    try {
+      const res = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id,
+        plugin_id: id,
+        plugin_type: 'GROOVY',
+        plugin_phase: 'PRE',
+        scope: 'ROUTE',
+        sort_order: 1,
+        config: '{}',
+        script_content: 'def x = 1; return true',
+      })
+      rowPk = res.payload?.data?.id ?? res.payload?.id ?? null
+      await shot('plugins', '06-07-plugin-create-api')
+      writeEvidence('plugins', '06-07-plugin-create-api', diag,
+        `POST /v1/plugins status=${res.status} pk=${rowPk} payload=${JSON.stringify(res.payload).slice(0, 250)}`)
+      expect(res.ok, '后端应能创建 Groovy 插件').toBe(true)
+      expect(rowPk, '创建响应应回主键 id 供清理').toBeTruthy()
+    } finally {
+      // 新建行缺省 DISABLED 可直接删；若已 ENABLED 则先禁用再删（后端拒绝删启用中插件）
+      if (rowPk != null) {
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          }
+        } catch {
+          // 页面/上下文已不可用时放弃清理，靠跑后 DB 残留检查兜底
+        }
+      }
+    }
   })
 
   test('06-08 新建插件：必填与格式校验提示', async ({ page, shot, diag }) => {
