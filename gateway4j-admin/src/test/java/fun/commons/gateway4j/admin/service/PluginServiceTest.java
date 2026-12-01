@@ -1,6 +1,8 @@
 package fun.commons.gateway4j.admin.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import fun.commons.gateway4j.admin.mapper.PluginGroupItemMapper;
 import fun.commons.gateway4j.admin.mapper.PluginGroovyMapper;
@@ -9,6 +11,7 @@ import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.PluginGroupItem;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -41,6 +44,15 @@ class PluginServiceTest {
         MockitoAnnotations.openMocks(this);
         pluginService = new PluginService(groupItemMapper, groovyMapper, bindingMapper, eventPublisher);
         setBaseMapper(pluginService, pluginMapper);
+
+        // 纯单测无 MyBatis-Plus 启动流程：手动注册 Plugin 的 TableInfo，否则
+        // S14-B6 断言 listPlugins wrapper 时 LambdaQueryWrapper 解析 Plugin::getPluginType
+        // 报 "can not find lambda cache for this entity"（S14-B2 TopologyChainService /
+        // RouteServiceTest 同坑同解）
+        if (TableInfoHelper.getTableInfo(Plugin.class) == null) {
+            TableInfoHelper.initTableInfo(
+                    new MapperBuilderAssistant(new MybatisConfiguration(), ""), Plugin.class);
+        }
 
         testPlugin = Plugin.builder()
                 .id(1L).pluginName("test-plugin").pluginId("test-plugin-id")
@@ -467,5 +479,127 @@ class PluginServiceTest {
         ArgumentCaptor<Page<Plugin>> pageCaptor = ArgumentCaptor.forClass(Page.class);
         verify(pluginMapper).selectPage(pageCaptor.capture(), any(LambdaQueryWrapper.class));
         assertEquals(100, pageCaptor.getValue().getSize());
+    }
+
+    // ==================== S14-B6：列表过滤条件真实进 wrapper ====================
+    // 事实源：E2E 06-04 曾实测「plugin_type=BUILTIN/JAR/GROOVY 三种查询返回完全同一页数据」
+    // （根因 = 旧 Controller camelCase 绑定，ca4bb0f 已修）。Controller 侧 binding 回归钉在
+    // PluginControllerParamBindingTest（MockMvc）；本节钉 Service 侧 wrapper 语义——
+    // 防过滤条件从 wrapper 里被删掉后ParamBinding 测试（只 verify 透传实参）仍全绿。
+
+    @SuppressWarnings("unchecked")
+    private LambdaQueryWrapper<Plugin> captureListWrapper() {
+        ArgumentCaptor<LambdaQueryWrapper<Plugin>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(pluginMapper).selectPage(any(Page.class), captor.capture());
+        return captor.getValue();
+    }
+
+    private String sqlSegmentOf(LambdaQueryWrapper<Plugin> wrapper) {
+        return wrapper.getSqlSegment() == null ? "" : wrapper.getSqlSegment();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsFiltersByPluginType() {
+        // pluginType=BUILTIN 只返回 BUILTIN：wrapper 必须带 plugin_type 列等值条件
+        pluginService.listPlugins(1, 20, "BUILTIN", null, null, null, null);
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertTrue(sql.contains("plugin_type"), "wrapper 应含 plugin_type 条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("BUILTIN"),
+                "plugin_type 条件实参应为 BUILTIN，实际: " + wrapper.getParamNameValuePairs());
+        assertFalse(sql.contains("plugin_phase"), "未传 pluginPhase 不应混入 plugin_phase 条件，实际: " + sql);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsFiltersByPluginPhase() {
+        // pluginPhase=POST 只返回 POST：wrapper 必须带 plugin_phase 列等值条件
+        pluginService.listPlugins(1, 20, null, "POST", null, null, null);
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertTrue(sql.contains("plugin_phase"), "wrapper 应含 plugin_phase 条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("POST"),
+                "plugin_phase 条件实参应为 POST，实际: " + wrapper.getParamNameValuePairs());
+        assertFalse(sql.contains("plugin_type"), "未传 pluginType 不应混入 plugin_type 条件，实际: " + sql);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsCombinesTypeAndPhaseFilters() {
+        // 两者叠加：两个条件同时进 wrapper（AND），缺一即退回「掺杂」缺陷形态
+        pluginService.listPlugins(1, 20, "BUILTIN", "POST", null, null, null);
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertTrue(sql.contains("plugin_type") && sql.contains("plugin_phase"),
+                "叠加筛选应同时含 plugin_type 与 plugin_phase 条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("BUILTIN")
+                        && wrapper.getParamNameValuePairs().containsValue("POST"),
+                "两条件实参应为 BUILTIN/POST，实际: " + wrapper.getParamNameValuePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsWithoutFiltersReturnsAll() {
+        // 不带参数返回全部：除排序外不应有任何列条件（防「缺省也带隐藏过滤」回归）
+        pluginService.listPlugins(1, 20, null, null, null, null, null);
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertFalse(sql.contains("plugin_type"), "实际: " + sql);
+        assertFalse(sql.contains("plugin_phase"), "实际: " + sql);
+        assertFalse(sql.contains("scope"), "实际: " + sql);
+        assertFalse(sql.contains("status"), "实际: " + sql);
+        assertFalse(sql.toUpperCase().contains("LIKE"), "实际: " + sql);
+        assertTrue(sql.contains("sort_order"), "排序口径不变（sort_order 升序），实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().isEmpty(),
+                "无过滤时不应绑定任何条件实参，实际: " + wrapper.getParamNameValuePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsFiltersByScopeAndStatus() {
+        // scope/status 过滤不回归（单词参数不受 S14-B6 缺陷影响，钉住防删）
+        pluginService.listPlugins(1, 20, null, null, "GLOBAL", "ENABLED", null);
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertTrue(sql.contains("scope") && sql.contains("status"),
+                "wrapper 应含 scope 与 status 条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("GLOBAL")
+                        && wrapper.getParamNameValuePairs().containsValue("ENABLED"),
+                "scope/status 实参应为 GLOBAL/ENABLED，实际: " + wrapper.getParamNameValuePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsKeywordLikesNameOrId() {
+        // 修复 D6 回归钉：keyword 对 plugin_name / plugin_id 模糊匹配（OR）
+        pluginService.listPlugins(1, 20, null, null, null, null, "rate");
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertTrue(sql.contains("plugin_name") && sql.contains("plugin_id"),
+                "keyword 应同时匹配 plugin_name 与 plugin_id，实际: " + sql);
+        assertTrue(sql.toUpperCase().contains("LIKE"), "keyword 走模糊匹配，实际: " + sql);
+        assertTrue(sql.toUpperCase().contains("OR"), "name/id 匹配应为 OR 关系，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("%rate%"),
+                "keyword 实参应带 % 通配，实际: " + wrapper.getParamNameValuePairs());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsBlankKeywordAddsNoCondition() {
+        // 空串 keyword 不进 wrapper（修复 D6 的 !keyword.isEmpty() 分支）
+        pluginService.listPlugins(1, 20, null, null, null, null, "");
+
+        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        String sql = sqlSegmentOf(wrapper);
+        assertFalse(sql.toUpperCase().contains("LIKE"), "空 keyword 不应产生模糊条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().isEmpty(),
+                "空 keyword 不应绑定条件实参，实际: " + wrapper.getParamNameValuePairs());
     }
 }

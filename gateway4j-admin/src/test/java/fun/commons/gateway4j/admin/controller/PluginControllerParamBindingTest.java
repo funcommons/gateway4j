@@ -83,4 +83,16 @@ class PluginControllerParamBindingTest {
         // 防回归：不传参数 → (1, 20, null…) 默认语义不变（本用例修复前后均应绿）
         verify(pluginService).listPlugins(1, 20, null, null, null, null, null);
     }
+
+    @Test
+    void listPluginsBindsCombinedTypeAndPhaseFilters() throws Exception {
+        // S14-B6：类型 + 阶段叠加筛选时两个参数都要到达 Service（E2E 06-04 曾实测
+        // 过滤被静默忽略 → 三类型查询同页掺杂，根因即本文件头注的 camelCase 绑定缺陷）
+        mockMvc.perform(get("/v1/plugins")
+                        .param("plugin_type", "BUILTIN")
+                        .param("plugin_phase", "POST"))
+                .andExpect(status().isOk());
+
+        verify(pluginService).listPlugins(1, 20, "BUILTIN", "POST", null, null, null);
+    }
 }
