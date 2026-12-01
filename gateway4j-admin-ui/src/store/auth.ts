@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { getToken, setToken, setOnTokenRefresh, withRefreshRetry, markKickedIfNotOnLogin } from '@/api/http'
+import { getToken, setToken, setOnTokenRefresh, withRefreshRetry, withTransientRetry, markKickedIfNotOnLogin } from '@/api/http'
 import { login, refreshToken as doRefresh, listPermissions } from '@/api/auth'
 import type { LoginResponse } from '@/api/auth'
 
@@ -89,7 +89,11 @@ export const useAuthStore = defineStore('auth', {
       } catch { /* allow missing */ }
     },
     async doLogin(username: string, password: string, remember = true) {
-      const r = (await login(username, password)) as unknown as LoginResponse
+      // S15-U4-3：登录瞬时失败自动重试 —— 信封 10001（两形态）/ 裸 5xx / 网络错误先退避重试
+      // 至多 2 次（800/1600ms，withTransientRetry 同一引擎）；确定性码（10201 密码错误、
+      // 10200/10205/10207 鉴权类等）不重试立即上抛。重试在 store action 内完成，Login.vue
+      // 只 await —— 失败条只在重试耗尽后才可能出现。
+      const r = (await withTransientRetry(() => login(username, password))) as unknown as LoginResponse
       this.token = r.access_token
       this.user = { id: r.user_id, username: r.username, real_name: r.real_name, roles: r.roles ?? [] }
       this.remember = remember
@@ -100,16 +104,9 @@ export const useAuthStore = defineStore('auth', {
         this.permissions = await listPermissions()
       } catch { /* allow missing */ }
     },
-    async refresh() {
-      if (!this.token) return
-      const refresh = getRefreshToken()
-      if (!refresh) return
-      const r = (await doRefresh(refresh)) as unknown as LoginResponse
-      this.token = r.access_token
-      this.applyPasswordStale((r as any).password_stale)
-      setToken(r.access_token)
-      setRefreshToken(r.refresh_token, this.remember)
-    },
+    // S15-U4-5：原 refresh() action 已删除 —— 全仓 grep（含 http.ts 拦截器 / 组件 / 测试）
+    // 无生产调用方：拦截器刷新走模块级 setOnTokenRefresh 回调（文件尾），会话恢复走 init()
+    // （内含 withRefreshRetry + applyPasswordStale），页面无一处引用。死代码勿再引回。
     async refreshPermissions() {
       try {
         this.permissions = await listPermissions()

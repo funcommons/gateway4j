@@ -696,6 +696,8 @@ export default {
       empty: 'No versions yet — one is created on first publish',
       // S13-U9: route-name header + disable reasons + pre-publish checks (35 keys, synced with zh-CN)
       errorRouteLoad: 'Failed to load the route info',
+      // S15-U4-4: explicit impact load failure (no silent em-dash)
+      errorImpact: 'Failed to load the impact data',
       metaTypeBackend: 'Backend',
       metaTypeDispatch: 'Dispatch',
       reasonNeedDesc: 'A change description is required',

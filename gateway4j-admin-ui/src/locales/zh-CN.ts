@@ -691,6 +691,8 @@ export default {
       empty: '暂无版本记录，发布后自动生成',
       // S13-U9：页头路由名 + 禁用原因 + 发布前检查（35 key，与 en-US 严格同步）
       errorRouteLoad: '路由信息加载失败',
+      // S15-U4-4：影响面取数失败显式（不再静默「—」）
+      errorImpact: '影响面数据加载失败',
       metaTypeBackend: '后置',
       metaTypeDispatch: '分发',
       reasonNeedDesc: '须填写变更说明',

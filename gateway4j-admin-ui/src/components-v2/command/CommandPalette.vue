@@ -191,11 +191,16 @@ onBeforeUnmount(() => {
         <div v-if="searchError" data-testid="cmd-error" role="alert" class="cmd-state">
           {{ t('v2.cmd.searchError') }}
         </div>
-        <div v-if="loading" data-testid="cmd-loading" class="cmd-state">{{ t('v2.cmd.loading') }}</div>
+        <!-- S15-U4-1 本地动作先出：cmd-loading 只标服务端搜索段，不再整段短路 listbox——
+             pages/actions 静态组（registry 层随 raw query 即时就绪）在服务端 keyword 往返期间
+             照常渲染，结果到了再合并（cmd-empty 仍被 v-else-if 挂在 loading 之后：未决期不进空态） -->
+        <div v-if="loading" data-testid="cmd-loading" class="cmd-state" :class="{ 'is-inline': flatOptions.length > 0 }">
+          {{ t('v2.cmd.loading') }}
+        </div>
         <div v-else-if="flatOptions.length === 0 && !searchError" data-testid="cmd-empty" class="cmd-state">
           {{ t('v2.cmd.empty') }}
         </div>
-        <template v-else-if="flatOptions.length > 0">
+        <template v-if="flatOptions.length > 0">
           <div
             v-for="g in groups"
             :key="g.testid"
@@ -300,6 +305,11 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--app-text-tertiary);
   text-align: center;
+}
+/* S15-U4-1：loading 与结果组并存时的行内形态（不再占整屏留白） */
+.cmd-state.is-inline {
+  padding: 8px 16px;
+  text-align: left;
 }
 .cmd-group + .cmd-group {
   margin-top: 6px;

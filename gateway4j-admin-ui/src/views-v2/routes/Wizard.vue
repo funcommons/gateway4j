@@ -640,10 +640,17 @@ async function submit() {
         }
       ]
     }
-    await createRoute(payload)
+    const created = await createRoute(payload)
     toast.success(t('v2.wizard.createSuccess'))
     clearDraft()
-    await router.push('/v2/routes')
+    // S15-U4-2：分发模板创建成功直达该路由的画布决策树页（「加分支」所在页 = /v2/routes/canvas/{id}
+    // 的节点库，DecisionTree 页只读呈现无写操作；用户裁决「下一步加分支要自己找」收口）。
+    // BACKEND 模板仍回列表（E2E 03-10「创建成功并回到列表」口径不变）；created 无 id 兜底回列表。
+    if (routeType.value === 'DISPATCH' && created?.id) {
+      await router.push(`/v2/routes/canvas/${created.id}`)
+    } else {
+      await router.push('/v2/routes')
+    }
   } catch (e) {
     submitError.value = e instanceof Error && e.message ? e.message : String(e)
   } finally {

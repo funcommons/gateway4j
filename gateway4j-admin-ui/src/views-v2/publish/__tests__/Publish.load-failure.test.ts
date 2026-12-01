@@ -129,3 +129,44 @@ describe('v2 publish — diff 懒加载失败要显式（不再静默 diff=null�
     expect(dig(enUS, 'v2.publish.errorDiff'), 'en-US 缺 key').toBeDefined()
   })
 })
+
+describe('v2 publish — S15-U4-4 影响面取数失败显式（不再静默「—」）', () => {
+  it('fetchTrafficSummary reject → pub-impact-error（文案含「影响面数据加载失败」）+ pub-impact-retry；precheck 四项不受影响', async () => {
+    mocks.fetchTrafficSummary.mockRejectedValueOnce(new Error('traffic down'))
+    const { wrapper } = await factory()
+    const err = byTestid(wrapper, 'pub-impact-error')
+    expect(err.exists(), '影响面取数失败应出显式失败条').toBe(true)
+    expect(err.text()).toContain(t('v2.publish.errorImpact'))
+    expect(err.text()).toContain('影响面数据加载失败')
+    expect(err.attributes('role')).toBe('alert')
+    expect(byTestid(wrapper, 'pub-impact-retry').exists(), '失败条带重试钮 pub-impact-retry').toBe(true)
+    // U4-4 边界：失败条只属于影响面卡，不得改变 pub-precheck 四项的 state
+    // （上游可达性行「行缺失/降级 → skipped」语义由 U3 票处理，本票不碰）
+    expect(byTestid(wrapper, 'pub-precheck').exists()).toBe(true)
+    expect(byTestid(wrapper, 'pub-precheck-upstream').exists()).toBe(true)
+  })
+
+  it('点 pub-impact-retry → 重新请求 traffic-summary；成功后错误条退场', async () => {
+    mocks.fetchTrafficSummary.mockRejectedValueOnce(new Error('traffic down'))
+    const { wrapper } = await factory()
+    expect(byTestid(wrapper, 'pub-impact-error').exists()).toBe(true)
+    expect(mocks.fetchTrafficSummary).toHaveBeenCalledTimes(1)
+    await byTestid(wrapper, 'pub-impact-retry').trigger('click')
+    await flushPromises()
+    expect(mocks.fetchTrafficSummary).toHaveBeenCalledTimes(2)
+    expect(byTestid(wrapper, 'pub-impact-error').exists(), '重试成功后失败条退场').toBe(false)
+  })
+
+  it('成功且 0 流量仍显示 0（0 ≠ 失败，不出错误条）', async () => {
+    mocks.fetchTrafficSummary.mockResolvedValue([{ route_id: 'r1', hits_24h: 0 }] as any)
+    const { wrapper } = await factory()
+    expect(byTestid(wrapper, 'pub-impact-error').exists()).toBe(false)
+    expect(byTestid(wrapper, 'pub-impact-hits').text())
+      .toContain(String(dig(zhCN, 'v2.publish.impactHits')).replace('{n}', '0'))
+  })
+
+  it('i18n key v2.publish.errorImpact 双语存在', () => {
+    expect(dig(zhCN, 'v2.publish.errorImpact'), 'zh-CN 缺 key').toBeDefined()
+    expect(dig(enUS, 'v2.publish.errorImpact'), 'en-US 缺 key').toBeDefined()
+  })
+})

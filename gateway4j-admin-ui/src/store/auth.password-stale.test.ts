@@ -75,26 +75,26 @@ describe('auth store — P2-9 password_stale 三态', () => {
     expect(storageMock.getItem('gw4j_pwd_changed')).toBe('1')
   })
 
-  it('refresh 响应 password_stale=false 可纠正已置位状态', async () => {
-    vi.mocked(authApi.login).mockResolvedValue(baseLogin({ password_stale: true }))
-    const s = useAuthStore()
-    await s.doLogin('admin', 'pw')
-    expect(s.passwordStale).toBe(true)
+  // S15-U4-5：原 refresh() action（死代码）已删除；P2-9「refresh 响应 password_stale 三态」
+  // 契约改钉在活代码路径 init()（会话恢复，同走 applyPasswordStale）上。
+  it('init() 会话恢复：refresh 响应 password_stale=true → 横幅置位', async () => {
+    storageMock.setItem('gw4j_token', 'OLD_T')
     storageMock.setItem('gw4j_refresh', 'RT')
-    vi.mocked(authApi.refreshToken).mockResolvedValue(baseLogin({ password_stale: false, access_token: 'T2', refresh_token: 'RT2' }))
-    await s.refresh()
-    expect(s.passwordStale).toBe(false)
-    expect(s.showPasswordStaleBanner).toBe(false)
+    vi.mocked(authApi.refreshToken).mockResolvedValue(baseLogin({ password_stale: true, access_token: 'T2', refresh_token: 'RT2' }))
+    const s = useAuthStore()
+    await s.init()
+    expect(s.passwordStale).toBe(true)
+    expect(s.showPasswordStaleBanner).toBe(true)
   })
 
-  it('refresh 响应缺省字段时不清掉已有置位（缺省非阻断语义）', async () => {
-    vi.mocked(authApi.login).mockResolvedValue(baseLogin({ password_stale: true }))
-    const s = useAuthStore()
-    await s.doLogin('admin', 'pw')
+  it('init() 会话恢复：refresh 响应缺省字段 → applyPasswordStale 缺省非阻断（横幅不误置）', async () => {
+    storageMock.setItem('gw4j_token', 'OLD_T')
     storageMock.setItem('gw4j_refresh', 'RT')
     vi.mocked(authApi.refreshToken).mockResolvedValue(baseLogin({ access_token: 'T3', refresh_token: 'RT3' }))
-    await s.refresh()
-    expect(s.passwordStale).toBe(true)
+    const s = useAuthStore()
+    await s.init()
+    expect(s.passwordStale).toBe(false)
+    expect(s.showPasswordStaleBanner).toBe(false)
   })
 
   it('logout 清除弱口令状态与会话「已改」标记', async () => {

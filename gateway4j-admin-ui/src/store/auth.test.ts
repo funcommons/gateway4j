@@ -109,33 +109,6 @@ describe('auth store — doLogin', () => {
   })
 })
 
-describe('auth store — refresh', () => {
-  it('no-op when no token in store', async () => {
-    const s = useAuthStore()
-    await s.refresh()
-    expect(authApi.refreshToken).not.toHaveBeenCalled()
-  })
-
-  it('no-op when no refresh token in localStorage', async () => {
-    const s = useAuthStore()
-    s.token = 'T'
-    await s.refresh()
-    expect(authApi.refreshToken).not.toHaveBeenCalled()
-  })
-
-  it('calls refreshToken, updates token + persists new refresh token', async () => {
-    localStorageMock.setItem('gw4j_refresh', 'OLD_REFRESH')
-    vi.mocked(authApi.refreshToken).mockResolvedValue({
-      user_id: '5', username: 'u5', roles: [], access_token: 'NEW_T', refresh_token: 'NEW_RT', expires_in: 60
-    } as any)
-    const s = useAuthStore()
-    s.token = 'OLD_T'
-    await s.refresh()
-    expect(s.token).toBe('NEW_T')
-    expect(localStorageMock.getItem('gw4j_refresh')).toBe('NEW_RT')
-  })
-})
-
 describe('auth store — logout', () => {
   it('clears state and storage', () => {
     localStorageMock.setItem('gw4j_token', 'TOK')

@@ -117,7 +117,9 @@ async function factory(): Promise<{ wrapper: VueWrapper<any>; router: Router }> 
     history: createMemoryHistory(),
     routes: [
       { path: '/v2/routes/wizard', component: Wizard as any },
-      { path: '/v2/routes', component: { template: '<div />' } }
+      { path: '/v2/routes', component: { template: '<div />' } },
+      // S15-U4-2：分发模板创建成功后的直达目标——该路由的画布决策树页
+      { path: '/v2/routes/canvas/:id', component: { template: '<div />' } }
     ]
   })
   await router.push('/v2/routes/wizard')
@@ -407,6 +409,34 @@ describe('v2 routes/Wizard — 发布步汇总与创建', () => {
     const body = mocks.createRoute.mock.calls[0][0] as Record<string, unknown>
     expect(body.conditions).toBeUndefined()
     expect(body.route_type).toBe('BACKEND')
+  })
+
+  // S15-U4-2：分发模板创建成功直达该路由的画布决策树页（「加分支」= 画布节点库 cnv-add-backend，
+  // DecisionTree 页只读呈现无写操作）；成功 toast 口径不变
+  it('S15-U4-2：分发模板创建成功 → 直达该路由画布决策树页 /v2/routes/canvas/{id}，toast 保留', async () => {
+    mocks.listRoutes.mockResolvedValue(TARGET_ROUTES)
+    mocks.createRoute.mockResolvedValue({ id: 'disp-9', route_name: 'vip_dispatch', route_type: 'DISPATCH', status: 'DRAFT' })
+    const { wrapper, router } = await factory()
+    await gotoStep3Dispatch(wrapper)
+    await setInput(wrapper, 'wizard-branch-value', '/api/user')
+    wrapper.vm.branchForm.target_route_id = '-101'
+    await clickNext(wrapper)
+    await clickNext(wrapper)
+    await wrapper.find('[data-testid="wizard-submit"]').trigger('click')
+    await flushPromises()
+    expect(mocks.createRoute).toHaveBeenCalledTimes(1)
+    expect(mocks.toast.success, '成功 toast 口径不变').toHaveBeenCalled()
+    expect(router.currentRoute.value.path, '直达新建分发路由的画布决策树页').toBe('/v2/routes/canvas/disp-9')
+  })
+
+  it('S15-U4-2：BACKEND 模板创建成功仍回列表 /v2/routes（E2E 03-10 口径不变）', async () => {
+    mocks.createRoute.mockResolvedValue({ id: 'new-7', route_name: 'user_service', route_type: 'BACKEND', status: 'DRAFT' })
+    const { wrapper, router } = await factory()
+    await gotoStep5(wrapper)
+    await wrapper.find('[data-testid="wizard-submit"]').trigger('click')
+    await flushPromises()
+    expect(mocks.toast.success).toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/v2/routes')
   })
 })
 

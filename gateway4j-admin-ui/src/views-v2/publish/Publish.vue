@@ -249,9 +249,17 @@
               <div v-else class="pub-diff-empty" data-testid="pub-diff-empty">{{ t('v2.publish.noDiff') }}</div>
             </FcSectionCard>
 
-            <!-- 影响面卡：近 24h 真实流量 + 树 children 数；取数失败各自降级为占位 -->
+            <!-- 影响面卡：近 24h 真实流量 + 树 children 数；取数失败显式（S15-U4-4：失败条与
+                 「0 流量」区分，样式同 U3 在 List/Overview 铺的 LoadErrorBar 失败条），不再静默「—」 -->
             <FcSectionCard padding="sm" shadow="sm" data-testid="pub-impact">
               <div class="pub-card-head"><b>{{ t('v2.publish.affectedTitle') }}</b></div>
+              <LoadErrorBar
+                v-if="impactFailed"
+                testid="pub-impact-error"
+                retry-testid="pub-impact-retry"
+                message-key="v2.publish.errorImpact"
+                @retry="loadImpact"
+              />
               <div class="pub-impact-list">
                 <p class="pub-impact-line" data-testid="pub-impact-hits">
                   {{ t('v2.publish.impactHits', { n: formatHits(trafficHits) }) }}
@@ -424,8 +432,14 @@ async function doLoadTrafficRow() {
   trafficHits.value = trafficRow.value ? toNum(trafficRow.value.hits_24h) : null
 }
 
+/** S15-U4-4：影响面取数失败显式旗标（traffic 行或路由树任一侧失败即置位；与 precheck 的
+ *  上游行 skipped 语义解耦——失败条不改 pub-precheck 四项 state） */
+const impactFailed = ref(false)
+
 async function loadImpact() {
+  impactFailed.value = false
   await loadTrafficRow()
+  let treeFailed = false
   try {
     const tree = await listRoutes()
     treeNode.value = findNode(Array.isArray(tree) ? tree : [], routeId.value)
@@ -433,7 +447,9 @@ async function loadImpact() {
   } catch {
     treeNode.value = null
     childCount.value = null
+    treeFailed = true
   }
+  impactFailed.value = trafficFailed.value || treeFailed
 }
 
 function findNode(nodes: RouteNode[], id: string): RouteNode | null {
