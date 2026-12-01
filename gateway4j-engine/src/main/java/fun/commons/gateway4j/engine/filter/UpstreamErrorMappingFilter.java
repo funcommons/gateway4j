@@ -27,16 +27,19 @@ import java.util.concurrent.TimeoutException;
  * 的 -2^31 清理层），把下游 {@code NettyRoutingFilter} 透传上来的上游异常按 cause
  * 链分类后改写为正确的 HTTP 语义。
  *
- * <p><b>分类口径</b>（cause 链逐层识别，先连接类后超时类）：</p>
+ * <p><b>分类口径</b>（cause 链逐层识别，先连接类后提前关闭、再超时类）：</p>
  * <ul>
  *   <li><b>连接建立失败 → 502</b>：{@link ConnectException}（实测上游拒连抛
  *       {@code io.netty.channel.AbstractChannel$AnnotatedConnectException}，即其子类；
  *       {@code io.netty.channel.ConnectTimeoutException} 同样继承
  *       {@code java.net.ConnectException}）、{@link HttpConnectTimeoutException}；</li>
+ *   <li><b>上游提前关闭连接 → 502</b>（S15-B4-2）：Reactor Netty
+ *       {@code PrematureCloseException}——上游接受了连接却提前断开不是「超时」，
+ *       对齐 nginx {@code upstream_prematurely_closed} = 502；code 沿用
+ *       {@code UPSTREAM_UNREACHABLE}(50200)，message「上游连接提前关闭」；</li>
  *   <li><b>上游响应等待失败 → 504</b>：Netty {@code ReadTimeoutException}
  *       （response-timeout 触发的实际类型）、其父类 Netty {@code TimeoutException}、
  *       {@code java.util.concurrent.TimeoutException}（Reactor {@code .timeout()}）、
- *       Reactor Netty {@code PrematureCloseException}（等响应阶段上游断连）、
  *       SCG 自有的 {@code org.springframework.cloud.gateway.support.TimeoutException}
  *       —— {@code NettyRoutingFilter} 对配置了 response-timeout 的路由用 Reactor
  *       {@code .timeout()} 超时并 onErrorMap 成 {@code ResponseStatusException(504)}
@@ -75,20 +78,34 @@ public class UpstreamErrorMappingFilter implements GlobalFilter, Ordered {
     /** 归类结果：语义状态码 + 业务错误码（信封 body 的 code/message 来源）。 */
     enum UpstreamFailure {
         /** 连接建立失败（拒绝/连接超时）→ 502。 */
-        UNREACHABLE(HttpStatus.BAD_GATEWAY, ErrorCode.UPSTREAM_UNREACHABLE),
-        /** 上游响应等待失败（读超时/等响应阶段断连）→ 504。 */
-        TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, ErrorCode.UPSTREAM_TIMEOUT);
+        UNREACHABLE(HttpStatus.BAD_GATEWAY, ErrorCode.UPSTREAM_UNREACHABLE, null),
+        /**
+         * S15-B4-2：上游提前关闭连接 → 502（沿用 {@code UPSTREAM_UNREACHABLE}(50200)，
+         * message 覆写「上游连接提前关闭」）。nginx {@code upstream_prematurely_closed}
+         * 同口径：上游接受了连接却提前断开不是「超时」。
+         */
+        PREMATURE_CLOSE(HttpStatus.BAD_GATEWAY, ErrorCode.UPSTREAM_UNREACHABLE, "上游连接提前关闭"),
+        /** 上游响应等待失败（读超时）→ 504。 */
+        TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, ErrorCode.UPSTREAM_TIMEOUT, null);
 
         final HttpStatus status;
         final ErrorCode errorCode;
+        /** message 覆写；null 时用 errorCode 自带 message（ErrorCode 码值唯一，不另开 50200 常量）。 */
+        final String messageOverride;
 
-        UpstreamFailure(HttpStatus status, ErrorCode errorCode) {
+        UpstreamFailure(HttpStatus status, ErrorCode errorCode, String messageOverride) {
             this.status = status;
             this.errorCode = errorCode;
+            this.messageOverride = messageOverride;
+        }
+
+        /** 信封 body 的 message 来源。 */
+        String message() {
+            return messageOverride != null ? messageOverride : errorCode.message();
         }
 
         String label() {
-            return this == UNREACHABLE ? "unreachable" : "timeout";
+            return this == TIMEOUT ? "timeout" : this == PREMATURE_CLOSE ? "premature-close" : "unreachable";
         }
 
         /** cause 链逐层分类；命中连接类立即返回（连接超时异常也是 ConnectException 子类）。 */
@@ -99,11 +116,14 @@ public class UpstreamErrorMappingFilter implements GlobalFilter, Ordered {
                 if (current instanceof ConnectException || current instanceof HttpConnectTimeoutException) {
                     return UNREACHABLE;
                 }
+                // S15-B4-2：提前关闭从超时类挪出，单列 502
+                if (current instanceof reactor.netty.http.client.PrematureCloseException) {
+                    return PREMATURE_CLOSE;
+                }
                 if (current instanceof io.netty.handler.timeout.ReadTimeoutException
                         || current instanceof io.netty.handler.timeout.TimeoutException
                         || current instanceof TimeoutException
-                        || current instanceof org.springframework.cloud.gateway.support.TimeoutException
-                        || current instanceof reactor.netty.http.client.PrematureCloseException) {
+                        || current instanceof org.springframework.cloud.gateway.support.TimeoutException) {
                     return TIMEOUT;
                 }
                 current = current.getCause();
@@ -163,7 +183,7 @@ public class UpstreamErrorMappingFilter implements GlobalFilter, Ordered {
     private Map<String, Object> upstreamBody(UpstreamFailure failure, String routeId, String traceId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("code", failure.errorCode.code());
-        body.put("message", failure.errorCode.message());
+        body.put("message", failure.message());
         body.put("data", null);
         body.put("success", false);
         body.put("fail", true);

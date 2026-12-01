@@ -145,7 +145,11 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         }
         for (RoutePluginBinding b : routeBindings) {
             Plugin p = routePluginMap.get(b.getPluginId());
-            if (p != null && "PRE".equals(p.getPluginPhase()) && "ENABLED".equals(p.getStatus())) {
+            // S15-B4-1：路由段排除 scope=GLOBAL 的插件行（对齐 S14-B4 引擎口径
+            // ConfigService#getRouteBoundPluginRows 的 !"GLOBAL".equals(scope)）——
+            // 历史 GLOBAL 绑定行只经下方全局位出现一次，不再算进路由段
+            if (p != null && !"GLOBAL".equals(p.getScope())
+                    && "PRE".equals(p.getPluginPhase()) && "ENABLED".equals(p.getStatus())) {
                 preChain.add(chainItem(p, b));
             }
         }
@@ -153,7 +157,9 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         List<RoutePluginBinding> postBindings = routeBindings.stream()
                 .filter(b -> {
                     Plugin p = routePluginMap.get(b.getPluginId());
-                    return p != null && "POST".equals(p.getPluginPhase()) && "ENABLED".equals(p.getStatus());
+                    // S15-B4-1：同上，GLOBAL 行不进 post 路由段
+                    return p != null && !"GLOBAL".equals(p.getScope())
+                            && "POST".equals(p.getPluginPhase()) && "ENABLED".equals(p.getStatus());
                 })
                 .sorted((a, b2) -> Integer.compare(b2.getSortOrder(), a.getSortOrder()))
                 .toList();

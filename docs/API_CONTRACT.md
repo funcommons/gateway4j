@@ -116,8 +116,8 @@
 | 10604 | 分发路由嵌套超限 | `DEPTH_EXCEEDED` |
 | 10609 | 路由名称已存在（S12 批量建路由同环境重名预检） | `ROUTE_NAME_CONFLICT` |
 | 10699 | 网关引擎内部错误 | `ENGINE_INTERNAL_ERROR` |
-| 50200 | 上游不可达（**S14-B7 数据面**：上游连接建立失败（连接拒绝/连接超时），网关回 HTTP 502 + 统一信封，body 另含 `route_id`/`trace_id`，与 `X-Trace-Id` 头同值） | `UPSTREAM_UNREACHABLE` |
-| 50400 | 上游响应超时（**S14-B7 数据面**：上游读超时/等响应阶段断连，网关回 HTTP 504 + 同形信封） | `UPSTREAM_TIMEOUT` |
+| 50200 | 上游不可达（**S14-B7 数据面**：上游连接建立失败（连接拒绝/连接超时），网关回 HTTP 502 + 统一信封，body 另含 `route_id`/`trace_id`，与 `X-Trace-Id` 头同值）。**S15-B4-2 起触发条件加「上游提前关闭连接」**（Reactor Netty `PrematureCloseException`；上游接受了连接却提前断开不是「超时」，对齐 nginx `upstream_prematurely_closed` = 502）——仍回 HTTP 502 + 同形信封，message 覆写为「上游连接提前关闭」 | `UPSTREAM_UNREACHABLE` |
+| 50400 | 上游响应超时（**S14-B7 数据面**：上游读超时，网关回 HTTP 504 + 同形信封。**S15-B4-2 起不再含上游提前关闭连接**——该类已改归 502/50200） | `UPSTREAM_TIMEOUT` |
 
 **数据面默认上游超时（S14-B8）**：数据面 `application.yml` 在 SCG 4.3.1
 `HttpClientProperties` 绑定前缀 `spring.cloud.gateway.server.webflux.httpclient` 下配置全局默认，

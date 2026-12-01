@@ -160,13 +160,23 @@ class UpstreamErrorMappingFilterTest {
         assertEquals("7", json.get("route_id"));
     }
 
+    /**
+     * S15-B4-2：{@code PrematureCloseException} 从 504「上游响应超时」改归 502
+     * 「上游连接提前关闭」（nginx {@code upstream_prematurely_closed} = 502；上游
+     * 接受了连接却提前关闭不是「超时」），code 沿用 {@code UPSTREAM_UNREACHABLE}(50200)。
+     */
     @Test
-    void prematureCloseMapsTo504() {
-        MockServerWebExchange exchange = exchange("/x");
-        subscribe(filter, exchange,
+    void prematureCloseMapsTo502WithClosedConnectionMessage() {
+        MockServerWebExchange exchange = exchangeWithRoute("/api/order/1", "8");
+        Throwable propagated = subscribe(filter, exchange,
                 chain(Mono.error(reactor.netty.http.client.PrematureCloseException.TEST_EXCEPTION)));
-        assertEquals(HttpStatus.GATEWAY_TIMEOUT, exchange.getResponse().getStatusCode());
-        assertEquals(50400, ((Number) body(exchange).get("code")).intValue());
+
+        assertNull(propagated);
+        assertEquals(HttpStatus.BAD_GATEWAY, exchange.getResponse().getStatusCode());
+        Map<?, ?> json = body(exchange);
+        assertEquals(50200, ((Number) json.get("code")).intValue());
+        assertEquals("上游连接提前关闭", json.get("message"));
+        assertEquals("8", json.get("route_id"));
     }
 
     @Test

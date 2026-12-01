@@ -33,12 +33,17 @@ public enum ErrorCode {
      * 上游连接建立失败（连接拒绝 {@code ConnectException}，含实测的
      * {@code AnnotatedConnectException} / {@code io.netty.channel.ConnectTimeoutException}）
      * 网关回 HTTP 502，body code=50200。
+     * S15-B4-2 起触发条件再加「上游提前关闭连接」（Reactor Netty
+     * {@code PrematureCloseException}）——nginx {@code upstream_prematurely_closed}
+     * = 502；信封 message 由 {@code UpstreamErrorMappingFilter} 覆写为
+     * 「上游连接提前关闭」（本常量 message 保持「上游不可达」；码值唯一契约不另开常量）。
      */
     UPSTREAM_UNREACHABLE(50200, "上游不可达"),
     /**
      * S14-B7 数据面上游读超时（Netty {@code ReadTimeoutException}/{@code TimeoutException}、
-     * {@code java.util.concurrent.TimeoutException}、Reactor Netty
-     * {@code PrematureCloseException}）→ HTTP 504，body code=50400。
+     * {@code java.util.concurrent.TimeoutException}）→ HTTP 504，body code=50400。
+     * S15-B4-2 起不再含 Reactor Netty {@code PrematureCloseException}（上游接受了
+     * 连接却提前关闭不是「超时」→ 改归 502/50200，见 {@link #UPSTREAM_UNREACHABLE}）。
      */
     UPSTREAM_TIMEOUT(50400, "上游响应超时");
 
