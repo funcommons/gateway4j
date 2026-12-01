@@ -24,7 +24,23 @@ public enum ErrorCode {
     CONFIG_SYNC_FAILED(10605, "配置同步失败"),
     PLUGIN_LOAD_FAILED(10606, "插件加载失败"),
     SERVICE_UNAVAILABLE(10607, "后端服务不可用"),
-    ENGINE_INTERNAL_ERROR(10699, "网关引擎内部错误");
+    ENGINE_INTERNAL_ERROR(10699, "网关引擎内部错误"),
+    /**
+     * S14-B7 数据面上游失败错误码：管理面错误码集中在 10xxxx 段，而数据面网关自答
+     * （上游连不上/读超时）落在 <b>5xxxx = HTTP 5xx 镜像段</b>——50200/50400 镜像
+     * HTTP 502/504，段位即语义，与管理面 10xxxx 段互不重叠（唯一性契约见
+     * ErrorCodeTest）。契约见 docs/API_CONTRACT.md §2.5 错误码表。
+     * 上游连接建立失败（连接拒绝 {@code ConnectException}，含实测的
+     * {@code AnnotatedConnectException} / {@code io.netty.channel.ConnectTimeoutException}）
+     * 网关回 HTTP 502，body code=50200。
+     */
+    UPSTREAM_UNREACHABLE(50200, "上游不可达"),
+    /**
+     * S14-B7 数据面上游读超时（Netty {@code ReadTimeoutException}/{@code TimeoutException}、
+     * {@code java.util.concurrent.TimeoutException}、Reactor Netty
+     * {@code PrematureCloseException}）→ HTTP 504，body code=50400。
+     */
+    UPSTREAM_TIMEOUT(50400, "上游响应超时");
 
     private final int code;
     private final String message;

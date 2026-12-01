@@ -17,6 +17,9 @@ class ErrorCodeTest {
         assertEquals(10606, ErrorCode.PLUGIN_LOAD_FAILED.code());
         assertEquals(10607, ErrorCode.SERVICE_UNAVAILABLE.code());
         assertEquals(10699, ErrorCode.ENGINE_INTERNAL_ERROR.code());
+        // S14-B7 数据面 5xxxx 段（HTTP 502/504 镜像）
+        assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
+        assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
     }
 
     @Test
@@ -39,7 +42,11 @@ class ErrorCodeTest {
         // 例外：ROUTE_VERSION_CONFLICT（P1-5 乐观锁）固定 10402 —— 跨 agent 契约
         // （前端按此码识别"请刷新"弹窗），且与 framework4j ApiCode.STATE_CONFLICT(10402)
         // 同码同义（状态冲突），API_CONTRACT §2.5 错误码表已含 10402。
-        var contractExceptions = java.util.Set.of(ErrorCode.ROUTE_VERSION_CONFLICT);
+        // 例外：UPSTREAM_UNREACHABLE / UPSTREAM_TIMEOUT（S14-B7 数据面上游失败）落
+        // 5xxxx = HTTP 5xx 镜像段（50200/50400 镜像 HTTP 502/504，段位即语义），
+        // 与管理面 10xxxx 段分离，API_CONTRACT §2.5 错误码表已含。
+        var contractExceptions = java.util.Set.of(ErrorCode.ROUTE_VERSION_CONFLICT,
+                ErrorCode.UPSTREAM_UNREACHABLE, ErrorCode.UPSTREAM_TIMEOUT);
         for (ErrorCode value : ErrorCode.values()) {
             if (contractExceptions.contains(value)) {
                 continue;
@@ -47,6 +54,9 @@ class ErrorCodeTest {
             assertTrue(value.code() >= 10600 && value.code() <= 10699,
                     "ErrorCode." + value.name() + " code " + value.code() + " not in 106xx range");
         }
+        // 数据面 5xxxx 段自检：镜像段约束（5xx0x，紧贴其 HTTP 语义）
+        assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
+        assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
     }
 
     @Test

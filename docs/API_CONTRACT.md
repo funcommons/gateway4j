@@ -116,6 +116,8 @@
 | 10604 | 分发路由嵌套超限 | `DEPTH_EXCEEDED` |
 | 10609 | 路由名称已存在（S12 批量建路由同环境重名预检） | `ROUTE_NAME_CONFLICT` |
 | 10699 | 网关引擎内部错误 | `ENGINE_INTERNAL_ERROR` |
+| 50200 | 上游不可达（**S14-B7 数据面**：上游连接建立失败（连接拒绝/连接超时），网关回 HTTP 502 + 统一信封，body 另含 `route_id`/`trace_id`，与 `X-Trace-Id` 头同值） | `UPSTREAM_UNREACHABLE` |
+| 50400 | 上游响应超时（**S14-B7 数据面**：上游读超时/等响应阶段断连，网关回 HTTP 504 + 同形信封） | `UPSTREAM_TIMEOUT` |
 
 ---
 

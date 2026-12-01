@@ -3,6 +3,7 @@ package fun.commons.gateway4j.engine.config;
 import fun.commons.gateway4j.engine.filter.DispatchRoutingFilter;
 import fun.commons.gateway4j.engine.filter.PluginExecutionFilter;
 import fun.commons.gateway4j.engine.filter.PluginResponseDecorationBridgeFilter;
+import fun.commons.gateway4j.engine.filter.UpstreamErrorMappingFilter;
 import fun.commons.gateway4j.engine.metrics.InFlightRequestTracker;
 import fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats;
 import fun.commons.gateway4j.engine.plugin.runtime.PluginInstanceRegistry;
@@ -49,6 +50,18 @@ public class GatewayFilterBeansConfiguration {
     public DispatchRoutingFilter dispatchRoutingFilter(ConfigService configService,
                                                        RouteDispatcher routeDispatcher) {
         return new DispatchRoutingFilter(configService, routeDispatcher);
+    }
+
+    /**
+     * S14-B7 上游失败的 HTTP 语义映射：SCG 过滤器链最外层兜底
+     * （{@code HIGHEST_PRECEDENCE + 1}，仅内于 RemoveCachedBodyFilter 清理层），
+     * 上游连接类失败 → 502、上游读超时类 → 504，body 为统一信封 +
+     * {@code route_id}/{@code trace_id}；未分类异常原样传播（既有 500 口径不变）。
+     * 无依赖（纯链内行为），条件门与本配置类的其余数据面 bean 一致。
+     */
+    @Bean
+    public UpstreamErrorMappingFilter upstreamErrorMappingFilter() {
+        return new UpstreamErrorMappingFilter();
     }
 
     /**

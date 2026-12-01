@@ -67,4 +67,22 @@ public final class GatewayErrorResponses {
         return exchange.getResponse()
                 .writeWith(Mono.just(buffers.wrap(envelopeBytes(status.value(), message))));
     }
+
+    /**
+     * S14-B7 追加变体：body 已构建为完整信封（可能携带 {@code route_id}/{@code trace_id}
+     * 等追加键），{@code traceId} 显式传入——调用方（{@code UpstreamErrorMappingFilter}）
+     * 只解析一次 trace id，保证头与 body 字段逐字节同值（{@link #traceId} 在属性缺失时
+     * 会生成随机 UUID，重复调用会得到不同值）。额外设置精确 {@code Content-Length}
+     * （无缓冲歧义，不落 chunked）。Caller must ensure the response is not committed yet.
+     */
+    public static Mono<Void> respond(ServerWebExchange exchange, HttpStatus status,
+                                     Map<String, Object> body, String traceId) {
+        byte[] bytes = JsonUtils.toCompactJson(body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.getResponse().setStatusCode(status);
+        exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        exchange.getResponse().getHeaders().setContentLength(bytes.length);
+        exchange.getResponse().getHeaders().set(TRACE_HEADER, traceId);
+        DataBufferFactory buffers = exchange.getResponse().bufferFactory();
+        return exchange.getResponse().writeWith(Mono.just(buffers.wrap(bytes)));
+    }
 }
