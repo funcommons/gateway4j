@@ -1,0 +1,21 @@
+用例: 06-04-type-filter
+时间: 2026-12-01T17:25:22.289Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+200 GET /v1/plugins?page=1&page_size=20&plugin_type=GROOVY
+
+--- Extra ---
+夹具 plugin_id=e2e_gvy_mx4ywn3369 (pk=2127816334736797697); 选中类型=Groovy; UI 行数=1; 混入非 Groovy 行=[]

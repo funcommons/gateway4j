@@ -1,0 +1,20 @@
+用例: 05-04-export-without-selection
+时间: 2026-12-01T17:23:45.348Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/routes/export?environment=default
+
+--- Extra ---
+空选导出下载=routes-1796145824117.json, toast=1
