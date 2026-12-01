@@ -1,0 +1,20 @@
+用例: 04-01-canvas-loaded
+时间: 2026-12-01T09:44:22.006Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+(无)
+
+--- Extra ---
+URL: http://localhost:9302/v2/routes/canvas/2127700313559203842; routeId=2127700313559203842
