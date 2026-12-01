@@ -119,6 +119,31 @@
 | 50200 | 上游不可达（**S14-B7 数据面**：上游连接建立失败（连接拒绝/连接超时），网关回 HTTP 502 + 统一信封，body 另含 `route_id`/`trace_id`，与 `X-Trace-Id` 头同值） | `UPSTREAM_UNREACHABLE` |
 | 50400 | 上游响应超时（**S14-B7 数据面**：上游读超时/等响应阶段断连，网关回 HTTP 504 + 同形信封） | `UPSTREAM_TIMEOUT` |
 
+**数据面默认上游超时（S14-B8）**：数据面 `application.yml` 在 SCG 4.3.1
+`HttpClientProperties` 绑定前缀 `spring.cloud.gateway.server.webflux.httpclient` 下配置全局默认，
+未按路由覆盖时全量生效——
+
+| 配置项 | 类型 | 默认值 | 含义 | 超时映射（S14-B7 过滤器） |
+|---|---|---|---|---|
+| `connect-timeout` | Integer（毫秒） | `5000` | 上游 TCP 连接建立超时 | HTTP **502** + code `50200` |
+| `response-timeout` | Duration | `30s` | 上游响应等待超时 | HTTP **504** + code `50400` |
+
+按路由覆盖走 SCG 原生 route metadata（`NettyRoutingFilter` 读取；静态属性路由
+`spring.cloud.gateway.routes[N].metadata.*` 与数据库路由 `gw_route.metadata`（JSONB）透传等效）：
+
+```yaml
+metadata:
+  connect-timeout: 10000    # 毫秒；缺省回退全局 5000
+  response-timeout: 60000   # 毫秒；缺省回退全局 30s
+  # response-timeout: -1    # 负值 = 该路由不限响应超时（直接绕过全局默认）——
+                            # SSE / 大文件 / 长轮询路由按需使用；
+                            # metadata 非数字串解析失败则回退全局默认
+```
+
+`connect-timeout` 的 metadata 数值原样透传 Netty `CONNECT_TIMEOUT_MILLIS`（≤0 时 Netty
+不挂连接超时任务），没有「-1 绕过全局」分支。9300 管理面不暴露该配置的读写接口，
+默认值与覆盖语义详见 `docs/TECHNICAL_DESIGN.md` §7.3。
+
 ---
 
 ## 3. 认证接口

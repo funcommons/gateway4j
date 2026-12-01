@@ -631,6 +631,60 @@ public class DynamicRouteLocator implements RouteLocator {
 }
 ```
 
+### 7.3 上游超时：数据面默认值与路由级覆盖（S14-B8）
+
+不配响应超时的路由遇到「只 accept 不回话」的挂死上游会**无限悬挂**（连接阶段 Netty
+渠道默认 30s，响应等待阶段没有任何超时——即便 S14-B7 的 504 映射已就位也不可达）。
+数据面 `application.yml` 以 SCG 4.3.1 `HttpClientProperties` 的绑定前缀
+`spring.cloud.gateway.server.webflux.httpclient` 配置全局默认：
+
+| 配置项 | 类型 | 默认值 | 生效点 | 超时映射 |
+|---|---|---|---|---|
+| `connect-timeout` | Integer（毫秒） | `5000` | `HttpClientFactory` 设为共享 HttpClient 的 `ChannelOption.CONNECT_TIMEOUT_MILLIS` | HTTP 502 + code 50200（`UpstreamErrorMappingFilter`，S14-B7） |
+| `response-timeout` | Duration | `30s` | `NettyRoutingFilter#getResponseTimeout(route)` 每请求读取（路由 metadata 缺省时回退本值） | HTTP 504 + code 50400（同上） |
+
+```yaml
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 5000
+            response-timeout: 30s
+```
+
+**按路由覆盖**（SCG 原生 metadata，`RouteMetadataUtils.CONNECT_TIMEOUT_ATTR` /
+`RESPONSE_TIMEOUT_ATTR`；静态属性路由 `spring.cloud.gateway.routes[N].metadata.*` 与
+数据库路由 `gw_route.metadata` JSONB 透传等效——`DynamicRouteLocator` 已把 metadata
+装到 `Route.metadata`）：
+
+```yaml
+metadata:
+  connect-timeout: 10000    # 毫秒；缺省回退全局 5000
+  response-timeout: 60000   # 毫秒；缺省回退全局 30s
+```
+
+SSE / 大文件 / 长轮询等长流路由按需放宽到更大值，或彻底不限：
+
+```yaml
+metadata:
+  response-timeout: -1      # 负值 = 该路由不限响应超时，直接绕过全局默认
+```
+
+覆盖语义以 SCG 4.3.1 `NettyRoutingFilter` 源码为准：
+
+- metadata `response-timeout` **包含键**且值 ≥ 0 → `Duration.ofMillis(value)`；值 < 0 →
+  `null` = 不限，且**不再回退**全局默认；值非数字串（`NumberFormatException`）→ 回退
+  全局默认；
+- metadata `connect-timeout` 值非 null → 原样透传 `CONNECT_TIMEOUT_MILLIS`（Integer 或
+  数字串；≤0 时 Netty 不挂连接超时任务，没有「-1 绕过全局」分支）；缺键 → 全局
+  `connect-timeout`；两者皆无 → Netty 渠道默认 30s。
+
+守卫测试：`DefaultUpstreamTimeoutE2ETest`（无 metadata 路由 × 全局默认收紧版 → 504
+窗口 / 502）与 `DefaultUpstreamTimeoutDefaultsTest`（`HttpClientProperties` 注入钉住
+5000ms / 30s 默认值本身）。
+
 ---
 
 ## 8. 安全设计

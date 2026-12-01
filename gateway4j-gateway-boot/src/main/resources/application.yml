@@ -21,6 +21,34 @@ spring:
       enabled: false
     gateway:
       routes: []
+      # S14-B8 数据面默认上游超时。命名空间是 SCG 4.3.1 HttpClientProperties 的绑定
+      # 前缀 spring.cloud.gateway.server.webflux.httpclient（javap @ConfigurationProperties
+      # 实证；旧前缀 spring.cloud.gateway.httpclient 仅靠 deprecated metadata 迁移映射
+      # 兜着，勿再新增）。动机：不配 response-timeout 时，未按路由配 metadata 超时的
+      # 路由遇到「只 accept 不回话」的挂死上游会无限悬挂（connect 阶段 Netty 渠道默认
+      # 30s，响应等待阶段完全没有超时——连 B7 的 504 都不可达）。
+      server:
+        webflux:
+          httpclient:
+            # 上游 TCP 连接建立超时（Integer，毫秒）。超时/拒连由 UpstreamErrorMappingFilter
+            # （S14-B7）映射为 HTTP 502 + code 50200。生效点：HttpClientFactory 把它设为
+            # 共享 HttpClient 的 ChannelOption.CONNECT_TIMEOUT_MILLIS。
+            connect-timeout: 5000
+            # 上游响应等待超时（Duration）。超时由 UpstreamErrorMappingFilter 映射为
+            # HTTP 504 + code 50400。生效点：NettyRoutingFilter.getResponseTimeout 每请求
+            # 读取——路由 metadata response-timeout 缺省时回退本值。
+            response-timeout: 30s
+            # SSE / 大文件 / 长轮询等长流路由按需放宽：SCG 原生 route metadata 覆盖
+            # （静态属性路由 metadata.* 与数据库路由 gw_route.metadata 透传等效）：
+            #   metadata:
+            #     response-timeout: 60000   # 毫秒；缺省回退全局 30s
+            #     connect-timeout: 10000    # 毫秒；缺省回退全局 5000
+            #     response-timeout: -1      # 负值 = 该路由不限响应超时（直接绕过全局默认，
+            #                               # SCG 4.3.1 NettyRoutingFilter#getResponseTimeout 源码口径；
+            #                               # metadata 非数字串解析失败则同样回退全局）
+            # connect-timeout 的 metadata 数值原样透传 Netty CONNECT_TIMEOUT_MILLIS
+            # （≤0 时 Netty 不挂连接超时任务），没有「-1 绕过全局」分支。
+            # 路由级覆盖示例见 docs/TECHNICAL_DESIGN.md §7.3。
 
 logging:
   level:
