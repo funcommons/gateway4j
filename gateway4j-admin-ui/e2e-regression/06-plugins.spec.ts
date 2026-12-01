@@ -23,6 +23,8 @@ import { test, expect, loginV2, v2Confirm, shot, writeEvidence, uniq, apiCall } 
  *     ⚠ 新发现后端缺陷（本步不修，记 P1 清单）：UI 发 snake_case plugin_type/plugin_phase，
  *       PluginController 绑定 camelCase pluginType/pluginPhase → 类型/阶段过滤被静默忽略
  *       （06-04 从严断言降级为掺杂如实记录；status/scope 为单词参数不受影响，06-05 仍严格断言）
+ *   06-04 时序 flake（S14-U4 已修）：点击筛选后的固定 2s 等待慢环境等不到重载落地 →
+ *       改锚定筛选请求 + expect 轮询等行渲染（见 06-04 用例内注）
  *   D21 config_schema 回 JSON 字符串致动态表单恒空 —— 后端已修复（parseSchema 放 JSON 对象）→ 06-13 断言动态控件
  *   06-12 旧全局插件列表页 —— c 类注释保留（旧 /plugins/global 随 v2 裁决不迁移，Chain 全局泳道全量覆盖，契约 §4.5）
  */
@@ -80,8 +82,14 @@ test.describe('BL-06 插件管理', () => {
     //   PluginController 绑定 camelCase pluginType → 类型/阶段过滤参数被静默忽略
     //   （实测 plugin_type=BUILTIN/JAR/GROOVY 三种查询返回完全同一页数据，total 恒 32）。
     //   故从严断言「全表同类型」降级为「控件可切换 + 结果集含 Groovy 行 + 掺杂如实记录」。
+    // S14-U4：点击后的固定 waitForTimeout(2000) 改轮询（全量轮 113/1 时序 flake 根因：
+    //   慢环境 2s 内筛选重载未落地 → 数到 0 行）。改为锚定筛选请求 + expect 自动重试
+    //   等表格重载完成（骨架退场、行数 > 0），断言语义不变。
+    const filtered = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes('plugin_type=GROOVY'))
     await page.getByTestId('plg-f-type').getByRole('radio', { name: 'Groovy' }).click()
-    await page.waitForTimeout(2000)
+    await filtered
+    await expect(page.getByTestId('plg-skeleton')).toBeHidden({ timeout: 20_000 })
+    await expect(page.locator('[data-testid^="plg-row-"]').first()).toBeVisible({ timeout: 20_000 })
     const n = await page.locator('[data-testid^="plg-row-"]').count()
     const types = (await page.locator('[data-testid^="plg-type-"]').allInnerTexts()).map(s => s.trim())
     const groovy = types.filter(t => t === 'Groovy').length

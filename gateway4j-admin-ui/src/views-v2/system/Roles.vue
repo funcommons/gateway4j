@@ -284,7 +284,7 @@ import {
   getRolePermissions, updateRolePermissions, listRoleUsers, updateRoleUsers
 } from '@/api/auth'
 import { listUsers } from '@/api/misc'
-import { mapFieldErrors } from '@/api/http'
+import { mapFieldErrors, withTransientRetry } from '@/api/http'
 
 /**
  * 角色权限 v2（旧 src/views/users/Roles.vue 等价迁移，语义权威 = /tmp/p4d2-notes.md）：
@@ -340,12 +340,14 @@ function actionErrMsg(e: unknown): string {
   return errMsg(e) || t('v2.roles.actionFailed')
 }
 
+/** S14-U4：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+ *  耗尽才落 rol-error 显式失败条（可点重试）；非瞬时失败不重试，首次失败即错误条。 */
 async function reload() {
   const myEpoch = ++loadEpoch
   loading.value = true
   // 旧错误条在重试挂起期间保持原样（重试钮可重入，竞态用例契约），仅随本轮结果更新
   try {
-    const list = await listRoles()
+    const list = await withTransientRetry(() => listRoles())
     if (myEpoch !== loadEpoch) return
     rows.value = list as RoleRow[]
     loadError.value = ''

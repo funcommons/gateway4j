@@ -83,7 +83,7 @@
  * 另 mock：@/composables/useFcConfirm（confirm）、@/composables/usePermission（canEdit）、
  *   '@/components' 仅替换 toast（importOriginal 保真其余 SDK 组件，P4a-2 先例）。
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n, type I18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -95,6 +95,7 @@ import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
 import { FcPagination } from '@/components'
 import { formatDate } from '@/utils'
+import { BusinessError } from '@/api/http'
 
 const mocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
@@ -889,5 +890,49 @@ describe('P4d-3 — SDK-only 源码契约（P4d-1/2 先例）', () => {
     expect(source, 'label definite flex-basis（脱离固有宽链）').toMatch(/\.set-field--range\s*\{[^}]*flex:\s*1 1 240px/)
     expect(source, 'picker width:100% 覆盖 EP 固有宽').toMatch(/\.set-field--range :deep\(\.el-date-editor--daterange\)\s*\{[^}]*width:\s*100%/)
     expect(template, 'range label class 与 testid 同元素落位').toMatch(/set-field--range[^>]*data-testid="set-audit-filter-range"/)
+  })
+})
+
+// ══ S14-U4-T：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽仍走各分区既有显式失败态；非瞬时失败（上方各 describe 的普通 Error）保持
+// 「1 次即错误条」零改动。判定与退避引擎本身由 src/api/http.transient-retry.test.ts 钉死。
+describe('P4d-3 — 首屏加载瞬时重试（S14-U4）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('getConfig 信封 10001 失败 2 次 → 自动重试第 3 次成功：set-error 全程不出现、表单回填', async () => {
+    mocks.getConfig
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce(systemConfig())
+    const { wrapper } = await factory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.getConfig).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'set-error').exists(), '仍在退避重试窗口内，不得先出错误条').toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.getConfig).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1600)
+    await flushPromises()
+    expect(mocks.getConfig, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'set-error').exists(), '重试成功后不得出错误条').toBe(false)
+    expect((inputOf(wrapper, 'set-input-site_name').element as HTMLInputElement).value, '重试成功后表单回填').toBe('My Gateway')
+  })
+
+  it('getDict 瞬时耗尽（连续 10001）→ set-dict-error 显式失败条；不登出（token 保留）', async () => {
+    localStorage.setItem('gw4j_token', 't1')
+    sessionStorage.removeItem('gw4j_kicked')
+    mocks.getDict.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const { wrapper } = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(mocks.getDict, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    const err = need(wrapper, 'set-dict-error', '耗尽后显式失败条')
+    expect(err.text()).toContain(t('v2.settings.loadFailed'))
+    expect(sessionStorage.getItem('gw4j_kicked'), '绝不登出：耗尽只落失败条').toBeNull()
+    expect(localStorage.getItem('gw4j_token'), 'token 不得被清').toBe('t1')
   })
 })

@@ -316,7 +316,7 @@ import {
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getDict, getConfig, saveConfig, listChanges, listAuditLogs } from '@/api/misc'
 import type { AuditLogItem, AuditLogQuery } from '@/api/misc'
-import { mapFieldErrors } from '@/api/http'
+import { mapFieldErrors, withTransientRetry } from '@/api/http'
 import { formatDate } from '@/utils'
 
 /**
@@ -411,11 +411,13 @@ function applyConfig(cfg: Record<string, unknown>) {
   dirty.value = false
 }
 
+/** S14-U4：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+ *  耗尽才落 set-error 显式失败条（可点重试）；非瞬时失败不重试，首次失败即错误条。 */
 async function loadConfig() {
   const myEpoch = ++loadEpoch
   loading.value = true
   try {
-    const cfg = await getConfig('system')
+    const cfg = await withTransientRetry(() => getConfig('system'))
     if (myEpoch !== loadEpoch) return
     applyConfig(cfg ?? {})
     loadError.value = ''
@@ -520,12 +522,13 @@ const dictEntries = ref<{ value: string; label: string }[]>([])
 const dictLoading = ref(false)
 const dictError = ref('')
 
+/** S14-U4：瞬时故障先退避重试至多 2 次（loadConfig 同口径），耗尽仍落 dictError 错误条。 */
 async function loadDict() {
   const code = dictCode.value.trim()
   if (!code) return
   dictLoading.value = true
   try {
-    const entries = await getDict(code)
+    const entries = await withTransientRetry(() => getDict(code))
     dictEntries.value = entries ?? []
     dictError.value = ''
   } catch (e) {
@@ -541,9 +544,10 @@ const onDictQuery = () => void loadDict()
 const changes = ref<ChangeRow[]>([])
 const changesUnavailable = ref(false)
 
+/** S14-U4：瞬时故障先退避重试至多 2 次（loadConfig 同口径），耗尽仍落不可用空态。 */
 async function reloadChanges() {
   try {
-    const rows = await listChanges(50)
+    const rows = await withTransientRetry(() => listChanges(50))
     changes.value = rows ?? []
     changesUnavailable.value = false
   } catch {
@@ -599,7 +603,8 @@ async function loadAuditPage() {
   if (auditRange.value?.[0]) params.from = auditRange.value[0]
   if (auditRange.value?.[1]) params.to = auditRange.value[1]
   try {
-    const page = await listAuditLogs(params)
+    // S14-U4：瞬时故障先退避重试至多 2 次（loadConfig 同口径），耗尽仍落 set-audit-error
+    const page = await withTransientRetry(() => listAuditLogs(params))
     auditRows.value = page?.records ?? []
     // total Long→String 契约：字符串到达时 Number() 兜底（非字符串拼接）
     auditTotal.value = Number(page?.total ?? 0) || 0

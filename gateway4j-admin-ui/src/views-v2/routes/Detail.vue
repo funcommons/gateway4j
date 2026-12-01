@@ -375,7 +375,7 @@ import {
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 import { fetchTrafficSummary, fetchRouteTimeseries, type RouteTrafficSummaryItem } from '@/api/v2'
 import { listAuditLogs, type AuditLogItem, type AuditLogPage, type TimeseriesResponse } from '@/api/misc'
-import { BusinessError } from '@/api/http'
+import { BusinessError, withTransientRetry } from '@/api/http'
 import { usePermission } from '@/composables/usePermission'
 
 /**
@@ -462,10 +462,11 @@ async function loadSyncBadge() {
  * 旧测试兼容铁律（同 loadSyncBadge）：独立 try/catch 吞掉一切（含旧 mock 下
  * getRoute 为 undefined 的 TypeError），失败静默降级为 null（定义卡 metadata 落「无」，
  * 谓词/过滤器回退树节点），promise 正常 resolve。
+ * S14-U4：瞬时故障先退避重试至多 2 次（loadAll 五源同口径），耗尽仍静默降级 null。
  */
 async function loadScgDetail() {
   try {
-    scgDetail.value = await getRoute(routeId.value)
+    scgDetail.value = await withTransientRetry(() => getRoute(routeId.value))
   } catch {
     scgDetail.value = null
   }
@@ -474,17 +475,21 @@ async function loadScgDetail() {
 /** S13-U8-F：?edit=1 直达编辑只落地一次（refresh 重拉不重复弹） */
 let autoEditDone = false
 
-/** 五源 Promise.allSettled 并行；树之外任何一源失败只降级自己的分区 */
+/** 五源 Promise.allSettled 并行；树之外任何一源失败只降级自己的分区。
+ *  S14-U4：五源各套 withTransientRetry —— 瞬时故障（HTTP 5xx / 信封 10001 两形态 /
+ *  网络错误）先退避重试至多 2 次，耗尽仍走各分区既有显式失败条（dtl-error 等）；
+ *  非瞬时失败不重试 —— 树源的 not-found 确定性分流（BusinessError 10601/10400 与
+ *  裸 404，isTransientFailure 均判非瞬时）保持「1 次即落 dtl-not-found」，不被退避拖慢。 */
 async function loadAll() {
   loading.value = true
   loadFailed.value = false
   notFound.value = false
   const [treeRes, trafficRes, tsRes, verRes, auditRes] = await Promise.allSettled([
-    listRoutes(),
-    fetchTrafficSummary(),
-    fetchRouteTimeseries(routeId.value, '24h', '1h'),
-    getRouteVersions(routeId.value),
-    listAuditLogs({ target: routeId.value, page: 1, pageSize: AUDIT_PAGE_SIZE })
+    withTransientRetry(() => listRoutes()),
+    withTransientRetry(() => fetchTrafficSummary()),
+    withTransientRetry(() => fetchRouteTimeseries(routeId.value, '24h', '1h')),
+    withTransientRetry(() => getRouteVersions(routeId.value)),
+    withTransientRetry(() => listAuditLogs({ target: routeId.value, page: 1, pageSize: AUDIT_PAGE_SIZE }))
   ])
 
   if (treeRes.status === 'fulfilled') {

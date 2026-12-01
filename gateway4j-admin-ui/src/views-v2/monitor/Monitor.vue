@@ -214,6 +214,7 @@ import {
   type RouteTrafficSummaryItem, type GatewayTimeseriesPoint
 } from '@/api/v2'
 import { listRouteStatus, type RouteStatusItem } from '@/api/misc'
+import { withTransientRetry } from '@/api/http'
 
 /**
  * P4b-1C：v2 监控大盘静态版（契约 docs/ui-v2/实施契约.md §4 P4b 行 P4b-1；视觉参照原型 08）。
@@ -231,10 +232,12 @@ const trafficFailed = ref(false)
 const statuses = ref<RouteStatusItem[]>([])
 const statusFailed = ref(false)
 
-/** KPI/Top5/donut 数据源；失败降级为全 — 而非整页报错。每次拉取（含失败）后更新最近刷新时钟 */
+/** KPI/Top5/donut 数据源；失败降级为全 — 而非整页报错。每次拉取（含失败）后更新最近刷新时钟。
+ *  S14-U4：套 withTransientRetry —— 瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）
+ *  先退避重试至多 2 次，耗尽才落 mon-error 显式失败条（可点重试）；非瞬时失败不重试。 */
 async function loadTraffic() {
   try {
-    traffic.value = await fetchTrafficSummary()
+    traffic.value = await withTransientRetry(() => fetchTrafficSummary())
     trafficFailed.value = false
   } catch {
     traffic.value = []
@@ -243,10 +246,11 @@ async function loadTraffic() {
   lastRefresh.value = fmtClock(new Date())
 }
 
-/** 上游健康 + 连接数数据源；失败只降级上游卡与连接数卡，traffic 区不被污染 */
+/** 上游健康 + 连接数数据源；失败只降级上游卡与连接数卡，traffic 区不被污染。
+ *  S14-U4：瞬时故障先自动退避重试至多 2 次（同 loadTraffic 口径），耗尽才出错误条。 */
 async function loadStatus() {
   try {
-    statuses.value = await listRouteStatus()
+    statuses.value = await withTransientRetry(() => listRouteStatus())
     statusFailed.value = false
   } catch {
     statuses.value = []
@@ -423,11 +427,12 @@ const rangeOpts = computed(() => [
  * 陈旧响应后到不覆盖、不闪空 */
 let tsEpoch = 0
 
+/** S14-U4：瞬时故障先自动退避重试至多 2 次（Overview/Monitor 三源同口径），耗尽才出错误条。 */
 async function loadTimeseries() {
   const myEpoch = ++tsEpoch
   const [range, granularity] = RANGE_PARAMS[timeRange.value] ?? ['24h', '1h']
   try {
-    const res = await fetchGatewayTimeseries(range, granularity)
+    const res = await withTransientRetry(() => fetchGatewayTimeseries(range, granularity))
     if (myEpoch === tsEpoch) {
       tsPoints.value = res.data_points ?? []
       tsSource.value = res.source

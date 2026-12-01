@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,6 +6,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+import { BusinessError } from '@/api/http'
 
 /**
  * S13-U1-T：设置页审计日志分区加载失败要显式（契约 §11 S13-U1）。
@@ -124,5 +125,34 @@ describe('v2 settings — 审计日志分区加载失败要显式（不再渲染
   it('i18n key v2.settings.auditLoadFailed 双语存在', () => {
     expect(dig(zhCN, 'v2.settings.auditLoadFailed'), 'zh-CN 缺 key').toBeDefined()
     expect(dig(enUS, 'v2.settings.auditLoadFailed'), 'en-US 缺 key').toBeDefined()
+  })
+})
+
+// ══ S14-U4-T：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽仍出 set-audit-error；非瞬时失败（上方 describe 的普通 Error）保持「1 次即错误条」。
+describe('v2 settings — 审计分区瞬时重试（S14-U4）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('listAuditLogs 信封 10001 失败 2 次 → 自动重试第 3 次成功：set-audit-error 全程不出现、审计行恢复', async () => {
+    mocks.listAuditLogs
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce({ records: [makeAudit('9201')], total: 1, size: 20, current: 1, pages: 1 })
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.listAuditLogs).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'set-audit-error').exists(), '仍在退避重试窗口内，不得先出错误条').toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.listAuditLogs).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1600)
+    await flushPromises()
+    expect(mocks.listAuditLogs, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'set-audit-error').exists(), '重试成功后不得出错误条').toBe(false)
+    expect(one(wrapper, 'set-audit-row-9201').exists(), '重试成功后审计行恢复').toBe(true)
   })
 })

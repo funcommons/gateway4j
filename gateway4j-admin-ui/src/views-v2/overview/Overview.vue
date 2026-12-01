@@ -163,6 +163,7 @@ import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUpstream } from '@/api/v2'
 import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type TopologyGlobalChain, type AuditLogItem } from '@/api/misc'
+import { withTransientRetry } from '@/api/http'
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 
 /**
@@ -191,10 +192,13 @@ onMounted(() => {
   void loadEvents()
 })
 
-/** KPI/待处理/上游健康数据源；失败降级为全 — 而非整页报错 */
+/** KPI/待处理/上游健康数据源；失败降级为全 — 而非整页报错。
+ *  S14-U4：套 withTransientRetry —— 瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）
+ *  先退避重试至多 2 次，耗尽才落 overview-error 显式失败条（可点重试）；非瞬时失败
+ *  （普通 Error / 4xx / 校验类）不重试，首次失败即出错误条（既有语义不变）。 */
 async function loadTraffic() {
   try {
-    traffic.value = await fetchTrafficSummary()
+    traffic.value = await withTransientRetry(() => fetchTrafficSummary())
     trafficFailed.value = false
   } catch {
     traffic.value = []
@@ -202,10 +206,11 @@ async function loadTraffic() {
   }
 }
 
-/** 画布拓扑；失败 → topo-error 错误条 + 重试（S13-U1 显式化），画布仍渲染固定节点 */
+/** 画布拓扑；失败 → topo-error 错误条 + 重试（S13-U1 显式化），画布仍渲染固定节点。
+ *  S14-U4：瞬时故障先自动退避重试至多 2 次（同 loadTraffic 口径），耗尽才出错误条。 */
 async function loadTopology() {
   try {
-    const res = await getTopology()
+    const res = await withTransientRetry(() => getTopology())
     topoNodes.value = res?.nodes ?? []
     topoEdges.value = res?.edges ?? []
     // S14-U2：链数据与拓扑主体同源但独立降级（plugins_degraded=true 不拖垮节点/连线）
@@ -221,10 +226,11 @@ async function loadTopology() {
   }
 }
 
-/** 实时事件：前端按 created_at 倒序取 5；失败 → events-error + 重试，不再渲染成「暂无事件」（S13-U1） */
+/** 实时事件：前端按 created_at 倒序取 5；失败 → events-error + 重试，不再渲染成「暂无事件」（S13-U1）。
+ *  S14-U4：瞬时故障先自动退避重试至多 2 次（同 loadTraffic 口径），耗尽才出错误条。 */
 async function loadEvents() {
   try {
-    const page = await listAuditLogs({ page: 1, pageSize: 5 })
+    const page = await withTransientRetry(() => listAuditLogs({ page: 1, pageSize: 5 }))
     events.value = [...(page?.records ?? [])].sort((a, b) => eventTs(b.created_at) - eventTs(a.created_at)).slice(0, 5)
     eventsFailed.value = false
   } catch {

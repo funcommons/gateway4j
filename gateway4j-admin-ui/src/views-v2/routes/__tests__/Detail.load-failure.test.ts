@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,6 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+import { BusinessError } from '@/api/http'
 
 /**
  * S13-U1-T：路由详情页 — 各分区失败条补「重试」钮 + diff 懒加载失败要显式（契约 §11 S13-U1）。
@@ -189,5 +190,63 @@ describe('v2 detail — diff 懒加载失败要显式（不再静默 diff=null�
   it('i18n key v2.detail.errorDiff 双语存在', () => {
     expect(dig(zhCN, 'v2.detail.errorDiff'), 'zh-CN 缺 key').toBeDefined()
     expect(dig(enUS, 'v2.detail.errorDiff'), 'en-US 缺 key').toBeDefined()
+  })
+})
+
+// ══ S14-U4-T：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽仍走既有显式失败条；非瞬时失败（上方 describe 的普通 Error）保持「1 次即错误条」零改动。
+// 另钉 not-found 确定性分流不被重试拖慢：BusinessError(10601/10400) 与裸 404 均非瞬时
+// （isTransientFailure 分类器，http.transient-retry.test.ts 钉死）→ 树源恰 1 次即落 dtl-not-found。
+// 判定与退避引擎本身由 src/api/http.transient-retry.test.ts 以真实拦截器+adapter 实驱钉死。
+describe('v2 detail — 首屏五源瞬时重试（S14-U4）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('listRoutes 信封 10001 失败 2 次 → 自动重试第 3 次成功：dtl-error 全程不出现、页头恢复', async () => {
+    mocks.listRoutes
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce([makeNode('r1')])
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.listRoutes).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'dtl-error').exists(), '仍在退避重试窗口内，不得先出错误条').toBe(false)
+    expect(one(wrapper, 'dtl-not-found').exists(), '瞬时失败不得误判 not-found').toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.listRoutes).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1600)
+    await flushPromises()
+    expect(mocks.listRoutes, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'dtl-error').exists(), '重试成功后不得出错误条').toBe(false)
+    expect(one(wrapper, 'dtl-header').exists(), '重试成功后页头恢复').toBe(true)
+  })
+
+  it('listRoutes 瞬时耗尽（连续 10001）→ dtl-error 可见且带重试钮；dtl-not-found 不得误显；不登出', async () => {
+    localStorage.setItem('gw4j_token', 't1')
+    sessionStorage.removeItem('gw4j_kicked')
+    mocks.listRoutes.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(mocks.listRoutes, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    const err = one(wrapper, 'dtl-error')
+    expect(err.exists(), '耗尽后必须出显式失败条').toBe(true)
+    expect(one(wrapper, 'dtl-error-retry').exists(), '失败条必须可点重试').toBe(true)
+    expect(one(wrapper, 'dtl-not-found').exists(), '加载失败不是不存在：不得误判 not-found').toBe(false)
+    expect(sessionStorage.getItem('gw4j_kicked'), '绝不登出：耗尽只落失败条').toBeNull()
+    expect(localStorage.getItem('gw4j_token'), 'token 不得被清').toBe('t1')
+  })
+
+  it('not-found 确定性失败不被重试拖慢：listRoutes reject BusinessError(10601) → 恰 1 次即落 dtl-not-found', async () => {
+    mocks.listRoutes.mockRejectedValue(new BusinessError(10601, '目标资源不存在或已被删除'))
+    const wrapper = await factory()
+    await flushPromises()
+    expect(mocks.listRoutes, '确定性 404 类失败：isTransientFailure 判非瞬时，恰 1 次').toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'dtl-not-found').exists()).toBe(true)
+    expect(one(wrapper, 'dtl-error').exists()).toBe(false)
   })
 })

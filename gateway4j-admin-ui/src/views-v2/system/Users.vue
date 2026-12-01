@@ -249,7 +249,7 @@ import {
 import type { SelectOption } from '@/components/form/_types'
 import { listUsers, createUser, updateUser, deleteUser, resetPassword, type UserItem } from '@/api/misc'
 import { listRoles } from '@/api/auth'
-import { mapFieldErrors } from '@/api/http'
+import { mapFieldErrors, withTransientRetry } from '@/api/http'
 
 /**
  * 用户管理 v2（旧 src/views/users/List.vue 等价迁移，语义权威 = /tmp/p4d1-notes.md）：
@@ -306,10 +306,12 @@ const statusOpts = computed(() => [
   { value: 'DISABLED', label: t('v2.users.statusDisabled') }
 ])
 
-// 角色选项源 = listRoles() → {value: role_code, label: role_name}，失败降级空数组（旧语义随迁）
+// 角色选项源 = listRoles() → {value: role_code, label: role_name}，失败降级空数组（旧语义随迁）。
+// S14-U4：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽仍按既有降级语义落空数组；非瞬时失败不重试，行为不变。
 async function loadRoles() {
   try {
-    const list = (await listRoles()) as Array<{ role_code: string; role_name: string }>
+    const list = (await withTransientRetry(() => listRoles())) as Array<{ role_code: string; role_name: string }>
     roleOptions.value = list.map((r) => ({ value: r.role_code, label: r.role_name }))
   } catch {
     roleOptions.value = []
@@ -338,18 +340,20 @@ let loadEpoch = 0
 // 筛选/搜索路径的页码归 1 不再二次触发翻页重拉（sync 翻页 watcher 的一次性抑制位）
 let suppressPageReload = false
 
+/** S14-U4：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+ *  耗尽才落 usr-error 显式失败条（可点重试）；非瞬时失败不重试，首次失败即错误条。 */
 async function reload(withKeyword?: string) {
   const myEpoch = ++loadEpoch
   loading.value = true
   loadError.value = ''
   try {
-    const res = await listUsers({
+    const res = await withTransientRetry(() => listUsers({
       page: page.value,
       pageSize: pageSize.value,
       // keyword 只随搜索路径下发；翻页重拉不携带挂起中的搜索词（旧语义前提）
       keyword: withKeyword || undefined,
       status: statusFilter.value === 'ALL' ? undefined : statusFilter.value
-    })
+    }))
     if (myEpoch !== loadEpoch) return
     rows.value = res.records ?? []
     total.value = res.total || 0

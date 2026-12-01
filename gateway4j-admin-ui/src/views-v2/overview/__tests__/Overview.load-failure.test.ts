@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -6,6 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+import { BusinessError } from '@/api/http'
 
 /**
  * S13-U1-T：总览页首屏主数据加载失败要显式（契约 §11 S13-U1）。
@@ -185,5 +186,57 @@ describe('v2 overview — 流量加载失败（既有 overview-error）：补重
     expect(one(wrapper, 'overview-error').exists()).toBe(false)
     // 数据恢复：CHANGING 行回到待发布计数，不再显示错误/空态混合
     expect(one(wrapper, 'pending-publish').exists()).toBe(true)
+  })
+})
+
+// ══ S14-U4-T：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽仍走既有显式失败条；非瞬时失败（上方 describe 的普通 Error）保持「1 次即错误条」零改动。
+// 判定与退避引擎本身由 src/api/http.transient-retry.test.ts 以真实拦截器+adapter 实驱钉死。
+describe('v2 overview — 首屏三源瞬时重试（S14-U4）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('getTopology 信封 10001 失败 2 次 → 自动重试第 3 次成功：topo-error 全程不出现、节点恢复', async () => {
+    mocks.getTopology
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce(defaultTopology())
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.getTopology).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'topo-error').exists(), '仍在退避重试窗口内，不得先出错误条').toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.getTopology).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1600)
+    await flushPromises()
+    expect(mocks.getTopology, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'topo-error').exists(), '重试成功后不得出错误条').toBe(false)
+    expect(one(wrapper, 'topo-node-dispatch-d1').exists(), '重试成功后拓扑节点恢复').toBe(true)
+  })
+
+  it('三源瞬时耗尽（连续 10001）→ 三条既有错误条可见且带重试钮；不登出（token 保留、无 kicked 旗标）', async () => {
+    localStorage.setItem('gw4j_token', 't1')
+    sessionStorage.removeItem('gw4j_kicked')
+    mocks.fetchTrafficSummary.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    mocks.getTopology.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    mocks.listAuditLogs.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const wrapper = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(mocks.fetchTrafficSummary, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    expect(mocks.getTopology, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    expect(mocks.listAuditLogs, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'overview-error').exists(), 'traffic 耗尽落 overview-error').toBe(true)
+    expect(one(wrapper, 'overview-error-retry').exists()).toBe(true)
+    expect(one(wrapper, 'topo-error').exists(), 'topology 耗尽落 topo-error').toBe(true)
+    expect(one(wrapper, 'topo-error-retry').exists()).toBe(true)
+    expect(one(wrapper, 'events-error').exists(), 'audit 耗尽落 events-error').toBe(true)
+    expect(one(wrapper, 'events-error-retry').exists()).toBe(true)
+    expect(sessionStorage.getItem('gw4j_kicked'), '绝不登出：耗尽只落失败条').toBeNull()
+    expect(localStorage.getItem('gw4j_token'), 'token 不得被清').toBe('t1')
   })
 })

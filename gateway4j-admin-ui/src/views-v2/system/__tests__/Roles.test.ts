@@ -57,7 +57,7 @@
  *   '@/components' 仅替换 toast（importOriginal 保真其余 SDK 组件，P4a-2 先例）、
  *   '@/api/http' 仅替换 mapFieldErrors（importOriginal 保真 http 实例）。
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -67,6 +67,7 @@ import fs from 'fs'
 import path from 'path'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+import { BusinessError } from '@/api/http'
 
 const mocks = vi.hoisted(() => ({
   listRoles: vi.fn(),
@@ -801,3 +802,49 @@ describe('P4d-2 — SDK-only 源码契约（P4d-1 先例）', () => {
 
 
 
+
+// ══ S14-U4-T：瞬时故障（HTTP 5xx / 信封 10001 两形态 / 网络错误）先退避重试至多 2 次，
+// 耗尽才出 rol-error；非瞬时失败（上方各 describe 的普通 Error）保持「1 次即错误条」零改动。
+// 判定与退避引擎本身由 src/api/http.transient-retry.test.ts 以真实拦截器+adapter 实驱钉死。
+describe('P4d-2 — 首屏加载瞬时重试（S14-U4）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('listRoles 信封 10001 失败 2 次 → 自动重试第 3 次成功：行恢复、rol-error 全程不出现', async () => {
+    mocks.listRoles
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockRejectedValueOnce(new BusinessError(10001, '系统繁忙'))
+      .mockResolvedValueOnce(defaultRoles())
+    const { wrapper } = await factory()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.listRoles).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'rol-error').exists(), '仍在退避重试窗口内，不得先出错误条').toBe(false)
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.listRoles).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1600)
+    await flushPromises()
+    expect(mocks.listRoles, '1 首发 + 2 重试').toHaveBeenCalledTimes(3)
+    expect(one(wrapper, 'rol-error').exists(), '重试成功后不得出错误条').toBe(false)
+    expect(one(wrapper, 'rol-row-7001').exists(), '重试成功后行恢复').toBe(true)
+  })
+
+  it('瞬时耗尽（连续 10001）→ rol-error 可见且带 rol-retry；rol-empty 空态不得同显；不登出', async () => {
+    localStorage.setItem('gw4j_token', 't1')
+    sessionStorage.removeItem('gw4j_kicked')
+    mocks.listRoles.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
+    const { wrapper } = await factory()
+    await vi.advanceTimersByTimeAsync(800 + 1600 + 50)
+    await flushPromises()
+    expect(mocks.listRoles, '1 首发 + 2 重试，耗尽即止').toHaveBeenCalledTimes(3)
+    const err = need(wrapper, 'rol-error', '耗尽后显式失败条')
+    expect(err.text()).toContain(t('v2.roles.loadFailed'))
+    expect(one(wrapper, 'rol-retry').exists(), '失败条必须可点重试').toBe(true)
+    expect(one(wrapper, 'rol-empty').exists(), '失败不得渲染成空态').toBe(false)
+    expect(sessionStorage.getItem('gw4j_kicked'), '绝不登出：耗尽只落失败条').toBeNull()
+    expect(localStorage.getItem('gw4j_token'), 'token 不得被清').toBe('t1')
+  })
+})
