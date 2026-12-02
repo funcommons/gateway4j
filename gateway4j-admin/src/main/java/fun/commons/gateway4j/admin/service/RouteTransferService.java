@@ -216,6 +216,13 @@ public class RouteTransferService {
      * 语义不变），环境不同即视为新增（对应 (environment, route_name) 联合唯一索引）。
      * 新建路由落目标环境；OVERWRITE 命中的既有路由不改变其环境。
      *
+     * <p>S16-B2（A 方案）：OVERWRITE 命中 <b>status=PUBLISHED</b> 的路由 → 该节点
+     * <b>拒绝</b>：errors 进 {@code route_name="x", message="路由已发布，请先下线再
+     * 导入覆盖"}，不写库、不改状态、不清子行，其余节点语义不动（按节点收集 errors，
+     * 非整包原子拒绝）。改动须经「下线 → 改 → 发布」走正常发布流——旧「原地改配置
+     * + 强制 DRAFT 直接写表」绕过版本轨迹/推送/审计，2026-12-02 用户裁决废除。
+     * 预检侧以 {@code published_conflicts} 同步标注（见 {@link #validateImport}）。</p>
+     *
      * <p>S13-B2：包内 SCG 谓词/过滤器/metadata 一并落库——写库前对每个节点做结构
      * 解析（{@link #resolveNodeScg}，坏定义 / path 与 Path= 不一致 → 10100
      * <b>整单拒收</b>，不静默二选一）。新建路由按抽取结果落 path（无 Path= 且包内
@@ -264,6 +271,15 @@ public class RouteTransferService {
                 } else if ("ERROR".equals(strategy)) {
                     errors.add(Map.of("route_name", node.routeName(), "message", "同名路由已存在"));
                 } else { // OVERWRITE
+                    // S16-B2（A 方案）：已发布路由是线上事实，导入不得静默踢下线——
+                    // 该节点拒绝（进 errors，其余节点语义不动），改动须经「下线 → 改 →
+                    // 发布」走正常发布流（版本轨迹/推送/审计齐全）。旧行为是原地改配置
+                    // + 强制打回 DRAFT 且直接写表（绕过发布流），2026-12-02 用户裁决废除。
+                    if ("PUBLISHED".equals(existing.getStatus())) {
+                        errors.add(Map.of("route_name", node.routeName(),
+                                "message", "路由已发布，请先下线再导入覆盖"));
+                        continue;
+                    }
                     applyNode(existing, node, scg);
                     routeService.updateById(existing);
                     clearChildren(existing.getId());
@@ -376,6 +392,7 @@ public class RouteTransferService {
 
         if (pkg == null || pkg.routes() == null) {
             return Map.of("is_valid", false, "conflicts", conflicts,
+                    "published_conflicts", List.of(),
                     "missing_plugins", missingPlugins, "missing_targets", missingTargets,
                     "environment", targetEnv,
                     "package_environment", packageEnvironmentOf(pkg),
@@ -388,9 +405,17 @@ public class RouteTransferService {
         Set<String> namesInPkg = flat.stream().map(RoutePackage.RouteNode::routeName)
                 .collect(Collectors.toSet());
 
+        // S16-B2：PUBLISHED 同名显式标注（OVERWRITE 导入将被拒）——预检只提示，
+        // 不算 invalid（拒收发生在导入侧，按节点进 errors）
+        List<String> publishedConflicts = new ArrayList<>();
+
         for (RoutePackage.RouteNode node : flat) {
-            if (findByNameInEnv(node.routeName(), targetEnv) != null) {
+            Route existing = findByNameInEnv(node.routeName(), targetEnv);
+            if (existing != null) {
                 conflicts.add(node.routeName());
+                if ("PUBLISHED".equals(existing.getStatus())) {
+                    publishedConflicts.add(node.routeName());
+                }
             }
             // S13-B2：SCG 定义串结构校验（与正式导入同一解析器 → 预检结果 = 导入行为）；
             // 收集式——同一节点全部问题一次报全、互不遮蔽（fail-fast 只在正式导入侧）
@@ -451,6 +476,7 @@ public class RouteTransferService {
         result.put("environment", targetEnv);
         result.put("package_environment", packageEnvironmentOf(pkg));
         result.put("conflicts", conflicts);
+        result.put("published_conflicts", publishedConflicts);
         result.put("missing_plugins", missingPlugins);
         result.put("missing_targets", missingTargets);
         result.put("cycle_warnings", cycleWarnings);

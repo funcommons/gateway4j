@@ -12,6 +12,7 @@ import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.engine.route.validator.RouteValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -216,6 +217,133 @@ class RouteTransferServiceTest {
         assertEquals("DRAFT", existing.getStatus());
         verify(conditionMapper).delete(any(LambdaQueryWrapper.class));
         verify(bindingMapper).delete(any(LambdaQueryWrapper.class));
+    }
+
+    // ------------------------------------------------------------------
+    // S16-B2（A 方案落地）：OVERWRITE 命中 PUBLISHED 路由 = **拒绝**——该节点进
+    // errors（「路由已发布，请先下线再导入覆盖」），不写库、不改状态、不清子行，
+    // 其余节点语义不动（沿用按节点收集 errors 的既有做法，非整包原子拒绝）。
+    // 配套：预检 validateImport 以 published_conflicts 显式标注（is_valid 不受影响，
+    // 见 validateImportFlagsPublishedConflicts）；契约见 docs/API_CONTRACT.md §14.2/§14.3。
+    // ------------------------------------------------------------------
+
+    /** OVERWRITE 命中 PUBLISHED：该节点被拒（errors 含路由名与「请先下线」），
+     *  不调 updateById / 不清条件与绑定 / 不经 publishRoute。 */
+    @Test
+    void importOverwriteOnPublishedRouteIsRejectedWithOfflineHint() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/new", "http://new:8080", 1, "new remark",
+                List.of(), List.of(), List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        Route existing = Route.builder().id(50L).routeName("b1").path("/api/old")
+                .status("PUBLISHED").configVersion(7L).build();
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(existing);
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "OVERWRITE");
+        assertEquals(1, result.get("total"));
+        assertEquals(0, result.get("updated"), "PUBLISHED 命中不得计为 updated");
+        assertEquals(0, result.get("created"));
+
+        List<?> errors = (List<?>) result.get("errors");
+        assertEquals(1, errors.size(), "恰好一条节点级错误");
+        Map<?, ?> error = (Map<?, ?>) errors.get(0);
+        assertEquals("b1", error.get("route_name"));
+        assertTrue(String.valueOf(error.get("message")).contains("请先下线"),
+                "文案须含「请先下线」，实际: " + error.get("message"));
+
+        verify(routeService, never()).updateById(any(Route.class));
+        verify(routeService, never()).publishRoute(anyLong(), any(), any());
+        verify(conditionMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(bindingMapper, never()).delete(any(LambdaQueryWrapper.class));
+        assertEquals("PUBLISHED", existing.getStatus(), "既有行原样保留（连状态都不动）");
+        assertEquals("/api/old", existing.getPath());
+    }
+
+    /** OVERWRITE 命中 OFFLINE / DRAFT 路由：照旧原地覆盖（沿用既有强制 DRAFT 语义），
+     *  不受 PUBLISHED 拒绝影响——只有线上路由受保护。 */
+    @Test
+    void importOverwriteStillAppliesToOfflineAndDraftRoutes() {
+        RoutePackage.RouteNode offNode = new RoutePackage.RouteNode(
+                "off", "BACKEND", "/new-off", "http://off:8080", 0, null,
+                List.of(), List.of(), List.of());
+        RoutePackage.RouteNode draftNode = new RoutePackage.RouteNode(
+                "draft", "BACKEND", "/new-draft", "http://draft:8080", 0, null,
+                List.of(), List.of(), List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(offNode, draftNode));
+
+        Route offline = Route.builder().id(60L).routeName("off")
+                .status("OFFLINE").path("/old-off").build();
+        Route draft = Route.builder().id(61L).routeName("draft")
+                .status("DRAFT").path("/old-draft").build();
+        // 依包内节点顺序命中：第一个 off（OFFLINE）、第二个 draft（DRAFT）
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false)))
+                .thenReturn(offline, draft);
+        when(routeService.updateById(any(Route.class))).thenReturn(true);
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "OVERWRITE");
+        assertEquals(2, result.get("updated"));
+        assertEquals(0, ((List<?>) result.get("errors")).size());
+        assertEquals("/new-off", offline.getPath());
+        assertEquals("DRAFT", offline.getStatus(), "OFFLINE 被覆盖后落 DRAFT（既有语义不变）");
+        assertEquals("/new-draft", draft.getPath());
+        assertEquals("DRAFT", draft.getStatus());
+        verify(routeService, times(2)).updateById(any(Route.class));
+    }
+
+    /** 导入包 RouteNode 没有 status 字段——新建路由一律落 DRAFT，包内
+     * 「想以 PUBLISHED 直进」的意图无从表达（即使包 JSON 塞了 status 也会被
+     * Jackson 忽略/无字段可绑）。 */
+    @Test
+    void importNewRouteAlwaysLandsAsDraft() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "fresh", "BACKEND", "/api/fresh", "http://fresh:8080", 0, null,
+                List.of(), List.of(), List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+        when(routeService.save(any(Route.class))).thenReturn(true);
+        when(pluginMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "OVERWRITE");
+        assertEquals(1, result.get("created"));
+
+        ArgumentCaptor<Route> captor = ArgumentCaptor.forClass(Route.class);
+        verify(routeService).save(captor.capture());
+        assertEquals("DRAFT", captor.getValue().getStatus(),
+                "现状：导入新建路由一律 DRAFT（状态不随包走）");
+    }
+
+    /** 预检对 PUBLISHED 同名路由给 {@code published_conflicts} 条目（键恒在，空包也带
+     *  空数组）；is_valid 不受其影响——OVERWRITE 导入时才真正拒，预检只做提示。 */
+    @Test
+    void validateImportFlagsPublishedConflicts() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/new", "http://new:8080", 1, null,
+                List.of(), List.of(), List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        Route published = Route.builder().id(50L).routeName("b1")
+                .status("PUBLISHED").path("/api/old").build();
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(published);
+
+        Map<String, Object> result = transferService.validateImport(pkg, null);
+        assertEquals(List.of("b1"), result.get("published_conflicts"),
+                "PUBLISHED 同名必须显式标注（OVERWRITE 导入将被拒）");
+        assertEquals(List.of("b1"), result.get("conflicts"), "同名冲突口径不变");
+        assertEquals(true, result.get("is_valid"),
+                "published_conflicts 只是提示，不算 invalid（拒收发生在导入侧）");
+    }
+
+    /** 空包/旧包场景 published_conflicts 键恒在（空数组），前端渲染无需判缺失。 */
+    @Test
+    void validateImportAlwaysCarriesPublishedConflictsKey() {
+        Map<String, Object> result = transferService.validateImport(
+                new RoutePackage("1.0", 0L, List.of()));
+        assertTrue(result.containsKey("published_conflicts"), "键恒在");
+        assertTrue(((List<?>) result.get("published_conflicts")).isEmpty());
     }
 
     @Test
