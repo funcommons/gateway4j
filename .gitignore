@@ -9,9 +9,11 @@ dist/
 target/
 *.tsbuildinfo
 
-# 测试运行产物（报告在 test-report/，需入库）
+# 测试运行产物（报告在 test-report/：results.json 与 txt 证据入库；截图只留本地，S16-4 起不再入库）
 test-results/
 playwright-report/
+test-report/**/*.png
+test-report/*/snapshots-before.json
 
 # 日志
 *.log
