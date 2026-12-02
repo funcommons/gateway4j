@@ -77,10 +77,13 @@
             <FcInput v-model="routeSearch" id="dbg-route-search" data-testid="dbg-route-search" size="small"
               :placeholder="t('v2.debug.routeSearchPlaceholder')" />
             <div class="dbg-rp-list">
+              <!-- S17-U1 D-4: options = top-level + flattened children; child routes indent
+                   one level and show the chain label "parent › child" -->
               <button v-for="r in filteredRoutes" :key="r.id" type="button" class="dbg-rp-opt"
+                :class="{ 'is-child': r.depth > 0 }"
                 :data-testid="`dbg-route-opt-${r.id}`" :data-selected="selectedRouteId === r.id ? 'true' : 'false'"
                 @click="selectRoute(r.id)">
-                <b class="dbg-rp-name">{{ r.route_name }}</b>
+                <b class="dbg-rp-name">{{ r.chainLabel ?? r.route_name }}</b>
                 <span v-if="r.path" class="dbg-rp-path">{{ r.path }}</span>
               </button>
               <!-- S13-U1: route-list load failure is explicit with retry; the
@@ -449,6 +452,28 @@ const selectedRouteId = ref<string | null>(null)
 const pendingRouteId = ref<string | null>(null)
 const prefilledPath = ref(false)
 
+/** S17-U1 D-4：选择器选项 = 树全展平（父在前、子紧随父后）。子路由带链名「父 › 子」与
+ *  层深（缩进用）——分发路由的后置子路由从此可选作回放/预测目标。 */
+interface DebugRouteOption extends RouteNode {
+  /** 子路由的链名（「父 › 子」，多层逐级拼接）；顶层 undefined */
+  chainLabel?: string
+  /** 树深（顶层 0，子 1…缩进用） */
+  depth: number
+}
+
+const routeOptions = computed<DebugRouteOption[]>(() => {
+  const out: DebugRouteOption[] = []
+  const walk = (nodes: RouteNode[], ancestors: string[], depth: number) => {
+    for (const n of nodes) {
+      const label = n.route_name ?? ''
+      out.push({ ...n, depth, chainLabel: ancestors.length ? [...ancestors, label].join(' › ') : undefined })
+      walk(n.children ?? [], [...ancestors, label], depth + 1)
+    }
+  }
+  walk(routeList.value, [], 0)
+  return out
+})
+
 onMounted(() => {
   if (canWrite.value) void loadRoutes()
   applyQueryPrefill()
@@ -458,11 +483,12 @@ async function loadRoutes() {
   routesFailed.value = false
   try {
     routeList.value = (await listRoutes()) ?? []
-    // ?route_id= 预填：清单到达后选中；无 query.path 时按该路由 path 回填（剥尾 glob）
+    // ?route_id= 预填：清单到达后选中；无 query.path 时按该路由 path 回填（剥尾 glob）。
+    // S17-U1 D-4：在展平选项里找——子路由 id 的深链同样落地。
     const wanted = pendingRouteId.value
     if (wanted) {
       pendingRouteId.value = null
-      const node = routeList.value.find((r) => r.id === wanted)
+      const node = routeOptions.value.find((r) => r.id === wanted)
       if (node) {
         selectedRouteId.value = node.id
         if (!prefilledPath.value && node.path) path.value = stripTrailingGlob(node.path)
@@ -534,10 +560,16 @@ function parseJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
+/** 客户端子串过滤：子串同时匹配 路由名 / path / 链名（链名含父名 → 搜父名连带出全部子路由） */
 const filteredRoutes = computed(() => {
   const q = routeSearch.value.trim().toLowerCase()
-  if (!q) return routeList.value
-  return routeList.value.filter((r) => r.route_name?.toLowerCase().includes(q) || r.path?.toLowerCase().includes(q))
+  if (!q) return routeOptions.value
+  return routeOptions.value.filter(
+    (r) =>
+      r.route_name?.toLowerCase().includes(q) ||
+      r.path?.toLowerCase().includes(q) ||
+      r.chainLabel?.toLowerCase().includes(q)
+  )
 })
 
 /** 路由 path 尾部 glob 段（1~2 个星号）是网关匹配谓词，不是可发送 URL —— 回填前剥掉，
@@ -549,7 +581,8 @@ function stripTrailingGlob(routePath: string): string {
 
 function selectRoute(id: string) {
   selectedRouteId.value = id
-  const node = routeList.value.find((r) => r.id === id)
+  // S17-U1 D-4：在展平选项里找——点子路由也能回填其 path（剥尾 glob）
+  const node = routeOptions.value.find((r) => r.id === id)
   if (node?.path) path.value = stripTrailingGlob(node.path)
 }
 /** 只清选中态（route_id 回 null），不清已回填/手改的 path */
@@ -937,6 +970,8 @@ async function clearHistory() {
   text-align: left; font-size: 12px; color: var(--app-text-secondary);
   &:hover { border-color: var(--app-border-strong); }
   &[data-selected='true'] { border-color: var(--app-primary); color: var(--app-text); }
+  /* S17-U1 D-4：子路由选项缩进一档（链名「父 › 子」已表达从属，缩进强化层级感） */
+  &.is-child { padding-left: 24px; }
 }
 .dbg-rp-name { font-weight: 600; color: inherit; }
 .dbg-rp-path { font-family: var(--app-font-mono, monospace); font-size: 11.5px; color: var(--app-text-tertiary); }

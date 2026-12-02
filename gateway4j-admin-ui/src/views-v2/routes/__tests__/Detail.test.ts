@@ -704,3 +704,55 @@ describe('V17 — P4c-2 源码契约：编辑钮不再跳旧画布 + 嵌入 Rout
     expect(src).toContain('dtl-edit-panel')
   })
 })
+
+// ═══════════════ S17-U1 D-6：详情链路停用插件灰显（不排除）═══════════════
+// 缺陷（第四轮巡检 D-6）：api_gateway 链路画了「Key认证插件」，但其底层插件已停用
+// （拓扑 TopologyChainService 与引擎都按 ENABLED 过滤，实际不执行）——链路图把它画成
+// 执行步骤，三处口径不一致。裁决 B：不排除，节点灰显 + 标注「已停用，不执行」+
+// tooltip「绑定了但插件已停用，可在插件链页启用」（testid dtl-chain-disabled-{plugin_id}）。
+// 数据源 = 树节点 plugins[].status（可选字段：旧后端不下发 → undefined，按启用处理不灰显；
+// 后端补字段由 mvn 线在 RouteService.toTreeNode 顺带）。
+/** r1 带两个 PRE 插件；p1 的 status 可控（undefined = 旧后端形状），p2 恒 ENABLED */
+function s17NodesWithPluginStatus(p1Status: string | undefined) {
+  const p1: Record<string, unknown> = { plugin_id: 'p1', plugin_name: 'signature', plugin_phase: 'ROUTE_PRE', sort_order: 1 }
+  if (p1Status !== undefined) p1.status = p1Status
+  return [
+    makeNode('r1', {
+      route_name: 'user_service', route_type: 'DISPATCH', path: '/api/user/**', upstream_url: '',
+      plugins: [
+        p1,
+        { plugin_id: 'p2', plugin_name: 'rate-limit', plugin_phase: 'ROUTE_PRE', sort_order: 2, status: 'ENABLED' }
+      ]
+    })
+  ]
+}
+
+describe('S17-U1 D-6 — 链路停用插件灰显标注（不排除）', () => {
+  it('status=DISABLED → 节点仍渲染（不排除）+ chip 灰显（is-disabled）+ dtl-chain-disabled-p1「已停用，不执行」+ tooltip 启用指引', async () => {
+    mocks.listRoutes.mockResolvedValue(s17NodesWithPluginStatus('DISABLED'))
+    const { wrapper } = await factory()
+    const node = byTestid(wrapper, 'dtl-chain-node-plugin-p1')
+    expect(node.exists(), '停用插件节点不排除，仍渲染').toBe(true)
+    expect(node.text()).toContain('signature')
+    expect(node.find('.dtl-chain-chip').classes()).toContain('is-disabled')
+    const tag = byTestid(wrapper, 'dtl-chain-disabled-p1')
+    expect(tag.exists()).toBe(true)
+    expect(tag.text()).toContain(t('v2.detail.chainDisabledTag'))
+    expect(tag.attributes('title')).toContain(t('v2.detail.chainDisabledTip'))
+    // 启用插件不受牵连
+    expect(byTestid(wrapper, 'dtl-chain-node-plugin-p2').find('.dtl-chain-chip').classes()).not.toContain('is-disabled')
+    expect(byTestid(wrapper, 'dtl-chain-disabled-p2').exists()).toBe(false)
+  })
+
+  it('status=ENABLED → 正常渲染无灰显；status 缺失（旧后端形状）→ 不灰显不标注（可选字段按启用处理）', async () => {
+    mocks.listRoutes.mockResolvedValue(s17NodesWithPluginStatus('ENABLED'))
+    const { wrapper } = await factory()
+    expect(byTestid(wrapper, 'dtl-chain-node-plugin-p1').find('.dtl-chain-chip').classes()).not.toContain('is-disabled')
+    expect(byTestid(wrapper, 'dtl-chain-disabled-p1').exists()).toBe(false)
+
+    mocks.listRoutes.mockResolvedValue(s17NodesWithPluginStatus(undefined))
+    const w2 = await factory()
+    expect(byTestid(w2.wrapper, 'dtl-chain-node-plugin-p1').find('.dtl-chain-chip').classes()).not.toContain('is-disabled')
+    expect(byTestid(w2.wrapper, 'dtl-chain-disabled-p1').exists()).toBe(false)
+  })
+})

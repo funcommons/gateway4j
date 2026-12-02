@@ -597,3 +597,47 @@ describe('S13-U9 D — fail 阻止发布 / warn·error 不阻止 / 重新检查'
     expect(mocks.publishRoute).toHaveBeenCalledWith('r1', '灰度全量')
   })
 })
+
+// ── S17-U1 D-3：发布页「生效条件」竞态（runPrecheck 须等影响面两源都落定）────────
+// 缺陷（第四轮巡检 D-3）：runPrecheck 只等 loadTrafficRow，不等 loadImpact 的路由树装载；
+// DISPATCH 首跑时 treeNode 还是 null → effective 恒 skipped「路由树不可用」，同屏「影响面
+// 分析」稍后却显示「N 条后置」——同页自相矛盾。裁决：runPrecheck 等两个在途 promise 都
+// 落定再跑四项检查；loadImpact 失败（树侧）时 effective 保持 skipped 但原因改
+// 「影响面加载失败，无法确定分发条件」（不再说「路由树不可用」）。
+describe('S17-U1 D-3 — 生效条件竞态（runPrecheck 等影响面落定再判）', () => {
+  it('treeNode 装载悬停时 runPrecheck 不出结果（running 中、无总结）；resolve 后 effective 直接 pass「4 条后置」', async () => {
+    mocks.getRoute.mockResolvedValue(makeDetail({ route_type: 'DISPATCH', path: '', upstream_url: '', predicates: [], filters: [] }))
+    let resolveTree!: (nodes: unknown[]) => void
+    mocks.listRoutes.mockImplementation(
+      () => new Promise((resolve) => { resolveTree = resolve })
+    )
+    const { wrapper } = await factory()
+    // 其余各源（getRoute / traffic）已落定，但树未到 → 检查一轮整体未出（running 中、无总结）
+    expect(byTestid(wrapper, 'pub-precheck-running').exists()).toBe(true)
+    expect(byTestid(wrapper, 'pub-precheck-summary').exists()).toBe(false)
+    resolveTree([
+      makeNode('r1', {
+        route_type: 'DISPATCH', upstream_url: '', path: '',
+        children: [makeNode('c1'), makeNode('c2'), makeNode('c3'), makeNode('c4')]
+      })
+    ])
+    await flushPromises()
+    // 树到位后一轮直出：effective pass「分发路由有 4 条后置路由」（不再需要「重新检查」）
+    expect(byTestid(wrapper, 'pub-precheck-running').exists()).toBe(false)
+    expect(stateOf(wrapper, 'effective')).toBe('pass')
+    expect(byTestid(wrapper, 'pub-precheck-effective').text())
+      .toContain(t('v2.publish.precheckEffDispatchOk', { n: 4 }))
+    expect(byTestid(wrapper, 'pub-precheck-summary').exists()).toBe(true)
+  })
+
+  it('listRoutes reject（树侧失败）→ effective 保持 skipped，原因「影响面加载失败，无法确定分发条件」', async () => {
+    mocks.getRoute.mockResolvedValue(makeDetail({ route_type: 'DISPATCH', path: '', upstream_url: '', predicates: [], filters: [] }))
+    mocks.listRoutes.mockRejectedValue(new Error('tree down'))
+    const { wrapper } = await factory()
+    expect(stateOf(wrapper, 'effective')).toBe('skipped')
+    expect(byTestid(wrapper, 'pub-precheck-effective').text())
+      .toContain(t('v2.publish.precheckEffImpactFailed'))
+    expect(byTestid(wrapper, 'pub-precheck-effective').text())
+      .not.toContain(t('v2.publish.precheckEffDispatchUnknown'))
+  })
+})

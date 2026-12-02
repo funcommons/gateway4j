@@ -32,7 +32,7 @@
             <span>{{ t('v2.chain.scopeRoute') }}</span>
             <!-- S12-C5: honest count — renders only after the lazy listRoutes pull succeeded
                  (routesLoaded never rolls back on scope switch; unknown count renders nothing) -->
-            <span v-if="routesLoaded" class="scope-n" data-testid="chn-scope-route-count">{{ routes.length }}</span>
+            <span v-if="routesLoaded" class="scope-n" data-testid="chn-scope-route-count">{{ routeOptions.length }}</span>
           </button>
         </div>
       </div>
@@ -58,16 +58,19 @@
             :placeholder="t('v2.chain.routeSearchPlaceholder')"
           />
           <div class="rp-list">
+            <!-- S17-U1 D-4: options = top-level + flattened children; child routes indent
+                 one level and show the chain label "parent › child" -->
             <button
               v-for="r in filteredRoutes"
               :key="r.id"
               type="button"
               class="rp-opt"
+              :class="{ 'is-child': r.depth > 0 }"
               :data-testid="`chn-route-opt-${r.id}`"
               :data-selected="selectedRouteId === r.id ? 'true' : 'false'"
               @click="selectRoute(r.id)"
             >
-              <b class="rp-opt-name">{{ r.route_name }}</b>
+              <b class="rp-opt-name">{{ r.chainLabel ?? r.route_name }}</b>
               <span v-if="r.path" class="rp-opt-path">{{ r.path }}</span>
             </button>
           </div>
@@ -632,10 +635,39 @@ function rebuildLanes() {
 }
 
 // ── S10b：路由选择器（惰性首拉 + 客户端子串过滤）─────────────────────────
+/** S17-U1 D-4：选择器选项 = 树全展平（父在前、子紧随父后）。子路由带链名「父 › 子」与
+ *  层深（缩进用）——子路由（含唯一有路由级绑定的那些）从此可在路由级链视图操作。
+ *  routes 仍存顶层清单：chn-scope-route-count 计数语义不变（顶层路由数）。 */
+interface ChainRouteOption extends RouteNode {
+  /** 子路由的链名（「父 › 子」，多层逐级拼接）；顶层 undefined */
+  chainLabel?: string
+  /** 树深（顶层 0，子 1…缩进用） */
+  depth: number
+}
+
+const routeOptions = computed<ChainRouteOption[]>(() => {
+  const out: ChainRouteOption[] = []
+  const walk = (nodes: RouteNode[], ancestors: string[], depth: number) => {
+    for (const n of nodes) {
+      const label = n.route_name ?? ''
+      out.push({ ...n, depth, chainLabel: ancestors.length ? [...ancestors, label].join(' › ') : undefined })
+      walk(n.children ?? [], [...ancestors, label], depth + 1)
+    }
+  }
+  walk(routes.value, [], 0)
+  return out
+})
+
+/** 客户端子串过滤：子串同时匹配 路由名 / path / 链名（链名含父名 → 搜父名连带出全部子路由） */
 const filteredRoutes = computed(() => {
   const q = routeSearch.value.trim().toLowerCase()
-  if (!q) return routes.value
-  return routes.value.filter((r) => r.route_name?.toLowerCase().includes(q) || r.path?.toLowerCase().includes(q))
+  if (!q) return routeOptions.value
+  return routeOptions.value.filter(
+    (r) =>
+      r.route_name?.toLowerCase().includes(q) ||
+      r.path?.toLowerCase().includes(q) ||
+      r.chainLabel?.toLowerCase().includes(q)
+  )
 })
 
 /** S13-U1：路由级作用域的路由清单加载失败旗标（chn-routes-error + 重试） */
@@ -727,9 +759,10 @@ const globalCount = computed(() => lanes.value['pre-global'].length + lanes.valu
 
 // ── S13-U3：泳道标出 SCG 过滤器真实位置（侦察事实 1 的引擎事实：请求方向 SCG 路由过滤器
 //    先于一切插件执行，响应方向晚于一切插件 —— 五泳道图漏了这一层）────────────────
-/** 当前选中路由（仅路由级 scope；全局 scope / 未选路由 → null = 细条只出通用说明） */
+/** 当前选中路由（仅路由级 scope；全局 scope / 未选路由 → null = 细条只出通用说明）。
+ *  S17-U1 D-4：在展平选项里找——选中子路由时其 SCG 过滤器同样落位。 */
 const scgRoute = computed(() =>
-  scope.value === 'route' ? routes.value.find((r) => r.id === selectedRouteId.value) ?? null : null
+  scope.value === 'route' ? routeOptions.value.find((r) => r.id === selectedRouteId.value) ?? null : null
 )
 /** 选中路由的真实 SCG 过滤器按方向拆分（filters 旧后端不下发 → undefined 按空处理，不崩） */
 const scgReqFilters = computed(() => partitionFiltersByDirection(scgRoute.value?.filters ?? []).request)
@@ -1301,6 +1334,11 @@ async function removeCustom(p: PluginItem) {
   &[data-selected='true'] {
     background: color-mix(in srgb, var(--app-primary) 10%, var(--app-bg-card));
     border-color: color-mix(in srgb, var(--app-primary) 35%, transparent);
+  }
+
+  /* S17-U1 D-4：子路由选项缩进一档（链名「父 › 子」已表达从属，缩进强化层级感） */
+  &.is-child {
+    padding-left: 22px;
   }
 }
 

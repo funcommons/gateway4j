@@ -975,3 +975,58 @@ describe('S12-C4 — 清空会话（dbg-clear-history，confirm 后清历史）'
     expect(one(wrapper, 'dbg-history-empty').exists()).toBe(false)
   })
 })
+
+// ═══════════════ S17-U1 D-4：调试台目标路由选择器展平 children ═══════════════
+// 缺陷（第四轮巡检 D-4）：dbg 选择器只列顶层路由，真实回放对子路由不可用（回放必选路由）。
+// 裁决 A：展平 children，选项「父 › 子」，testid dbg-route-opt-{id} 不变；默认选中仍为
+// 顶层第一条（本页无默认选中，保持不自动选子）；搜索同时匹配父名与子名。
+/** 5001 DISPATCH 下挂 1 条子路由 6001 */
+function s17DebugRoutesWithChild() {
+  return [
+    {
+      ...makeRouteNode({ id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', path: '/api/u/**' }),
+      children: [makeRouteNode({ id: '6001', route_name: '用户下单', path: '/api/u/order/**' })]
+    },
+    makeRouteNode({ id: '5002', route_name: '订单服务', path: '/api/o/**' })
+  ]
+}
+
+describe('S17-U1 D-4 — 调试台路由选择器含子路由（展平 children）', () => {
+  it('有 children 时选项数 = 顶层 + 子（父在前、子紧随）；子 testid 用子路由 id、显示「父 › 子」；点子项回填子 path', async () => {
+    mocks.listRoutes.mockResolvedValue(s17DebugRoutesWithChild())
+    const { wrapper } = await factory()
+    const optIds = () => wrapper.findAll('[data-testid^="dbg-route-opt-"]').map((o) => o.attributes('data-testid'))
+    expect(optIds()).toEqual(['dbg-route-opt-5001', 'dbg-route-opt-6001', 'dbg-route-opt-5002'])
+    expect(one(wrapper, 'dbg-route-opt-6001').text()).toContain('用户服务分发 › 用户下单')
+    expect(one(wrapper, 'dbg-route-opt-5001').text()).not.toContain('›')
+    // 点子路由 → 选中 + 按子路由 path 回填（剥尾 glob），真实回放对子路由可用
+    await one(wrapper, 'dbg-route-opt-6001').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'dbg-route-opt-6001').attributes('data-selected')).toBe('true')
+    expect((one(wrapper, 'dbg-path').element as HTMLInputElement).value).toBe('/api/u/order/')
+  })
+
+  it('搜索同时匹配父名与子名：搜父名出父 + 子；搜子名只出子；?route_id= 子路由预填可落地', async () => {
+    mocks.listRoutes.mockResolvedValue(s17DebugRoutesWithChild())
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/v2/debug', component: Debug as any },
+        { path: '/v2/routes', component: stub }
+      ]
+    })
+    await router.push('/v2/debug?route_id=6001')
+    await router.isReady()
+    const wrapper = mount(Debug, { global: { plugins: [ElementPlus, createPinia(), i18n, router] } })
+    await flushPromises()
+    const optIds = () => wrapper.findAll('[data-testid^="dbg-route-opt-"]').map((o) => o.attributes('data-testid'))
+    await one(wrapper, 'dbg-route-search').setValue('用户服务分发')
+    expect(optIds()).toEqual(['dbg-route-opt-5001', 'dbg-route-opt-6001'])
+    await one(wrapper, 'dbg-route-search').setValue('用户下单')
+    expect(optIds()).toEqual(['dbg-route-opt-6001'])
+    await one(wrapper, 'dbg-route-search').setValue('')
+    // query.route_id=6001（子路由）→ 清单到达后选中子路由 + 回填其 path（原实现 find 顶层查无 → 不选中）
+    expect(one(wrapper, 'dbg-route-opt-6001').attributes('data-selected')).toBe('true')
+    expect((one(wrapper, 'dbg-path').element as HTMLInputElement).value).toBe('/api/u/order/')
+  })
+})

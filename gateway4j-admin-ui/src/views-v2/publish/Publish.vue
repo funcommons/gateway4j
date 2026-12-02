@@ -452,10 +452,26 @@ async function doLoadTrafficRow() {
  *  上游行 skipped 语义解耦——失败条不改 pub-precheck 四项 state） */
 const impactFailed = ref(false)
 
-async function loadImpact() {
+/** S17-U1 D-3：路由树一侧失败旗标（区别于「树可用但查无此节点」）——effective 的 DISPATCH
+ *  分支据此区分「影响面加载失败」与「路由树不可用」两种 skipped 原因 */
+const treeFailed = ref(false)
+
+let impactInflight: Promise<void> | null = null
+/** 影响面装载（onMounted 与 runPrecheck 共用同一在途 promise，不重复请求）。
+ *  S17-U1 D-3：runPrecheck 等本 promise 落定再跑四项检查——DISPATCH 的 effective 判定
+ *  依赖 treeNode，首跑就等树到位（竞态修复：首屏一次出对，不再靠「重新检查」自纠）。 */
+function loadImpact(): Promise<void> {
+  if (impactInflight) return impactInflight
+  impactInflight = doLoadImpact().finally(() => {
+    impactInflight = null
+  })
+  return impactInflight
+}
+
+async function doLoadImpact() {
   impactFailed.value = false
+  treeFailed.value = false
   await loadTrafficRow()
-  let treeFailed = false
   try {
     const tree = await listRoutes()
     treeNode.value = findNode(Array.isArray(tree) ? tree : [], routeId.value)
@@ -463,9 +479,9 @@ async function loadImpact() {
   } catch {
     treeNode.value = null
     childCount.value = null
-    treeFailed = true
+    treeFailed.value = true
   }
-  impactFailed.value = trafficFailed.value || treeFailed
+  impactFailed.value = trafficFailed.value || treeFailed.value
 }
 
 function findNode(nodes: RouteNode[], id: string): RouteNode | null {
@@ -534,7 +550,9 @@ async function runPrecheck() {
   if (precheckRunning.value) return
   precheckRunning.value = true
   try {
-    await Promise.allSettled([metaInflight ?? loadRouteMeta(), loadTrafficRow()])
+    // S17-U1 D-3：等路由实体 / 流量行 / 影响面（含路由树 treeNode）三个在途 promise 都落定再判
+    // —— effective 的 DISPATCH 分支依赖 treeNode，只等前两个会首跑恒 skipped「路由树不可用」
+    await Promise.allSettled([metaInflight ?? loadRouteMeta(), loadTrafficRow(), impactInflight ?? loadImpact()])
     for (const item of checks.value) {
       item.state = 'skipped'
       item.lines = []
@@ -654,7 +672,11 @@ function runEffectiveCheck() {
     const node = treeNode.value
     if (!node) {
       item.state = 'skipped'
-      item.lines = [{ text: t('v2.publish.precheckEffDispatchUnknown'), tone: 'muted' }]
+      // S17-U1 D-3：树侧加载失败 ≠ 树可用但查无节点——原因要如实区分，别把锅甩给「路由树不可用」
+      item.lines = [{
+        text: t(treeFailed.value ? 'v2.publish.precheckEffImpactFailed' : 'v2.publish.precheckEffDispatchUnknown'),
+        tone: 'muted'
+      }]
       return
     }
     const children = node.children?.length ?? 0

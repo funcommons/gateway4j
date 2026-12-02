@@ -1674,3 +1674,62 @@ describe('S14-1-P5 — 选择器空目录', () => {
     expect(wrapper.find('[data-testid^="chn-pick-"]').exists()).toBe(false)
   })
 })
+
+// ═══════════════ S17-U1 D-4：路由选择器展平 children（子路由可达）═══════════════
+// 缺陷（第四轮巡检 D-4）：选择器用 listRoutes() 只取顶层，api_gateway 的子路由（含唯二有
+// 路由级绑定的 user/order）进不了路由级链视图。裁决 A：展平 children，选项「父 › 子」，
+// testid chn-route-opt-{id} 不变；顺序父在前、子紧随；默认选中仍为顶层第一条（本页无默认
+// 选中，保持不自动选子）；搜索同时匹配父名与子名。
+/** 带 2 条子路由的路由树（5001 DISPATCH 下挂 6001/6002） */
+function s17RoutesWithChildren() {
+  return [
+    {
+      ...makeRouteNode({ id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', path: '/api/u/**' }),
+      children: [
+        makeRouteNode({ id: '6001', route_name: '用户下单', path: '/api/u/order/**' }),
+        makeRouteNode({ id: '6002', route_name: '用户查询', path: '/api/u/query/**' })
+      ]
+    },
+    makeRouteNode({ id: '5002', route_name: '订单服务', path: '/api/o/**' }),
+    makeRouteNode({ id: '5003', route_name: '商品服务', path: '/api/p/**' })
+  ]
+}
+
+describe('S17-U1 D-4 — 路由选择器含子路由（展平 children）', () => {
+  it('有 children 时选项数 = 顶层 + 子（父在前、子紧随）；子 testid 用子路由 id、显示「父 › 子」；点子项拉子路由绑定', async () => {
+    mocks.listRoutes.mockResolvedValue(s17RoutesWithChildren())
+    const { wrapper } = await factory()
+    await enterRouteScope(wrapper)
+    const optIds = () => wrapper.findAll('[data-testid^="chn-route-opt-"]').map((o) => o.attributes('data-testid'))
+    expect(optIds()).toEqual([
+      'chn-route-opt-5001', 'chn-route-opt-6001', 'chn-route-opt-6002',
+      'chn-route-opt-5002', 'chn-route-opt-5003'
+    ])
+    expect(one(wrapper, 'chn-route-opt-6001').text()).toContain('用户服务分发 › 用户下单')
+    expect(one(wrapper, 'chn-route-opt-6001').text()).toContain('/api/u/order/**')
+    // 顶层选项保持原名直显（无「›」链名前缀）
+    expect(one(wrapper, 'chn-route-opt-5001').text()).not.toContain('›')
+    // 子路由可进路由级链视图：点击子项 → listBindings(子 id) + 选中标记
+    await one(wrapper, 'chn-route-opt-6001').trigger('click')
+    await flushPromises()
+    expect(mocks.listBindings).toHaveBeenCalledWith('6001')
+    expect(one(wrapper, 'chn-route-opt-6001').attributes('data-selected')).toBe('true')
+    expect(one(wrapper, 'chn-route-opt-5001').attributes('data-selected')).not.toBe('true')
+  })
+
+  it('搜索同时匹配父名与子名：搜父名出父 + 全部子；搜子名只出该子；清空恢复', async () => {
+    mocks.listRoutes.mockResolvedValue(s17RoutesWithChildren())
+    const { wrapper } = await factory()
+    await enterRouteScope(wrapper)
+    const optIds = () => wrapper.findAll('[data-testid^="chn-route-opt-"]').map((o) => o.attributes('data-testid'))
+    await one(wrapper, 'chn-route-search').setValue('用户服务分发')
+    expect(optIds()).toEqual(['chn-route-opt-5001', 'chn-route-opt-6001', 'chn-route-opt-6002'])
+    await one(wrapper, 'chn-route-search').setValue('用户下单')
+    expect(optIds()).toEqual(['chn-route-opt-6001'])
+    await one(wrapper, 'chn-route-search').setValue('')
+    expect(optIds()).toEqual([
+      'chn-route-opt-5001', 'chn-route-opt-6001', 'chn-route-opt-6002',
+      'chn-route-opt-5002', 'chn-route-opt-5003'
+    ])
+  })
+})

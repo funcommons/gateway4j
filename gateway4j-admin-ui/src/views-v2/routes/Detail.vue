@@ -685,6 +685,16 @@ function isPostPhase(phase: unknown): boolean {
   return String(phase ?? '').toUpperCase().endsWith('POST')
 }
 
+/**
+ * S17-U1 D-6：已停用插件（底层插件行 status='DISABLED'）——拓扑与引擎都按 ENABLED 过滤
+ * （实际不执行），链路图不排除（排除会复发「配了看不见」），改灰显 + 标注「已停用，不执行」。
+ * status 是可选字段（后端待补：RouteService.toTreeNode 现不下发）——缺失/其它值一律按启用
+ * 处理，旧后端零变化。
+ */
+function isPluginDisabled(p: { status?: string }): boolean {
+  return String(p.status ?? '') === 'DISABLED'
+}
+
 const prePlugins = computed(() => sortedPlugins.value.filter((p) => !isPostPhase(p.plugin_phase)))
 const postPlugins = computed(() => sortedPlugins.value.filter((p) => isPostPhase(p.plugin_phase)))
 
@@ -713,6 +723,19 @@ const scgFiltersView = computed(() => {
   return { request, responseRows, dirKeyOf }
 })
 
+/** 插件节点：停用 → 灰显 + 「已停用，不执行」标注位（testid dtl-chain-disabled-{plugin_id}） */
+function pluginNode(p: { plugin_id: string; plugin_name: string; status?: string }): RouteChainNode {
+  const disabled = isPluginDisabled(p)
+  return {
+    key: `plugin-${p.plugin_id}`,
+    label: p.plugin_name,
+    sub: '',
+    icon: 'ri-plug-line',
+    tone: 'is-plugin',
+    ...(disabled ? { disabled: true, disabledTestid: `dtl-chain-disabled-${p.plugin_id}` } : {})
+  }
+}
+
 const chainNodes = computed<RouteChainNode[]>(() => {
   const n = node.value
   if (!n) return []
@@ -731,11 +754,11 @@ const chainNodes = computed<RouteChainNode[]>(() => {
     })
   }
   for (const p of prePlugins.value) {
-    list.push({ key: `plugin-${p.plugin_id}`, label: p.plugin_name, sub: '', icon: 'ri-plug-line', tone: 'is-plugin' })
+    list.push(pluginNode(p))
   }
   list.push({ key: 'forward', label: t('v2.detail.chainForward'), sub: '', icon: 'ri-arrow-right-up-line', tone: 'is-forward' })
   for (const p of postPlugins.value) {
-    list.push({ key: `plugin-${p.plugin_id}`, label: p.plugin_name, sub: '', icon: 'ri-plug-line', tone: 'is-plugin' })
+    list.push(pluginNode(p))
   }
   // DISPATCH 无 upstream_url：只留标签（侦察结论 ②，绝不渲染「N 实例」）
   list.push({
@@ -813,11 +836,14 @@ const nodeDetailRows = computed<NodeDetailRow[]>(() => {
   if (pluginMatch) {
     const p = [...(n.plugins ?? [])].find((x) => String(x.plugin_id) === pluginMatch[1])
     if (!p) return []
-    return [
+    const rows: NodeDetailRow[] = [
       { label: t('v2.detail.pluginNodeName'), value: p.plugin_name || p.plugin_id },
       { label: t('v2.detail.pluginNodeId'), value: String(p.plugin_id) },
       { label: t('v2.detail.pluginNodePhase'), value: isPostPhase(p.plugin_phase) ? t('v2.detail.phasePost') : t('v2.detail.phasePre') }
     ]
+    // S17-U1 D-6：停用插件的详情行如实说明（与链路节点标注同口径）
+    if (isPluginDisabled(p)) rows.push({ label: '', value: t('v2.detail.chainDisabledTip') })
+    return rows
   }
   return []
 })

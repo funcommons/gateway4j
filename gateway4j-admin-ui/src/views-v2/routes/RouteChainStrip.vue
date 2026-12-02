@@ -44,12 +44,23 @@ export interface RouteChainNode {
   extra?: string
   /** 节点下方小字逐条列表（谓词 / 响应方向过滤器）；空/缺省不渲染 */
   lines?: string[]
+  /**
+   * S17-U1 D-6：停用节点（灰显 + 「已停用，不执行」标注）。宿主只在数据源给出插件
+   * status='DISABLED' 时置位（status 缺失/ENABLED 不置位 = 正常节点，旧后端零变化）。
+   * 组件不解释语义：灰显档 is-disabled + 标注位渲染，文案/提示走 i18n（v2.detail 树）。
+   */
+  disabled?: boolean
+  /** 停用标注位 testid（宿主给 `dtl-chain-disabled-{plugin_id}`）；disabled 时才渲染 */
+  disabledTestid?: string
 }
 </script>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { FcIcon } from '@/components'
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -86,10 +97,17 @@ function onSelect(key: string) {
         @keydown.enter.prevent="onSelect(node.key)"
         @keydown.space.prevent="onSelect(node.key)"
       >
-        <span class="dtl-chain-chip" :class="node.tone">
+        <span class="dtl-chain-chip" :class="[node.tone, { 'is-disabled': node.disabled }]">
           <FcIcon v-if="node.icon" :name="node.icon" :size="13" />
           <span class="dtl-chain-label">{{ node.label }}</span>
           <span v-if="node.sub" class="dtl-chain-sub dtl-mono">{{ node.sub }}</span>
+          <!-- S17-U1 D-6: disabled-plugin tag; title carries the "how to enable" hint -->
+          <span
+            v-if="node.disabled"
+            class="dtl-chain-disabled"
+            :data-testid="node.disabledTestid"
+            :title="t('v2.detail.chainDisabledTip')"
+          >{{ t('v2.detail.chainDisabledTag') }}</span>
         </span>
         <span v-if="node.lines?.length" class="dtl-chain-lines">
           <span v-for="(line, li) in node.lines" :key="li" class="dtl-chain-line dtl-mono" :title="line">{{ line }}</span>
@@ -151,10 +169,31 @@ function onSelect(key: string) {
     background: color-mix(in srgb, var(--app-color-danger) 10%, transparent);
     border-color: color-mix(in srgb, var(--app-color-danger) 30%, transparent);
   }
+  /* S17-U1 D-6 停用档：绑定在但不执行 → 灰显（置于各 tone 之后，同权重后到先赢） */
+  &.is-disabled,
+  &.is-disabled.is-plugin,
+  &.is-disabled.is-match,
+  &.is-disabled.is-filter,
+  &.is-disabled.is-upstream,
+  &.is-disabled.is-response,
+  &.is-disabled.is-client,
+  &.is-disabled.is-forward {
+    color: var(--app-text-tertiary);
+    background: var(--app-bg-muted);
+    border: 1px dashed var(--app-separator);
+  }
 }
 .dtl-chain-sub {
   padding: 1px 8px; font-size: 11px; color: var(--app-text-secondary);
   background: var(--app-bg-card); border-radius: var(--app-radius-full);
+}
+/* S17-U1 D-6：停用标注位（灰底节点上用虚线胶囊承载「已停用，不执行」，title = 启用指引） */
+.dtl-chain-disabled {
+  padding: 1px 8px; font-size: 10.5px; white-space: nowrap;
+  color: var(--app-color-warning-text-on-tint);
+  background: color-mix(in srgb, var(--app-color-warning) 10%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--app-color-warning) 45%, transparent);
+  border-radius: var(--app-radius-full);
 }
 .dtl-chain-lines { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .dtl-chain-line {

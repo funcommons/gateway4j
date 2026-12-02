@@ -727,6 +727,8 @@ export default {
       precheckEffDispatchNoCond: '分发路由没有任何条件',
       precheckEffDispatchOk: '分发路由有 {n} 条后置路由',
       precheckEffDispatchUnknown: '无法确定分发条件（路由树不可用）',
+      // S17-U1 D-3：影响面（路由树一侧）加载失败时的 skipped 原因（区别于「路由树不可用」）
+      precheckEffImpactFailed: '影响面加载失败，无法确定分发条件',
       precheckShadowPass: '不会被其它路由遮蔽',
       precheckUpstreamOk: '上游当前可达',
       precheckUpstreamUnreachable: '上游当前不可达',
@@ -757,6 +759,9 @@ export default {
       chainForward: '转发',
       chainUpstream: '上游',
       chainResponse: '响应',
+      // S17-U1 D-6：链路上已停用绑定的插件节点（灰显不排除）——标注与悬停提示
+      chainDisabledTag: '已停用，不执行',
+      chainDisabledTip: '绑定了但插件已停用，可在插件链页启用',
       historyTitle: '变更历史',
       current: '当前',
       changeCreate: '创建',

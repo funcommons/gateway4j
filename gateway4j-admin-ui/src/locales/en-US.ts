@@ -732,6 +732,8 @@ export default {
       precheckEffDispatchNoCond: 'Dispatch route has no conditions',
       precheckEffDispatchOk: 'Dispatch route has {n} backend routes',
       precheckEffDispatchUnknown: 'Dispatch conditions unknown (route tree unavailable)',
+      // S17-U1 D-3: skipped reason when the impact (route tree) side fails to load
+      precheckEffImpactFailed: 'Impact data failed to load — dispatch conditions unknown',
       precheckShadowPass: 'Not shadowed by other routes',
       precheckUpstreamOk: 'Upstream is reachable',
       precheckUpstreamUnreachable: 'Upstream is currently unreachable',
@@ -762,6 +764,9 @@ export default {
       chainForward: 'Forward',
       chainUpstream: 'Upstream',
       chainResponse: 'Response',
+      // S17-U1 D-6: chain nodes whose plugin is disabled (grayed, not excluded) — tag + hover hint
+      chainDisabledTag: 'Disabled, not executed',
+      chainDisabledTip: 'Bound but the plugin is disabled — enable it on the plugin chain page',
       historyTitle: 'Change history',
       current: 'Current',
       changeCreate: 'Create',

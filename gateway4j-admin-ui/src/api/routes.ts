@@ -26,6 +26,13 @@ export interface RouteNode {
     plugin_name: string
     plugin_phase: string
     sort_order: number
+    /**
+     * S17-U1 D-6：底层插件行状态（'ENABLED' | 'DISABLED'）。详情页「请求链路」据此把
+     * 已停用绑定的插件节点灰显 + 标注「已停用，不执行」（不排除）。
+     * 【后端待补字段】RouteService.toTreeNode 现只下发 plugin_id/plugin_name/plugin_phase/
+     * sort_order；旧后端缺失 → undefined，前端按启用处理（不灰显），兼容存量部署。
+     */
+    status?: string
   }>
   children: RouteNode[]
 }
