@@ -216,6 +216,41 @@ class PluginExecutionFilterTest {
                 "POST observers need the forward-error marker to count request errors");
     }
 
+    /**
+     * S17-B1 D-1：POST 链错误路径上，引擎除 FORWARD_ERROR_ATTR 外必须再设
+     * FORWARD_STATUS_ATTR，其值与 {@code UpstreamErrorMappingFilter.UpstreamFailure
+     * .classify(err)} 的结论一致（拒连 → 502、提前关闭 → 502、读超时 → 504、
+     * 未分类 → 502 兜底）——分类逻辑单一来源，MetricsPlugin 只读属性数字，
+     * 不在 builtins 里抄第二份异常名判断。
+     */
+    @Test
+    void forwardStatusAttrMatchesUpstreamFailureClassification() {
+        seed();
+        List<Throwable> errors = List.of(
+                new java.net.ConnectException("Connection refused: /127.0.0.1:1"),
+                reactor.netty.http.client.PrematureCloseException.TEST_EXCEPTION,
+                new io.netty.handler.timeout.ReadTimeoutException(),
+                new RuntimeException("mystery upstream failure"));
+        List<Integer> expected = List.of(502, 502, 504, 502);
+        for (int i = 0; i < errors.size(); i++) {
+            MockServerWebExchange exchange = exchange();
+            Throwable error = errors.get(i);
+
+            assertThrows(Exception.class, () ->
+                    filter.filter(exchange, ex -> Mono.error(error)).block());
+
+            assertNotNull(exchange.getAttribute(PluginExecutionFilter.FORWARD_ERROR_ATTR),
+                    "错误[" + i + "] " + error + " 必须带 FORWARD_ERROR_ATTR 标记");
+            assertEquals(expected.get(i),
+                    ((Number) exchange.getAttribute("gw4j:forwardStatus")).intValue(),
+                    "错误[" + i + "] " + error + " 的映射状态必须与 classify 结论一致");
+            // POST 链照常在错误路径上运行（既有口径不变）
+            assertTrue(execution.contains("gpost:POST"),
+                    "错误[" + i + "] POST 链必须在转发失败路径上运行");
+            execution.clear();
+        }
+    }
+
     @Test
     void forwardIsNeverRetriedAndOriginalErrorSurvivesFailingPostPlugin() {
         seed();

@@ -20,6 +20,11 @@ class ErrorCodeTest {
         // S14-B7 数据面 5xxxx 段（HTTP 502/504 镜像）
         assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
         assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
+        // S17-B1 数据面无匹配路由（HTTP 404 镜像）
+        assertEquals(40400, ErrorCode.ROUTE_NOT_MATCHED.code());
+        // S17-B2 分发错误语义（40401 镜像 HTTP 404；50202 镜像 HTTP 502）
+        assertEquals(40401, ErrorCode.DISPATCH_NO_BRANCH_MATCHED.code());
+        assertEquals(50202, ErrorCode.DISPATCH_TARGET_NOT_REGISTERED.code());
     }
 
     @Test
@@ -45,8 +50,14 @@ class ErrorCodeTest {
         // 例外：UPSTREAM_UNREACHABLE / UPSTREAM_TIMEOUT（S14-B7 数据面上游失败）落
         // 5xxxx = HTTP 5xx 镜像段（50200/50400 镜像 HTTP 502/504，段位即语义），
         // 与管理面 10xxxx 段分离，API_CONTRACT §2.5 错误码表已含。
+        // 例外：ROUTE_NOT_MATCHED（S17-B1 数据面无匹配路由）落 40400 = HTTP 404
+        // 镜像段；DISPATCH_NO_BRANCH_MATCHED(40401) 同段（分发特化）。例外：
+        // DISPATCH_TARGET_NOT_REGISTERED(50202) 落 5xxxx 镜像段（S17-B2，镜像 502）。
+        // 同一数据面镜像段约定，API_CONTRACT §2.5 错误码表已含。
         var contractExceptions = java.util.Set.of(ErrorCode.ROUTE_VERSION_CONFLICT,
-                ErrorCode.UPSTREAM_UNREACHABLE, ErrorCode.UPSTREAM_TIMEOUT);
+                ErrorCode.UPSTREAM_UNREACHABLE, ErrorCode.UPSTREAM_TIMEOUT,
+                ErrorCode.ROUTE_NOT_MATCHED, ErrorCode.DISPATCH_NO_BRANCH_MATCHED,
+                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED);
         for (ErrorCode value : ErrorCode.values()) {
             if (contractExceptions.contains(value)) {
                 continue;
@@ -57,6 +68,9 @@ class ErrorCodeTest {
         // 数据面 5xxxx 段自检：镜像段约束（5xx0x，紧贴其 HTTP 语义）
         assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
         assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
+        assertEquals(40400, ErrorCode.ROUTE_NOT_MATCHED.code());
+        assertEquals(40401, ErrorCode.DISPATCH_NO_BRANCH_MATCHED.code());
+        assertEquals(50202, ErrorCode.DISPATCH_TARGET_NOT_REGISTERED.code());
     }
 
     @Test

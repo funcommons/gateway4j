@@ -152,7 +152,8 @@ class GatewayBootApplicationSmokeTest {
                 .expectStatus().isNotFound()
                 .expectHeader().exists("X-Trace-Id")
                 .expectBody()
-                .jsonPath("$.code").isEqualTo(404)
+                .jsonPath("$.code").isEqualTo(40400)
+                .jsonPath("$.message").isEqualTo("无匹配路由")
                 .jsonPath("$.success").isEqualTo(false);
     }
 }

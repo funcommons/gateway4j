@@ -1,6 +1,8 @@
 package fun.commons.gateway4j.engine.filter;
 
+import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
+import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.engine.config.ConfigService;
 import fun.commons.gateway4j.engine.route.dispatcher.RouteDispatcher;
 import fun.commons.gateway4j.engine.web.GatewayErrorResponses;
@@ -15,6 +17,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
+import java.util.Map;
 
 /**
  * Executes DISPATCH (分发) routes inside the SCG filter chain.
@@ -29,11 +32,17 @@ import java.net.URI;
  * request body, headers and query are preserved, the request path is NOT
  * rewritten.</p>
  *
- * <p>If no condition matches any target, the gateway answers 404 itself (the
- * request is never forwarded) using the shared data-plane error envelope + an
- * {@code X-Trace-Id} header ({@link GatewayErrorResponses}, same shape as
- * gateway-boot's GatewayErrorAdvice). Backend (BACKEND) routes are not touched
- * and pass straight through.</p>
+ * <p>解析失败的两种出口都在本过滤器内直接写出统一信封（S17-B2，不再落 Netty 兜底，
+ * 也不再有裸 code=404/502 + 英文文案）：① 所有条件都不匹配 / 加权通道无可解析候选
+ * → HTTP 404 + code=40401「分发路由无匹配分支」（{@code ErrorCode.DISPATCH_NO_BRANCH_MATCHED}）；
+ * ② 条件命中但目标不可解析（草稿/未发布/不存在，{@link TargetNotRegisteredException}）
+ * 或目标 upstream 无效（既有「invalid upstream」并入）→ HTTP 502 + code=50202
+ * 「分支目标未注册：{目标名}」（{@code ErrorCode.DISPATCH_TARGET_NOT_REGISTERED}，
+ * body 另含 {@code target_route}）。两者 body 都带 {@code route_id}（SCG 命中的分发
+ * 路由 id）与 {@code trace_id}（与 {@code X-Trace-Id} 头同值）。子路由解析成功后的
+ * 转发期上游故障不在此处置——错误原样传播给最外层 UpstreamErrorMappingFilter
+ * （502/50200 语义不变）。Backend (BACKEND) routes are not touched and pass
+ * straight through.</p>
  */
 public class DispatchRoutingFilter implements GlobalFilter, org.springframework.core.Ordered {
 
@@ -78,7 +87,13 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
                 // dispatch() itself produced no resolution.
                 .switchIfEmpty(Mono.defer(() -> resolved.get()
                         ? Mono.empty()
-                        : respond404(exchange, routeId)));
+                        : respondNoBranchMatched(exchange, scgRoute)))
+                // S17-B2：解析期「条件命中但目标不可解析」（草稿/未发布/不存在）→
+                // 502/50202 信封（含目标名）。只接本异常类型——DepthExceeded/
+                // CyclicReference 照旧上抛（管理面口径），转发期上游故障（chain.filter
+                // 的错误）类型不符原样传播给最外层 UpstreamErrorMappingFilter。
+                .onErrorResume(fun.commons.gateway4j.engine.route.dispatcher.TargetNotRegisteredException.class,
+                        e -> respondTargetNotRegistered(exchange, scgRoute, e.targetRouteId()));
     }
 
     private Mono<Void> forward(ServerWebExchange exchange,
@@ -86,9 +101,11 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
                                GatewayFilterChain chain) {
         URI target = buildTargetUri(exchange.getRequest().getURI(), resolved.upstreamUrl());
         if (target == null) {
-            log.warn("Dispatch route resolved to invalid upstream '{}', returning 502", resolved.upstreamUrl());
-            return respond(exchange, HttpStatus.BAD_GATEWAY,
-                    "Bad Gateway: dispatch route resolved to invalid upstream");
+            // S17-B2：既有「目标 upstream 无效」并入 50202 文案（同一配置缺陷语义：
+            // 分支目标不可用；目标名一并给出，运维可直接定位草稿/坏配置分支）。
+            log.warn("Dispatch route resolved to invalid upstream '{}' for target {}, returning 502/50202",
+                    resolved.upstreamUrl(), resolved.routeId());
+            return respondTargetNotRegistered(exchange, scgRouteOf(exchange), resolved.routeId());
         }
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR, target);
         exchange.getAttributes().put(GatewayConstants.RESOLVED_ROUTE_KEY, resolved);
@@ -114,23 +131,75 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
     }
 
     /**
-     * The single info-level log line for the no-target 404 case (the happy-path
-     * dispatch logs stay debug — per-request noise). The 404 itself answers with
-     * the same JSON envelope + {@code X-Trace-Id} as GatewayErrorAdvice, so the
-     * gateway's own answers are indistinguishable in shape from the advice ones.
+     * ① 无分支命中出口（S17-B2）：HTTP 404 + code=40401「分发路由无匹配分支」信封，
+     * body 尾带 {@code route_id}（SCG 命中的分发路由 id）+ {@code trace_id}。info 级
+     * 单行日志（分发 happy path 保持 debug——按请求打 info 太吵）。
      */
-    private Mono<Void> respond404(ServerWebExchange exchange, Long dispatchRouteId) {
-        log.info("Dispatch route {} matched path {} but no condition/target resolved, returning 404",
-                dispatchRouteId, exchange.getRequest().getPath().value());
-        return respond(exchange, HttpStatus.NOT_FOUND, "Not Found: no dispatch condition/target resolved");
+    private Mono<Void> respondNoBranchMatched(ServerWebExchange exchange,
+                                              org.springframework.cloud.gateway.route.Route scgRoute) {
+        log.info("Dispatch route {} matched path {} but no branch matched, returning 404/40401",
+                scgRoute.getId(), exchange.getRequest().getPath().value());
+        String traceId = GatewayErrorResponses.traceId(exchange);
+        Map<String, Object> body = dispatchBody(ErrorCode.DISPATCH_NO_BRANCH_MATCHED.code(),
+                ErrorCode.DISPATCH_NO_BRANCH_MATCHED.message(), scgRoute.getId(), null, traceId);
+        return respond(exchange, HttpStatus.NOT_FOUND, body, traceId);
     }
 
-    private Mono<Void> respond(ServerWebExchange exchange, HttpStatus status, String message) {
+    /**
+     * ② 分支目标未注册出口（S17-B2）：HTTP 502 + code=50202「分支目标未注册：{目标名}」
+     * 信封，body 尾带 {@code route_id}/{@code target_route}/{@code trace_id}。目标名经
+     * ConfigService 全量路由表（routeCache 含草稿）解析——草稿不在已发布 routeMap，
+     * dispatcher 只能报 id；查不到（行已删）回退 {@code "#<id>"}。
+     */
+    private Mono<Void> respondTargetNotRegistered(ServerWebExchange exchange,
+                                                  org.springframework.cloud.gateway.route.Route scgRoute,
+                                                  Long targetRouteId) {
+        String targetName = targetRouteId == null ? "未知" : routeNameOf(targetRouteId);
+        log.info("Dispatch route {} branch target {} ({}) not registered, returning 502/50202",
+                scgRoute.getId(), targetRouteId, targetName);
+        String traceId = GatewayErrorResponses.traceId(exchange);
+        String message = ErrorCode.DISPATCH_TARGET_NOT_REGISTERED.message() + "：" + targetName;
+        Map<String, Object> body = dispatchBody(ErrorCode.DISPATCH_TARGET_NOT_REGISTERED.code(),
+                message, scgRoute.getId(), targetName, traceId);
+        return respond(exchange, HttpStatus.BAD_GATEWAY, body, traceId);
+    }
+
+    /** 信封体：前五键与 {@link GatewayErrorResponses#envelope} 逐键同序，尾追加分发语义键。 */
+    private Map<String, Object> dispatchBody(int code, String message, Object routeId,
+                                             String targetRoute, String traceId) {
+        Map<String, Object> body = GatewayErrorResponses.envelope(code, message);
+        body.put("route_id", String.valueOf(routeId));
+        if (targetRoute != null) {
+            body.put("target_route", targetRoute);
+        }
+        body.put("trace_id", traceId);
+        return body;
+    }
+
+    /** 目标名解析（全量路由表含草稿；删除/未知回退 {@code "#<id>"}，fail-open 不抛）。 */
+    private String routeNameOf(Long targetRouteId) {
+        try {
+            Route route = configService.getRoute(targetRouteId);
+            if (route != null && route.getRouteName() != null && !route.getRouteName().isBlank()) {
+                return route.getRouteName();
+            }
+        } catch (Exception e) {
+            log.debug("Cannot resolve route name for dispatch target {}: {}", targetRouteId, e.getMessage());
+        }
+        return "#" + targetRouteId;
+    }
+
+    private org.springframework.cloud.gateway.route.Route scgRouteOf(ServerWebExchange exchange) {
+        return exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
+    }
+
+    private Mono<Void> respond(ServerWebExchange exchange, HttpStatus status,
+                               Map<String, Object> body, String traceId) {
         if (exchange.getResponse().isCommitted()) {
             // defensive: nothing sensible to render anymore
             return exchange.getResponse().setComplete();
         }
-        return GatewayErrorResponses.respond(exchange, status, message);
+        return GatewayErrorResponses.respond(exchange, status, body, traceId);
     }
 
     private Long parseRouteId(String id) {

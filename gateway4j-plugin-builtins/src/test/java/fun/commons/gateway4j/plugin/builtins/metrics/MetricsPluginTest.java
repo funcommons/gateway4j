@@ -150,6 +150,105 @@ class MetricsPluginTest {
                 "method", "GET", "path", "/api/broken", "status", "502").count(), 0.001);
     }
 
+    /** S17-B1 D-1 成功路径钉住：POST 实例记一次计时器，status 标签 = 响应码。 */
+    @Test
+    void postInstanceSuccessPathRecordsTimerWithResponseStatus() {
+        MetricsPlugin post = new MetricsPlugin(true);
+        post.setMeterRegistry(meterRegistry);
+        post.onConfigChange(new PluginConfig("metrics-post",
+                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.post("/api/orders").build()).build();
+        exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.OK);
+        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
+
+        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+
+        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/api/orders").tag("status", "200").timer();
+        assertNotNull(timer, "成功路径必须记一次 request.latency 计时器（命中数来源，既有行为钉住）");
+        assertEquals(1.0, timer.count(), 0.001);
+        assertEquals(0.0, meterRegistry.counter("gateway4j.requests.errors").count(), 0.001,
+                "成功请求不得计入错误计数器");
+    }
+
+    /**
+     * S17-B1 D-1：转发失败（引擎置 FORWARD_ERROR_ATTR + FORWARD_STATUS_ATTR=502，
+     * 响应 status 尚未渲染——最终 502 由最外层 UpstreamErrorMappingFilter 在 POST
+     * 链之后才写出）也必须记一次计时器，status 标签 = 502；错误计数器照旧 +1。
+     */
+    @Test
+    void postInstanceForwardFailureRecordsTimerWithForwardStatus502() {
+        MetricsPlugin post = new MetricsPlugin(true);
+        post.setMeterRegistry(meterRegistry);
+        post.onConfigChange(new PluginConfig("metrics-post",
+                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/e2e/dead/order/1").build()).build();
+        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/dead/**");
+        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
+        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
+        exchange.getAttributes().put("gw4j:forwardStatus", 502);
+
+        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+
+        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/e2e/dead/**").tag("status", "502").timer();
+        assertNotNull(timer, "转发失败也必须记一次计时器（此前失败流量对命中/状态码分布不可见）");
+        assertEquals(1.0, timer.count(), 0.001);
+        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
+                "method", "GET", "path", "/e2e/dead/**", "status", "502").count(), 0.001,
+                "错误计数器照旧 +1");
+    }
+
+    /** S17-B1 D-1：读超时（引擎分类 504）→ 计时器 status 标签 = 504。 */
+    @Test
+    void postInstanceTimeoutRecordsTimerWithForwardStatus504() {
+        MetricsPlugin post = new MetricsPlugin(true);
+        post.setMeterRegistry(meterRegistry);
+        post.onConfigChange(new PluginConfig("metrics-post",
+                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/e2e/slow/order/1").build()).build();
+        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/slow/**");
+        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
+        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "ReadTimeoutException");
+        exchange.getAttributes().put("gw4j:forwardStatus", 504);
+
+        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+
+        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/e2e/slow/**").tag("status", "504").timer();
+        assertNotNull(timer, "超时失败也必须记一次计时器");
+        assertEquals(1.0, timer.count(), 0.001, "计时器 status 标签必须是引擎映射的 504");
+        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
+                "method", "GET", "path", "/e2e/slow/**", "status", "504").count(), 0.001);
+    }
+
+    /** S17-B1 D-1 兼容兜底：没有 FORWARD_STATUS_ATTR（旧引擎）时按 502 计。 */
+    @Test
+    void postInstanceForwardFailureWithoutStatusAttrFallsBackTo502() {
+        MetricsPlugin post = new MetricsPlugin(true);
+        post.setMeterRegistry(meterRegistry);
+        post.onConfigChange(new PluginConfig("metrics-post",
+                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/broken").build()).build();
+        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
+        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
+
+        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+
+        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/api/broken").tag("status", "502").timer();
+        assertNotNull(timer, "缺 FORWARD_STATUS_ATTR 必须兜底 502（不得落 unknown/200 桶）");
+        assertEquals(1.0, timer.count(), 0.001);
+    }
+
     @Test
     void postInstancePluginIdAndPhase() {
         MetricsPlugin post = new MetricsPlugin(true);

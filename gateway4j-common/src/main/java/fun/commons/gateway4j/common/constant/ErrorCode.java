@@ -45,7 +45,40 @@ public enum ErrorCode {
      * S15-B4-2 起不再含 Reactor Netty {@code PrematureCloseException}（上游接受了
      * 连接却提前关闭不是「超时」→ 改归 502/50200，见 {@link #UPSTREAM_UNREACHABLE}）。
      */
-    UPSTREAM_TIMEOUT(50400, "上游响应超时");
+    UPSTREAM_TIMEOUT(50400, "上游响应超时"),
+    /**
+     * S17-B1 数据面无匹配路由（S-11）：SCG 没有任何路由命中时网关自答 HTTP 404 +
+     * 统一信封（code=40400、message=无匹配路由、body 尾带 {@code trace_id}，与
+     * {@code X-Trace-Id} 头同值），取代 Boot 兜底透出的 Spring 原文
+     * （{@code {"message":"Not Found: No static resource …"}}，无 trace_id）。
+     * 40400 镜像 HTTP 404，段位即语义（与 50200/50400 同一数据面镜像段约定）。
+     * 口径边界：只覆盖「网关侧无匹配路由」——上游真实回的 404 是上游响应，
+     * 原样透传不经本码；实现落点 gateway-boot {@code GatewayErrorAdvice}
+     * （NoResourceFoundException 是 DispatcherHandler 异常解析层的产物，
+     * SCG 过滤器链收不到，见该类类注）。
+     */
+    ROUTE_NOT_MATCHED(40400, "无匹配路由"),
+    /**
+     * S17-B2 分发路由无匹配分支：分发路由的 path 命中（SCG 路由匹配）但所有条件
+     * （HEADER/QUERY/BODY/PATH/GROOVY 谓词）都不匹配 / 加权通道无可解析候选 →
+     * 网关自答 HTTP 404 + 统一信封（code=40401、message=分发路由无匹配分支、
+     * body 另含 {@code route_id}/{@code trace_id}）。40401 镜像 HTTP 404（40400
+     * 的分发特化：40400 = 网关无任何路由命中，40401 = 命中了分发路由但无分支）。
+     * 实现落点 {@code DispatchRoutingFilter}（解析期自答，不再落 Netty 兜底）。
+     */
+    DISPATCH_NO_BRANCH_MATCHED(40401, "分发路由无匹配分支"),
+    /**
+     * S17-B2 分支目标未注册：条件命中但目标路由是草稿/未发布/不存在（不在数据面
+     * 已发布路由表），或目标 upstream 无效（既有「resolved to invalid upstream」
+     * 并入本码）→ HTTP 502 + 统一信封（code=50202、message=分支目标未注册：{目标名}、
+     * body 另含 {@code route_id}/{@code target_route}/{@code trace_id}）。
+     * 50202 镜像 HTTP 502（5xxxx 数据面镜像段，紧贴 50200——两者都是「网关侧配置/
+     * 上游不可用」，区别在归因：50200 = 转发期上游故障，50202 = 解析期分支目标缺陷，
+     * 运维处置路径不同（前者查上游/网络，后者下发布草稿）。条件命中后不得静默
+     * continue 到低优先级分支——流量落到操作者没有配置的分支会掩盖配置缺陷。
+     * 加权（WEIGHT）通道按既有设计剔除不可解析候选（非本码触发路径）。
+     */
+    DISPATCH_TARGET_NOT_REGISTERED(50202, "分支目标未注册");
 
     private final int code;
     private final String message;

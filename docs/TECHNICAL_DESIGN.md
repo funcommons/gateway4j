@@ -503,6 +503,12 @@ public class GroupPlugin implements GatewayPlugin {
 | `gateway_availability` | Gauge | — | 可用性（1 - 错误率） |
 | `gateway_saturation` | Gauge | — | 饱和度（活跃连接 / 最大连接） |
 | `gateway_upstream_health` | Gauge | upstream_id, status | 上游健康状态（1=健康 / 0=异常） |
+
+> S17-B1 补充口径：实际落地的请求计时器为 `gateway4j.request.latency`
+> （Prometheus 名 `gateway4j_request_latency_seconds`，标签 method/path/status），
+> 由后置 MetricsPlugin 在成功与转发失败两条路径上各记一次——失败请求（上游拒连/
+> 超时）按引擎分类映射的 502/504 计入 status 标签，命中数与状态码分布因此包含
+> 失败流量（此前失败请求不进计时器，监控显示零流量）。
 | `gateway_config_staleness` | Gauge | instance_id | 配置过期时间（秒，当前版本与数据库最新版本的时间差） |
 
 ---

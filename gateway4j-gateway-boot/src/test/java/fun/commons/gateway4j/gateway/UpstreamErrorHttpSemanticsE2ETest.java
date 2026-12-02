@@ -36,7 +36,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>{@code upstream-slow} → 本测试内起的「只 accept 不回话」静默上游 +
  *       全局 {@code response-timeout=300ms} → 期望 <b>504 Gateway Timeout</b>
  *       （code=50400、message=上游响应超时）；</li>
- *   <li>未匹配路径 → 仍 404 + code=404（既有口径不变，S14-B7 明确不动）。</li>
+ *   <li>未匹配路径 → 404 + 统一信封 code=40400「无匹配路由」（S17-B1 S-11：
+ *      不再透出 Spring 原文）；拒连 502 的失败请求同时计入 request.latency
+ *      计时器 status=502（S17-B1 D-1）。</li>
+ *   <li>分发路由错误语义（S17-B2，种子库 api_gateway=-100 拓扑）：无分支命中 →
+ *      404/40401「分发路由无匹配分支」；分支目标草稿未注册（/api/pay → payment_service）
+ *      → 502/50202「分支目标未注册：payment_service」——不再落 Netty 兜底。</li>
  * </ol>
  *
  * <p>容器/迁移/连接串覆盖与 {@link GatewayBootApplicationSmokeTest} 同构（Postgres
@@ -127,6 +132,9 @@ class UpstreamErrorHttpSemanticsE2ETest {
     @LocalServerPort
     private int serverPort;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
     private WebTestClient client;
 
     @BeforeEach
@@ -175,13 +183,103 @@ class UpstreamErrorHttpSemanticsE2ETest {
         assertThat(json.get("route_id")).isEqualTo("upstream-slow");
     }
 
+    /**
+     * S17-B1 S-11：无匹配路由的 404 必须是网关统一信封——code=40400「无匹配路由」、
+     * body 带 trace_id（与 X-Trace-Id 头同值）、不含 Spring 原文（"No static resource …"）。
+     */
     @Test
-    void unmatchedPathKeepsExisting404Envelope() {
-        client.get().uri("/e2e/nothing/xyz").exchange()
+    void unmatchedPathAnswers40400RouteNotMatchedEnvelope() {
+        org.springframework.test.web.reactive.server.EntityExchangeResult<byte[]> result =
+                client.get().uri("/nothing-here").exchange()
+                        .expectStatus().isNotFound()
+                        .expectHeader().contentType(MediaType.APPLICATION_JSON)
+                        .expectBody().returnResult();
+        byte[] raw = result.getResponseBody();
+        assertThat(raw).isNotNull();
+        String text = new String(raw, StandardCharsets.UTF_8);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> json = fun.commons.gateway4j.common.util.JsonUtils
+                .parseObject(text, Map.class);
+        assertThat(json.get("code")).isEqualTo(40400);
+        assertThat(json.get("message")).isEqualTo("无匹配路由");
+        assertThat((String) json.get("trace_id")).isNotBlank();
+        assertThat(json.get("success")).isEqualTo(Boolean.FALSE);
+        assertThat(json.get("fail")).isEqualTo(Boolean.TRUE);
+        assertThat(text).doesNotContain("No static resource")
+                .doesNotContain("Not Found: ");
+        String headerTraceId = result.getResponseHeaders().getFirst("X-Trace-Id");
+        assertThat(headerTraceId).isNotBlank();
+        assertThat(headerTraceId)
+                .as("X-Trace-Id 头与 body trace_id 必须同值（同一次 traceId() 解析）")
+                .isEqualTo(json.get("trace_id"));
+    }
+
+    /**
+     * S17-B1 D-1：拒连上游（502）的失败请求也必须计入 request.latency 计时器，
+     * status 标签 = 502——此前失败流量对监控命中/状态码分布完全不可见。
+     */
+    @Test
+    void deadUpstream502IsCountedInLatencyTimerWithStatus502() {
+        client.get().uri("/e2e/dead/meter/ping").exchange()
+                .expectStatus().isEqualTo(502);
+
+        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/e2e/dead/meter/ping")
+                .tag("status", "502")
+                .timer();
+        assertThat(timer).as("拒连上游 502 必须计入 request.latency 计时器（D-1 失败流量可见）")
+                .isNotNull();
+        assertThat(timer.count()).isEqualTo(1L);
+    }
+
+    /**
+     * S17-B2 出口①：分发路由（种子 api_gateway，-100）path 命中但无任何分支命中
+     * → HTTP 404 + code=40401「分发路由无匹配分支」，body 带 route_id/trace_id，
+     * 不落 Netty 兜底（种子库由 admin-boot 迁移装入，与线上巡检拓扑同构）。
+     */
+    @Test
+    void dispatchNoBranchMatchedAnswers40401() {
+        byte[] raw = client.get().uri("/api/other").exchange()
                 .expectStatus().isNotFound()
+                .expectHeader().contentType(MediaType.APPLICATION_JSON)
                 .expectHeader().exists("X-Trace-Id")
-                .expectBody()
-                .jsonPath("$.code").isEqualTo(404)
-                .jsonPath("$.success").isEqualTo(false);
+                .expectBody().returnResult().getResponseBody();
+        assertThat(raw).isNotNull();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> json = fun.commons.gateway4j.common.util.JsonUtils
+                .parseObject(new String(raw, StandardCharsets.UTF_8), Map.class);
+        assertThat(json.get("code")).isEqualTo(40401);
+        assertThat(json.get("message")).isEqualTo("分发路由无匹配分支");
+        assertThat(json.get("route_id")).isEqualTo("-100");
+        assertThat((String) json.get("trace_id")).isNotBlank();
+        assertThat(json.get("success")).isEqualTo(Boolean.FALSE);
+    }
+
+    /**
+     * S17-B2 出口②：条件命中（/api/pay）但目标 payment_service（-104）是草稿未注册
+     * → HTTP 502 + code=50202「分支目标未注册：payment_service」，body 带
+     * route_id/target_route/trace_id；不再静默吞成 404，也不落 Netty 兜底。
+     */
+    @Test
+    void dispatchDraftTargetAnswers50202WithTargetName() {
+        byte[] raw = client.get().uri("/api/pay/3").exchange()
+                .expectStatus().isEqualTo(502)
+                .expectHeader().contentType(MediaType.APPLICATION_JSON)
+                .expectHeader().exists("X-Trace-Id")
+                .expectBody().returnResult().getResponseBody();
+        assertThat(raw).isNotNull();
+        String text = new String(raw, StandardCharsets.UTF_8);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> json = fun.commons.gateway4j.common.util.JsonUtils
+                .parseObject(text, Map.class);
+        assertThat(json.get("code")).isEqualTo(50202);
+        assertThat((String) json.get("message")).contains("payment_service");
+        assertThat(json.get("route_id")).isEqualTo("-100");
+        assertThat(json.get("target_route")).isEqualTo("payment_service");
+        assertThat((String) json.get("trace_id")).isNotBlank();
+        assertThat(text).doesNotContain("上游连接提前关闭").doesNotContain("上游不可达");
     }
 }

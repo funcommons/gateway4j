@@ -118,6 +118,9 @@
 | 10699 | 网关引擎内部错误 | `ENGINE_INTERNAL_ERROR` |
 | 50200 | 上游不可达（**S14-B7 数据面**：上游连接建立失败（连接拒绝/连接超时），网关回 HTTP 502 + 统一信封，body 另含 `route_id`/`trace_id`，与 `X-Trace-Id` 头同值）。**S15-B4-2 起触发条件加「上游提前关闭连接」**（Reactor Netty `PrematureCloseException`；上游接受了连接却提前断开不是「超时」，对齐 nginx `upstream_prematurely_closed` = 502）——仍回 HTTP 502 + 同形信封，message 覆写为「上游连接提前关闭」 | `UPSTREAM_UNREACHABLE` |
 | 50400 | 上游响应超时（**S14-B7 数据面**：上游读超时，网关回 HTTP 504 + 同形信封。**S15-B4-2 起不再含上游提前关闭连接**——该类已改归 502/50200） | `UPSTREAM_TIMEOUT` |
+| 40400 | 无匹配路由（**S17-B1 数据面**：SCG 没有任何路由命中，网关自答 HTTP 404 + 统一信封 `{code:40400,"message":"无匹配路由","data":null,"success":false,"fail":true,"trace_id":…}`，`trace_id` 与 `X-Trace-Id` 头同值，取代 Boot 兜底透出的 Spring 原文 `"Not Found: No static resource …"`）。只覆盖网关侧无匹配路由——上游真实回的 404 是上游响应，原样透传不经本码 | `ROUTE_NOT_MATCHED` |
+| 40401 | 分发路由无匹配分支（**S17-B2 数据面**：分发路由 path 命中（SCG 匹配）但所有条件都不匹配 / 加权通道无可解析候选，网关自答 HTTP 404 + 同形信封，body 另含 `route_id`（命中的分发路由 id）/`trace_id`。40400 的分发特化：40400 = 网关无任何路由命中，40401 = 命中了分发路由但无分支） | `DISPATCH_NO_BRANCH_MATCHED` |
+| 50202 | 分支目标未注册：{目标名}（**S17-B2 数据面**：分发条件命中但目标路由是草稿/未发布/不存在，或目标 upstream 无效（既有「invalid upstream」并入本码），网关自答 HTTP 502 + 统一信封，body 另含 `route_id`/`target_route`（目标名）/`trace_id`。条件命中后不再静默 fallback 到低优先级分支（会掩盖配置缺陷）；与 50200 的区别在归因——50200 = 转发期上游故障（查上游/网络），50202 = 解析期分支目标缺陷（下发布草稿/修目标）。加权 WEIGHT 通道按既有设计剔除不可解析候选，不经本码） | `DISPATCH_TARGET_NOT_REGISTERED` |
 
 **数据面默认上游超时（S14-B8）**：数据面 `application.yml` 在 SCG 4.3.1
 `HttpClientProperties` 绑定前缀 `spring.cloud.gateway.server.webflux.httpclient` 下配置全局默认，
@@ -143,6 +146,26 @@ metadata:
 `connect-timeout` 的 metadata 数值原样透传 Netty `CONNECT_TIMEOUT_MILLIS`（≤0 时 Netty
 不挂连接超时任务），没有「-1 绕过全局」分支。9300 管理面不暴露该配置的读写接口，
 默认值与覆盖语义详见 `docs/TECHNICAL_DESIGN.md` §7.3。
+
+**无匹配路由的 404（S17-B1）**：SCG 没有任何路由命中的请求不再透出 Boot 兜底的
+Spring 原文，统一为 HTTP 404 + code `40400`「无匹配路由」信封（含 `trace_id`，与
+`X-Trace-Id` 头同值）；上游真实回的 404 是上游响应，原样透传不经本码。实现落点
+gateway-boot `GatewayErrorAdvice`（该异常产生于 DispatcherHandler 异常解析层，
+SCG 过滤器链收不到，故不走 `UpstreamErrorMappingFilter`）。
+
+**分发路由错误语义（S17-B2）**：分发路由的两种解析失败都在 `DispatchRoutingFilter`
+内直接写出统一信封，不再落 Netty 兜底——无分支命中 → 404/`40401`「分发路由无匹配
+分支」（body 带 `route_id`/`trace_id`）；条件命中但目标不可解析（草稿/未发布/不存在）
+或目标 upstream 无效 → 502/`50202`「分支目标未注册：{目标名}」（body 另带
+`target_route`）。此前条件命中的草稿目标被静默 continue 吞成裸 404「无匹配分支」，
+归因引向「条件没写对」而真因是「目标没发布」。已发布子路由解析成功后的转发期上游
+故障不走这两个码，仍按 S14-B7 口径映射 502/50200 或 504/50400。
+
+**失败请求也计入计量（S17-B1）**：转发失败（上游拒连/提前关闭 → 502、读超时 → 504）
+的请求与成功请求同样计入 `gateway4j_request_latency_seconds` 计时器（status 标签 =
+引擎按 `UpstreamFailure.classify` 映射的最终状态码）——监控大盘的命中数与状态码
+分布把失败流量一并计入，不再出现「上游全挂、大盘零流量」；`requests.errors`
+错误计数器口径不变。
 
 ---
 
@@ -2417,6 +2440,13 @@ HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值；**REMOTE_ADDR 
 `UpstreamHealthProbe.HealthSnapshot`、同步水位 `ConfigSyncStatusService`——
 「真失败（Redis 拒连/数据源缺失/坏 JSON）」才算降级；「key 不存在/TTL 过期/尚未打流量
 （ZERO 快照）」是真实事实，`degraded=false`。
+
+**traffic-summary 的 `status_codes` 快照口径（S17-B1 补丁）**：跨 JVM 快照
+（`gateway4j:metrics:routes`）自 S17-B1 起带 `errors_5xx`（`requests.errors` 计数器中
+status 标签 5 前缀的 count 之和；`errors` 仍为 4xx+5xx 全部错误合计，老消费方兼容）。
+快照分支据此拆桶：`c5xx = errors_5xx`（旧版快照缺字段按 0）、`c4xx = errors − errors_5xx`
+（不为负）、`c2xx = total − errors`；`errors` 行口径不变。此前快照只有合计，
+502/504 在快照模式（Prometheus 不可用的降级路径）下被全记进 c4xx、c5xx 恒 0。
 
 **两则口径变更**（原文注记见 §18.2 / §18.3）：
 

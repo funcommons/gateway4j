@@ -31,13 +31,18 @@ import java.util.concurrent.TimeUnit;
  * {@code gateway4j:metrics:routes}, field = the meter {@code path} tag verbatim
  * (the same value MonitorController matches against normalizePath(route.getPath())),
  * value = compact JSON
- * {@code {"total":N,"errors":N,"latency_ms_sum":F,"latency_count":N,"active":N,"updated_at":epoch_ms}}
- * (total/errors/latency_count/active integers, latency_ms_sum fractional
- * millis). {@code active} is the in-flight request count for that path
- * (P1-1), read live from the {@link InFlightRequestTracker} — it is always
- * present (0 when no requests are in flight or no tracker is wired). Every
- * publish cycle ends with {@code EXPIRE 60}, so stale data self-expires within
- * 60s of the data plane dying.</p>
+ * {@code {"total":N,"errors":N,"errors_5xx":N,"latency_ms_sum":F,"latency_count":N,"active":N,"updated_at":epoch_ms}}
+ * (total/errors/errors_5xx/latency_count/active integers, latency_ms_sum fractional
+ * millis). {@code errors} stays the FULL error sum (4xx+5xx+unknown) so old
+ * consumers keep working; {@code errors_5xx} (S17-B1 patch) is the sum of the
+ * {@code requests.errors} counters whose {@code status} tag starts with "5" —
+ * the admin snapshot branch derives its c4xx/c5xx split from it (old snapshots
+ * without the key degrade to c5xx=0 on the reader side). {@code active} is the
+ * in-flight request count for that path (P1-1), read live from the
+ * {@link InFlightRequestTracker} — it is always present (0 when no requests are
+ * in flight or no tracker is wired). Every publish cycle ends with
+ * {@code EXPIRE 60}, so stale data self-expires within 60s of the data plane
+ * dying.</p>
  *
  * <p>Meter selection mirrors MonitorController#sumByPath exactly: meter name
  * {@code endsWith} "requests.total" / "requests.errors" / "request.latency",
@@ -118,7 +123,7 @@ public class MetricsSnapshotPublisher {
      * live in-flight count from the tracker (always emitted; 0 without one).
      */
     Map<String, String> collectSnapshot(MeterRegistry registry, long nowEpochMs) {
-        // path → [total, errors, latency_count]
+        // path → [total, errors, latency_count, errors_5xx]
         Map<String, long[]> integers = new LinkedHashMap<>();
         Map<String, Double> latencyMsSum = new LinkedHashMap<>();
         for (Meter meter : registry.getMeters()) {
@@ -128,11 +133,17 @@ public class MetricsSnapshotPublisher {
             }
             String name = meter.getId().getName();
             if (name.endsWith(TOTAL_SUFFIX) && meter instanceof Counter counter) {
-                integers.computeIfAbsent(path, p -> new long[3])[0] += (long) counter.count();
+                integers.computeIfAbsent(path, p -> new long[4])[0] += (long) counter.count();
             } else if (name.endsWith(ERRORS_SUFFIX) && meter instanceof Counter counter) {
-                integers.computeIfAbsent(path, p -> new long[3])[1] += (long) counter.count();
+                integers.computeIfAbsent(path, p -> new long[4])[1] += (long) counter.count();
+                // S17-B1 补丁：按 status 标签拆出 5xx 份额（admin 快照分支据此分桶
+                // c4xx/c5xx；此前快照只有合计，502 在大盘上被全记成 c4xx）。
+                String status = meter.getId().getTag("status");
+                if (status != null && status.startsWith("5")) {
+                    integers.computeIfAbsent(path, p -> new long[4])[3] += (long) counter.count();
+                }
             } else if (name.endsWith(LATENCY_SUFFIX) && meter instanceof Timer timer) {
-                integers.computeIfAbsent(path, p -> new long[3])[2] += timer.count();
+                integers.computeIfAbsent(path, p -> new long[4])[2] += timer.count();
                 latencyMsSum.merge(path, timer.totalTime(TimeUnit.MILLISECONDS), Double::sum);
             }
         }
@@ -141,6 +152,7 @@ public class MetricsSnapshotPublisher {
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("total", e.getValue()[0]);
             value.put("errors", e.getValue()[1]);
+            value.put("errors_5xx", e.getValue()[3]);
             value.put("latency_ms_sum", latencyMsSum.getOrDefault(e.getKey(), 0d));
             value.put("latency_count", e.getValue()[2]);
             value.put("active", inFlightTracker == null ? 0L : inFlightTracker.activeFor(e.getKey()));

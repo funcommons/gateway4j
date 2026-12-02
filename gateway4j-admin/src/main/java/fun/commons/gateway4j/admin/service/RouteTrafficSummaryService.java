@@ -59,8 +59,10 @@ import java.util.function.Function;
  * 其余照常；全部 5 条都失败 → 整表回退快照；全程不抛、绝不 500）：逐路由读
  * {@link MetricsSnapshotReader} 跨 JVM 快照（内部零抛，失败返回全 0 → 自然构成
  * 「数值 0 的基础行」）。快照是累计值：qps=0、p95=null、quantile_fallback=false
- * （该标志仅 Prometheus 模式使用）、avg=latency_ms_sum/latency_count、errors 无法
- * 拆分 4xx/5xx → 全记 c4xx、c2xx=total−errors。</p>
+ * （该标志仅 Prometheus 模式使用）、avg=latency_ms_sum/latency_count。状态码拆分
+ * （S17-B1 补丁）：c5xx = 快照 {@code errors_5xx}（旧版数据面缺字段 → 0），
+ * c4xx = errors − errors_5xx（不为负）、c2xx = total − errors；errors 行口径不变
+ * （4xx+5xx 合计）——此前快照只有合计，502 在大盘上被全记成 c4xx（D-1 残留）。</p>
  *
  * <p>上游健康来自 {@link UpstreamHealthProbe#readAll()}（单 URL 探测，90s TTL，
  * 内部零抛）——按 route_id 取，未命中时 upstream=null 不报错（单上游端点语义，
@@ -282,13 +284,18 @@ public class RouteTrafficSummaryService {
             double avgMs = snapshot.latencyCount() > 0
                     ? snapshot.latencyMsSum() / snapshot.latencyCount() : 0d;
 
-            // 快照 errors 是 4xx/5xx 合计、无法拆分 → 全记 c4xx，c2xx = total − errors
+            // S17-B1 补丁：快照带 errors_5xx（requests.errors 中 status 5 前缀份额）→
+            // c5xx 真实落桶；旧版快照缺该字段回退 0 → c4xx=errors 全记（既有兼容口径）。
+            // errors 行口径不变（4xx+5xx 合计）；c4xx = errors − errors_5xx 且不为负
+            // （防病态快照 errors < errors_5xx 时出现负数桶）。
             long errors = snapshot.errors();
+            long c5xx = Math.min(Math.max(0L, snapshot.errors5xx()), errors);
+            long c4xx = errors - c5xx;
             long c2xx = Math.max(0L, snapshot.total() - errors);
             Map<String, Object> distribution = new LinkedHashMap<>();
             distribution.put("c2xx", c2xx);
-            distribution.put("c4xx", errors);
-            distribution.put("c5xx", 0L);
+            distribution.put("c4xx", c4xx);
+            distribution.put("c5xx", c5xx);
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("route_id", String.valueOf(route.getId()));

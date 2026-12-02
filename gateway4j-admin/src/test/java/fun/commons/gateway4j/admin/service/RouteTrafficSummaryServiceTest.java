@@ -55,7 +55,8 @@ import static org.mockito.Mockito.*;
  *
  * <p><b>归桶铁律（写死）</b>：status 标签 2xx → c2xx；4xx/5xx → 各桶；其余（3xx、
  * 非数字等未知值）一律归 c4xx（errors 语义只含 4xx/5xx，未知按错误保守记 4xx）。
- * snapshot 模式 errors 是 4xx+5xx 合计、无法拆分 → 全记 c4xx、c5xx=0，c2xx=total-errors。</p>
+ * snapshot 模式状态码拆分（S17-B1 补丁）：c5xx = 快照 errors_5xx（缺字段回退 0），
+ * c4xx = errors − errors_5xx（不为负），c2xx = total−errors；errors 行口径不变。</p>
  *
  * <p><b>snapshot 行</b>：p95_latency_ms 恒 null（快照无分位）、quantile_fallback 恒
  * false（该标志仅 Prometheus 模式标注 quantile 序列缺失）、qps 恒 0（快照无速率分量）。</p>
@@ -215,6 +216,35 @@ class RouteTrafficSummaryServiceTest {
         assertEquals(0L, codes.get("c5xx"));
         assertNull(a.get("upstream"));
         assertEquals(Boolean.FALSE, a.get("quantile_fallback"));
+    }
+
+    /**
+     * 用例4b（S17-B1 补丁）：快照带 errors_5xx → c5xx 拆分真实落桶（errors=5xx+4xx
+     * 合计、c4xx=errors−errors_5xx 不为负）；errors 行口径不变。缺 errors_5xx 的旧
+     * 快照保持旧行为（全记 c4xx，见 prometheusDownFallsBackToSnapshotSilently）。
+     */
+    @Test
+    void snapshotErrors5xxSplitsStatusDistribution() {
+        mockRoutes(
+                Route.builder().id(1L).routeName("alpha").path("/api/a").status("PUBLISHED").build(),
+                Route.builder().id(2L).routeName("beta").path("/api/b").status("PUBLISHED").build());
+        // alpha：全 5xx → c5xx=3、c4xx=0
+        snapshotFor("/api/a", "{\"total\":3,\"errors\":3,\"errors_5xx\":3,"
+                + "\"latency_ms_sum\":300.0,\"latency_count\":3,\"active\":0}");
+        // beta：混合（errors=4 其中 5xx=1）→ c5xx=1、c4xx=3（c4xx = errors − errors_5xx）
+        snapshotFor("/api/b", "{\"total\":10,\"errors\":4,\"errors_5xx\":1,"
+                + "\"latency_ms_sum\":100.0,\"latency_count\":10,\"active\":0}");
+
+        List<Map<String, Object>> rows = assertDoesNotThrow(() -> service("").summary());
+
+        Map<?, ?> alphaCodes = (Map<?, ?>) rowByPath(rows, "/api/a").get("status_codes");
+        assertEquals(3L, alphaCodes.get("c5xx"), "errors_5xx=3 必须落 c5xx（此前全记 c4xx，D-1 残留）");
+        assertEquals(0L, alphaCodes.get("c4xx"));
+        assertEquals(3L, rowByPath(rows, "/api/a").get("errors"), "errors 行口径不变（4xx+5xx 合计）");
+
+        Map<?, ?> betaCodes = (Map<?, ?>) rowByPath(rows, "/api/b").get("status_codes");
+        assertEquals(1L, betaCodes.get("c5xx"));
+        assertEquals(3L, betaCodes.get("c4xx"), "c4xx = errors − errors_5xx");
     }
 
     /** 用例5：状态码归桶——200→c2xx、502→c5xx；未知值（302/abc）按铁律归 c4xx（写死，见类注释）。分发只匹配活代码片段。 */

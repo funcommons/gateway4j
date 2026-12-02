@@ -15,9 +15,10 @@ import org.springframework.stereotype.Service;
  * MetricsSnapshotPublisher 每 5s 把本 JVM MeterRegistry 按 {@code path} tag
  * 聚合后的指标写入 Redis HASH，key = {@link #METRICS_SNAPSHOT_KEY}，
  * field = meter 的 path tag 原文，value = JSON
- * {"total":N,"errors":N,"latency_ms_sum":F,"latency_count":N,"active":N,"updated_at":epoch_ms}，
+ * {"total":N,"errors":N,"errors_5xx":N,"latency_ms_sum":F,"latency_count":N,"active":N,"updated_at":epoch_ms}，
  * 每轮写完 EXPIRE 60。{@code active} 字段为 H1 扩展（在途请求数，构建 Gauge），
- * 读取侧对旧格式缺字段一律回退 0。</p>
+ * {@code errors_5xx} 为 S17-B1 扩展（requests.errors 中 status 标签 5 前缀的份额，
+ * admin 快照分支据此拆 c4xx/c5xx）；读取侧对旧格式缺字段一律回退 0。</p>
  *
  * <p>本类只补本地注册表的空缺：管理台 JVM 没有流量经过，本地 MeterRegistry
  * 恒为空，真实指标都在数据面 JVM。key 不存在 / field 不存在 / Redis 拒连 /
@@ -32,7 +33,7 @@ public class MetricsSnapshotReader {
     public static final String METRICS_SNAPSHOT_KEY = "gateway4j:metrics:routes";
 
     /** 全 0 快照（快照不可用时的降级值）。 */
-    public static final MetricsSnapshot ZERO = new MetricsSnapshot(0L, 0L, 0d, 0L, 0L);
+    public static final MetricsSnapshot ZERO = new MetricsSnapshot(0L, 0L, 0L, 0d, 0L, 0L);
 
     private final MultiRedisManager multiRedisManager;
     private final ObjectMapper objectMapper;
@@ -77,6 +78,7 @@ public class MetricsSnapshotReader {
             return new SnapshotResult(new MetricsSnapshot(
                     node.path("total").asLong(0L),
                     node.path("errors").asLong(0L),
+                    node.path("errors_5xx").asLong(0L),
                     node.path("latency_ms_sum").asDouble(0d),
                     node.path("latency_count").asLong(0L),
                     node.path("active").asLong(0L)), false, null);
@@ -93,10 +95,11 @@ public class MetricsSnapshotReader {
 
 
     /**
-     * 快照分量（只读值对象）。total/errors/latency_count/active 为整数，latency_ms_sum
-     * 为毫秒（可带小数）。active = 在途请求数（旧版数据面无此字段，读取回退 0）。
+     * 快照分量（只读值对象）。total/errors/errors_5xx/latency_count/active 为整数，
+     * latency_ms_sum 为毫秒（可带小数）。active = 在途请求数、errors_5xx = 错误里
+     * status 5 前缀的份额（S17-B1 补丁）——两者旧版数据面可能缺字段，读取一律回退 0。
      */
-    public record MetricsSnapshot(long total, long errors, double latencyMsSum, long latencyCount,
-                                  long active) {
+    public record MetricsSnapshot(long total, long errors, long errors5xx, double latencyMsSum,
+                                  long latencyCount, long active) {
     }
 }

@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -197,6 +198,20 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
                                 // request as an error even though no status was rendered yet).
                                 exchange.getAttributes().put(FORWARD_ERROR_ATTR,
                                         forwardError.getClass().getSimpleName());
+                                // S17-B1 D-1: expose the mapped HTTP status for POST-phase
+                                // observers too — the final 502/504 is only rendered by the
+                                // outermost UpstreamErrorMappingFilter AFTER the POST chain
+                                // has run, so the plugin cannot read it off the response yet.
+                                // Classification stays single-sourced in
+                                // UpstreamFailure.classify (no second exception-name map);
+                                // unclassified errors fall back to 502 (the safe default for
+                                // a failed forward — same bucket UpstreamErrorMappingFilter
+                                // leaves them in for the response).
+                                UpstreamErrorMappingFilter.UpstreamFailure failure =
+                                        UpstreamErrorMappingFilter.UpstreamFailure.classify(forwardError);
+                                exchange.getAttributes().put(GatewayConstants.FORWARD_STATUS_KEY,
+                                        failure != null ? failure.status.value()
+                                                : HttpStatus.BAD_GATEWAY.value());
                                 return new FailSafePluginChainRunner(post, activeStats)
                                         .execute(exchange, Mono.empty())
                                         .onErrorResume(postError -> {

@@ -55,4 +55,17 @@ public final class GatewayConstants {
      */
     public static final String RESPONSE_DECORATOR_FACTORY_KEY =
             PLUGIN_CONTEXT_PREFIX + "responseDecoratorFactory";
+
+    /**
+     * S17-B1 转发失败映射状态 attr 键：引擎 PluginExecutionFilter 在 POST 链错误路径
+     * 上、设 {@code FORWARD_ERROR_ATTR} 的同时置本键——值为 {@link Integer} HTTP 状态码，
+     * 分类复用 {@code UpstreamErrorMappingFilter.UpstreamFailure.classify}（拒连/
+     * 提前关闭 → 502、读超时 → 504），未分类异常兜底 502。后置 MetricsPlugin 读它给
+     * {@code request.latency} 计时器打 status 标签——此刻最终状态还没渲染到响应上
+     * （最外层 UpstreamErrorMappingFilter 在 POST 链之后才写出 502/504）。
+     * <p>跨模块字面量契约（gateway4j-common ↔ engine ↔ plugin-builtins；builtins 侧
+     * {@code MetricsPlugin.FORWARD_STATUS_ATTR} 为字面量 {@code "gw4j:forwardStatus"}，
+     * plugin-api 不能带共享键），改名即静默断链。</p>
+     */
+    public static final String FORWARD_STATUS_KEY = PLUGIN_CONTEXT_PREFIX + "forwardStatus";
 }

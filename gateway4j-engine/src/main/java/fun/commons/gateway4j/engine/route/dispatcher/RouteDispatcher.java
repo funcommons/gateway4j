@@ -194,9 +194,13 @@ public class RouteDispatcher {
 
                 Route targetRoute = targetId == null ? null : routeMap.get(targetId);
                 if (targetRoute == null) {
+                    // S17-B2：条件已命中（操作者规则生效）但目标不可解析（草稿/未发布/
+                    // 不存在）→ 显式失败（DispatchRoutingFilter 渲染 502/50202 信封），
+                    // 不再静默 continue 到低优先级分支——流量落到操作者没有配置的分支
+                    // 会掩盖配置缺陷（此前 draft 目标被吞成 404「无匹配分支」，归因误导）。
                     log.warn("Dispatch route {} condition {}={} matched but target route {} is missing/unpublished",
                             currentRoute.getId(), condition.getConditionKey(), condition.getConditionValue(), targetId);
-                    continue;
+                    return Mono.error(new TargetNotRegisteredException(targetId));
                 }
 
                 if ("BACKEND".equals(targetRoute.getRouteType())) {
@@ -228,7 +232,9 @@ public class RouteDispatcher {
      * 没有任何非 WEIGHT 条件匹配时才进入本通道；权重取 {@code condition_key} 中的
      * 正整数字符串（如 {@code "20"}/{@code "80"}），{@code condition_value} 可空忽略。
      *
-     * <p>候选口径：① 目标路由缺失/未发布 → 剔除（与既有 continue 语义一致）；
+     * <p>候选口径：① 目标路由缺失/未发布 → 剔除（<b>加权通道有意保留的设计</b>——
+     * canary 指向草稿不应拖垮其余权重分支；与确定性条件路径的
+     * {@link TargetNotRegisteredException} 显式失败不同，S17-B2）；
      * ② 目标已在 visited（成环）→ 剔除并告警（加权通道按配置错误跳过而非随机抛环错误，
      * 全部候选成环时按既有 no-target 兜底返回 empty→404）；③ 权重非法（空/非数字/
      * 0/负数）→ 该候选权重记 0，不参与加权随机，但保留其目标参与"全 0 兜底"；
