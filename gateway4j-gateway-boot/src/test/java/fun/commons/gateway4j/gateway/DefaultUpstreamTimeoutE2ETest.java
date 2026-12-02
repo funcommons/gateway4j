@@ -1,9 +1,5 @@
 package fun.commons.gateway4j.gateway;
 
-import com.github.dockerjava.api.model.ExposedPort;
-import com.github.dockerjava.api.model.PortBinding;
-import com.github.dockerjava.api.model.Ports;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -18,11 +14,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
-import org.testcontainers.containers.ContainerState;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -37,7 +28,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -67,37 +57,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 返回，connect-timeout 只会把 ConnectTimeoutException 也归为 502，免疫该竞态），
  * slow 用例跑在暖机后的池上。</p>
  *
- * <p>容器/迁移/安全端口段与 {@link GatewayBootApplicationSmokeTest} 同构。运行方式
+ * <p>容器/迁移与 {@link GatewayBootApplicationSmokeTest} 同构（S16-B3-2 共享单例）。运行方式
  * （需要本机 Docker）：
  * <pre>mvn -pl gateway4j-gateway-boot -am test -Dtest=DefaultUpstreamTimeoutE2ETest</pre>
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Testcontainers
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DefaultUpstreamTimeoutE2ETest {
-
-    static final int POSTGRES_HOST_PORT_RANGE_START = 15432;
-    static final int POSTGRES_HOST_PORT_RANGE_END = 15531;
-    static final int REDIS_HOST_PORT_RANGE_START = 16379;
-    static final int REDIS_HOST_PORT_RANGE_END = 16478;
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17")
-            .withDatabaseName("gateway4j")
-            .withUsername("admin")
-            .withPassword("test@2026")
-            .withCreateContainerCmdModifier(cmd -> cmd.withPortBindings(new PortBinding(
-                    Ports.Binding.bindPortRange(POSTGRES_HOST_PORT_RANGE_START, POSTGRES_HOST_PORT_RANGE_END),
-                    new ExposedPort(5432))));
-
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7")
-            .withExposedPorts(6379)
-            .withCreateContainerCmdModifier(cmd -> cmd.withPortBindings(new PortBinding(
-                    Ports.Binding.bindPortRange(REDIS_HOST_PORT_RANGE_START, REDIS_HOST_PORT_RANGE_END),
-                    new ExposedPort(6379))));
-
-    private static final AtomicBoolean SCHEMA_MIGRATED = new AtomicBoolean(false);
 
     /** 与 B7 测试同款「活着但不回话」静默上游（接受的 socket 持引用防 GC 断连）。 */
     private static final ServerSocket SILENT_UPSTREAM = openSilentUpstream();
@@ -139,36 +105,22 @@ class DefaultUpstreamTimeoutE2ETest {
         SILENT_UPSTREAM.close();
     }
 
-    private static void assertMappedPortWithinSafeRange(ContainerState container, int containerPort,
-                                                        int rangeStart, int rangeEnd, String name) {
-        Integer mapped = container.getMappedPort(containerPort);
-        if (mapped == null || mapped < rangeStart || mapped > rangeEnd) {
-            throw new IllegalStateException(String.format(
-                    "%s 容器宿主映射端口越界：期望 %d-%d（安全段），实际 %s", name, rangeStart, rangeEnd, mapped));
-        }
-    }
-
     @DynamicPropertySource
     static void overrideFramework4jConnections(DynamicPropertyRegistry registry) {
-        assertMappedPortWithinSafeRange(POSTGRES, 5432,
-                POSTGRES_HOST_PORT_RANGE_START, POSTGRES_HOST_PORT_RANGE_END, "postgres");
-        assertMappedPortWithinSafeRange(REDIS, 6379,
-                REDIS_HOST_PORT_RANGE_START, REDIS_HOST_PORT_RANGE_END, "redis");
-
+        // S16-B3-2 共享容器：本类专属全新库 + 独立 Redis db index（值每类不同 → 上下文互不复用）
         registry.add("spring.flyway.enabled", () -> false);
-        registry.add("framework4j.datasource.datasources.default.url", POSTGRES::getJdbcUrl);
-        registry.add("framework4j.datasource.datasources.default.username", POSTGRES::getUsername);
-        registry.add("framework4j.datasource.datasources.default.password", POSTGRES::getPassword);
-        registry.add("framework4j.redis.datasources.default.host", REDIS::getHost);
-        registry.add("framework4j.redis.datasources.default.port", () -> REDIS.getMappedPort(6379));
+        String dbUrl = SharedContainers.freshDatabaseUrl(DefaultUpstreamTimeoutE2ETest.class);
+        registry.add("framework4j.datasource.datasources.default.url", () -> dbUrl);
+        registry.add("framework4j.datasource.datasources.default.username", SharedContainers::postgresUsername);
+        registry.add("framework4j.datasource.datasources.default.password", SharedContainers::postgresPassword);
+        registry.add("framework4j.redis.datasources.default.host", SharedContainers::redisHost);
+        registry.add("framework4j.redis.datasources.default.port", SharedContainers::redisPort);
+        registry.add("framework4j.redis.datasources.default.database",
+                () -> SharedContainers.redisDatabase(DefaultUpstreamTimeoutE2ETest.class));
 
-        if (SCHEMA_MIGRATED.compareAndSet(false, true)) {
-            Flyway.configure()
-                    .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .locations("filesystem:" + resolveAdminMigrationsDir().toAbsolutePath())
-                    .load()
-                    .migrate();
-        }
+        // schema 必须先于任何 bean 初始化存在（configInitializer 启动即查库）——
+        // 类专属空库由 holder 按类各跑一遍 admin-boot 迁移（每类一次；空库即全量）
+        SharedContainers.migrateSchema(DefaultUpstreamTimeoutE2ETest.class);
 
         // S14-B8 被试路由：非数字 route id（DispatchRoutingFilter 透传）+ 真转发，
         // 【不带任何 metadata 超时】——超时全部来自测试覆盖的全局默认（本类第 3 例
@@ -190,17 +142,6 @@ class DefaultUpstreamTimeoutE2ETest {
         registry.add("spring.cloud.gateway.server.webflux.httpclient.connect-timeout", () -> "300");
     }
 
-    private static Path resolveAdminMigrationsDir() {
-        List<Path> candidates = List.of(
-                Path.of("../gateway4j-admin-boot/src/main/resources/db/migration"),
-                Path.of("gateway4j-admin-boot/src/main/resources/db/migration"));
-        return candidates.stream()
-                .filter(Files::isDirectory)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException(
-                        "找不到 admin-boot 迁移目录，gateway 冒烟测试依赖它建 schema；工作目录="
-                                + Path.of("").toAbsolutePath()));
-    }
 
     @LocalServerPort
     private int serverPort;
