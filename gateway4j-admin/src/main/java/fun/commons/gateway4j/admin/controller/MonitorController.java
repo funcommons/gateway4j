@@ -209,6 +209,10 @@ public class MonitorController {
             node.put("id", String.valueOf(route.getId()));
             node.put("name", route.getRouteName());
             node.put("type", route.getRouteType());
+            // S17-U3 S-10：路由生命周期状态（DRAFT/PUBLISHED/OFFLINE）单独下发——
+            // 前端据此给草稿节点降饱和 + 「草稿」角标；下方 status 是流量健康位
+            // （HEALTHY/ERROR），两者语义不同，字段不得混用。
+            node.put("route_status", route.getStatus());
             node.put("status", metrics.total() > 0 && metrics.errorRate() > 0.05 ? "ERROR" : "HEALTHY");
             node.put("route_plugins", chains.routeChains()
                     .getOrDefault(route.getId(), TopologyChainService.emptyChain()));

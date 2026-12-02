@@ -131,6 +131,29 @@ class MonitorControllerTest {
         assertEquals("2", edge.get("target_id"));
     }
 
+    /**
+     * S17-U3 S-10：拓扑节点下发 {@code route_status}（路由生命周期 DRAFT/PUBLISHED/
+     * OFFLINE）——前端据此给草稿节点降饱和 + 「草稿」角标。既有 {@code status} 是流量
+     * 健康位（HEALTHY/ERROR），两者并存语义不同，不得混用。
+     */
+    @Test
+    void topologyNodesCarryRouteLifecycleStatus() {
+        Route draft = Route.builder().id(1L).routeName("draft").routeType("BACKEND")
+                .path("/d/**").status("DRAFT").build();
+        Route published = Route.builder().id(2L).routeName("pub").routeType("BACKEND")
+                .path("/p/**").status("PUBLISHED").build();
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(draft, published));
+        when(conditionMapper.selectList(null)).thenReturn(List.of());
+
+        Map<String, Object> result = controller.getTopology();
+        List<?> nodes = (List<?>) result.get("nodes");
+        assertEquals(2, nodes.size());
+        Map<?, ?> draftNode = (Map<?, ?>) nodes.get(0);
+        assertEquals("DRAFT", draftNode.get("route_status"), "生命周期状态必须单独下发");
+        assertEquals("HEALTHY", draftNode.get("status"), "流量健康位口径不变（无流量 → HEALTHY）");
+        assertEquals("PUBLISHED", ((Map<?, ?>) nodes.get(1)).get("route_status"));
+    }
+
     /** 快照存在（数据面 9300 写入）→ buildStatus 的 total_requests > 0，即使本地注册表为空。 */
     @Test
     void redisSnapshotFeedsRouteStatusWhenLocalRegistryEmpty() {
