@@ -178,6 +178,10 @@
             <p v-if="(report.conflicts?.length ?? 0) > 0" data-testid="imp-report-conflicts">
               {{ t('v2.importExport.reportConflicts') }}: {{ report.conflicts!.join(', ') }}
             </p>
+            <!-- S16-U3: published route conflicts (backend a66ee05 rejects OVERWRITE on published routes) -->
+            <p v-if="(report.published_conflicts?.length ?? 0) > 0" data-testid="imp-report-published-conflicts">
+              {{ t('v2.importExport.reportPublishedConflicts', { names: report.published_conflicts!.join(', ') }) }}
+            </p>
             <p v-if="(report.missing_plugins?.length ?? 0) > 0" data-testid="imp-report-missing-plugins">
               {{ t('v2.importExport.reportMissingPlugins') }}: {{ report.missing_plugins!.join(', ') }}
             </p>
@@ -560,18 +564,30 @@ function conflictAction(): string {
   return t('v2.importExport.actionConflict')
 }
 
-/** v2 ruling: the four problem rows reuse the reportConflicts/... keys for the action column */
+/** v2 ruling: the four problem rows reuse the reportConflicts/... keys for the action column.
+ *  S16-U3: published_conflicts entries get the precise "publish offline first" wording;
+ *  a name in both conflicts and published_conflicts resolves to the published (more precise) row. */
 const importDiffRows = computed<DiffRow[]>(() => {
   if (!report.value || report.value.is_valid) return [] // clean report: no diff table at all
   const names = packageRouteNames(parsePackageJson())
   const conflicts = report.value.conflicts ?? []
+  const published = report.value.published_conflicts ?? []
+  const conflictRow = (name: string): DiffRow =>
+    ({ name, action: conflictAction(), detail: t('v2.importExport.diffConflictDetail') })
+  const publishedRow = (name: string): DiffRow =>
+    ({ name, action: t('v2.importExport.actionPublishedConflict'), detail: t('v2.importExport.diffPublishedConflictDetail') })
   const rows: DiffRow[] = names.map((name) =>
-    conflicts.includes(name)
-      ? { name, action: conflictAction(), detail: t('v2.importExport.diffConflictDetail') }
-      : { name, action: t('v2.importExport.actionCreate'), detail: t('v2.importExport.diffCreateDetail') },
+    published.includes(name)
+      ? publishedRow(name)
+      : conflicts.includes(name)
+        ? conflictRow(name)
+        : { name, action: t('v2.importExport.actionCreate'), detail: t('v2.importExport.diffCreateDetail') },
   )
+  for (const name of published) {
+    if (!names.includes(name)) rows.push(publishedRow(name))
+  }
   for (const name of conflicts) {
-    if (!names.includes(name)) rows.push({ name, action: conflictAction(), detail: t('v2.importExport.diffConflictDetail') })
+    if (!names.includes(name) && !published.includes(name)) rows.push(conflictRow(name))
   }
   for (const name of report.value.missing_plugins ?? []) {
     rows.push({ name, action: t('v2.importExport.reportMissingPlugins'), detail: t('v2.importExport.diffMissingPluginDetail') })

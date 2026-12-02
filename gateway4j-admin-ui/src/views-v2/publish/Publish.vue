@@ -753,9 +753,17 @@ async function probeUpstream() {
   }
 }
 
-/** 上游可达性：行缺失 / 降级 / upstream 缺 → 「未知」skipped（不提醒不阻止；S15-U3 起出探测钮）；不可达 → 提醒 */
+/** 上游可达性：行缺失 / 降级 / upstream 缺 → 「未知」skipped（不提醒不阻止；S15-U3 起出探测钮）；不可达 → 提醒。
+ *  S16-U3-D7：分发路由没有上游（不直接转发）→ 「不适用」（skipped、无探测钮、probeEligible=false），
+ *  与 runEffectiveCheck 的 DISPATCH 分支口径对齐；已发布分发行在（无 upstream 字段）同样命中本分支。 */
 function runUpstreamCheck() {
   const item = itemOf('upstream')
+  if (routeMetaOk.value && routeMeta.value?.route_type === 'DISPATCH') {
+    probeEligible.value = false
+    item.state = 'skipped'
+    item.lines = [{ text: t('v2.publish.precheckUpstreamNa'), tone: 'muted' }]
+    return
+  }
   if (trafficFailed.value) {
     probeEligible.value = false
     item.state = 'error'

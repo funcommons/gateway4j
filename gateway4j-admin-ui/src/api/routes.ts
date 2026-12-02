@@ -292,6 +292,8 @@ export function exportRoutes(routeIds?: string[], status?: string, environment?:
 export interface ImportReport {
   is_valid: boolean
   conflicts?: string[]
+  /** S16-U3（后端 a66ee05）：命中【已发布】路由的名单（OVERWRITE 拒绝覆盖；键恒在，空数组=无） */
+  published_conflicts?: string[]
   missing_plugins?: string[]
   missing_targets?: string[]
   cycle_warnings?: string[]

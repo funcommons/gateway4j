@@ -27,6 +27,10 @@ export interface MonitorStreamMetrics {
   total?: number | string
   error?: number | string
   total_requests?: number | string
+  /** S16-U3（后端 2d758d8）：恒带；true = 后端指标降级（采样不完整），恢复后下一拍 false */
+  degraded?: boolean
+  /** 降级原因（如 redis_timeout / sample_missing；映射表在前端展示层） */
+  reason?: string
   [key: string]: unknown
 }
 

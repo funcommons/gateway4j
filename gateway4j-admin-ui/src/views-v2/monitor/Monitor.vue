@@ -37,6 +37,15 @@
       <MetricSourceBadge v-if="showSnapshotHint" testid="mon-source-hint" class="mon-src-badge" />
       <!-- Traffic metrics load failure: error bar + retry; traffic-fed zones degrade, upstream zone stays live -->
       <LoadErrorBar v-if="trafficFailed" testid="mon-error" message-key="v2.monitor.loadFailed" @retry="loadTraffic" />
+      <!-- S16-U3: backend metrics degraded banner (SSE metrics event degraded:true; LoadErrorBar
+           style, no retry button — degraded is a status, not a failure; gone on next degraded:false
+           beat. KPI/badge sources untouched) -->
+      <LoadErrorBar
+        v-if="streamDegraded"
+        testid="mon-degraded"
+        :retryable="false"
+        :message="degradedBannerText"
+      />
 
       <!-- KPI row: 5 aggregate cards -->
       <div class="kpi-grid">
@@ -532,6 +541,23 @@ const peakText = computed(() => {
 const autoRefresh = ref(true)
 const lastRefresh = ref('')
 const streamSummary = ref<MonitorStreamMetrics | null>(null)
+// ── S16-U3：SSE 指标降级（metrics 事件恒带 degraded；reason 映射表放前端展示层）──
+const streamDegraded = ref(false)
+const degradedReason = ref('')
+/** 降级原因人话：已知码走 i18n，未知值原样透出，缺省兜「未知原因」 */
+const DEGRADED_REASON_I18N: Record<string, string> = {
+  redis_timeout: 'v2.monitor.degradedReasonRedis',
+  sample_missing: 'v2.monitor.degradedReasonSample'
+}
+const degradedBannerText = computed(() =>
+  t('v2.monitor.degradedBanner', { reason: degradedReasonText(degradedReason.value) }))
+function degradedReasonText(reason: unknown): string {
+  if (typeof reason === 'string' && reason) {
+    const key = DEGRADED_REASON_I18N[reason]
+    return key ? t(key) : reason
+  }
+  return t('v2.monitor.degradedReasonUnknown')
+}
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 
 /** 24 小时制 HH:mm:ss 手写 pad（项目无 dayjs；不用 locale 化时间 API —— 12 小时制/区域漂移防回归，旧大盘 P0-2 先例） */
@@ -568,8 +594,13 @@ const {
   start: startStream,
   dispose: disposeStream
 } = useMonitorStream({
-  // SSE metrics 摘要只进页头实时摘要条（不覆盖 traffic 源的五 KPI 卡，字段不同源不同）
-  onMetrics: (m) => { streamSummary.value = m },
+  // SSE metrics 摘要只进页头实时摘要条（不覆盖 traffic 源的五 KPI 卡，字段不同源不同）；
+  // S16-U3：同一事件恒带 degraded —— 只置横幅旗标，KPI/徽标数据源零触碰（不清零不闪烁）
+  onMetrics: (m) => {
+    streamSummary.value = m
+    streamDegraded.value = m?.degraded === true
+    degradedReason.value = typeof m?.reason === 'string' ? m.reason : ''
+  },
   // config_changed（composable 已按默认 2s 去抖，页面不得覆写 configDebounceMs）→ 定向重拉：
   // traffic + timeseries 恰一次各；listRouteStatus 不随拉（上游可达性是运行态探测非配置态）
   onConfigChanged: () => { void loadTraffic(); void loadTimeseries() },

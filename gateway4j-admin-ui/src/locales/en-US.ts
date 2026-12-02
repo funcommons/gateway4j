@@ -437,6 +437,11 @@ export default {
     // P4b-1 monitoring dashboard, static version (kept strictly in sync with zh-CN; cut blocks get no keys)
     monitor: {
       subtitle: 'Gateway-level and route-level metric aggregation · Prometheus',
+      // S16-U3: SSE metrics degraded banner (metrics event always carries degraded; reason map lives in the frontend)
+      degradedBanner: 'Monitoring data may be incomplete · {reason}',
+      degradedReasonRedis: 'Redis read timeout',
+      degradedReasonSample: 'Missing samples',
+      degradedReasonUnknown: 'Unknown cause',
       kpiHits: 'Requests (24h)',
       kpiQps: 'Current QPS',
       kpiP95: 'Avg P95',
@@ -731,6 +736,8 @@ export default {
       precheckUpstreamOk: 'Upstream is reachable',
       precheckUpstreamUnreachable: 'Upstream is currently unreachable',
       precheckUpstreamUnknown: 'Upstream reachability unknown',
+      // S16-U3-D7: dispatch routes have no upstream (they do not forward directly) — row not applicable
+      precheckUpstreamNa: 'Not applicable: dispatch routes do not forward directly',
       precheckItemError: 'This check is temporarily unavailable',
       // S15-U3: on-demand upstream probe (draft/offline "unknown" row; read-only POST, no auto probe)
       probeBtn: 'Probe upstream',
@@ -1289,6 +1296,8 @@ export default {
       reportEnvironment: 'Target environment',
       reportPackageEnvironment: 'Package source environment',
       reportConflicts: 'Name conflicts',
+      // S16-U3: published conflicts (backend a66ee05 rejects OVERWRITE on published routes)
+      reportPublishedConflicts: 'Published — take offline before overwriting: {names}',
       reportMissingPlugins: 'Missing plugins',
       reportMissingTargets: 'Missing target routes',
       reportCycleWarnings: 'Cycle warnings',
@@ -1297,8 +1306,11 @@ export default {
       diffColDetail: 'Detail',
       actionCreate: 'Create',
       actionConflict: 'Name conflict',
+      // S16-U3: precise action/detail wording for published entries in the precheck diff table
+      actionPublishedConflict: 'Published — offline first',
       diffCreateDetail: 'Will be imported as a new route',
       diffConflictDetail: 'Same name as an existing route; handled per strategy',
+      diffPublishedConflictDetail: 'Published routes must be taken offline before an overwrite import',
       diffMissingPluginDetail: 'Depends on a plugin that does not exist; rebind after import',
       diffMissingTargetDetail: 'Dispatch target route does not exist; recreate after import',
       jsonParseError: 'Route package is not valid JSON',

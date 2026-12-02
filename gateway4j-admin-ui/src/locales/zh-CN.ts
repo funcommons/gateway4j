@@ -434,6 +434,11 @@ export default {
     // P4b-1 监控大盘静态版（与 en-US 严格同步；砍除项不设 key：告警/环境/delta/实例矩阵缺口不造数）
     monitor: {
       subtitle: '网关级与路由级指标聚合 · Prometheus 采集',
+      // S16-U3：SSE 指标降级横幅（metrics 事件恒带 degraded；reason 映射表放前端）
+      degradedBanner: '监控数据可能不完整 · {reason}',
+      degradedReasonRedis: 'Redis 读取超时',
+      degradedReasonSample: '采样缺失',
+      degradedReasonUnknown: '未知原因',
       kpiHits: '近 24h 请求',
       kpiQps: '当前 QPS',
       kpiP95: '平均 P95',
@@ -726,6 +731,8 @@ export default {
       precheckUpstreamOk: '上游当前可达',
       precheckUpstreamUnreachable: '上游当前不可达',
       precheckUpstreamUnknown: '上游可达性未知',
+      // S16-U3-D7：分发路由没有上游（不直接转发）→ 该行不适用（skipped、无探测钮）
+      precheckUpstreamNa: '不适用：分发路由不直接转发',
       precheckItemError: '该项检查暂不可用',
       // S15-U3：按需探测上游（草稿/离线「未知」行；读语义 POST，不做自动探测）
       probeBtn: '探测上游',
@@ -1284,6 +1291,8 @@ export default {
       reportEnvironment: '目标环境',
       reportPackageEnvironment: '路由包来源环境',
       reportConflicts: '同名冲突',
+      // S16-U3：已发布冲突（后端 a66ee05 OVERWRITE 拒绝覆盖已发布路由）
+      reportPublishedConflicts: '已发布、需先下线才能覆盖：{names}',
       reportMissingPlugins: '缺失插件',
       reportMissingTargets: '缺失目标路由',
       reportCycleWarnings: '循环依赖告警',
@@ -1292,8 +1301,11 @@ export default {
       diffColDetail: '详情',
       actionCreate: '新增',
       actionConflict: '同名冲突',
+      // S16-U3：diff 表已发布条目的精确动作/详情文案
+      actionPublishedConflict: '已发布需先下线',
       diffCreateDetail: '将作为新路由导入',
       diffConflictDetail: '与现有路由同名，按策略处理',
+      diffPublishedConflictDetail: '已发布路由需先下线后才能覆盖导入',
       diffMissingPluginDetail: '依赖的插件不存在，导入后需补挂',
       diffMissingTargetDetail: '分发的目标路由不存在，导入后需补建',
       jsonParseError: '路由包不是合法 JSON',

@@ -1304,3 +1304,72 @@ describe('v2 monitor P4b-3 — visibilitychange（裁决：只 SSE 层，页面�
     wrapper.unmount()
   })
 })
+
+// ══ S16-U3：监控 SSE degraded 降级横幅（后端 2d758d8：metrics 事件恒带 degraded:boolean，
+// 降级带 reason、恢复后下一拍 degraded:false）。消费点在页面 onMetrics（KPI/徽标源不动）：
+// degraded:true → mon-degraded 横幅（LoadErrorBar 样式、无重试钮）；false → 自动消失；
+// reason 映射表放前端（redis_timeout→Redis 读取超时 / sample_missing→采样缺失 / 未知值原样）。
+describe('v2 monitor S16-U3 — SSE degraded 降级横幅（mon-degraded）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 7, 8, 0, 0))
+    mocks.stream.calls = { start: 0, stop: 0, dispose: 0 }
+    mocks.useMonitorStream.mockClear()
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('i18n key 双语存在（degradedBanner / degradedReasonRedis / degradedReasonSample / degradedReasonUnknown）', () => {
+    for (const key of ['degradedBanner', 'degradedReasonRedis', 'degradedReasonSample', 'degradedReasonUnknown']) {
+      expect(dig(zhCN, `v2.monitor.${key}`), `zh-CN 缺 ${key}`).toBeDefined()
+      expect(dig(enUS, `v2.monitor.${key}`), `en-US 缺 ${key}`).toBeDefined()
+    }
+  })
+
+  it('metrics 带 degraded:true + reason=redis_timeout → mon-degraded 出现，文案含「监控数据可能不完整」与「Redis 读取超时」；无重试钮', async () => {
+    const { wrapper } = await factory()
+    const s = streamHandle()
+    s.__open()
+    await flushPromises()
+    expect(one(wrapper, 'mon-degraded').exists(), '未降级时无横幅').toBe(false)
+    s.__metrics(streamMetrics({ routes_total: '7', degraded: true, reason: 'redis_timeout' }))
+    await flushPromises()
+    const bar = one(wrapper, 'mon-degraded')
+    expect(bar.exists(), 'degraded:true 应出降级横幅').toBe(true)
+    expect(bar.text()).toContain('监控数据可能不完整')
+    expect(bar.text()).toContain('Redis 读取超时')
+    expect(one(wrapper, 'mon-degraded-retry').exists(), '降级是状态不是失败：不带重试钮').toBe(false)
+    wrapper.unmount()
+  })
+
+  it('恢复后下一拍 degraded:false → 横幅自动消失；期间既有 KPI 与徽标不清零、不受影响', async () => {
+    const { wrapper } = await factory()
+    const s = streamHandle()
+    s.__open()
+    await flushPromises()
+    s.__metrics(streamMetrics({ routes_total: '7', degraded: true, reason: 'redis_timeout' }))
+    await flushPromises()
+    expect(one(wrapper, 'mon-degraded').exists()).toBe(true)
+    // 降级期间：KPI 卡照常渲染（源是 traffic REST，与 SSE 降级无关）、摘要徽标照常出值
+    expect(one(wrapper, 'mon-kpi-hits').text(), 'KPI 不清零').not.toBe('—')
+    expect(one(wrapper, 'mon-stream-badge').text()).toContain('7')
+    s.__metrics(streamMetrics({ routes_total: 9, degraded: false }))
+    await flushPromises()
+    expect(one(wrapper, 'mon-degraded').exists(), 'degraded:false 横幅自动消失').toBe(false)
+    expect(one(wrapper, 'mon-stream-badge').text(), '恢复拍徽标照常更新').toContain('9')
+    wrapper.unmount()
+  })
+
+  it('reason 映射：sample_missing → 「采样缺失」；未知 reason 值原样透出', async () => {
+    const { wrapper } = await factory()
+    const s = streamHandle()
+    s.__open()
+    await flushPromises()
+    s.__metrics(streamMetrics({ degraded: true, reason: 'sample_missing' }))
+    await flushPromises()
+    expect(one(wrapper, 'mon-degraded').text()).toContain('采样缺失')
+    s.__metrics(streamMetrics({ degraded: true, reason: 'pg_deadlock' }))
+    await flushPromises()
+    expect(one(wrapper, 'mon-degraded').text(), '未知 reason 原样透出').toContain('pg_deadlock')
+    wrapper.unmount()
+  })
+})

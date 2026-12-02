@@ -230,4 +230,25 @@ describe('v2 publish — S15-U3 按需探测上游', () => {
     expect(byTestid(wrapper, 'pub-probe-btn').exists(), '有真实监控数据不出钮').toBe(false)
     expect(byTestid(wrapper, 'pub-probe-result').exists()).toBe(false)
   })
+
+  it('⑥ S16-U3-D7：DISPATCH 路由 → 上游行「不适用：分发路由不直接转发」（skipped、无探测钮）；已发布分发行在也不出钮', async () => {
+    // api_gateway 形态：已发布分发路由有 traffic 行但无 upstream 字段（S15-U3 巡检 D-7 缺口：
+    // 旧逻辑落「未知」+ 出探测钮；分发没有上游，探测无从谈起）
+    mocks.getRoute.mockResolvedValue(makeDetail({ route_type: 'DISPATCH', upstream_url: '' }))
+    mocks.fetchTrafficSummary.mockResolvedValue([makeTraffic('r1', { upstream: null })])
+    const { wrapper } = await factory()
+    expect(stateOf(wrapper, 'upstream'), '分发 → skipped（不适用）').toBe('skipped')
+    expect(byTestid(wrapper, 'pub-precheck-upstream').text()).toContain('不适用')
+    expect(byTestid(wrapper, 'pub-precheck-upstream').text()).toContain('分发路由不直接转发')
+    expect(byTestid(wrapper, 'pub-probe-btn').exists(), '分发路由不出发测钮').toBe(false)
+  })
+
+  it('⑥b DISPATCH + traffic 行缺失（草稿分发）→ 同样「不适用」，不进「未知」分支', async () => {
+    mocks.getRoute.mockResolvedValue(makeDetail({ route_type: 'DISPATCH', upstream_url: '' }))
+    const { wrapper } = await factory()
+    expect(stateOf(wrapper, 'upstream')).toBe('skipped')
+    expect(byTestid(wrapper, 'pub-precheck-upstream').text()).toContain('不适用')
+    expect(byTestid(wrapper, 'pub-probe-btn').exists()).toBe(false)
+    expect(mocks.probeRouteUpstream).not.toHaveBeenCalled()
+  })
 })
