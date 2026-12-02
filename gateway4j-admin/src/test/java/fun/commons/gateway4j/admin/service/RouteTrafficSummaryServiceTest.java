@@ -415,6 +415,92 @@ class RouteTrafficSummaryServiceTest {
         assertFalse(a.containsKey("degraded_reason"));
     }
 
+    // ==================== S17-B3 分发流量归因 ====================
+
+    /**
+     * S17-B3（S-2）：DISPATCH 行 hits_24h/errors/status_codes = 全部后代（含多级嵌套
+     * 分发）之和，aggregated=true；子路由行自身不变（aggregated=false）；qps/avg/p95
+     * 不聚合（分发自身无转发样本，留原值）。
+     */
+    @Test
+    void dispatchRowAggregatesDescendantsTraffic() {
+        mockRoutes(
+                Route.builder().id(-100L).routeName("api_gateway").routeType("DISPATCH")
+                        .path("/api/**").status("PUBLISHED").build(),
+                Route.builder().id(-101L).routeName("user_service").routeType("BACKEND")
+                        .path("/api/user/**").status("PUBLISHED").parentRouteId(-100L).build(),
+                Route.builder().id(-102L).routeName("order_gateway").routeType("DISPATCH")
+                        .path("/api/order/**").status("PUBLISHED").parentRouteId(-100L).build(),
+                Route.builder().id(-103L).routeName("order_service").routeType("BACKEND")
+                        .path("/api/order/detail/**").status("PUBLISHED").parentRouteId(-102L).build());
+        // user：total 7 = 2xx 6 + 4xx 1
+        snapshotFor("/api/user/**", "{\"total\":7,\"errors\":1,\"errors_5xx\":0,"
+                + "\"latency_ms_sum\":70.0,\"latency_count\":7,\"active\":0}");
+        // 嵌套分发自身无直接流量；其子 order_service：total 5 = 2xx 3 + 5xx 2
+        snapshotFor("/api/order/**", "{\"total\":0,\"errors\":0,\"errors_5xx\":0,"
+                + "\"latency_ms_sum\":0,\"latency_count\":0,\"active\":0}");
+        snapshotFor("/api/order/detail/**", "{\"total\":5,\"errors\":2,\"errors_5xx\":2,"
+                + "\"latency_ms_sum\":50.0,\"latency_count\":5,\"active\":0}");
+        snapshotFor("/api/**", "{\"total\":0,\"errors\":0,\"errors_5xx\":0,"
+                + "\"latency_ms_sum\":0,\"latency_count\":0,\"active\":0}");
+
+        List<Map<String, Object>> rows = service("").summary();
+
+        Map<String, Object> root = rowByPath(rows, "/api/**");
+        assertEquals(12L, root.get("hits_24h"), "分发 hits = 全部后代之和（7+0+5）");
+        assertEquals(3L, root.get("errors"), "errors 同样求和（1+2）");
+        Map<?, ?> rootCodes = (Map<?, ?>) root.get("status_codes");
+        assertEquals(9L, rootCodes.get("c2xx"), "c2xx = 6+3");
+        assertEquals(1L, rootCodes.get("c4xx"));
+        assertEquals(2L, rootCodes.get("c5xx"), "c5xx = 2（B1 补丁拆分随聚合传递）");
+        assertEquals(Boolean.TRUE, root.get("aggregated"));
+        assertEquals(0.0, (double) root.get("qps"), 1e-9, "qps 不聚合（留原值）");
+
+        Map<String, Object> nested = rowByPath(rows, "/api/order/**");
+        assertEquals(5L, nested.get("hits_24h"), "嵌套分发只聚合自己的后代（不含父级兄弟）");
+        assertEquals(Boolean.TRUE, nested.get("aggregated"));
+
+        Map<String, Object> user = rowByPath(rows, "/api/user/**");
+        assertEquals(7L, user.get("hits_24h"), "子路由行自身不变");
+        assertEquals(Boolean.FALSE, user.get("aggregated"), "BACKEND 恒 aggregated=false");
+        Map<?, ?> userCodes = (Map<?, ?>) user.get("status_codes");
+        assertEquals(6L, userCodes.get("c2xx"));
+        assertEquals(1L, userCodes.get("c4xx"));
+
+        Map<String, Object> leaf = rowByPath(rows, "/api/order/detail/**");
+        assertEquals(5L, leaf.get("hits_24h"));
+        assertEquals(Boolean.FALSE, leaf.get("aggregated"));
+    }
+
+    /** S17-B3：BACKEND 行值与 aggregated 恒不动（无分发表时也不得给 BACKEND 加和）。 */
+    @Test
+    void backendRowsNeverAggregate() {
+        mockRoutes(Route.builder().id(1L).routeName("alpha").routeType("BACKEND")
+                .path("/api/a/**").status("PUBLISHED").build());
+        snapshotFor("/api/a/**", "{\"total\":9,\"errors\":2,\"errors_5xx\":2,"
+                + "\"latency_ms_sum\":90.0,\"latency_count\":9,\"active\":0}");
+
+        Map<String, Object> a = rowByPath(service("").summary(), "/api/a/**");
+
+        assertEquals(9L, a.get("hits_24h"));
+        assertEquals(2L, a.get("errors"));
+        assertEquals(Boolean.FALSE, a.get("aggregated"));
+    }
+
+    /** S17-B3：无子路由的分发 = 0 且 aggregated=false（无可归因后代）。 */
+    @Test
+    void dispatchWithoutChildrenStaysZeroAndNotAggregated() {
+        mockRoutes(Route.builder().id(-200L).routeName("empty_dispatch").routeType("DISPATCH")
+                .path("/empty/**").status("PUBLISHED").build());
+        snapshotFor("/empty/**", "{\"total\":0,\"errors\":0,\"errors_5xx\":0,"
+                + "\"latency_ms_sum\":0,\"latency_count\":0,\"active\":0}");
+
+        Map<String, Object> row = rowByPath(service("").summary(), "/empty/**");
+
+        assertEquals(0L, row.get("hits_24h"));
+        assertEquals(Boolean.FALSE, row.get("aggregated"));
+    }
+
     // ==================== fixtures ====================
 
     /** 路由列表桩：按侦察固定走 listRoutes(null, null, null) 三参重载（MonitorController 同款）。 */

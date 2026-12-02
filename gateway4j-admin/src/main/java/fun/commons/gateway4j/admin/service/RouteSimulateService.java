@@ -643,6 +643,15 @@ public class RouteSimulateService {
         for (Route route : allPublished) {
             publishedMap.put(route.getId(), route);
         }
+        // S17-U2 S-5：目标名取全量路由表（含草稿）——草稿目标此前 target_route_name
+        // 恒 null（前端预览显「—」）；target_resolvable 仍按已发布表判定（草稿在引擎
+        // 不可解析 → false，与 S17-B2 的真实 502/50202 同口径）。
+        Map<Long, String> nameById = new LinkedHashMap<>();
+        for (Route route : routeService.listRoutes(null, null, null)) {
+            if (route.getId() != null) {
+                nameById.put(route.getId(), route.getRouteName());
+            }
+        }
 
         List<Map<String, Object>> trace = new ArrayList<>();
         List<Map<String, Object>> weightCandidates = new ArrayList<>();
@@ -662,11 +671,15 @@ public class RouteSimulateService {
             Long targetId = condition.getTargetRouteId();
             Route target = targetId == null ? null : publishedMap.get(targetId);
             item.put("target_route_id", targetId != null ? String.valueOf(targetId) : null);
-            item.put("target_route_name", target != null ? target.getRouteName() : null);
+            item.put("target_route_name", targetId != null
+                    ? nameById.getOrDefault(targetId, target != null ? target.getRouteName() : null)
+                    : null);
             item.put("target_resolvable", target != null);
             if (evaluation.matched() && resolvedTarget == null) {
                 if (target == null) {
-                    item.put("reason", evaluation.reason() + "，但目标路由缺失/未发布（engine continue）");
+                    // S17-B2 后引擎真实出口：条件命中的未注册目标 → 502/50202（不再
+                    // continue 到低优先级分支），预览 reason 与真实错误同口径。
+                    item.put("reason", evaluation.reason() + "，但目标路由缺失/未发布（实际会 502/50202）");
                 } else {
                     resolvedTarget = routeSummary(target, false);
                     resolvedTargetRoute = target;

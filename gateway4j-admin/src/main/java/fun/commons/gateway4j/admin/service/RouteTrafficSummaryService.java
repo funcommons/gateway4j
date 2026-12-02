@@ -158,16 +158,120 @@ public class RouteTrafficSummaryService {
         // 一次性读全上游健康态（HASH entries，内部零抛；S13-B5：读失败显式标记，不再静默按空）
         UpstreamHealthProbe.HealthSnapshot upstreamHealth = upstreamHealthProbe.readAllDetailed();
 
+        List<Map<String, Object>> rows;
         if (timeseriesService.isPrometheusConfigured() && !prometheusUrl.isEmpty()) {
             try {
-                return prometheusRows(routes, upstreamHealth);
+                rows = prometheusRows(routes, upstreamHealth);
             } catch (Exception e) {
                 // 任何 Prometheus 异常（拒连/超时/非 200/查询错误）→ 整表回退快照，绝不 500
                 log.warn("[路由流量聚合] Prometheus 查询失败（url={}），整表回退快照: {}",
                         prometheusUrl, e.getMessage());
+                rows = snapshotRows(routes, upstreamHealth);
+            }
+        } else {
+            rows = snapshotRows(routes, upstreamHealth);
+        }
+        aggregateDispatchRows(routes, rows);
+        return rows;
+    }
+
+    /**
+     * S17-B3（S-2）分发流量归因：DISPATCH 行的 {@code hits_24h}/{@code errors} 与
+     * {@code status_codes}（c2xx/c4xx/c5xx）改为其全部后代（子路由，含多级嵌套分发）
+     * 对应值之和，行加 {@code aggregated:true}——分发路由自身不转发（引擎按解析后的
+     * 子路由 pattern 计量），此前分发行恒 0，大盘上「命中的分发树」不可见。子路由行
+     * 自身不变；无子路由的分发与全部 BACKEND 行恒 {@code aggregated:false}（值不动）。
+     *
+     * <p><b>不聚合的字段</b>：qps/avg_latency_ms/p95 留分发行原值/原 null——速率与
+     * 分位对「和」没有意义（P95(S1+S2) ≠ S1+S2），细分看子路由行。</p>
+     *
+     * <p>两阶段实现：先按 routes 树自底向上算出每个分发路由的后代合计（递归只读
+     * 未改写前的行值，visited 防环兜底坏数据），再统一写回——避免嵌套分发被父级
+     * 二次累加。聚合后有行值变化 → 按 hits_24h 降序重排（与既有行序口径一致）。</p>
+     */
+    private void aggregateDispatchRows(List<Route> routes, List<Map<String, Object>> rows) {
+        Map<String, Map<String, Object>> rowById = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Object routeId = row.get("route_id");
+            if (routeId != null) {
+                rowById.putIfAbsent(String.valueOf(routeId), row);
             }
         }
-        return snapshotRows(routes, upstreamHealth);
+        Map<Long, List<Long>> childrenByParent = new HashMap<>();
+        for (Route route : routes) {
+            if (route.getParentRouteId() != null && route.getId() != null) {
+                childrenByParent.computeIfAbsent(route.getParentRouteId(), k -> new ArrayList<>()).add(route.getId());
+            }
+        }
+        boolean changed = false;
+        for (Route route : routes) {
+            if (!"DISPATCH".equals(route.getRouteType()) || route.getId() == null) {
+                continue;
+            }
+            Map<String, Object> row = rowById.get(String.valueOf(route.getId()));
+            if (row == null) {
+                continue;
+            }
+            long[] totals = new long[5];
+            if (sumDescendants(route.getId(), childrenByParent, rowById, new java.util.HashSet<>(), totals)) {
+                row.put("hits_24h", totals[0]);
+                row.put("errors", totals[1]);
+                if (row.get("status_codes") instanceof Map<?, ?> distribution) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> codes = (Map<String, Object>) distribution;
+                    codes.put("c2xx", totals[2]);
+                    codes.put("c4xx", totals[3]);
+                    codes.put("c5xx", totals[4]);
+                }
+                row.put("aggregated", Boolean.TRUE);
+                changed = true;
+            } else {
+                // 无子路由的分发：无可归因后代 → 恒 aggregated:false
+                row.put("aggregated", Boolean.FALSE);
+            }
+        }
+        for (Map<String, Object> row : rows) {
+            row.putIfAbsent("aggregated", Boolean.FALSE);
+        }
+        if (changed) {
+            rows.sort(this::byHitsDesc);
+        }
+    }
+
+    /**
+     * 递归累加后代行值（hits/errors/c2xx/c4xx/c5xx）。返回是否有任何后代行；
+     * {@code visited} 防环（脏数据 parent 成环时不死循环）。只读不改——写回由
+     * 调用方在全部合计算完后统一进行，嵌套分发因此不会被双重累加。
+     */
+    private boolean sumDescendants(Long routeId, Map<Long, List<Long>> childrenByParent,
+                                   Map<String, Map<String, Object>> rowById,
+                                   Set<Long> visited, long[] totals) {
+        if (!visited.add(routeId)) {
+            return false;
+        }
+        boolean any = false;
+        for (Long child : childrenByParent.getOrDefault(routeId, List.of())) {
+            Map<String, Object> childRow = rowById.get(String.valueOf(child));
+            if (childRow != null) {
+                totals[0] += longValue(childRow.get("hits_24h"));
+                totals[1] += longValue(childRow.get("errors"));
+                if (childRow.get("status_codes") instanceof Map<?, ?> codes) {
+                    totals[2] += longValue(codes.get("c2xx"));
+                    totals[3] += longValue(codes.get("c4xx"));
+                    totals[4] += longValue(codes.get("c5xx"));
+                }
+                any = true;
+            }
+            if (sumDescendants(child, childrenByParent, rowById, visited, totals)) {
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    /** 行值统一按 Number 读（snapshot/prometheus 两分支都落整型，防御性兜 0）。 */
+    private static long longValue(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     /** 行级降级标记：degraded=true 时写 reason（多因以「；」连接），false 时只带键不带 reason。 */

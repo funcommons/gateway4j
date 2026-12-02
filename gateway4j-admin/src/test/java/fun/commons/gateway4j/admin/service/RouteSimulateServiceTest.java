@@ -170,6 +170,46 @@ class RouteSimulateServiceTest {
         assertEquals(false, ((Map<?, ?>) conditions.get(0)).get("matched"));
     }
 
+    /**
+     * S17-U2 S-5：分支目标是草稿 → target_route_name 取自<b>全量路由表</b>（含草稿，
+     * 前端预览显「payment_service」而不是「—」）；target_resolvable 仍按已发布表判定
+     * = false（与 S17-B2 的真实错误一致：实际转发会 502/50202）。
+     */
+    @Test
+    void draftTargetNameResolvedFromFullTableButNotResolvable() {
+        Route dispatch = Route.builder().id(10L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").sortOrder(0).build();
+        Route backend = Route.builder().id(11L).routeName("mobile").routeType("BACKEND")
+                .path("/api/**").sortOrder(0).build();
+        when(routeService.listRoutes(eq(null), eq("PUBLISHED"), eq(null)))
+                .thenReturn(List.of(dispatch, backend));
+        // 全量路由表（含草稿）——名字来源
+        when(routeService.listRoutes(eq(null), eq(null), eq(null)))
+                .thenReturn(List.of(dispatch, backend,
+                        Route.builder().id(12L).routeName("payment_service").routeType("BACKEND")
+                                .path("/api/pay/**").upstreamUrl("http://pay-svc:8080")
+                                .status("DRAFT").sortOrder(0).build()));
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RouteCondition.builder().routeId(10L).targetRouteId(12L)
+                        .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
+                        .conditionValue("v1").priority(0).build()));
+
+        Map<String, Object> result = service.simulate("/api/pay/3", "GET",
+                Map.of("X-Version", "v1"), Map.of());
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dispatchTrace = (Map<String, Object>) result.get("dispatch");
+        assertNull(dispatchTrace.get("resolved_target"), "草稿目标不可解析 → 无 resolved_target");
+        List<?> conditions = (List<?>) dispatchTrace.get("conditions");
+        Map<?, ?> first = (Map<?, ?>) conditions.get(0);
+        assertEquals(true, first.get("matched"), "条件本身命中");
+        assertEquals("payment_service", first.get("target_route_name"),
+                "目标名必须取自全量路由表（草稿也有名字）");
+        assertEquals(Boolean.FALSE, first.get("target_resolvable"), "可解析性仍按已发布表判定");
+        assertTrue(String.valueOf(first.get("reason")).contains("502"),
+                "reason 应与 S17-B2 真实错误同口径（实际会 502/50202）");
+    }
+
     @Test
     void bodyAndGroovyConditionsAreSkippedNotExecuted() {
         Route dispatch = Route.builder().id(10L).routeName("dispatch").routeType("DISPATCH")

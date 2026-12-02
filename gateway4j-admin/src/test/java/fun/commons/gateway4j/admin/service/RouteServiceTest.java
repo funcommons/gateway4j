@@ -7,6 +7,7 @@ import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.mapper.RoutePredicateMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
+import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RouteFilter;
@@ -702,6 +703,33 @@ class RouteServiceTest {
         assertEquals(List.of("Cookie=session,^v1$"), children.get(0).get("predicates"),
                 "子路由节点同样带出谓词");
         assertEquals(List.of(), children.get(0).get("filters"), "无行路由为空数组（非 null）");
+    }
+
+    /**
+     * S17-U1 D-6：树接口插件项下发 status——前端「请求链路」据此把已停用插件的节点
+     * 灰显 + 标注「已停用，不执行」（此前无 status 字段，前端只能显「—」）。
+     */
+    @Test
+    void listRouteTreePluginItemsCarryStatus() {
+        Route root = Route.builder().id(1L).routeName("root").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://a").status("DRAFT").sortOrder(0).build();
+        when(routeMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(root));
+        when(predicateMapper.selectList(any())).thenReturn(List.of());
+        when(filterMapper.selectList(any())).thenReturn(List.of());
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                RoutePluginBinding.builder().id(90L).routeId(1L).pluginId(5L).sortOrder(1).build()));
+        when(pluginService.listByIds(List.of(5L))).thenReturn(List.of(
+                Plugin.builder().id(5L).pluginName("keyauth").pluginPhase("PRE")
+                        .status("DISABLED").build()));
+
+        List<Map<String, Object>> tree = routeService.listRouteTree(null, null, null, null, null);
+
+        assertEquals(1, tree.size());
+        List<?> plugins = (List<?>) tree.get(0).get("plugins");
+        assertEquals(1, plugins.size(), "绑定级插件项必须下发");
+        Map<?, ?> item = (Map<?, ?>) plugins.get(0);
+        assertEquals("keyauth", item.get("plugin_name"));
+        assertEquals("DISABLED", item.get("status"), "插件项必须带 status（D-6 灰显依据）");
     }
 
     /**

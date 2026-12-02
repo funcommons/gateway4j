@@ -211,6 +211,10 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 ps.put("plugin_id", String.valueOf(p.getId()));
                 ps.put("plugin_name", p.getPluginName());
                 ps.put("plugin_phase", p.getPluginPhase());
+                // S17-U1 D-6：下发底层插件 status（ENABLED/DISABLED）——详情页「请求
+                // 链路」据此把已停用插件的节点灰显 + 标注「已停用，不执行」（引擎与
+                // 拓扑 TopologyChainService 均按 ENABLED 过滤，此前三处口径不一致）。
+                ps.put("status", p.getStatus());
                 ps.put("sort_order", b.getSortOrder());
                 plugins.add(ps);
             }

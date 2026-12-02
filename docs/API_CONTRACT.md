@@ -2448,6 +2448,13 @@ status 标签 5 前缀的 count 之和；`errors` 仍为 4xx+5xx 全部错误合
 （不为负）、`c2xx = total − errors`；`errors` 行口径不变。此前快照只有合计，
 502/504 在快照模式（Prometheus 不可用的降级路径）下被全记进 c4xx、c5xx 恒 0。
 
+**分发行流量归因（S17-B3）**：`route_type=DISPATCH` 的行 `hits_24h`/`errors` 与
+`status_codes`（c2xx/c4xx/c5xx）= 其全部后代路由（children，含多级嵌套分发）对应值
+之和，行加 `"aggregated": true`（引擎按解析后的子路由 pattern 计量，分发自身不转发，
+此前分发行恒 0）。子路由行自身不变；无子路由的分发 = 0 且 `aggregated: false`；
+BACKEND 行恒 `aggregated: false`。`qps`/`avg_latency_ms`/`p95_latency_ms` **不聚合**
+（留分发行原值/原 null——速率与分位对「和」无意义，细分看子路由行）。
+
 **两则口径变更**（原文注记见 §18.2 / §18.3）：
 
 1. **上游健康探测**（§18.2，S13-B5）：HEAD 探测从「HEAD 抛异常才 GET 兜底」改为
