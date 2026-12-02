@@ -89,6 +89,10 @@
               <!-- S13-U1: route-list load failure is explicit with retry; the
                    "no route selected" hint must not render alongside it -->
               <LoadErrorBar v-if="routesFailed" testid="dbg-routes-error" message-key="v2.debug.routeLoadFailed" class="dbg-rp-error" @retry="loadRoutes" />
+              <!-- S17-U2 D-9: replay mode requires a target route; the by-path note is sim-only -->
+              <p v-else-if="replayRouteMissing" class="dbg-rp-note is-required" data-testid="dbg-route-required" role="alert">
+                {{ t('v2.debug.routeRequired') }}
+              </p>
               <p v-else-if="!selectedRouteId" class="dbg-rp-note" data-testid="dbg-route-empty" role="status">
                 {{ t('v2.debug.routeSelectEmpty') }}
               </p>
@@ -149,7 +153,7 @@
               :placeholder="t('v2.debug.bodyPlaceholder')" :aria-label="t('v2.debug.body')" />
           </div>
           <div class="dbg-actions">
-            <FcButton data-testid="dbg-send" :disabled="sending" @click="onSend">
+            <FcButton data-testid="dbg-send" :disabled="sending || replayRouteMissing" @click="onSend">
               <FcIcon name="ri-send-plane-line" :size="14" />
               <span>{{ sendLabel }}</span>
             </FcButton>
@@ -242,10 +246,21 @@
             </div>
           </div>
 
-          <!-- 转发预览（仅 BACKEND 命中且已注册；三态：地址 / 终止 / 无） -->
+          <!-- 转发预览（BACKEND 命中且已注册：地址 / 终止 / 无三态；DISPATCH 命中：S17-U2 S-5 分支落点） -->
           <div class="dbg-forward" data-testid="dbg-forward">
             <b class="dbg-kv-label">{{ t('v2.debug.forwardTitle') }}</b>
-            <template v-if="sim?.forward_preview">
+            <!-- S17-U2 S-5: dispatch branch preview — hit branch → target + resolvability
+                 (unregistered would 502, matching the real S17-B2 error), no hit → would 404 -->
+            <p
+              v-if="dispatchBranchPreview"
+              class="dbg-forward-branch"
+              :class="{ 'is-warn': dispatchBranchPreview.warn }"
+              data-testid="dbg-forward-preview"
+              role="status"
+            >
+              <span>{{ dispatchBranchPreview.text }}</span>
+            </p>
+            <template v-else-if="sim?.forward_preview">
               <p v-if="sim.forward_preview.terminated_by" class="dbg-forward-terminated" data-testid="dbg-forward-terminated">
                 <span>{{ t('v2.debug.forwardTerminated') }}</span>
                 <code class="dbg-mono">{{ sim.forward_preview.terminated_by }}</code>
@@ -389,16 +404,27 @@ const canWrite = computed(() => canEdit('route'))
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE'] as const
 
-// ── S13-U6：模式态（缺省 replay = 既有行为；?mode=sim 进入只预测）─────────────
-const mode = ref<'sim' | 'replay'>('replay')
+// ── S13-U6：模式态（S17-U2 D-8：缺省 = 只预测——首屏随手发送不再触达上游；
+//    ?mode=sim / ?mode=replay 显式指定都照办，URL 即配置不记忆选择）─────────────
+const mode = ref<'sim' | 'replay'>('sim')
 const isSim = computed(() => mode.value === 'sim')
 const sendLabel = computed(() => {
   if (sending.value) return isSim.value ? t('v2.debug.predicting') : t('v2.debug.sending')
   return isSim.value ? t('v2.debug.predictSend') : t('v2.debug.send')
 })
-/** 切模式 = 换上下文：清掉另一模式的展示面，同屏不出现「旧回放响应 + 新预测」混排 */
+/** 切模式 = 换上下文：清掉另一模式的展示面，同屏不出现「旧回放响应 + 新预测」混排。
+ *  S17-U2 D-8：切到真实回放先过一次性确认（取消 → 留在只预测；确认 → 进回放）。
+ *  切回只预测无副作用，不设确认。 */
 async function switchMode(next: 'sim' | 'replay') {
   if (mode.value === next || sending.value) return
+  if (next === 'replay') {
+    const ok = await confirm({
+      title: t('v2.debug.replayConfirmTitle'),
+      content: t('v2.debug.replayConfirmText'),
+      testid: 'dbg-replay-confirm'
+    })
+    if (!ok) return
+  }
   mode.value = next
   errorState.value = null
   pathError.value = ''
@@ -523,7 +549,9 @@ async function clearCandidate() {
 
 function applyQueryPrefill() {
   const q = route.query
+  // S17-U2 D-8：缺省已是 sim；URL 显式给的两种模式都认（分享链接即显式意图）
   if (q.mode === 'sim') mode.value = 'sim'
+  else if (q.mode === 'replay') mode.value = 'replay'
   const qPath = typeof q.path === 'string' ? q.path : ''
   if (qPath !== '') {
     path.value = qPath
@@ -571,6 +599,10 @@ const filteredRoutes = computed(() => {
       r.chainLabel?.toLowerCase().includes(q)
   )
 })
+
+/** S17-U2 D-9：回放模式目标路由必选——未选时发送钮 disabled + 内联提示（不发请求、
+ *  不等后端回「缺少必要参数」）；只预测按路径走网关决策，不受影响 */
+const replayRouteMissing = computed(() => !isSim.value && !selectedRouteId.value)
 
 /** 路由 path 尾部 glob 段（1~2 个星号）是网关匹配谓词，不是可发送 URL —— 回填前剥掉，
  *  glob 前的 '/' 保留，方便直接续写尾段（V 轮实播评审缺陷②：'/e2e/x/**' 字面上行致网关
@@ -670,7 +702,9 @@ async function execute(routeId: string | null, payload: DebugReplayPayload) {
 async function sendReplay() {
   if (sending.value) return
   if (!validatePath()) return
-  await execute(selectedRouteId.value || null, buildPayload())
+  // S17-U2 D-9：回放必选路由（钮已 disabled，此处双保险——绝不发 route_id 缺失的回放）
+  if (!selectedRouteId.value) return
+  await execute(selectedRouteId.value, buildPayload())
 }
 
 /** 只预测：直连 route-simulate（零流量）；不进调试历史、不出真实响应查看器 */
@@ -813,6 +847,41 @@ function toggleTruth(ev: SimulateEvaluatedRoute) {
 function joinFilters(list?: string[]): string {
   return (list ?? []).length > 0 ? (list ?? []).join(' · ') : '—'
 }
+
+/**
+ * S17-U2 S-5：分发路由的「转发」落点预览——用 simulate 的逐分支真值讲人话：
+ * 命中分支 → 目标名 + 可解析性（target_resolvable=false →「未注册，实际会 502」，与
+ * S17-B2 的真实 502 信封同口径）；全不命中 →「无匹配分支，实际会 404」。
+ * 只在 dispatch 段存在且赢家不是候选草稿时渲染（候选壳后端走 emptyDispatch，分支真值
+ * 不可知 → 落回 forwardNoneDispatch 的通用说明，不造数）。
+ */
+interface DispatchBranchPreview {
+  text: string
+  /** true = 结果对用户不利（502/404），染警示色 */
+  warn: boolean
+}
+
+const dispatchBranchPreview = computed<DispatchBranchPreview | null>(() => {
+  if (!isDispatchWinner.value || sim.value?.route?.candidate === true) return null
+  const section = sim.value?.dispatch
+  if (!section || typeof section !== 'object') return null
+  const conditions = Array.isArray(section.conditions) ? section.conditions : []
+  const hit = conditions.find((c) => c && typeof c === 'object' && (c as { matched?: unknown }).matched === true) as
+    | { condition_value?: unknown; condition_key?: unknown; condition_type?: unknown; target_route_name?: unknown; target_resolvable?: unknown }
+    | undefined
+  if (hit) {
+    const cond = [hit.condition_value, hit.condition_key, hit.condition_type]
+      .map((v) => String(v ?? '').trim())
+      .find((v) => v !== '') ?? '—'
+    const target = String(hit.target_route_name ?? '').trim() || '—'
+    if (hit.target_resolvable === false) {
+      return { warn: true, text: t('v2.debug.forwardPreviewBranchUnresolved', { cond, target }) }
+    }
+    return { warn: false, text: t('v2.debug.forwardPreviewBranchHit', { cond, target }) }
+  }
+  return { warn: true, text: t('v2.debug.forwardPreviewNoBranch') }
+})
+
 const forwardNoneReason = computed(() => {
   if (!sim.value) return ''
   if (sim.value.matched && sim.value.route?.route_type === 'DISPATCH') return t('v2.debug.forwardNoneDispatch')
@@ -964,6 +1033,12 @@ async function clearHistory() {
 }
 .dbg-rp-label { font-size: 12px; font-weight: 600; color: var(--app-text-secondary); }
 .dbg-rp-list { display: flex; flex-direction: column; gap: 4px; max-height: 168px; overflow-y: auto; }
+/* S17-U2 D-9：回放未选路由的内联必选提示（警示色，区别于只预测的中性说明） */
+.dbg-rp-note.is-required {
+  color: var(--app-color-warning-text-on-tint);
+  font-weight: 600;
+}
+
 .dbg-rp-opt {
   display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; cursor: pointer;
   border: 1px solid transparent; border-radius: var(--app-radius-sm); background: var(--app-bg-card);
@@ -975,6 +1050,12 @@ async function clearHistory() {
 }
 .dbg-rp-name { font-weight: 600; color: inherit; }
 .dbg-rp-path { font-family: var(--app-font-mono, monospace); font-size: 11.5px; color: var(--app-text-tertiary); }
+
+/* S17-U2 S-5：分发分支落点预览（命中可解析 = 普通行；未注册/无命中 = 警示色） */
+.dbg-forward-branch {
+  margin: 0; font-size: 12px; color: var(--app-text);
+  &.is-warn { color: var(--app-color-warning-text-on-tint); }
+}
 
 /* —— KV 行 —— */
 .dbg-kv, .dbg-body-wrap, .dbg-resp-headers, .dbg-resp-body-wrap { display: flex; flex-direction: column; gap: 6px; }

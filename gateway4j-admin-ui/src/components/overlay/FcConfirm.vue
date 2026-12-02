@@ -52,6 +52,8 @@ export interface FcConfirmProps {
   width?: string | number
   /** 点击遮罩是否关闭. 默认 false (确认场景防误触). */
   closeOnClickModal?: boolean
+  /** S17-U2 D-8：内容根 data-testid（编程式 useFcConfirm({ testid }) 透传；缺省不渲染该属性） */
+  testid?: string
 }
 
 const props = withDefaults(defineProps<FcConfirmProps>(), {
@@ -131,7 +133,7 @@ const confirmButtonType = computed<'primary' | 'danger'>(() =>
     :with-header="true"
     :show-close="!loading"
   >
-    <div class="fc-confirm__content" :class="`variant-${variant}`">
+    <div class="fc-confirm__content" :class="`variant-${variant}`" :data-testid="testid || undefined">
       <div v-if="$slots.icon || variant === 'danger'" class="fc-confirm__icon">
         <slot name="icon">
           <svg v-if="variant === 'danger'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

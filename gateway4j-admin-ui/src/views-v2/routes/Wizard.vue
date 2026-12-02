@@ -531,7 +531,11 @@ function stepDone(n: number): boolean {
     case 2:
       return NAME_RE.test(form.route_name.trim()) && PATH_RE.test(form.path.trim())
     case 3:
-      return isDispatch.value || UPSTREAM_RE.test(form.upstream_url.trim())
+      // S17-U2 S-7：分发模板不是「选中即完成」——第 3 步完成 = 首分支 value + target 都已填
+      // （与下一步放行条件同口径）；BACKEND 仍是合法 upstream
+      return isDispatch.value
+        ? branchForm.condition_value.trim() !== '' && String(branchForm.target_route_id ?? '').trim() !== ''
+        : UPSTREAM_RE.test(form.upstream_url.trim())
     case 4:
       // 插件步可选（默认继承全局）：走过即算完成
       return step.value > 4

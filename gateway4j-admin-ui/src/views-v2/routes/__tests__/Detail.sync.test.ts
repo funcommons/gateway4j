@@ -299,3 +299,39 @@ describe('S7 — 详情角标为一次性快照：挂载后无任何周期轮询
     expect(mocks.getRouteSyncStatus).toHaveBeenCalledTimes(1)
   })
 })
+
+// ═══════════════ S17-U2 D-5：草稿不显「已生效」═══════════════
+// 缺陷（第四轮巡检 D-5）：internal_api（DRAFT，从未发布，网关对其路径回 404）详情页头
+// 绿色「✓已生效」——sync-status 比对的是全局配置水位，草稿也 in_sync:true，同屏自相矛盾。
+// 裁决 A：前端按状态分流——DRAFT 不调 sync-status、不显「已生效」，改显「草稿 · 未发布」
+// （中性灰，data-state="draft"，testid 仍 dtl-sync-badge）；PUBLISHED/OFFLINE 口径不变。
+describe('S17-U2 D-5 — DRAFT 草稿徽标（不调 sync-status、不显已生效）', () => {
+  it('status=DRAFT → getRouteSyncStatus 零调用；dtl-sync-badge data-state="draft"「草稿 · 未发布」', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'DRAFT' })])
+    const { wrapper } = await factory()
+    expect(mocks.getRouteSyncStatus, '草稿不调 sync-status').not.toHaveBeenCalled()
+    const badge = byTestid(wrapper, 'dtl-sync-badge')
+    expect(badge.exists()).toBe(true)
+    expect(badge.attributes('data-state')).toBe('draft')
+    expect(badge.text()).toContain(t('v2.routes.syncDraft'))
+    expect(badge.text()).not.toContain(t('v2.routes.syncSynced'))
+  })
+
+  it('status=PUBLISHED 钉住不变：getRouteSyncStatus 恰一次，in_sync=true → synced「已生效」', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'PUBLISHED' })])
+    mocks.getRouteSyncStatus.mockResolvedValue(routeSync({ in_sync: true }))
+    const { wrapper } = await factory()
+    expect(mocks.getRouteSyncStatus).toHaveBeenCalledTimes(1)
+    expect(byTestid(wrapper, 'dtl-sync-badge').attributes('data-state')).toBe('synced')
+    expect(byTestid(wrapper, 'dtl-sync-badge').text()).toContain(t('v2.routes.syncSynced'))
+  })
+
+  it('DRAFT 手动刷新（dtl-refresh）同样零调 sync-status，角标保持 draft', async () => {
+    mocks.listRoutes.mockResolvedValue([makeNode('r1', { status: 'DRAFT' })])
+    const { wrapper } = await factory()
+    await byTestid(wrapper, 'dtl-refresh').trigger('click')
+    await flushPromises()
+    expect(mocks.getRouteSyncStatus).not.toHaveBeenCalled()
+    expect(byTestid(wrapper, 'dtl-sync-badge').attributes('data-state')).toBe('draft')
+  })
+})

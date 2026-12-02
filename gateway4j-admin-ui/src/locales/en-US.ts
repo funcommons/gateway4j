@@ -569,6 +569,8 @@ export default {
       syncDelayed: 'Sync delayed',
       syncRetry: 'Retry',
       syncUnknown: 'Status unknown',
+      // S17-U2 D-5: detail draft badge (no sync-status call, no fake "live")
+      syncDraft: 'Draft · not published',
       // LOW-3 tree collapse (List toggle dual-state aria-label; mirrors zh-CN exactly)
       collapseChildren: 'Collapse child routes',
       expandChildren: 'Expand child routes',
@@ -1263,7 +1265,14 @@ export default {
       forwardNoneUnmatched: 'No route catches this request, so nothing would be forwarded',
       forwardNoneDispatch: 'A dispatch route matched: the forward target is resolved by its conditions (see the dispatch target above); preview does not apply',
       forwardNoneUnregistered: 'The matched route is not registered (see the truth table note), so nothing would be forwarded',
-      dispatchTarget: 'Dispatch target'
+      dispatchTarget: 'Dispatch target',
+      // S17-U2 D-8/D-9/S-5: replay confirm, replay route requirement, dispatch branch preview
+      replayConfirmTitle: 'Switch to real replay',
+      replayConfirmText: 'Real replay sends real requests to the upstream; plugin side effects apply',
+      routeRequired: 'Real replay requires a target route — select one first',
+      forwardPreviewBranchHit: 'Hit branch {cond} → {target}',
+      forwardPreviewBranchUnresolved: 'Hit branch {cond} → {target} (target unregistered — would actually 502)',
+      forwardPreviewNoBranch: 'No branch matched — would actually 404'
     },
     // P4c-1 Import/Export (62 keys, strictly synced with zh-CN; no legacy importExport.*/route.*/common.* refs)
     importExport: {

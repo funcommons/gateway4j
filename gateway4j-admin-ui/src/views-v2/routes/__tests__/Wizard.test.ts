@@ -508,3 +508,33 @@ describe('v2 routes/Wizard — 上一步导航', () => {
     expect(currentStep(wrapper)).toBe(3)
   })
 })
+
+// ═══════════════ S17-U2 S-7：配置进度第 3 步完成条件 ═══════════════
+// 缺陷（第四轮巡检 S-7）：分发模板下第 3 步只要选中模板就算完成（isDispatch 短路），
+// 首分支 value/target 都没填也打勾——进度说谎。裁决：第 3 步完成 = BACKEND 合法 upstream
+// 或 DISPATCH 首分支 value + target 都已填（与第 3 步放行条件同口径）。
+describe('S17-U2 S-7 — 配置进度第 3 步（分发 = 首分支 value + target 都已填）', () => {
+  const step3 = (w: VueWrapper<any>) => w.findAll('.wiz-progress li')[2]
+
+  it('分发模板：value/target 都未填 → 第 3 步不打勾；只填 value 仍不打勾；填齐 → 打勾', async () => {
+    mocks.listRoutes.mockResolvedValue(TARGET_ROUTES)
+    const { wrapper } = await factory()
+    await gotoStep3Dispatch(wrapper)
+    expect(step3(wrapper).classes(), '首分支未填不得打勾').not.toContain('is-done')
+    await setInput(wrapper, 'wizard-branch-value', '/api/vip')
+    expect(step3(wrapper).classes(), '只填 value（target 未选）仍不得打勾').not.toContain('is-done')
+    wrapper.vm.branchForm.target_route_id = '-101'
+    await flushPromises()
+    expect(step3(wrapper).classes(), 'value + target 都已填 → 打勾').toContain('is-done')
+  })
+
+  it('BACKEND 模板钉住不变：合法 upstream 填写后第 3 步打勾，清空回退未完成', async () => {
+    const { wrapper } = await factory()
+    await gotoStep3(wrapper)
+    expect(step3(wrapper).classes(), 'upstream 未填不打勾').not.toContain('is-done')
+    await setInput(wrapper, 'route-upstream', 'http://demo:8080')
+    expect(step3(wrapper).classes()).toContain('is-done')
+    await setInput(wrapper, 'route-upstream', '')
+    expect(step3(wrapper).classes(), '清空 upstream 回退未完成').not.toContain('is-done')
+  })
+})

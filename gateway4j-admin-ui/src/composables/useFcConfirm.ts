@@ -9,6 +9,8 @@ interface ConfirmOptions {
   variant?: ConfirmVariant
   confirmText?: string
   cancelText?: string
+  /** S17-U2 D-8：透传 FcConfirm 内容根 data-testid（关键确认框的可定位契约） */
+  testid?: string
 }
 
 /**
@@ -72,6 +74,7 @@ export function useFcConfirm() {
         variant: options.variant,
         confirmText: options.confirmText,
         cancelText: options.cancelText,
+        testid: options.testid,
         closeOnClickModal: false,
         'onUpdate:open': (val: boolean) => {
           if (!val && !settled) {

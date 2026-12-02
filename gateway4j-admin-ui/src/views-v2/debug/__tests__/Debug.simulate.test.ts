@@ -2,8 +2,9 @@
  * S13-U6-T：「试一试」——调试台只预测模式（契约 docs/ui-v2/实施契约.md §11 票拆 S13-U6 行）。
  *
  * 票面 A 件验收（先红是预期：C 步落 Debug.vue + src/api/debug.ts#routeSimulate + src/config/gateway.ts）：
- * - 模式切换 dbg-mode-sim（只预测）/ dbg-mode-replay（真实回放=既有行为）。URL ?mode=sim 进入默认只预测，
- *   否则缺省 replay（既有 DebugConsole.test.ts / Debug.load-failure.test.ts 零改动即绿的含义）。
+ * - 模式切换 dbg-mode-sim（只预测）/ dbg-mode-replay（真实回放）。S17-U2 D-8 改约：缺省 = 只预测
+ *   （首屏随手发送不再触达上游）；?mode=sim / ?mode=replay 显式指定都照办；切回放需一次性确认
+ *   （dbg-replay-confirm），不记忆选择。
  * - 只预测模式：dbg-warning 副作用横幅不渲染，换成 dbg-sim-note「只预测，不向网关发送请求」；
  *   发送钮文案 predictSend（预测命中）；发送调 POST /v1/monitor/route-simulate（裸 Map），
  *   【绝不】调 debugReplay；dbg-result/dbg-timeline（真实响应面）不渲染。
@@ -199,6 +200,8 @@ beforeEach(() => {
   mocks.clipboardWrite.mockReset().mockResolvedValue(undefined)
   mocks.toastSuccess.mockReset()
   mocks.toastError.mockReset()
+  // S17-U2 D-8：切回放需确认——缺省拒确认（用例各自 mockResolvedValueOnce 放行）
+  mocks.fcConfirm.mockReset().mockResolvedValue(false)
   mocks.canEdit.mockReturnValue(true)
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mocks.clipboardWrite } })
 })
@@ -224,13 +227,22 @@ describe('S13-U6 — i18n key 双语存在（铁律 6）', () => {
 })
 
 // ── 模式切换 ─────────────────────────────────────────────────────────────
-describe('S13-U6-A — 只预测 / 真实回放 模式切换', () => {
-  it('缺省（无 query）= 真实回放：dbg-warning 常驻、dbg-sim-note 不渲染、发送钮 = send 文案', async () => {
+describe('S13-U6-A — 只预测 / 真实回放 模式切换（S17-U2 D-8：缺省只预测 + 回放确认）', () => {
+  it('S17-U2 D-8：缺省（无 query）= 只预测——dbg-mode-sim 选中、dbg-sim-note 渲染、警示横幅不渲染、发送钮 = predictSend', async () => {
     const { wrapper } = await factory()
+    expect(one(wrapper, 'dbg-warning').exists(), '缺省只预测不得渲染副作用横幅').toBe(false)
+    expect(one(wrapper, 'dbg-sim-note').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-mode-sim').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-mode-replay').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-mode-sim').attributes('aria-pressed')).toBe('true')
+    expect(one(wrapper, 'dbg-mode-replay').attributes('aria-pressed')).toBe('false')
+    expect(one(wrapper, 'dbg-send').text()).toContain(t('v2.debug.predictSend'))
+  })
+
+  it('显式 ?mode=replay 进入 = 真实回放：dbg-warning 常驻、dbg-sim-note 不渲染、发送钮 = send 文案', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=replay')
     expect(one(wrapper, 'dbg-warning').exists(), '回放模式副作用横幅必须常驻').toBe(true)
     expect(one(wrapper, 'dbg-sim-note').exists()).toBe(false)
-    expect(one(wrapper, 'dbg-mode-replay').exists()).toBe(true)
-    expect(one(wrapper, 'dbg-mode-sim').exists()).toBe(true)
     expect(one(wrapper, 'dbg-mode-replay').attributes('aria-pressed')).toBe('true')
     expect(one(wrapper, 'dbg-send').text()).toContain(t('v2.debug.send'))
   })
@@ -246,18 +258,53 @@ describe('S13-U6-A — 只预测 / 真实回放 模式切换', () => {
     expect(one(wrapper, 'dbg-send').text()).toContain(t('v2.debug.predictSend'))
   })
 
-  it('点击 dbg-mode-sim / dbg-mode-replay 双向切换：横幅随模式换、URL query.mode 同步（可分享）', async () => {
+  it('S17-U2 D-8：切回放先确认（dbg-replay-confirm）——确认后进回放、横幅换、query.mode=replay 同步', async () => {
     const { wrapper, router } = await factory()
+    mocks.fcConfirm.mockResolvedValueOnce(true)
+    await one(wrapper, 'dbg-mode-replay').trigger('click')
+    await flushPromises()
+    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
+    expect(mocks.fcConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: t('v2.debug.replayConfirmTitle'),
+      content: t('v2.debug.replayConfirmText'),
+      testid: 'dbg-replay-confirm'
+    }))
+    expect(one(wrapper, 'dbg-warning').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-sim-note').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-mode-replay').attributes('aria-pressed')).toBe('true')
+    expect(router.currentRoute.value.query.mode).toBe('replay')
+    // 切回只预测无确认、横幅随之退场（URL 同步回 sim）
+    mocks.fcConfirm.mockResolvedValueOnce(true)
     await one(wrapper, 'dbg-mode-sim').trigger('click')
     await flushPromises()
+    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
     expect(one(wrapper, 'dbg-warning').exists()).toBe(false)
     expect(one(wrapper, 'dbg-sim-note').exists()).toBe(true)
     expect(router.currentRoute.value.query.mode).toBe('sim')
+  })
+
+  it('S17-U2 D-8：确认取消 → 留在只预测（横幅不出、query.mode 不写 replay、再点发送仍走 routeSimulate）', async () => {
+    const { wrapper, router } = await factory()
+    mocks.fcConfirm.mockResolvedValueOnce(false)
     await one(wrapper, 'dbg-mode-replay').trigger('click')
     await flushPromises()
-    expect(one(wrapper, 'dbg-warning').exists()).toBe(true)
-    expect(one(wrapper, 'dbg-sim-note').exists()).toBe(false)
-    expect(router.currentRoute.value.query.mode).toBe('replay')
+    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
+    expect(one(wrapper, 'dbg-warning').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-sim-note').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-mode-sim').attributes('aria-pressed')).toBe('true')
+    expect(router.currentRoute.value.query.mode).toBeUndefined()
+    await one(wrapper, 'dbg-path').setValue('/api/o/1')
+    await send(wrapper)
+    expect(mocks.routeSimulate).toHaveBeenCalledTimes(1)
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
+  })
+
+  it('S17-U2 D-8：不记忆选择——确认进回放后 query.mode 写入 URL（分享/刷新=显式意图），无本地持久化键', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=replay')
+    expect(one(wrapper, 'dbg-mode-replay').attributes('aria-pressed')).toBe('true')
+    // 重开一局（无 query）：回到缺省只预测——选择不粘住
+    const { wrapper: w2 } = await factory()
+    expect(one(w2, 'dbg-mode-sim').attributes('aria-pressed')).toBe('true')
   })
 })
 
@@ -328,11 +375,14 @@ describe('S13-U6-A — 只预测发送（route-simulate 直连，绝不触网）
     expect(wrapper.findAll('[data-testid^="dbg-history-item-"]').length).toBe(0)
   })
 
-  it('回放模式发送仍走 debugReplay（既有行为零变化），且 routeSimulate 零调用', async () => {
-    const { wrapper } = await factory()
+  it('回放模式发送仍走 debugReplay（S17-U2 D-9：显式 ?mode=replay + 选中路由），且 routeSimulate 零调用', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=replay')
+    await one(wrapper, 'dbg-route-opt-5001').trigger('click')
+    await flushPromises()
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     expect(mocks.debugReplay).toHaveBeenCalledTimes(1)
+    expect(mocks.debugReplay).toHaveBeenCalledWith('5001', expect.objectContaining({ path: '/api/u/1' }))
     expect(mocks.routeSimulate).not.toHaveBeenCalled()
     expect(one(wrapper, 'dbg-result').exists()).toBe(true)
   })
@@ -435,7 +485,9 @@ describe('S13-U6-A2 — 逐路由真值表 dbg-truth（两模式共用）', () =
 
   it('回放模式共用真值表：replay 内嵌 simulate（S13-B4 后同形状）也渲染真值表', async () => {
     mocks.debugReplay.mockResolvedValue(makeReplay({ simulate: makeFullSimulate() }))
-    const { wrapper } = await factory()
+    const { wrapper } = await factory('/v2/debug?mode=replay')
+    await one(wrapper, 'dbg-route-opt-5001').trigger('click')
+    await flushPromises()
     await one(wrapper, 'dbg-path').setValue('/api/o/1')
     await send(wrapper)
     expect(one(wrapper, 'dbg-truth').exists()).toBe(true)
@@ -493,7 +545,9 @@ describe('S13-U6-A2 — 转发预览 dbg-forward（三态）', () => {
     expect(none.text()).not.toBe('')
   })
 
-  it('态三变体 DISPATCH 命中：无 forward_preview → 原因提分发；赢家上游位显 resolved_target', async () => {
+  // S17-U2 S-5 改写（原「DISPATCH 命中 → 预览不适用」按新契约升级为分支落点预览）：
+  // DISPATCH 命中且 dispatch 段存在 → dbg-forward-preview「命中 {条件} 分支 → {目标}」
+  it('S17-U2 S-5：DISPATCH 命中分支可解析 → dbg-forward-preview「命中 PATH 分支 → 订单服务」（不染警示）', async () => {
     mocks.routeSimulate.mockResolvedValue(makeFullSimulate({
       matched: true,
       route: { id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', path: '/api/u/**', upstream_url: '' },
@@ -504,7 +558,7 @@ describe('S13-U6-A2 — 转发预览 dbg-forward（三态）', () => {
         predicates: [{ definition: 'Path=/api/u/**', matched: true, status: 'OK' }], filters: []
       }],
       dispatch: {
-        conditions: [{ condition_type: 'PATH', matched: true, reason: '前缀命中', target_route_name: '订单服务' }],
+        conditions: [{ condition_type: 'PATH', condition_value: '/api/pay', matched: true, reason: '前缀命中', target_route_name: '订单服务', target_resolvable: true }],
         weight_candidates: [],
         resolved_target: { id: '5002', route_name: '订单服务', route_type: 'BACKEND', path: '/api/o/**', upstream_url: 'http://10.0.0.12:9002' }
       },
@@ -513,10 +567,101 @@ describe('S13-U6-A2 — 转发预览 dbg-forward（三态）', () => {
     const { wrapper } = await factory('/v2/debug?mode=sim')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
-    expect(one(wrapper, 'dbg-forward-none').text()).toContain(t('v2.debug.forwardNoneDispatch'))
+    const preview = one(wrapper, 'dbg-forward-preview')
+    expect(preview.exists()).toBe(true)
+    expect(preview.text()).toContain('命中 /api/pay 分支 → 订单服务')
+    expect(preview.classes()).not.toContain('is-warn')
+    expect(one(wrapper, 'dbg-forward-none').exists()).toBe(false)
+    // 赢家上游位仍显 resolved_target（既有口径不变）
     const target = one(wrapper, 'dbg-dispatch-target')
     expect(target.exists()).toBe(true)
     expect(target.text()).toContain('订单服务')
+  })
+
+  it('S17-U2 S-5：命中分支但 target_resolvable=false → 「（目标未注册，实际会 502）」+ 警示色（与 S17-B2 同口径）', async () => {
+    mocks.routeSimulate.mockResolvedValue(makeFullSimulate({
+      matched: true,
+      route: { id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', path: '/api/u/**', upstream_url: '' },
+      evaluated: [{
+        route_id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH',
+        registered: true, matched: true, path_matched: true,
+        reason: 'path 匹配且排序最前（命中）',
+        predicates: [{ definition: 'Path=/api/u/**', matched: true, status: 'OK' }], filters: []
+      }],
+      dispatch: {
+        conditions: [{ condition_type: 'HEADER', condition_key: 'mode', condition_value: 'pay', operator: 'EQ', matched: true, reason: '头相等', target_route_name: 'payment_service', target_resolvable: false }],
+        weight_candidates: [],
+        resolved_target: null
+      },
+      forward_preview: null, skipped_filters: []
+    }))
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/u/1')
+    await send(wrapper)
+    const preview = one(wrapper, 'dbg-forward-preview')
+    expect(preview.exists()).toBe(true)
+    expect(preview.text()).toContain('命中 pay 分支 → payment_service（目标未注册，实际会 502）')
+    expect(preview.classes()).toContain('is-warn')
+    // 无可解析目标 → dbg-dispatch-target 不渲染（resolved_target=null）
+    expect(one(wrapper, 'dbg-dispatch-target').exists()).toBe(false)
+  })
+
+  it('S17-U2 S-5：DISPATCH 命中但无分支命中 → 「无匹配分支，实际会 404」（与 S17-B2 同口径）', async () => {
+    mocks.routeSimulate.mockResolvedValue(makeFullSimulate({
+      matched: true,
+      route: { id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', path: '/api/u/**', upstream_url: '' },
+      evaluated: [{
+        route_id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH',
+        registered: true, matched: true, path_matched: true,
+        reason: 'path 匹配且排序最前（命中）',
+        predicates: [{ definition: 'Path=/api/u/**', matched: true, status: 'OK' }], filters: []
+      }],
+      dispatch: {
+        conditions: [
+          { condition_type: 'HEADER', condition_key: 'mode', condition_value: 'pay', matched: false, target_route_name: 'payment_service', target_resolvable: false },
+          { condition_type: 'QUERY', condition_key: 'v', condition_value: '2', matched: false, target_route_name: '订单服务', target_resolvable: true }
+        ],
+        weight_candidates: [],
+        resolved_target: null
+      },
+      forward_preview: null, skipped_filters: []
+    }))
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/u/9')
+    await send(wrapper)
+    const preview = one(wrapper, 'dbg-forward-preview')
+    expect(preview.exists()).toBe(true)
+    expect(preview.text()).toContain(t('v2.debug.forwardPreviewNoBranch'))
+    expect(preview.classes()).toContain('is-warn')
+  })
+
+  it('S17-U2 S-5 边界：候选壳 / 无 dispatch 段（旧后端）→ 不出分支预览，回退 forwardNoneDispatch 通用说明', async () => {
+    // 候选分发壳：后端走 emptyDispatch，分支真值不可知 → 不造数
+    mocks.routeSimulate.mockResolvedValue(makeFullSimulate({
+      matched: true,
+      route: { id: null, route_name: '草稿分发', route_type: 'DISPATCH', path: '/api/d/**', upstream_url: '', candidate: true },
+      evaluated: [{ route_id: null, route_name: '草稿分发', route_type: 'DISPATCH', candidate: true, registered: true, matched: true, path_matched: true, reason: '候选壳', predicates: [], filters: [] }],
+      dispatch: { conditions: [], weight_candidates: [], resolved_target: null },
+      forward_preview: null, skipped_filters: []
+    }))
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/d/1')
+    await send(wrapper)
+    expect(one(wrapper, 'dbg-forward-preview').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-forward-none').text()).toContain(t('v2.debug.forwardNoneDispatch'))
+    // 旧后端无 dispatch 段：同样回退通用说明
+    mocks.routeSimulate.mockResolvedValue(makeFullSimulate({
+      matched: true,
+      route: { id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', path: '/api/u/**', upstream_url: '' },
+      evaluated: [{ route_id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', registered: true, matched: true, path_matched: true, reason: '命中', predicates: [], filters: [] }],
+      dispatch: undefined,
+      forward_preview: null, skipped_filters: []
+    }))
+    const w2 = await factory('/v2/debug?mode=sim')
+    await one(w2.wrapper, 'dbg-path').setValue('/api/u/1')
+    await send(w2.wrapper)
+    expect(one(w2.wrapper, 'dbg-forward-preview').exists()).toBe(false)
+    expect(one(w2.wrapper, 'dbg-forward-none').text()).toContain(t('v2.debug.forwardNoneDispatch'))
   })
 })
 
@@ -609,5 +754,65 @@ describe('S13-U6-A5 — 复制 cURL 目标 = 网关地址（不是管理端）',
     expect(curl.startsWith(`curl -X GET '${GATEWAY_BASE_URL}/api/o/1'`)).toBe(true)
     expect(curl).not.toContain(':9301')
     expect(curl).not.toContain(':9302')
+  })
+})
+
+// ═══════════════ S17-U2 D-9：回放模式目标路由必选 ═══════════════
+// 缺陷（第四轮巡检 D-9）：界面说「未选择路由：按路径走网关正常决策」，真实回放却不选路由
+// 直接发 → 红条后端原话「缺少必要参数: [route_id]」。裁决 A：回放路由必选——未选时发送钮
+// disabled + 内联提示 dbg-route-required「真实回放需先选择目标路由」，不发请求；「按路径
+// 走网关正常决策」说明改为只预测模式专属（dbg-route-empty）。
+describe('S17-U2 D-9 — 回放目标路由必选（未选拦下、只预测不受影响）', () => {
+  it('回放 + 未选路由 → dbg-send disabled + dbg-route-required 提示；点击零请求、无后端原话错误条', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=replay')
+    await one(wrapper, 'dbg-path').setValue('/api/o/7')
+    const hint = one(wrapper, 'dbg-route-required')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain(t('v2.debug.routeRequired'))
+    expect(hint.attributes('role')).toBe('alert')
+    // 只预测专属说明不得在回放态出现
+    expect(one(wrapper, 'dbg-route-empty').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-send').attributes('disabled')).toBeDefined()
+    await send(wrapper)
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
+    expect(one(wrapper, 'dbg-error').exists(), '不发请求、不出后端原话').toBe(false)
+  })
+
+  it('回放 + 选中路由 → 发送钮恢复可点，发送走 debugReplay(选中路由)', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=replay')
+    await one(wrapper, 'dbg-route-opt-5001').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'dbg-route-required').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-send').attributes('disabled')).toBeUndefined()
+    // 选中路由回填 /api/u/ 后手改路径再发（回填不锁输入，既有口径）
+    await one(wrapper, 'dbg-path').setValue('/api/o/7')
+    await send(wrapper)
+    expect(mocks.debugReplay).toHaveBeenCalledTimes(1)
+    expect(mocks.debugReplay).toHaveBeenCalledWith('5001', expect.objectContaining({ path: '/api/o/7' }))
+  })
+
+  it('只预测 + 未选路由不受影响：dbg-route-empty「按路径走网关正常决策」说明、发送可点照发', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/o/7')
+    expect(one(wrapper, 'dbg-route-empty').text()).toContain(t('v2.debug.routeSelectEmpty'))
+    expect(one(wrapper, 'dbg-route-required').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-send').attributes('disabled')).toBeUndefined()
+    await send(wrapper)
+    expect(mocks.routeSimulate).toHaveBeenCalledTimes(1)
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
+  })
+
+  it('FcConfirm testid 通道：confirm({ testid }) → FcConfirm 内容根带 data-testid（dbg-replay-confirm 契约落点）', async () => {
+    const FcConfirm = (await import('@/components/overlay/FcConfirm.vue')).default
+    const { createApp, h } = await import('vue')
+    const app = createApp({ render: () => h(FcConfirm, { open: true, title: 'x', content: 'y', testid: 'dbg-replay-confirm' }) })
+    app.use(i18n)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    app.mount(host)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.querySelector('[data-testid="dbg-replay-confirm"]')).toBeTruthy()
+    app.unmount()
+    host.remove()
   })
 })

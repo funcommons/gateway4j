@@ -566,6 +566,8 @@ export default {
       syncDelayed: '同步延迟',
       syncRetry: '重试',
       syncUnknown: '状态未知',
+      // S17-U2 D-5：详情页草稿徽标（不调 sync-status、不显「已生效」）
+      syncDraft: '草稿 · 未发布',
       // LOW-3 树形折叠（List 折叠钮双态 aria-label，与 en-US 严格同位）
       collapseChildren: '折叠子路由',
       expandChildren: '展开子路由',
@@ -1258,7 +1260,14 @@ export default {
       forwardNoneUnmatched: '该请求未被任何路由接住，无转发',
       forwardNoneDispatch: '命中分发路由：转发目标由分发条件解析（见上方分发目标），预览不适用',
       forwardNoneUnregistered: '命中路由未注册（见真值表说明），无转发',
-      dispatchTarget: '分发目标'
+      dispatchTarget: '分发目标',
+      // S17-U2 D-8/D-9/S-5：回放确认、回放必选路由、分发分支落点预览
+      replayConfirmTitle: '切换到真实回放',
+      replayConfirmText: '真实回放会向上游发送真实请求，插件副作用照常发生',
+      routeRequired: '真实回放需先选择目标路由',
+      forwardPreviewBranchHit: '命中 {cond} 分支 → {target}',
+      forwardPreviewBranchUnresolved: '命中 {cond} 分支 → {target}（目标未注册，实际会 502）',
+      forwardPreviewNoBranch: '无匹配分支，实际会 404'
     },
     // P4c-1 导入导出（62 key，与 en-US 严格同步；不引用 importExport.*/route.*/common.* 旧树）
     importExport: {

@@ -429,9 +429,11 @@ const syncStatus = ref<RouteSyncStatus | null>(null)
 const scgDetail = ref<RouteDetail | null>(null)
 
 onMounted(() => {
-  void loadAll()
-  // 角标查询不并入 loadAll 的五源 allSettled（独立 try/catch，见下方 loadSyncBadge 注释）
-  void loadSyncBadge()
+  // S17-U2 D-5：角标查询等树落定再发——DRAFT 路由不发 sync-status 查询（草稿没有
+  // 「生效」语义）；仍不并入 loadAll 的五源 allSettled（独立 try/catch，见 loadSyncBadge 注释）
+  void loadAll().then(() => {
+    void loadSyncBadge()
+  })
   // metadata 源同口径：独立 try/catch，旧 mock 缺 getRoute 成员时 TypeError 被吞
   // （scgDetail 置 null = metadata 落「无」），绝不浮动 rejection。
   void loadScgDetail()
@@ -449,6 +451,12 @@ onMounted(() => {
  * - 查询失败不轮询、不重试，只等下一次 dtl-refresh 手动刷新。
  */
 async function loadSyncBadge() {
+  // S17-U2 D-5：草稿路由不调 sync-status（sync-status 是全局水位口径，草稿也回 in_sync:true
+  // ——那是假话）；角标改由 syncState 的 'draft' 分支渲染「草稿 · 未发布」
+  if (node.value?.status === 'DRAFT') {
+    syncStatus.value = null
+    return
+  }
   try {
     const st = await getRouteSyncStatus(routeId.value)
     syncStatus.value = st ?? null
@@ -632,8 +640,10 @@ const childCount = computed(() => node.value?.children?.length ?? 0)
 const hitsText = computed(() => (trafficItem.value ? formatHits(trafficItem.value.hits_24h) : '—'))
 
 // ── OPT-6 同步角标派生（available=false 时诚实呈现「状态未知」，不摆假警报）──
-/** null = 隐藏（未取得 / 查询失败）。data-state ∈ synced | delayed | unknown */
-const syncState = computed<'synced' | 'delayed' | 'unknown' | null>(() => {
+/** null = 隐藏（未取得 / 查询失败）。data-state ∈ synced | delayed | unknown | draft
+ *  S17-U2 D-5：草稿不问「是否同步」——先按 status 分流（全局水位口径对草稿是假话） */
+const syncState = computed<'synced' | 'delayed' | 'unknown' | 'draft' | null>(() => {
+  if (node.value?.status === 'DRAFT') return 'draft'
   const s = syncStatus.value
   if (!s) return null
   if (s.available === false) return 'unknown'
@@ -645,6 +655,7 @@ const syncLabel = computed(() => {
     case 'synced': return t('v2.routes.syncSynced')
     case 'delayed': return t('v2.routes.syncDelayed')
     case 'unknown': return t('v2.routes.syncUnknown')
+    case 'draft': return t('v2.routes.syncDraft')
     default: return ''
   }
 })
@@ -654,6 +665,7 @@ const syncIcon = computed(() => {
     case 'synced': return 'ri-check-line'
     case 'delayed': return 'ri-time-line'
     case 'unknown': return 'ri-question-line'
+    case 'draft': return 'ri-draft-line'
     default: return ''
   }
 })
@@ -1175,6 +1187,12 @@ function formatTime(v: string | number | null | undefined): string {
     border-color: color-mix(in srgb, var(--app-color-warning) 30%, transparent);
   }
   &.is-unknown {
+    color: var(--app-text-secondary);
+    background: var(--app-bg-muted);
+    border-color: var(--app-separator);
+  }
+  /* S17-U2 D-5：草稿徽标（中性灰同 unknown 档——草稿没有「生效」语义，不染色不报警） */
+  &.is-draft {
     color: var(--app-text-secondary);
     background: var(--app-bg-muted);
     border-color: var(--app-separator);

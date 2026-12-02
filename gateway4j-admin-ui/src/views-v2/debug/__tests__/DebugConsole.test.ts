@@ -155,6 +155,8 @@ import { BusinessError } from '@/api/http'
 
 const mocks = vi.hoisted(() => ({
   debugReplay: vi.fn(),
+  // S17-U2 D-8：缺省模式改只预测——本文件的只预测路径用例需要 routeSimulate mock
+  routeSimulate: vi.fn(),
   listRoutes: vi.fn(),
   // S12-T：curl 复制出口（clipboard spy + toast spy）与清空会话 confirm
   clipboardWrite: vi.fn(),
@@ -166,9 +168,10 @@ const mocks = vi.hoisted(() => ({
   canEdit: vi.fn(() => true)
 }))
 
-// 页面允许 import 的运行时成员仅 debugReplay（类型成员编译期消失，mock 面不固化）
+// 页面运行时成员 = debugReplay + routeSimulate（S13-U6 动态 import；S17-U2 D-8 起只预测为缺省态）
 vi.mock('@/api/debug', () => ({
-  debugReplay: mocks.debugReplay
+  debugReplay: mocks.debugReplay,
+  routeSimulate: mocks.routeSimulate
 }))
 // 仅导出 listRoutes；getRoute/listBindings/… 属禁用名单，页面 import 即红（见头注 API 面）
 vi.mock('@/api/routes', () => ({
@@ -274,7 +277,9 @@ function makeReplay(over: { simulate?: Record<string, unknown> } & Record<string
   }
 }
 
-async function factory(): Promise<{ wrapper: VueWrapper<any>; router: Router }> {
+/** S17-U2 D-8：缺省模式改只预测——本文件的回放主流程用例经 ?mode=replay 显式进入
+ *  （原缺省 replay 的隐含依赖随票解除），只预测路径用例各自显式用 '/v2/debug'。 */
+async function factory(initial = '/v2/debug?mode=replay'): Promise<{ wrapper: VueWrapper<any>; router: Router }> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -282,7 +287,7 @@ async function factory(): Promise<{ wrapper: VueWrapper<any>; router: Router }> 
       { path: '/v2/routes', component: stub }
     ]
   })
-  await router.push('/v2/debug')
+  await router.push(initial)
   await router.isReady()
   const wrapper = mount(Debug, { global: { plugins: [ElementPlus, createPinia(), i18n, router] } })
   await flushPromises()
@@ -316,6 +321,9 @@ async function selectRoute(w: VueWrapper<any>, id = '5001') {
 beforeEach(() => {
   setActivePinia(createPinia())
   mocks.debugReplay.mockReset().mockResolvedValue(makeReplay())
+  // S17-U2 D-8：只预测成为缺省态，本文件手填/只预测用例共用该 mock（断言 routeSimulate 的用例自带覆写）
+  mocks.routeSimulate.mockReset().mockResolvedValue(makeSimulate())
+  mocks.fcConfirm.mockReset().mockResolvedValue(true)
   mocks.listRoutes.mockReset().mockResolvedValue(defaultRoutes().map((r) => ({ ...r })))
   mocks.canEdit.mockReturnValue(true)
 })
@@ -340,8 +348,10 @@ describe('v2 debug — i18n key 全表双语存在（铁律 6，v2.debug.* 新�
 
 // ── 副作用警示与权限门禁 ──────────────────────────────────────────────────
 describe('副作用警示横幅与只读门禁（S11b 契约「副作用警示文案」）', () => {
-  it('进页即见警示横幅（先于任何发送）：warningTitle + warning 文案，且必须含「真实触达上游」语义', async () => {
-    const { wrapper } = await factory()
+  // S17-U2 D-8 改写（原「缺省回放=进页即见警示」按新契约反转）：进页缺省只预测 →
+  // sim-note 说明；显式 ?mode=replay 才见副作用警示横幅（先于任何发送）
+  it('显式 ?mode=replay 进页即见警示横幅（先于任何发送）：warningTitle + warning 文案，且必须含「真实触达上游」语义', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=replay')
     const warning = one(wrapper, 'dbg-warning')
     expect(warning.exists()).toBe(true)
     expect(warning.text()).toContain(t('v2.debug.warningTitle'))
@@ -394,10 +404,11 @@ describe('表单 — method 预置 / path 必填 / KV 行 / body', () => {
     expect(one(wrapper, 'dbg-header-value-0').attributes('placeholder')).toContain(t('v2.debug.valuePlaceholder'))
   })
 
-  it('path 为空点发送 → dbg-path-error（pathRequired）且 debugReplay 不被调用', async () => {
-    const { wrapper } = await factory()
+  it('path 为空点发送 → dbg-path-error（pathRequired）且不发送（S17-U2 D-8：只预测态验证，routeSimulate 零调用）', async () => {
+    const { wrapper } = await factory('/v2/debug')
     await send(wrapper)
     expect(one(wrapper, 'dbg-path-error').text()).toContain(t('v2.debug.pathRequired'))
+    expect(mocks.routeSimulate).not.toHaveBeenCalled()
     expect(mocks.debugReplay).not.toHaveBeenCalled()
   })
 
@@ -412,8 +423,9 @@ describe('表单 — method 预置 / path 必填 / KV 行 / body', () => {
 
 // ── 路由选择器（裁决⑩ 辅助回填与手动输入并存）───────────────────────────────
 describe('路由选择器 — 辅助回填 path，与手动输入并存（裁决⑩）', () => {
-  it('listRoutes 渲染选项行（route_name + path 文本）；未选路由时 dbg-route-empty 空态', async () => {
-    const { wrapper } = await factory()
+  it('listRoutes 渲染选项行（route_name + path 文本）；未选路由时 dbg-route-empty 空态（只预测态说明）', async () => {
+    // S17-U2 D-9：dbg-route-empty「按路径走网关正常决策」是只预测模式的说明——用 sim 态断言
+    const { wrapper } = await factory('/v2/debug')
     expect(one(wrapper, 'dbg-route-picker').text()).toContain(t('v2.debug.routePickerLabel'))
     expect(one(wrapper, 'dbg-route-empty').text()).toContain(t('v2.debug.routeSelectEmpty'))
     expect(one(wrapper, 'dbg-route-opt-5001').text()).toContain('用户服务分发')
@@ -445,26 +457,35 @@ describe('路由选择器 — 辅助回填 path，与手动输入并存（裁决
     expect(one(wrapper, 'dbg-path-error').exists()).toBe(false)
   })
 
-  it('dbg-route-clear 只清选中态（route_id 回到 null），不清已回填的 path（裁决⑩）', async () => {
+  // S17-U2 D-9 改写（原「清掉选中后按路径回放 route_id=null」契约随票废止）：
+  // 清除只清选中态不清 path 语义保留；回放未选路由 → dbg-route-required + 发送 disabled + 零请求
+  it('dbg-route-clear 只清选中态（不清已回填的 path）；回放态清除后发送钮 disabled + 必选提示 + 零请求', async () => {
     const { wrapper } = await factory()
     await selectRoute(wrapper, '5001')
     expect((one(wrapper, 'dbg-path').element as HTMLInputElement).value).toBe('/api/u/')
     await one(wrapper, 'dbg-route-clear').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'dbg-route-opt-5001').attributes('data-selected')).not.toBe('true')
-    expect(one(wrapper, 'dbg-route-empty').exists()).toBe(true)
+    // 回放模式未选路由：原 dbg-route-empty 位改显必选提示
+    expect(one(wrapper, 'dbg-route-empty').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-route-required').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-route-required').text()).toContain(t('v2.debug.routeRequired'))
     expect((one(wrapper, 'dbg-path').element as HTMLInputElement).value).toBe('/api/u/')
+    expect(one(wrapper, 'dbg-send').attributes('disabled')).toBeDefined()
     await setMethodAndSend(wrapper)
-    expect(mocks.debugReplay).toHaveBeenCalledWith(null, expect.objectContaining({ path: '/api/u/' }))
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
   })
 
-  it('listRoutes reject → routeLoadFailed 提示，选择器降级但手填主流程不被阻断', async () => {
+  // S17-U2 D-8/D-9 改写（原断言「无路由回放 route_id=null」废止）：选择器降级不阻断手填
+  // 主流程——只预测模式按路径预测照发（回放才被 D-9 拦下，见上方 dbg-route-clear 用例）
+  it('listRoutes reject → routeLoadFailed 提示，选择器降级但手填主流程不被阻断（只预测按路径照发）', async () => {
     mocks.listRoutes.mockRejectedValue(new Error('routes down'))
-    const { wrapper } = await factory()
+    const { wrapper } = await factory('/v2/debug')
     expect(one(wrapper, 'dbg-route-picker').text()).toContain(t('v2.debug.routeLoadFailed'))
     await one(wrapper, 'dbg-path').setValue('/api/manual')
     await setMethodAndSend(wrapper)
-    expect(mocks.debugReplay).toHaveBeenCalledWith(null, expect.objectContaining({ path: '/api/manual' }))
+    expect(mocks.routeSimulate).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/manual' }))
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
   })
 
   // ── V 轮实播评审缺陷②回归：回填剥尾部 glob，字面 ** 不上行（字面 ** 会让网关 500）──
@@ -492,6 +513,7 @@ describe('路由选择器 — 辅助回填 path，与手动输入并存（裁决
     expect(String(sentPath)).not.toContain('*')
   })
 
+
   it('回填剥 glob 不锁输入：剥尾后仍可手改 path 并按手写值发送（并存语义不变）', async () => {
     mocks.listRoutes.mockResolvedValue([makeRouteNode({ id: '6001', route_name: 'glob 路由', path: '/a/b/**' })])
     const { wrapper } = await factory()
@@ -509,7 +531,7 @@ async function setMethodAndSend(w: VueWrapper<any>) {
 }
 
 // ── 发送主流程 ────────────────────────────────────────────────────────────
-describe('发送 → debugReplay 恰一次（route_id 取选中或空）', () => {
+describe('发送 → debugReplay 恰一次（回放必选路由，S17-U2 D-9）', () => {
   it('完整表单 + 选中路由 → debugReplay(routeId, 五分量 payload) 恰一次', async () => {
     const { wrapper } = await factory()
     await selectRoute(wrapper, '5001')
@@ -529,24 +551,41 @@ describe('发送 → debugReplay 恰一次（route_id 取选中或空）', () =>
     })
   })
 
-  it('未选路由 → route_id 实参为 null（空串恒传由封装层负责，见 src/api/debug.test.ts）', async () => {
+  // S17-U2 D-9 改写（原「未选路由 → route_id=null 照发」废止）：回放未选路由 →
+  // 发送钮 disabled + dbg-route-required 内联提示，点击零请求（不出后端「缺少参数」原话）
+  it('回放未选路由 → dbg-send disabled + dbg-route-required 提示，点击零请求', async () => {
     const { wrapper } = await factory()
     await one(wrapper, 'dbg-path').setValue('/api/o/7')
+    expect(one(wrapper, 'dbg-route-required').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-route-required').text()).toContain(t('v2.debug.routeRequired'))
+    expect(one(wrapper, 'dbg-route-empty').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-send').attributes('disabled')).toBeDefined()
     await send(wrapper)
-    expect(mocks.debugReplay).toHaveBeenCalledTimes(1)
-    expect(mocks.debugReplay).toHaveBeenCalledWith(null,
-      expect.objectContaining({ path: '/api/o/7', method: 'GET' }))
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
+    expect(one(wrapper, 'dbg-error').exists(), '不出后端「缺少必要参数」原话').toBe(false)
+  })
+
+  it('只预测未选路由不受影响（dbg-send 可点、按路径预测照发）', async () => {
+    const { wrapper } = await factory('/v2/debug')
+    await one(wrapper, 'dbg-path').setValue('/api/o/7')
+    expect(one(wrapper, 'dbg-route-required').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-route-empty').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-send').attributes('disabled')).toBeUndefined()
+    await send(wrapper)
+    expect(mocks.routeSimulate).toHaveBeenCalledTimes(1)
+    expect(mocks.debugReplay).not.toHaveBeenCalled()
   })
 
   it('空键 KV 行不进 payload、值空串保留；body 全空白 → null（GET 回放常态）', async () => {
     const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u')
     await fillKV(wrapper, 'header', 0, '', 'ignored')
     await fillKV(wrapper, 'query', 0, 'uid', '')
     await fillKV(wrapper, 'header', 1, 'X-Empty', '')
     await one(wrapper, 'dbg-body').setValue('   ')
     await send(wrapper)
-    expect(mocks.debugReplay).toHaveBeenCalledWith(null, {
+    expect(mocks.debugReplay).toHaveBeenCalledWith('5001', {
       path: '/api/u',
       method: 'GET',
       headers: { 'X-Empty': '' },
@@ -557,6 +596,7 @@ describe('发送 → debugReplay 恰一次（route_id 取选中或空）', () =>
 
   it('in-flight 防重复：dbg-send 禁用 + sending 文案，重复点击不重入；落定后恢复 send 文案', async () => {
     const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     let release!: (v: unknown) => void
     mocks.debugReplay.mockImplementationOnce(() => new Promise((res) => { release = res }))
@@ -579,6 +619,8 @@ describe('发送 → debugReplay 恰一次（route_id 取选中或空）', () =>
 describe('响应查看器 — status 徽色 / latency / headers / body / 截断（裁决见头注）', () => {
   it('成功 200：dbg-result + 状态徽标 data-band="2xx" + latency_ms + 响应头 2 行 + body 文本', async () => {
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     expect(one(wrapper, 'dbg-result').text()).toContain(t('v2.debug.responseTitle'))
@@ -599,6 +641,8 @@ describe('响应查看器 — status 徽色 / latency / headers / body / 截断�
 
   it('4xx/5xx 徽色带：404 → data-band="4xx"、502 → data-band="5xx"（上游真实状态码原样）', async () => {
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     mocks.debugReplay.mockResolvedValueOnce(makeReplay({ status: 404 }))
     await send(wrapper)
@@ -611,6 +655,8 @@ describe('响应查看器 — status 徽色 / latency / headers / body / 截断�
   it('body null → dbg-resp-body 显示 emptyBody 文案；截断提示不渲染', async () => {
     mocks.debugReplay.mockResolvedValue(makeReplay({ body: null }))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u')
     await send(wrapper)
     expect(one(wrapper, 'dbg-resp-body').text()).toContain(t('v2.debug.emptyBody'))
@@ -620,6 +666,8 @@ describe('响应查看器 — status 徽色 / latency / headers / body / 截断�
   it('截断裁决：body 恰 65536 字符（MAX_BODY_CHARS 前缀）→ dbg-truncated（truncated 文案）；短 body 不渲染', async () => {
     mocks.debugReplay.mockResolvedValue(makeReplay({ body: 'x'.repeat(64 * 1024) }))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/big')
     await send(wrapper)
     expect(one(wrapper, 'dbg-truncated').text()).toContain(t('v2.debug.truncated'))
@@ -632,6 +680,8 @@ describe('响应查看器 — status 徽色 / latency / headers / body / 截断�
   it('截断阈值边界：65535 字符不提示（后端仅截 >65536 的体，长度即唯一诚实信号）', async () => {
     mocks.debugReplay.mockResolvedValue(makeReplay({ body: 'x'.repeat(64 * 1024 - 1) }))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/big')
     await send(wrapper)
     expect(one(wrapper, 'dbg-truncated').exists()).toBe(false)
@@ -642,6 +692,8 @@ describe('响应查看器 — status 徽色 / latency / headers / body / 截断�
 describe('预测命中卡 — simulate 结构映射（头注映射裁决）', () => {
   it('matched=true：命中卡含 simulateTitle/simMatched + 路由名/路径 + 插件链三段计数（无耗时）', async () => {
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     const card = one(wrapper, 'dbg-simulate')
@@ -662,6 +714,8 @@ describe('预测命中卡 — simulate 结构映射（头注映射裁决）', ()
       simulate: makeSimulate({ matched: false, route: null })
     }))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/nope')
     await send(wrapper)
     expect(one(wrapper, 'dbg-simulate').text()).toContain(t('v2.debug.simUnmatched'))
@@ -676,6 +730,7 @@ describe('两段阶段时间线 — 预测段 + 转发段，无逐插件耗时�
   it('首次成功后渲染：[data-testid^="dbg-phase"] 恰 2 个 = dbg-phase-sim + dbg-phase-fwd', async () => {
     const { wrapper } = await factory()
     expect(one(wrapper, 'dbg-timeline').exists()).toBe(false)
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     const timeline = one(wrapper, 'dbg-timeline')
@@ -697,6 +752,8 @@ describe('两段阶段时间线 — 预测段 + 转发段，无逐插件耗时�
 
   it('预测段不得出现耗时数字（静态预测无墙钟；转发段才有）', async () => {
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     const simText = one(wrapper, 'dbg-phase-sim').text()
@@ -720,6 +777,8 @@ describe('两段阶段时间线 — 预测段 + 转发段，无逐插件耗时�
 describe('历史 — 最近 10 条内存 FIFO，点击回填表单（裁决⑨）', () => {
   it('两次发送 → 行序最新在前（seq 递增 testid 不随插入移位），行文本含 method/path/status', async () => {
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/first')
     mocks.debugReplay.mockResolvedValueOnce(makeReplay({ status: 201 }))
     await send(wrapper)
@@ -737,6 +796,7 @@ describe('历史 — 最近 10 条内存 FIFO，点击回填表单（裁决⑨�
 
   it('historyHint 常驻 + 点击旧行回填表单（method/path/body/KV 全量）', async () => {
     const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
     expect(one(wrapper, 'dbg-history').text()).toContain(t('v2.debug.historyHint'))
     // 第一次发送带 KV 与 body 与 POST
     await one(wrapper, 'dbg-path').setValue('/api/first')
@@ -761,6 +821,7 @@ describe('历史 — 最近 10 条内存 FIFO，点击回填表单（裁决⑨�
 
   it('FIFO：11 次发送恰留 10 行，最早一条（item-1）淘汰，最新（item-11）居首', async () => {
     const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
     for (let i = 1; i <= 11; i++) {
       await one(wrapper, 'dbg-path').setValue(`/api/n${i}`)
       await send(wrapper)
@@ -775,6 +836,7 @@ describe('历史 — 最近 10 条内存 FIFO，点击回填表单（裁决⑨�
 
   it('失败发送不进历史；重挂载（≈刷新）历史即空 —— 仅内存无持久化（裁决⑨）', async () => {
     const first = await factory()
+    await selectRoute(first.wrapper, '5001')
     await one(first.wrapper, 'dbg-path').setValue('/api/ok')
     await send(first.wrapper)
     mocks.debugReplay.mockRejectedValueOnce(new BusinessError(10607, '后端服务不可用'))
@@ -801,6 +863,8 @@ describe('错误态与重试 — 10601 路由未发布 / 10607 网关不可达',
   it('BusinessError(10601) → dbg-error 文案 errRouteNotPublished，dbg-result 不渲染', async () => {
     mocks.debugReplay.mockRejectedValue(new BusinessError(10601, '路由未找到'))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     expect(one(wrapper, 'dbg-error').exists()).toBe(true)
@@ -812,6 +876,8 @@ describe('错误态与重试 — 10601 路由未发布 / 10607 网关不可达',
   it('BusinessError(10607) → dbg-error 文案 errGatewayUnreachable', async () => {
     mocks.debugReplay.mockRejectedValue(new BusinessError(10607, '后端服务不可用'))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     expect(one(wrapper, 'dbg-error').text()).toContain(t('v2.debug.errGatewayUnreachable'))
@@ -820,6 +886,8 @@ describe('错误态与重试 — 10601 路由未发布 / 10607 网关不可达',
   it('其它错误 → errGeneric 兜底 + err.message 透出（脚本错误/未知码不误标 10601/10607 语义）', async () => {
     mocks.debugReplay.mockRejectedValue(new Error('boom'))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await send(wrapper)
     const err = one(wrapper, 'dbg-error')
@@ -832,6 +900,8 @@ describe('错误态与重试 — 10601 路由未发布 / 10607 网关不可达',
   it('重试：以上次完全相同实参再调；第二次成功 → dbg-error 退场 + dbg-result 渲染', async () => {
     mocks.debugReplay.mockRejectedValueOnce(new BusinessError(10607, '后端服务不可用'))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await one(wrapper, 'dbg-method').setValue('POST')
     await send(wrapper)
@@ -839,7 +909,7 @@ describe('错误态与重试 — 10601 路由未发布 / 10607 网关不可达',
     await one(wrapper, 'dbg-retry').trigger('click')
     await flushPromises()
     expect(mocks.debugReplay).toHaveBeenCalledTimes(2)
-    expect(mocks.debugReplay).toHaveBeenLastCalledWith(null,
+    expect(mocks.debugReplay).toHaveBeenLastCalledWith('5001',
       expect.objectContaining({ path: '/api/u/1', method: 'POST' }))
     expect(one(wrapper, 'dbg-error').exists()).toBe(false)
     expect(one(wrapper, 'dbg-result').exists()).toBe(true)
@@ -877,6 +947,8 @@ describe('S12-C4 — curl 复制（dbg-copy-curl，格式裁决见头注：恒�
   it('POST + 双头 + query + body → writeText 恰一次、串形钉死 + 成功 toast（curlCopied）', async () => {
     installClipboard()
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await one(wrapper, 'dbg-method').setValue('POST')
     await fillKV(wrapper, 'header', 0, 'X-Debug', '1')
@@ -896,6 +968,8 @@ describe('S12-C4 — curl 复制（dbg-copy-curl，格式裁决见头注：恒�
   it("GET 无头无 query 无 body → curl -X GET 'http://localhost:9300/api/u/1'（无 ? 段 / 无 -H / 无 --data）", async () => {
     installClipboard()
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await one(wrapper, 'dbg-copy-curl').trigger('click')
     await flushPromises()
@@ -905,6 +979,8 @@ describe('S12-C4 — curl 复制（dbg-copy-curl，格式裁决见头注：恒�
   it('URL query 编码：值含空格与 & → encodeURIComponent（URL 段无裸空格/裸 &）', async () => {
     installClipboard()
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/x')
     await fillKV(wrapper, 'query', 0, 'q', 'a b&c')
     await one(wrapper, 'dbg-copy-curl').trigger('click')
@@ -915,6 +991,8 @@ describe('S12-C4 — curl 复制（dbg-copy-curl，格式裁决见头注：恒�
   it('空键 KV 行不进 curl（与发送 payload 的 collectKv 同源）', async () => {
     installClipboard()
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u')
     await fillKV(wrapper, 'header', 0, '  ', 'ignored')
     await one(wrapper, 'dbg-copy-curl').trigger('click')
@@ -935,6 +1013,8 @@ describe('S12-C4 — curl 复制（dbg-copy-curl，格式裁决见头注：恒�
     installClipboard()
     mocks.clipboardWrite.mockRejectedValue(new Error('denied'))
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/u/1')
     await one(wrapper, 'dbg-copy-curl').trigger('click')
     await flushPromises()
@@ -950,6 +1030,8 @@ describe('S12-C4 — 清空会话（dbg-clear-history，confirm 后清历史）'
 
   it('发送 2 次后点击 → confirm（title=clearHistoryConfirm）通过 → 历史全清（empty 态回归）', async () => {
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/first')
     await send(wrapper)
     await one(wrapper, 'dbg-path').setValue('/api/second')
@@ -966,6 +1048,8 @@ describe('S12-C4 — 清空会话（dbg-clear-history，confirm 后清历史）'
   it('confirm 取消 → 历史原样保留（不清空）', async () => {
     mocks.fcConfirm.mockResolvedValue(false)
     const { wrapper } = await factory()
+    // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
+    await selectRoute(wrapper, '5001')
     await one(wrapper, 'dbg-path').setValue('/api/first')
     await send(wrapper)
     await one(wrapper, 'dbg-clear-history').trigger('click')
