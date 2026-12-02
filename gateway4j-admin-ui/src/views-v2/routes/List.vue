@@ -267,22 +267,34 @@
                      （后端 publishRoute 允许 DRAFT/OFFLINE，S13-U9 对齐；下线后可直接重发布）、
                      offline=PUBLISHED、写操作全走 canEdit -->
                 <td class="col-qa">
+                  <!-- S17-U3 S-8：快捷钮文字提示走 FcTooltip（content 与 aria-label 同文案；
+                       原生 title 摘除避免双显，读屏仍走 aria-label） -->
                   <div class="rt-qa">
-                    <FcButton variant="text" size="sm" circle :data-testid="`qa-detail-${row.id}`" :title="t('v2.routes.actDetail')" :aria-label="t('v2.routes.actDetail')" @click.stop="goDetail(row.id)">
-                      <FcIcon name="ri-file-list-3-line" :size="13" />
-                    </FcButton>
-                    <FcButton variant="text" size="sm" circle :data-testid="`qa-try-${row.id}`" :title="t('v2.routes.actTryTip')" :aria-label="t('v2.routes.actTry')" @click.stop="goTry(row)">
-                      <FcIcon name="ri-flask-line" :size="13" />
-                    </FcButton>
-                    <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="text" size="sm" circle :data-testid="`qa-edit-${row.id}`" :title="t('common.edit')" :aria-label="t('common.edit')" @click.stop="goEdit(row.id)">
-                      <FcIcon name="ri-edit-line" :size="13" />
-                    </FcButton>
-                    <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="text" size="sm" circle :data-testid="`qa-publish-${row.id}`" :title="t('v2.routes.actPublish')" :aria-label="t('v2.routes.actPublish')" @click.stop="onQuickPublish(row)">
-                      <FcIcon name="ri-upload-2-line" :size="13" />
-                    </FcButton>
-                    <FcButton v-if="canEdit('route') && row.status === 'PUBLISHED'" variant="text" size="sm" circle :data-testid="`qa-offline-${row.id}`" :title="t('v2.routes.actOffline')" :aria-label="t('v2.routes.actOffline')" @click.stop="onOffline(row)">
-                      <FcIcon name="ri-arrow-go-back-line" :size="13" />
-                    </FcButton>
+                    <FcTooltip :content="t('v2.routes.actDetail')" placement="top">
+                      <FcButton variant="text" size="sm" circle :data-testid="`qa-detail-${row.id}`" :aria-label="t('v2.routes.actDetail')" @click.stop="goDetail(row.id)">
+                        <FcIcon name="ri-file-list-3-line" :size="13" />
+                      </FcButton>
+                    </FcTooltip>
+                    <FcTooltip :content="t('v2.routes.actTry')" placement="top">
+                      <FcButton variant="text" size="sm" circle :data-testid="`qa-try-${row.id}`" :aria-label="t('v2.routes.actTry')" @click.stop="goTry(row)">
+                        <FcIcon name="ri-flask-line" :size="13" />
+                      </FcButton>
+                    </FcTooltip>
+                    <FcTooltip v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" :content="t('common.edit')" placement="top">
+                      <FcButton variant="text" size="sm" circle :data-testid="`qa-edit-${row.id}`" :aria-label="t('common.edit')" @click.stop="goEdit(row.id)">
+                        <FcIcon name="ri-edit-line" :size="13" />
+                      </FcButton>
+                    </FcTooltip>
+                    <FcTooltip v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" :content="t('v2.routes.actPublish')" placement="top">
+                      <FcButton variant="text" size="sm" circle :data-testid="`qa-publish-${row.id}`" :aria-label="t('v2.routes.actPublish')" @click.stop="onQuickPublish(row)">
+                        <FcIcon name="ri-upload-2-line" :size="13" />
+                      </FcButton>
+                    </FcTooltip>
+                    <FcTooltip v-if="canEdit('route') && row.status === 'PUBLISHED'" :content="t('v2.routes.actOffline')" placement="top">
+                      <FcButton variant="text" size="sm" circle :data-testid="`qa-offline-${row.id}`" :aria-label="t('v2.routes.actOffline')" @click.stop="onOffline(row)">
+                        <FcIcon name="ri-arrow-go-back-line" :size="13" />
+                      </FcButton>
+                    </FcTooltip>
                   </div>
                 </td>
               </tr>
@@ -423,6 +435,7 @@ import {
   FcSkeleton,
   FcStatusBadge,
   FcTag,
+  FcTooltip,
   toast
 } from '@/components'
 // P3-d：批量执行走 bulk 三端点（自带 envelope 归一）；publishRoute 仅 Publish 页使用，本页不接

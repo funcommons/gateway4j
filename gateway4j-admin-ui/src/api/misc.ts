@@ -39,7 +39,14 @@ export interface TopologyNode {
   id: string
   name: string
   type: string
+  /** 流量健康位（HEALTHY|ERROR，由 path 指标算出）——不是路由生命周期状态 */
   status: string
+  /**
+   * S17-U3 S-10：路由生命周期状态（'DRAFT'|'PUBLISHED'|…，RouteService.getStatus()）。
+   * 【后端待补字段】/v1/monitor/topology 现只下发流量健康位 status；旧后端缺失 →
+   * undefined，前端按已发布处理（节点零变化）。草稿节点降饱和 + 「草稿」角标的数据源。
+   */
+  route_status?: string
   /** S14-U2：该路由绑定的启用插件名（旧版后端不下发 → undefined，前端按空处理） */
   route_plugins?: TopologyRoutePlugins | null
 }

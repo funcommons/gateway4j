@@ -482,8 +482,12 @@ export default {
       streamLive: 'Live',
       streamPolling: 'Polling fallback',
       streamRoutes: 'Routes',
-      streamErrors: 'Errors',
-      streamRequests: 'Total requests'
+      // S17-U4 S-3: renamed — backend error_count already counts routes (error rate > 5%)
+      streamErrors: 'Error routes',
+      streamErrorsTip: 'Routes with error requests',
+      streamRequests: 'Total requests',
+      // S17-U4 S-4: slow Top5 row with no samples (null p95)
+      slowNoSample: 'No samples',
     },
     routes: {
       routeLoadFailed: 'Failed to load the route list',

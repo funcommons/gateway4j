@@ -583,7 +583,8 @@ describe('v2 monitor — 慢路由 Top5（p95 降序取 5 + 宽度 ∝ max + 红
     expect(one(wrapper, 'mon-slow-val-s2').text()).toMatch(/112\s*ms/)
     expect(one(wrapper, 'mon-slow-pbar-s2').classes()).toContain('is-warm')
     expect(one(wrapper, 'mon-slow-pbar-s3').classes()).toContain('is-warm')
-    expect(one(wrapper, 'mon-slow-val-d1').text()).toContain('—')
+    // S17-U4 S-4 改写：无样本行不再渲染裸「—」，改「暂无样本」（不画条不变）
+    expect(one(wrapper, 'mon-slow-val-d1').text()).toContain(t('v2.monitor.slowNoSample'))
     expect(one(wrapper, 'mon-slow-pbar-d1').exists()).toBe(false)
     expect(one(wrapper, 'mon-slow-pbar-s4').exists()).toBe(false)
   })
@@ -1371,5 +1372,39 @@ describe('v2 monitor S16-U3 — SSE degraded 降级横幅（mon-degraded）', ()
     await flushPromises()
     expect(one(wrapper, 'mon-degraded').text(), '未知 reason 原样透出').toContain('pg_deadlock')
     wrapper.unmount()
+  })
+})
+
+// ═══════════════ S17-U4 S-3 / S-4 ═══════════════
+// S-3（第四轮巡检）：「错误数」徽标名不副实——后端 error_count 是逐路由计数（错误率>5%
+// 的路由条数，MonitorStreamService L119-124），值本来就是「异常路由数」。裁决：改名
+// 「异常路由」+ tooltip「有错误请求的路由数」（i18n 双语；testid 不变；不新增徽标）。
+// S-4：慢路由 Top5 无样本行（p95 null）此前渲染裸「—」——改「暂无样本」（同一字段判空，
+// 依旧不画条、排榜尾）。
+describe('S17-U4 — 监控徽标改名与慢路由无样本', () => {
+  it('S-3：mon-badge-errors 标签 = 「异常路由」，tooltip = 「有错误请求的路由数」，testid 不变、值仍为路由计数', async () => {
+    const { wrapper } = await factory()
+    const s = streamHandle()
+    s.__open()
+    await flushPromises()
+    s.__metrics(streamMetrics({ routes_total: '7', error_count: '2', total_requests: '1234567' }))
+    await flushPromises()
+    const badge = one(wrapper, 'mon-badge-errors')
+    expect(badge.text()).toContain('异常路由')
+    expect(badge.text()).not.toContain(t('v2.monitor.streamRequests'))
+    expect(badge.attributes('title')).toBe('有错误请求的路由数')
+    expect(badge.text()).toContain('2')
+    // en 双语同位
+    expect(String(dig(enUS, 'v2.monitor.streamErrors'))).toBe('Error routes')
+    expect(String(dig(enUS, 'v2.monitor.streamErrorsTip'))).toBe('Routes with error requests')
+  })
+
+  it('S-4：无样本行（p95 null）→ 「暂无样本」不画条；有样本行原样（值 + bar）', async () => {
+    const { wrapper } = await factory()
+    expect(one(wrapper, 'mon-slow-val-d1').text()).toContain(t('v2.monitor.slowNoSample'))
+    expect(t('v2.monitor.slowNoSample')).toBe('暂无样本')
+    expect(one(wrapper, 'mon-slow-pbar-d1').exists()).toBe(false)
+    expect(one(wrapper, 'mon-slow-val-s1').text()).toMatch(/412\s*ms/)
+    expect(one(wrapper, 'mon-slow-pbar-s1').exists()).toBe(true)
   })
 })

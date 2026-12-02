@@ -144,7 +144,6 @@
               <VueFlow
                 v-model:nodes="nodes"
                 v-model:edges="edges"
-                fit-view-on-init
                 :nodes-connectable="canEditRoute"
                 :nodes-draggable="canEditRoute"
                 :elements-selectable="true"
@@ -220,7 +219,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { VueFlow, useVueFlow } from '@vue-flow/core'
@@ -326,6 +325,24 @@ const { fitView } = useVueFlow()
 function onFitView() {
   void fitView()
 }
+
+// —— S17-U3 S-6：进页首图就绪一次性 fitView（S-1 同口径）——
+// 巡检事实：Vue Flow 自带 fit-view-on-init 先于节点渲染触发、且不留边标签 padding，
+// 实测首屏仍裁节点（payment_service 在视口外）。改为首图非空后 nextTick 显式 fit 一次
+// （padding 0.15 留边标签），此后 latch 关死——用户缩放/拖拽、窗口 resize、自动布局/
+// 数据刷新都不再自动 fit（不抢视口）；「适应画布」钮保留手动入口。空画布不 fit。
+let initialFitDone = false
+watch(
+  nodes,
+  (list) => {
+    if (initialFitDone || !list.length) return
+    initialFitDone = true
+    void nextTick(() => {
+      void fitView({ padding: 0.15 })
+    })
+  },
+  { flush: 'post' }
+)
 
 function onAutolayout() {
   if (!canEditRoute.value) return

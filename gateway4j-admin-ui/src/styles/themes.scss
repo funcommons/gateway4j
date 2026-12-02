@@ -36,8 +36,10 @@
   --app-bg-card: #1a1d23;
   --app-bg-muted: #232730;
   --app-text: #e5e6eb;
-  --app-text-secondary: #a0a3aa;
-  --app-text-tertiary: #8b8f97;
+  // S17-U3 D-10：次级/三级文字整体加一档（旧值 #a0a3aa/#8b8f97 对卡底 6.68/5.20:1，
+  // 三级档 11px 小字体感偏弱）→ #b3b6bd/#a3a7af 对卡底 8.31/7.00:1、页底 9.31/7.84:1
+  --app-text-secondary: #b3b6bd;
+  --app-text-tertiary: #a3a7af;
   --app-text-quaternary: #6b7078;
   --app-border: #2f333d;
   --app-border-light: #282c34;
@@ -78,8 +80,10 @@
   --app-bg-card: #18181b;
   --app-bg-muted: #27272a;
   --app-text: #fafafa;
-  --app-text-secondary: #a1a1aa;
-  --app-text-tertiary: #8b8b93;
+  // S17-U3 D-10：次级/三级文字同 dark 加一档（旧值对卡底 6.91/5.24:1 → #b4b4bd/#a4a4ac
+  // 对卡底 8.61/7.16:1、页底 9.56/7.94:1）
+  --app-text-secondary: #b4b4bd;
+  --app-text-tertiary: #a4a4ac;
   --app-text-quaternary: #63636b;
   --app-border: #3f3f46;
   --app-border-light: #333338;

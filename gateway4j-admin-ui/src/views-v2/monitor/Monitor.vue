@@ -17,7 +17,9 @@
           <span class="mon-badge-lb">{{ t('v2.monitor.streamRoutes') }}</span>
           <b class="mon-badge-val">{{ badgeRoutes }}</b>
         </span>
-        <span class="mon-badge" data-testid="mon-badge-errors">
+        <!-- S17-U4 S-3: renamed "error routes" — backend error_count already counts routes
+             (error rate > 5%); title explains the metric, testid unchanged -->
+        <span class="mon-badge" data-testid="mon-badge-errors" :title="t('v2.monitor.streamErrorsTip')">
           <span class="mon-badge-lb">{{ t('v2.monitor.streamErrors') }}</span>
           <b class="mon-badge-val">{{ badgeErrors }}</b>
         </span>
@@ -356,10 +358,11 @@ const slowRows = computed<SlowRow[]>(() => {
     .slice(0, 5)
   const max = Math.max(...ranked.filter((r) => Number.isFinite(r.p95)).map((r) => r.p95), 0)
   return ranked.map((r) => {
+    // S17-U4 S-4：无样本（p95 null）→ 行内「暂无样本」（同一字段判空，依旧不画条、排榜尾）
     const has = Number.isFinite(r.p95)
     return {
       id: r.id, name: r.name, path: r.path,
-      val: has ? `${r.p95} ms` : '—',
+      val: has ? `${r.p95} ms` : t('v2.monitor.slowNoSample'),
       barPct: has && max > 0 ? `${Math.round((r.p95 / max) * 100)}%` : '',
       cls: has && r.p95 >= SLOW_HOT_MS ? 'is-hot' : 'is-warm'
     }

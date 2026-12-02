@@ -26,8 +26,9 @@
           </div>
           <!-- S13-U1：拓扑加载失败显式化（不再静默吞错只画 client→gw 两节点） -->
           <LoadErrorBar v-if="topoFailed" testid="topo-error" message-key="v2.overview.topoLoadFailed" @retry="loadTopology" />
-          <div class="topo-scroll">
-            <div class="topo-viewport" :style="{ height: `${canvasH}px`, minWidth: `${canvasW}px` }">
+          <div ref="topoScrollEl" class="topo-scroll" :class="{ 'is-fitted': fitScale < 1 }">
+            <div class="topo-viewport" :style="viewportStyle">
+              <div class="topo-stage" :style="stageStyle">
               <div class="topo-dots" aria-hidden="true"></div>
               <svg class="topo-edges" :width="canvasW" :height="canvasH" aria-hidden="true">
                 <g v-for="e in edges" :key="e.key" class="topo-edge" :data-testid="e.key">
@@ -45,7 +46,7 @@
                 v-for="n in nodes"
                 :key="n.key"
                 class="topo-node"
-                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain' }]"
+                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': n.draft }]"
                 :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.w}px`, height: `${n.h}px` }"
                 :data-testid="`topo-node-${n.key}`"
                 :role="n.kind === 'chain' ? 'link' : undefined"
@@ -55,6 +56,9 @@
                 @click="onNodeClick(n)"
                 @keydown.enter="onNodeEnter(n)"
               >
+                <!-- S17-U3 S-10: draft route badge (route_status is optional; legacy backends
+                     omit it and the node renders unchanged) -->
+                <span v-if="n.draft" class="tn-draft" data-testid="topo-draft-tag">{{ t('v2.routes.statusDraft') }}</span>
                 <div class="tn-title">
                   <FcIcon :name="n.icon" :size="13" />
                   <span class="tn-name">{{ n.name }}</span>
@@ -90,6 +94,7 @@
                   </span>
                 </div>
               </div>
+              </div>
             </div>
           </div>
         </div>
@@ -122,11 +127,31 @@
             <div class="ov-card-b">
               <!-- S13-U1：事件加载失败显式化，失败时不再渲染「暂无事件」空态 -->
               <LoadErrorBar v-if="eventsFailed" testid="events-error" message-key="v2.overview.eventsLoadFailed" @retry="loadEvents" />
-              <div v-for="ev in events" :key="ev.id" class="event-item" data-testid="event-item">
-                <!-- S13-U7-D：action 人话化（auditLabels；未知回落原文）；原文保留在 title 悬停可见 -->
-                <span class="event-action" :title="ev.action">{{ auditActionLabel(ev.action) }}</span>
-                <span class="event-meta">{{ auditActorLabel(ev.actor) }} · {{ fmtTime(ev.created_at) }}</span>
-              </div>
+              <!-- S17-U4 S-9：同动作+同目标类别【连续】事件聚合为组行（×N · 最新 actor · 时间），
+                   点击展开逐条、再点收起；非连续同质不聚合（连续段序进 testid 防撞）；单条保持普通行 -->
+              <template v-for="g in eventGroups" :key="g.key">
+                <button
+                  v-if="g.count > 1"
+                  type="button"
+                  class="event-group"
+                  :data-testid="`topo-evt-group-${g.key}`"
+                  :aria-expanded="expandedGroups.has(g.key) ? 'true' : 'false'"
+                  @click="toggleGroup(g.key)"
+                >
+                  <span class="event-action" :title="g.action">{{ g.label }}</span>
+                  <span class="event-meta">{{ g.meta }}</span>
+                </button>
+                <div v-else class="event-item" data-testid="event-item">
+                  <span class="event-action" :title="g.action">{{ g.label }}</span>
+                  <span class="event-meta">{{ g.meta }}</span>
+                </div>
+                <template v-if="g.count > 1 && expandedGroups.has(g.key)">
+                  <div v-for="ev in g.items" :key="ev.id" class="event-item is-sub" :data-testid="`topo-evt-item-${ev.id}`">
+                    <span class="event-action" :title="ev.action">{{ auditActionLabel(ev.action) }}</span>
+                    <span class="event-meta">{{ eventMeta(ev) }}</span>
+                  </div>
+                </template>
+              </template>
               <span v-if="!eventsFailed && !events.length" class="ov-empty">{{ t('v2.overview.eventsEmpty') }}</span>
             </div>
           </div>
@@ -155,7 +180,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { FcIcon, FcSection } from '@/components'
@@ -246,6 +271,66 @@ function toNum(v: unknown): number {
   const n = Number(v)
   return Number.isFinite(n) ? n : NaN
 }
+
+// ── S17-U4 S-9：实时事件同质连续聚合 ─────────────────────────────────────
+// events 已按 created_at 倒序；把相邻同 (action, target_type) 的连续段并为组。组行 =
+// 「{人话动作} ×N · 最新 actor · 最新时间」，点击展开逐条（组内倒序）、再点收起；
+// 非连续同质各成一组（连续段序进 testid 防同键相撞）；单条段保持既有普通行渲染。
+interface EventGroup {
+  key: string
+  action: string
+  label: string
+  count: number
+  items: AuditLogItem[]
+  /** 展示行文案：组 = 「×N · actor · time」，单条 = 「actor · time」（script 拼装，模板零裸文本） */
+  meta: string
+}
+
+const expandedGroups = ref<Set<string>>(new Set())
+
+/** 事件行次级信息（actor · 时间；script 侧拼装，模板不落裸文本） */
+function eventMeta(ev: AuditLogItem): string {
+  return `${auditActorLabel(ev.actor)} · ${fmtTime(ev.created_at)}`
+}
+
+function toggleGroup(key: string): void {
+  const next = new Set(expandedGroups.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedGroups.value = next
+}
+
+const eventGroups = computed<EventGroup[]>(() => {
+  const groups: EventGroup[] = []
+  const runSeq = new Map<string, number>()
+  let run: AuditLogItem[] = []
+  const flushRun = () => {
+    if (!run.length) return
+    const head = run[0]
+    // 段序按同 (action, target_type) 累计——非连续同质的第 N 段取 N，testid 稳定可定位
+    const base = `${head.action}-${head.target_type}`
+    const seq = runSeq.get(base) ?? 0
+    runSeq.set(base, seq + 1)
+    const actor = auditActorLabel(head.actor)
+    const time = fmtTime(head.created_at)
+    groups.push({
+      key: `${base}-${seq}`,
+      action: head.action,
+      label: auditActionLabel(head.action),
+      count: run.length,
+      items: run,
+      meta: run.length > 1 ? `×${run.length} · ${actor} · ${time}` : `${actor} · ${time}`
+    })
+    run = []
+  }
+  for (const ev of events.value) {
+    const tail = run[run.length - 1]
+    if (tail && (tail.action !== ev.action || tail.target_type !== ev.target_type)) flushRun()
+    run.push(ev)
+  }
+  flushRun()
+  return groups
+})
 
 const eventTs = (v: string | number): number => { const n = typeof v === 'number' ? v : Date.parse(String(v)); return Number.isFinite(n) ? n : 0 }
 
@@ -352,6 +437,9 @@ interface LaidNode {
   up: RouteTrafficUpstream | null
   /** S14-U2：路由绑定插件名（route_plugins 任一非空才有行）；固定节点与全空路由为 null 不渲染 */
   plugins: { pre: string[]; post: string[] } | null
+  /** S17-U3 S-10：草稿路由（topology.route_status==='DRAFT'，可选字段旧后端缺省 → false）
+   *  —— 节点降饱和 + 「草稿」角标；草稿未注册到网关，画成同样执行节点会误导 */
+  draft: boolean
   x: number
   y: number
   w: number
@@ -387,7 +475,7 @@ const nodes = computed<LaidNode[]>(() => {
 
   // 固定节点缺省字段工厂
   const base = (p: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind' | 'name' | 'icon'>): LaidNode =>
-    ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
+    ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, draft: false, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
 
   const laid: LaidNode[] = [
     base({ key: 'client', eid: 'client', kind: 'client', name: t('v2.overview.clientLabel'), icon: 'ri-global-line' }),
@@ -425,6 +513,8 @@ const nodes = computed<LaidNode[]>(() => {
       p95Text: formatMs(toNum(s?.p95_latency_ms)),
       up,
       plugins: hasPlugins ? { pre: rpPre, post: rpPost } : null,
+      // S17-U3 S-10：草稿视觉态（route_status 为后端待补可选字段；status 是流量健康位勿混用）
+      draft: String((raw as { route_status?: unknown }).route_status ?? '') === 'DRAFT',
       x: colX(depthOf(raw.id)),
       y: TOP_PAD + nextRow(depthOf(raw.id)) * ROW_PITCH,
       w: KIND_W[kind],
@@ -471,6 +561,45 @@ function onNodeEnter(n: LaidNode): void {
 
 const canvasH = computed(() => Math.max(480, nodes.value.reduce((m, n) => Math.max(m, n.y + n.h), 0) + TOP_PAD))
 const canvasW = computed(() => Math.max(620, nodes.value.reduce((m, n) => Math.max(m, n.x + n.w), 0) + 24))
+
+// ── S17-U3 S-1：进页一次性缩放适配（手写拓扑的 fitView 等价）────────────────
+// 巡检事实：首屏 1600px 下 user/order/product/payment 右半被 .topo-scroll 横滚裁掉，第一眼
+// 像「图是破的」。本页拓扑不是 Vue Flow，fit 落成：首图就绪后量一次容器宽，画布超宽则
+// stage 整体降比（transform scale 原点左上，边标签随整体等比缩放天然可见），一次性 latch；
+// 此后 5s 轮询刷新 / 窗口 resize 都不重算——不抢视口。画布放得下时不缩放、不收横滚。
+const topoScrollEl = ref<HTMLElement | null>(null)
+const fitScale = ref(1)
+let topoFitDone = false
+
+const viewportStyle = computed(() => ({
+  height: `${Math.round(canvasH.value * fitScale.value)}px`
+}))
+
+const stageStyle = computed(() => ({
+  width: `${canvasW.value}px`,
+  height: `${canvasH.value}px`,
+  transform: fitScale.value < 1 ? `scale(${fitScale.value})` : undefined,
+  transformOrigin: '0 0'
+}))
+
+watch(nodes, (list) => {
+  // S17-U3 打回修复：合成节点（client/gateway/chain）先于拓扑数据渲染，此时 canvasW 落在
+  // 下限 620——量宽必判「放得下」，latch 会挡住真实拓扑到达后的重算。早退条件加「真实
+  // 节点未到」（topoEdges 空）；量到 avail=0（容器不可见等）同样不 latch，下次变化再量。
+  if (topoFitDone || !list.length || !topoEdges.value.length) return
+  void nextTick(() => {
+    const avail = topoScrollEl.value?.clientWidth ?? 0
+    if (avail <= 0) {
+      topoFitDone = false
+      return
+    }
+    topoFitDone = true
+    if (canvasW.value > avail) {
+      // 上限 1（只缩小不放大）、下限 0.4（再小节点文字不可读，宁留横滚）
+      fitScale.value = Math.max(0.4, Math.min(1, avail / canvasW.value))
+    }
+  })
+})
 
 // ── 连线 derivation ──────────────────────────────────────────────────────
 interface LaidEdge {
@@ -633,9 +762,18 @@ const edges = computed<LaidEdge[]>(() => {
 /* —— 画布：点阵背景 + SVG 边 + 绝对定位节点 —— */
 .topo-scroll {
   overflow-x: auto;
+  /* S17-U3 S-1：fit 后画布已整体缩放到位，横滚条只剩死区 → 收起 */
+  &.is-fitted {
+    overflow-x: hidden;
+  }
 }
 .topo-viewport {
   position: relative; min-height: 480px;
+}
+/* S17-U3 S-1：stage = 节点/边的坐标面（原 canvasW×canvasH），fit 时整体 scale 缩放 */
+.topo-stage {
+  position: relative;
+  transform-origin: 0 0;
 }
 .topo-dots {
   position: absolute; inset: 0; pointer-events: none; background-size: 18px 18px;
@@ -691,6 +829,11 @@ const edges = computed<LaidEdge[]>(() => {
   &.is-client {
     opacity: 0.6;
   }
+  /* S17-U3 S-10：草稿路由节点降饱和（未注册到网关，与执行节点区分；主题令牌灰阶走 */
+  &.is-draft {
+    opacity: 0.62;
+    filter: grayscale(0.55);
+  }
   /* OPT-1：路由节点可双击下钻，指针 + focus-ring token（Wizard wiz-chip 同款，无新样式体系） */
   &.is-drillable {
     cursor: pointer;
@@ -699,6 +842,20 @@ const edges = computed<LaidEdge[]>(() => {
     outline: 2px solid var(--app-focus-ring);
     outline-offset: 2px;
   }
+}
+/* S17-U3 S-10：草稿角标（节点右上角小灰胶囊；令牌配色，不引入新色） */
+.tn-draft {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  padding: 0 7px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-full);
+  white-space: nowrap;
 }
 .tn-title {
   display: flex; align-items: center; gap: 6px;
@@ -820,6 +977,33 @@ const edges = computed<LaidEdge[]>(() => {
   }
   .event-meta {
     font-size: 11px; color: var(--app-text-tertiary);
+  }
+  /* S17-U4 S-9：组内逐条（缩进一档 + 弱化，与组行区分） */
+  &.is-sub {
+    padding-left: 12px;
+    padding-bottom: 8px;
+
+    .event-action { font-weight: 500; color: var(--app-text-secondary); }
+  }
+}
+/* S17-U4 S-9：聚合组行（可点展开/收起；形状对齐 event-item，语义 = 一组同类事件） */
+.event-group {
+  display: flex; flex-direction: column; gap: 2px; padding: 0 0 10px;
+  border: none; background: none; cursor: pointer; text-align: left;
+  border-bottom: 1px dashed var(--app-border-extra-light);
+  font: inherit;
+
+  &:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .event-action {
+    font-size: 12px; font-weight: 600; color: var(--app-text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .event-meta {
+    font-size: 11px; color: var(--app-text-secondary); font-variant-numeric: tabular-nums;
   }
 }
 .up-row {

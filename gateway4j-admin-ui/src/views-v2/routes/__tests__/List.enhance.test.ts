@@ -755,3 +755,45 @@ describe('S13-U8-F Detail ?edit=1 直达编辑态', () => {
     expect(wrapper.find('[data-testid="ref-form"]').exists()).toBe(false)
   })
 })
+
+// ═══════════════ S17-U3 S-8：悬停快捷操作 FcTooltip ═══════════════
+// 缺陷（第四轮巡检 S-8）：悬停快捷操作四个图标钮只有原生 title（延迟约 1s、无样式）。
+// 裁决：按仓内惯例包 FcTooltip（content 与按钮 aria-label 同文案：详情/试一试/编辑/发布
+// 或下线），原生 title 摘除避免双显（aria-label 保留给读屏）；testid 不变。
+import FcTooltip from '@/components/overlay/FcTooltip.vue'
+
+/** 取包住指定 testid 按钮的那个 FcTooltip 实例（按钮是 FcTooltip 的默认插槽） */
+function tooltipOf(w: VueWrapper<any>, tid: string) {
+  return w.findAllComponents(FcTooltip).find((tp) => tp.find(`[data-testid="${tid}"]`).exists())
+}
+
+describe('S17-U3 S-8 — 悬停快捷操作 FcTooltip（content 与 aria-label 同文案）', () => {
+  it('DRAFT 行四个快捷钮（详情/试一试/编辑/发布）各自包 FcTooltip，content = aria-label 文案', async () => {
+    const { wrapper } = await factory()
+    for (const [tid, key] of [
+      ['qa-detail-r_draft', 'v2.routes.actDetail'],
+      ['qa-try-r_draft', 'v2.routes.actTry'],
+      ['qa-edit-r_draft', 'common.edit'],
+      ['qa-publish-r_draft', 'v2.routes.actPublish']
+    ] as const) {
+      const btn = one(wrapper, tid)
+      expect(btn.exists(), `缺快捷钮 ${tid}`).toBe(true)
+      const tip = tooltipOf(wrapper, tid)
+      expect(tip, `${tid} 应包 FcTooltip`).toBeTruthy()
+      expect(tip!.props('content')).toBe(t(key))
+      // 原生 title 摘除（避免 FcTooltip + title 双显）；aria-label 保留
+      expect(btn.attributes('title')).toBeUndefined()
+      expect(btn.attributes('aria-label')).toBe(t(key))
+    }
+  })
+
+  it('PUBLISHED 行的 qa-offline 同样包 FcTooltip（「发布或下线」第四钮按状态分流）', async () => {
+    const { wrapper } = await factory()
+    const btn = one(wrapper, 'qa-offline-r_ok')
+    expect(btn.exists()).toBe(true)
+    const tip = tooltipOf(wrapper, 'qa-offline-r_ok')
+    expect(tip, 'qa-offline 应包 FcTooltip').toBeTruthy()
+    expect(tip!.props('content')).toBe(t('v2.routes.actOffline'))
+    expect(btn.attributes('title')).toBeUndefined()
+  })
+})

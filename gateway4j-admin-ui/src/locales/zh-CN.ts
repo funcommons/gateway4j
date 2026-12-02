@@ -479,8 +479,12 @@ export default {
       streamLive: '实时',
       streamPolling: '轮询兜底',
       streamRoutes: '路由数',
-      streamErrors: '错误数',
-      streamRequests: '请求总量'
+      // S17-U4 S-3：改名「异常路由」——后端 error_count 本就是逐路由计数（错误率>5% 的路由条数）
+      streamErrors: '异常路由',
+      streamErrorsTip: '有错误请求的路由数',
+      streamRequests: '请求总量',
+      // S17-U4 S-4：慢路由 Top5 无样本行（p95 null）
+      slowNoSample: '暂无样本',
     },
     routes: {
       routeLoadFailed: '路由列表加载失败',

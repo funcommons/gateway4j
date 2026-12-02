@@ -989,13 +989,37 @@ describe('v2 canvas/Canvas — S12③ 自动布局 cnv-autolayout（BFS 分层 +
 })
 
 // ── S12③ 适应画布 ────────────────────────────────────────────────────────
-describe('v2 canvas/Canvas — S12③ 适应画布 cnv-fitview（Vue Flow 实例 fitView）', () => {
-  it('点击 → 调实例 fitView 恰一次（stub expose 出口；useVueFlow 路汇同一 spy）', async () => {
+// S17-U3 S-6 改写（原「进页不 fit，点击恰一次」按新契约反转）：进页首图就绪后自动
+// fitView 恰一次（padding 留边标签）；此后数据变更/轮询不重复 fit（不抢视口）；
+// 「适应画布」钮保留手动入口。
+describe('v2 canvas/Canvas — S17-U3 S-6 进页一次性 fitView + S12③ 适应画布钮', () => {
+  it('图装载后自动 fitView 恰一次（带 padding）；「适应画布」点击仍可手动再 fit', async () => {
+    mocks.vueFlowFitView.mockReset()
     const { wrapper } = await factory()
-    expect(mocks.vueFlowFitView).not.toHaveBeenCalled()
+    await flushPromises()
+    expect(mocks.vueFlowFitView).toHaveBeenCalledTimes(1)
+    expect(mocks.vueFlowFitView).toHaveBeenCalledWith(expect.objectContaining({ padding: expect.anything() }))
     await byTestid(wrapper, 'cnv-fitview').trigger('click')
     await nextTick()
+    expect(mocks.vueFlowFitView).toHaveBeenCalledTimes(2)
+  })
+
+  it('数据变更（自动布局改图）不再自动 fit——latch 只认首图，不抢用户视口', async () => {
+    mocks.vueFlowFitView.mockReset()
+    const { wrapper } = await factory()
+    await flushPromises()
     expect(mocks.vueFlowFitView).toHaveBeenCalledTimes(1)
+    await byTestid(wrapper, 'cnv-autolayout').trigger('click')
+    await flushPromises()
+    expect(mocks.vueFlowFitView).toHaveBeenCalledTimes(1)
+  })
+
+  it('空画布（无节点）不触发自动 fit', async () => {
+    mocks.vueFlowFitView.mockReset()
+    mocks.getCanvas.mockResolvedValue(makeCanvasData({ nodes: [], edges: [] }))
+    await factory()
+    await flushPromises()
+    expect(mocks.vueFlowFitView).not.toHaveBeenCalled()
   })
 })
 

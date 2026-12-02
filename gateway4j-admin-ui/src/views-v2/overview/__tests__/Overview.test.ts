@@ -503,3 +503,91 @@ describe('v2 overview — 权限（monitor:read，只读页）', () => {
     expect(wrapper.findAll('[data-testid^="act-"]').length).toBe(0)
   })
 })
+
+// ═══════════════ S17-U4 S-9：实时事件同质连续聚合 ═══════════════
+// 裁决：同动作 + 同目标类别【连续】事件聚合为一行「{人话动作} ×N · actor · time」
+// （testid topo-evt-group-{action}-{target_type}-{连续段序}），点击展开逐条
+// （topo-evt-item-{id}）、再点收起；非连续同质不聚合（各成一组）；单条事件保持
+// 既有 event-item 行渲染（既有用例零改动）。
+/** 组行工厂（描述序即倒序：最新在前） */
+function groupedAuditPage() {
+  return {
+    records: [
+      { id: '9101', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'a', actor: 'admin', result: 'SUCCESS', created_at: '2026-11-04T14:41:00+08:00' },
+      { id: '9102', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'b', actor: 'admin', result: 'SUCCESS', created_at: '2026-11-04T14:40:00+08:00' },
+      { id: '9103', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'c', actor: 'admin', result: 'SUCCESS', created_at: '2026-11-04T14:39:00+08:00' },
+      { id: '9104', action: 'ROUTE_PUBLISH', target_type: 'ROUTE', target_id: 'd', actor: 'op_zhang', result: 'SUCCESS', created_at: '2026-11-04T14:38:00+08:00' }
+    ],
+    total: 4, size: 5, current: 1, pages: 1
+  }
+}
+
+describe('S17-U4 S-9 — 实时事件同质连续聚合', () => {
+  it('连续 3 条同动作同目标类别 → 组行「×3 · admin」（最新 actor/时间），单条异质保持 event-item', async () => {
+    mocks.listAuditLogs.mockResolvedValue(groupedAuditPage())
+    const { wrapper } = await factory()
+    const group = one(wrapper, 'topo-evt-group-ROUTE_DELETE-ROUTE-0')
+    expect(group.exists(), '连续同质段应聚合为组行').toBe(true)
+    expect(group.text()).toContain('×3')
+    expect(group.text()).toContain('admin')
+    expect(auditActionLabelText(wrapper), '组行动作走人话映射').toBeDefined()
+    // 收起态不渲染逐条
+    expect(one(wrapper, 'topo-evt-item-9101').exists()).toBe(false)
+    // 单条异质事件保持普通行
+    const plain = wrapper.findAll('[data-testid="event-item"]')
+    expect(plain.length).toBe(1)
+    expect(plain[0].text()).toContain('op_zhang')
+  })
+
+  it('点击组行展开逐条（topo-evt-item-{id}，最新在前），再点收起', async () => {
+    mocks.listAuditLogs.mockResolvedValue(groupedAuditPage())
+    const { wrapper } = await factory()
+    const group = one(wrapper, 'topo-evt-group-ROUTE_DELETE-ROUTE-0')
+    await group.trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'topo-evt-item-9101').exists()).toBe(true)
+    expect(one(wrapper, 'topo-evt-item-9103').exists()).toBe(true)
+    const rows = wrapper.findAll('[data-testid^="topo-evt-item-"]').map((r) => r.attributes('data-testid'))
+    expect(rows, '展开逐条 = 组内全部事件，DOM 序 = 时间倒序').toEqual([
+      'topo-evt-item-9101', 'topo-evt-item-9102', 'topo-evt-item-9103'
+    ])
+    await group.trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'topo-evt-item-9101').exists()).toBe(false)
+  })
+
+  it('非连续同质不聚合：D,D,P,D,D → 两个 D 组（段序 0/1）+ 1 条 P 普通行；两组展开互不影响', async () => {
+    mocks.listAuditLogs.mockResolvedValue({
+      records: [
+        { id: '9201', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'a', actor: 'admin', result: 'SUCCESS', created_at: '2026-11-04T15:05:00+08:00' },
+        { id: '9202', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'b', actor: 'admin', result: 'SUCCESS', created_at: '2026-11-04T15:04:00+08:00' },
+        { id: '9203', action: 'ROUTE_PUBLISH', target_type: 'ROUTE', target_id: 'c', actor: 'op_zhang', result: 'SUCCESS', created_at: '2026-11-04T15:03:00+08:00' },
+        { id: '9204', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'd', actor: 'op_li', result: 'SUCCESS', created_at: '2026-11-04T15:02:00+08:00' },
+        { id: '9205', action: 'ROUTE_DELETE', target_type: 'ROUTE', target_id: 'e', actor: 'op_li', result: 'SUCCESS', created_at: '2026-11-04T15:01:00+08:00' }
+      ],
+      total: 5, size: 5, current: 1, pages: 1
+    })
+    const { wrapper } = await factory()
+    const g0 = one(wrapper, 'topo-evt-group-ROUTE_DELETE-ROUTE-0')
+    const g1 = one(wrapper, 'topo-evt-group-ROUTE_DELETE-ROUTE-1')
+    expect(g0.exists()).toBe(true)
+    expect(g1.exists(), '非连续同段各自成组（段序区分 testid）').toBe(true)
+    expect(g0.text()).toContain('×2')
+    expect(g1.text()).toContain('×2')
+    expect(g1.text()).toContain('op_li')
+    await g0.trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'topo-evt-item-9201').exists()).toBe(true)
+    expect(one(wrapper, 'topo-evt-item-9204').exists()).toBe(false)
+    await g1.trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'topo-evt-item-9204').exists()).toBe(true)
+    // PUBLISH 单条保持普通行
+    expect(wrapper.findAll('[data-testid="event-item"]').length).toBe(1)
+  })
+})
+
+/** auditActionLabel 人话映射存在性（组行文案断言辅助：动作映射在 utils/auditLabels） */
+function auditActionLabelText(wrapper: ReturnType<typeof mount>): string | undefined {
+  return wrapper.find('.event-group .event-action').text() || undefined
+}
