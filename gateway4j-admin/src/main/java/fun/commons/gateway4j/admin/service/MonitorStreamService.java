@@ -20,7 +20,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <p>事件两类（事件名固定给前端 EventSource.addEventListener 使用）：</p>
  * <ul>
  *   <li>{@code metrics} —— 每 5s 节流推 routes/status 摘要
- *       {@code {"routes_total":N,"error_count":N,"total_requests":N,"at":epoch}}；</li>
+ *       {@code {"routes_total":N,"error_count":N,"total_requests":N,"at":epoch,
+ *       "degraded":bool[, "reason":str]}}（S16-B3-1：快照读失败显式降级标记，键恒在；
+ *       下一拍读成功即恢复 false）;</li>
  *   <li>{@code config_changed} —— 挂既有 ConfigChangeEvent，
  *       推 {@code {"type":"route|plugin|global-plugin","at":epoch}}。</li>
  * </ul>
@@ -94,10 +96,20 @@ public class MonitorStreamService {
         }
     }
 
-    /** routes/status 摘要：总数/异常数/总请求（口径与 MonitorController#buildStatus 一致）。 */
+    /**
+     * routes/status 摘要：总数/异常数/总请求（口径与 MonitorController#buildStatus 一致）。
+     *
+     * <p>S16-B3-1：附带 {@code degraded}（键恒在：healthy=false）与降级时的
+     * {@code reason}——任一路由的快照读失败（Redis 超时/拒连等，S13-B5 在
+     * {@link MonitorTimeseriesService.PathMetrics} 已带出）即 degraded=true，
+     * reason 取首条非空降级原因；下一拍读成功自然回到 degraded=false（无状态，
+     * 每拍重算）。<b>不新增事件类型、不改既有字段</b>（前端旧消费方无感）。</p>
+     */
     Map<String, Object> buildMetricsSummary() {
         int errorCount = 0;
         long totalRequests = 0;
+        boolean degraded = false;
+        String degradedReason = null;
         java.util.List<Route> routes = routeService.listRoutes(null, null, null);
         for (Route route : routes) {
             MonitorTimeseriesService.PathMetrics metrics =
@@ -106,12 +118,23 @@ public class MonitorStreamService {
             if (metrics.total() > 0 && metrics.errorRate() > 0.05) {
                 errorCount++;
             }
+            if (metrics.degraded()) {
+                degraded = true;
+                if (degradedReason == null && metrics.degradedReason() != null
+                        && !metrics.degradedReason().isBlank()) {
+                    degradedReason = metrics.degradedReason();
+                }
+            }
         }
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("routes_total", routes.size());
         summary.put("error_count", errorCount);
         summary.put("total_requests", totalRequests);
         summary.put("at", System.currentTimeMillis());
+        summary.put("degraded", degraded);
+        if (degraded) {
+            summary.put("reason", degradedReason != null ? degradedReason : "snapshot_read_failed");
+        }
         return summary;
     }
 

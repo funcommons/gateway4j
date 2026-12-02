@@ -713,7 +713,10 @@ public class RouteController {
             @Pattern(regexp = "^https?://\\S+$", message = "上游地址须为 http:// 或 https:// 开头的 URL")
             String upstreamUrl,
             Long parentRouteId,
-            @Min(value = 1, message = "排序值最小为 1")
+            // S16-B3-3：与 PATCH/batch 统一为 @Min(0)——SCG order 缺省 0、引擎排序
+            // null 归 0 升序（DynamicRouteLocator）、种子路由也有 0；旧 @Min(1) 是
+            // 历史遗留的不对称（POST 缺省仍落 1，见 createRoute）
+            @Min(value = 0, message = "排序值最小为 0")
             @Max(value = 9999, message = "排序值最大为 9999")
             Integer sortOrder,
             @Size(max = 200, message = "备注最长 200 字符")

@@ -61,6 +61,52 @@ class MonitorStreamServiceTest {
         assertNotNull(summary.get("at"));
     }
 
+    // ------------------------------------------------------------------
+    // S16-B3-1：metrics 摘要带 degraded（键恒在）——快照读失败不再静默推 0，
+    // 语义与 REST 端点（§20.9 S13-B5）对齐；恢复后下一拍回到 degraded=false。
+    // ------------------------------------------------------------------
+
+    /** 正常态：degraded=false 键恒在，无 reason 键。 */
+    @Test
+    void metricsSummaryCarriesDegradedFalseWhenAllHealthy() {
+        Map<String, Object> summary = service.buildMetricsSummary();
+        assertEquals(false, summary.get("degraded"), "键恒在：健康时 degraded=false");
+        assertFalse(summary.containsKey("reason"), "健康时不得带 reason 键");
+    }
+
+    /** Redis 超时态：任一路由快照读失败 → degraded=true + reason 带出（其余字段照常）。 */
+    @Test
+    void metricsSummaryMarksDegradedWhenSnapshotReadFails() {
+        when(timeseriesService.pathStatusMetrics("/bad"))
+                .thenReturn(new MonitorTimeseriesService.PathMetrics(0, 0, 0.0, 0, true,
+                        "上游健康态读取失败（Redis 不可用），已按空处理"));
+
+        Map<String, Object> summary = service.buildMetricsSummary();
+
+        assertEquals(true, summary.get("degraded"), "快照读失败 → degraded=true（不再静默推 0）");
+        assertInstanceOf(String.class, summary.get("reason"), "degraded=true 必须带字符串 reason");
+        // 既有字段不因降级消失（数据照常给，只是打了降级标；降级路由快照按 0 计入）
+        assertEquals(2, summary.get("routes_total"));
+        assertEquals(10L, summary.get("total_requests"));
+    }
+
+    /** 恢复态：上一拍降级、下一拍读成功 → degraded=false 且 reason 键消失。 */
+    @Test
+    void metricsSummaryRecoversAfterDegradedTickClears() {
+        when(timeseriesService.pathStatusMetrics("/bad"))
+                .thenReturn(new MonitorTimeseriesService.PathMetrics(0, 0, 0.0, 0, true, "redis_timeout"));
+
+        Map<String, Object> degradedSummary = service.buildMetricsSummary();
+        assertEquals(true, degradedSummary.get("degraded"));
+
+        // 下一拍 Redis 恢复（重新打桩为健康快照）
+        when(timeseriesService.pathStatusMetrics("/bad"))
+                .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 5, 0.5, 0, false, null));
+        Map<String, Object> recovered = service.buildMetricsSummary();
+        assertEquals(false, recovered.get("degraded"), "恢复后下一事件 degraded=false");
+        assertFalse(recovered.containsKey("reason"), "恢复后 reason 键消失");
+    }
+
     @Test
     void broadcastMetricsSendsToAllSubscribers() throws Exception {
         SseEmitter e1 = mock(SseEmitter.class);

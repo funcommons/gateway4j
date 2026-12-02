@@ -254,7 +254,7 @@ metadata:
 | path | String | 条件必填 | 后置路由时必填 |
 | upstream_url | String | 条件必填 | 后置路由时必填 |
 | parent_route_id | String | 否 | 父路由 ID |
-| sort_order | Integer | 否 | 排序，默认 0 |
+| sort_order | Integer | 否 | 排序，下限 **0**（S16-B3-3：与 PATCH/batch 统一；负值 → `10100` + `error[]` sort_order/OUT_OF_RANGE）。未携带时代码侧缺省 1 |
 | remark | String | 否 | 描述 |
 | conditions | Array | 条件必填 | 分发路由时必填 |
 | plugin_ids | Array<String> | 否 | 绑定的插件 ID 列表 |
@@ -1197,6 +1197,15 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 > - OVERWRITE 命中既有路由时谓词/过滤器**整体替换**（删旧插新）；包内无 `path` 且无 `Path=` 时既有 path 定向置 NULL；
 > - 旧包（三字段缺省 null = 无）：不写 SCG 行、metadata 落 `{}`，SKIP/OVERWRITE/ERROR 语义不变。
 
+> **S16-B2 OVERWRITE 命中已发布路由 = 拒绝该节点**：包内同名路由当前 `status=PUBLISHED`
+> 时，OVERWRITE **不再原地覆盖**（旧行为是原地改配置 + 强制打回 DRAFT 直接写表，绕过
+> 版本轨迹/推送/审计——2026-12-02 用户裁决废除）：该节点进 `errors`
+>（`{"route_name":"<同名路由>","message":"路由已发布，请先下线再导入覆盖"}`），**不写库、
+> 不改状态、不清子行**；其余节点语义不动（按节点收集 errors，非整包原子拒绝）。已发布
+> 路由的修改须经「下线 → 改 → 发布」走正常发布流（版本快照/ConfigChangeEvent 推送/审计
+> 齐全）；预检 §14.3 以 `published_conflicts` 同步标注。OFFLINE/DRAFT 命中照旧原地覆盖
+>（覆盖后落 DRAFT，既有语义不变）。
+
 **响应 data**：
 
 | 字段 | 类型 | 说明 |
@@ -1219,6 +1228,7 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 |---|---|---|
 | is_valid | Boolean | 是否可导入 |
 | conflicts | Array<String> | 与现有路由同名的 route_name |
+| published_conflicts | Array<String> | **S16-B2 新增（键恒在，空包也是空数组）**：`conflicts` 中当前 **`status=PUBLISHED`** 的 route_name 子集——OVERWRITE 导入时这些节点将被拒（文案「路由已发布，请先下线再导入覆盖」）。**提示级**：不计入 `is_valid`（拒收发生在导入侧、按节点进 `errors`） |
 | missing_plugins | Array<String> | 引用但不存在的 plugin_id |
 | missing_targets | Array<String> | 条件引用但不存在的 target_route_key |
 | cycle_warnings | Array<String> | 导入后会形成循环的警告 |
@@ -1507,7 +1517,7 @@ Redis HASH `gateway4j:upstream:health`（field=route_id，value
 
 | 事件 | 频率 | data |
 |---|---|---|
-| `metrics` | 每 5s 节流（+订阅建立后首个 5s 周期） | `{"routes_total":N,"error_count":N,"total_requests":N,"at":epoch_ms}`（口径同 /v1/monitor/routes/status：异常数=total>0 且 error_rate>0.05 的路由数） |
+| `metrics` | 每 5s 节流（+订阅建立后首个 5s 周期） | `{"routes_total":N,"error_count":N,"total_requests":N,"at":epoch_ms,"degraded":bool[,"reason":str]}`（口径同 /v1/monitor/routes/status：异常数=total>0 且 error_rate>0.05 的路由数。**S16-B3-1：`degraded` 键恒在**——任一路由的指标快照读失败（Redis 超时/拒连）即 `true` + `reason`（首条非空降级原因，如「上游健康态读取失败（Redis 不可用）」），数据仍照常给出（失败分量按 0）；下一拍读成功即回 `degraded:false`、`reason` 键消失。不新增事件类型、既有字段不变，前端旧消费方无感） |
 | `config_changed` | 挂既有 ConfigChangeEvent | `{"type":"route\|plugin\|global-plugin","at":epoch_ms}` |
 
 **鉴权形态（与全站不同）**：EventSource 无法携带 Authorization 头，本端点**不加
@@ -2401,6 +2411,7 @@ HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值；**REMOTE_ADDR 
 | `GET /v1/monitor/routes/{id}/metrics` | 响应级 | 快照读失败（兼容端点，响应形状不变） |
 | `GET /v1/monitor/routes/status` | **行级** | 该行的合成指标快照读失败 **或** 上游健康态读失败 → `true`（多因以「；」连接）；`upstream` 字段口径不变（探测未覆盖/未跑 → null） |
 | `GET /v1/config/sync-status`、`GET /v1/routes/{id}/sync-status` | 响应级 | 网关水位读失败（Redis 拒连/坏 JSON）或 DB 版本查询失败 → `true`；**key 缺失/TTL 过期是「水位未知」的真实事实（`available:false` 已表达），不算降级** |
+| `GET /v1/monitor/stream` 的 `metrics` 事件 | 事件级（S16-B3-1） | 任一路由快照读失败 → 事件内 `degraded:true` + `reason`；下一拍读成功 → `degraded:false`。**键恒在**（正常事件也带 `degraded:false`）；聚合口径 = 该拍内任一 `PathMetrics.degraded()` 为真。详见 §18.4 |
 
 判定实现统一收口：指标快照 `MetricsSnapshotReader.SnapshotResult`、上游健康
 `UpstreamHealthProbe.HealthSnapshot`、同步水位 `ConfigSyncStatusService`——
