@@ -9,7 +9,7 @@
 #
 # 用法  :
 #           scripts/deploy-smoke.sh                    # 全量冒烟（默认模式）
-#           scripts/deploy-smoke.sh --mode=order-check # 只验证部署顺序雷（快，~3 分钟）
+#           scripts/deploy-smoke.sh --mode=order-check # 只验证部署顺序雷（缓存构建约 15s、冷构建数分钟）
 #           scripts/deploy-smoke.sh --keep             # 结束后保留栈（排查用，需手动
 #                                                      # docker compose -p gw4j-smoke down -v）
 #         可选环境变量：PROJECT（compose 项目名，缺省 gw4j-smoke）。

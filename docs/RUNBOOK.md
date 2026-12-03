@@ -18,8 +18,12 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
   `gateway.depends_on: {admin: {condition: service_healthy}}`（admin 的
   HEALTHCHECK = actuator health，Flyway 跑完 + Tomcat 起来才 healthy）。
 - **可执行证明**：`scripts/deploy-smoke.sh --mode=order-check` —— 只起
-  postgres + gateway（`--no-deps`），断言 gateway 以非零退出且日志含
+  postgres + redis + gateway（`--no-deps`，redis 必须在场：gateway 会先死在
+  Redis 连接上，表缺失雷轮不到触发），断言 gateway 以非零退出且日志含
   「表不存在 / Flyway / 迁移」类提示。
+- **Redis 注意**：Redisson（framework4j-redis 传递引入）读 `spring.data.redis.*`
+  而非 `GATEWAY4J_REDIS_HOST`——yml 占位落地前靠 compose 注入
+  `SPRING_DATA_REDIS_HOST/PORT` 顶住，缺了它容器内会连 localhost:6379 崩溃循环。
 - 违例后果与恢复：gateway 会启动失败退出（compose `restart: unless-stopped`
   会反复重试直到 admin 健康后自愈）；若用手工 `docker run` 顺序起错，先起 admin
   等 healthy 再起 gateway 即可。

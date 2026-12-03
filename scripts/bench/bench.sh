@@ -121,8 +121,10 @@ login() {
     sleep 3
   done
   [[ -n "${token_body:-}" ]] || { echo "登录失败（admin ${ADMIN_URL} 不可达？）"; exit 3; }
-  jq -er '.data.access_token // empty' <<<"$token_body" \
-    || { echo "登录响应缺 data.access_token（信封 code/message: $(jq -c '.code, .message' <<<"$token_body" 2>/dev/null)）"; exit 3; }
+  # 双形态解析：裸 Map（顶层 access_token）或 ApiResponse 信封（data.access_token）——
+  # login 端点返回裸 Map（同 deploy-smoke 口径）。
+  jq -er '(if has("code") then .data else . end).access_token // empty' <<<"$token_body" \
+    || { echo "登录响应缺 access_token（信封与裸形态都未命中；body 头部: $(head -c 300 <<<"$token_body" 2>/dev/null)）"; exit 3; }
 }
 
 TOKEN="$(login)"

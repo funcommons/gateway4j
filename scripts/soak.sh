@@ -66,9 +66,11 @@ curl -fsS "${GATEWAY_URL}/actuator/prometheus" | grep -q '^jvm_memory_used_bytes
   || { echo "gateway prometheus 端点异常（缺 jvm_memory_used_bytes）"; exit 3; }
 
 # ---- 登录（traffic-summary 需要 token）----
+# AuthController#login 返回裸 Map（顶层即 access_token，无 ApiResponse 信封）；
+# 与 deploy-smoke 同口径双形态解析（有 code 键=信封取 .data，否则取顶层）。
 LOGIN="$(curl -fsS -X POST "${ADMIN_URL}/v1/auth/login" -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin123"}')"
-TOKEN="$(jq -er '.data.access_token // empty' <<<"$LOGIN")" \
+TOKEN="$(jq -er '(if has("code") then .data else . end).access_token // empty' <<<"$LOGIN")" \
   || { echo "登录失败"; exit 3; }
 
 TOTAL_ROUNDS=$(( DURATION_MIN * 60 / INTERVAL_SEC ))
