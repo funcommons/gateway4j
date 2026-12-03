@@ -1,0 +1,391 @@
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/26.13.1_2/bin/node",
+      "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/node_modules/.bin/playwright",
+      "test",
+      "--config=playwright.gateway.config.ts",
+      "--list"
+    ],
+    "configFile": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/playwright.gateway.config.ts",
+    "rootDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {},
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {},
+        "id": "",
+        "name": "",
+        "testDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 180000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/Users/justin/codes/funcommons/gateway4j/test-report/2026-12-03-02/gateway-data-plane-results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "data-plane-security.spec.ts",
+      "file": "data-plane-security.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "场景1 key-auth：缺/错 apikey 拦截 401，对 key 放行 200（header 与 query 两条通道）",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-52efec1fc57e79486782",
+          "file": "data-plane-security.spec.ts",
+          "line": 583,
+          "column": 1
+        },
+        {
+          "title": "场景2 basic-auth：无凭据/错口令/未知用户拦截 401，对口令放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-f5e33c53267467636a37",
+          "file": "data-plane-security.spec.ts",
+          "line": 604,
+          "column": 1
+        },
+        {
+          "title": "场景3 jwt：无 token/乱串/伪签/过期均 401，合法 HS256 自签 token 放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-1f0049e9e9da35c7c3e4",
+          "file": "data-plane-security.spec.ts",
+          "line": 635,
+          "column": 1
+        },
+        {
+          "title": "场景4 sign：缺签名/错签/错 appKey/超时时间戳均 401，正确 HMAC 放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-7c5c8cf87a35c38aee45",
+          "file": "data-plane-security.spec.ts",
+          "line": 667,
+          "column": 1
+        },
+        {
+          "title": "场景5 waf：permission=reject 一刀切 403（含注入样例）→ PATCH allow 后放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-2f4b1f5bc49d6493952d",
+          "file": "data-plane-security.spec.ts",
+          "line": 705,
+          "column": 1
+        },
+        {
+          "title": "场景6 circuit-breaker：闭合放行 200 → 限流拒绝 429 → 熔断 OPEN 短路 503 空体",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-1f53685e6175aa12e0bf",
+          "file": "data-plane-security.spec.ts",
+          "line": 739,
+          "column": 1
+        },
+        {
+          "title": "场景7 sentinel：同秒超阈值流量 429，未绑定对照路由不受影响",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-017d7ec4d4d80f1c7906",
+          "file": "data-plane-security.spec.ts",
+          "line": 780,
+          "column": 1
+        },
+        {
+          "title": "场景8 oauth2：无 token 302 跳转 / introspection 拒绝或故障 401 / 合法令牌放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-48ac2c37c9a276729ad7",
+          "file": "data-plane-security.spec.ts",
+          "line": 811,
+          "column": 1
+        },
+        {
+          "title": "场景9 fail-open 契约：绑定安全插件但配置为空 → 直通 200 而非 500/401",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-dd6cc06d50ff61af3dfd",
+          "file": "data-plane-security.spec.ts",
+          "line": 837,
+          "column": 1
+        },
+        {
+          "title": "场景10 管理面不可达：9300 上 /v1/users 与 /v1/routes 不得 200【依赖主 agent 重启后生效】",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-d85da5a29948496a6406",
+          "file": "data-plane-security.spec.ts",
+          "line": 862,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "data-plane.spec.ts",
+      "file": "data-plane.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "场景1 基础转发：建路由→发布→网关转发到 echo",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-1c9621f2ef8990a4168a",
+          "file": "data-plane.spec.ts",
+          "line": 198,
+          "column": 1
+        },
+        {
+          "title": "场景2 分发路由：HEADER x-ver 条件分流到不同子路由",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-015c106901b7ae31149a",
+          "file": "data-plane.spec.ts",
+          "line": 239,
+          "column": 1
+        },
+        {
+          "title": "场景3 热更新：路由下线后网关在 45s 内摘除",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-687207746fc8ba99d722",
+          "file": "data-plane.spec.ts",
+          "line": 331,
+          "column": 1
+        },
+        {
+          "title": "场景4 404兜底：未匹配任何路径应得到网关明确的非转发响应",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-4dd1d92cfc0671b8af9d",
+          "file": "data-plane.spec.ts",
+          "line": 392,
+          "column": 1
+        },
+        {
+          "title": "场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生效",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [],
+              "status": "skipped"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-329dced5446f7f7744f7",
+          "file": "data-plane.spec.ts",
+          "line": 407,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-03T06:49:50.904Z",
+    "duration": 128.38,
+    "expected": 0,
+    "skipped": 15,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

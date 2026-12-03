@@ -6,9 +6,10 @@
  *   key-auth / basic-auth / jwt / sign / waf / oauth2 / circuit-breaker / sentinel），
  * 但库里没有它们的 gw_plugin 行 —— 没有任何自动化手段能证明「绑定了安全插件的路由真的在拦」。
  *
- * 本 spec 为每个插件创建 gwtest_ 前缀的 gw_plugin 行（plugin_id 必须等于内置常量
- * BuiltinPluginConstants 的 id，例如 "key-auth"，运行时实例按 plugin_id 单例查找），绑定到
- * gwtest_ 路由并发布，随后对 9300 打正反流量：正=合法凭据放行，反=无/错凭据拦截。
+ * 本 spec 为每个插件确保存在 gwtest_ 前缀的 gw_plugin 行（plugin_id 必须等于内置常量
+ * BuiltinPluginConstants 的 id，例如 "key-auth"，运行时实例按 plugin_id 单例查找；存在即
+ * 复用 PATCH 重置、不存在才创建），绑定到 gwtest_ 路由并发布，随后对 9300 打正反流量：
+ * 正=合法凭据放行，反=无/错凭据拦截。
  *
  * ───────────────────────── 源码核实的插件语义（断言全部以此为准，不臆造） ─────────────────────────
  *
@@ -65,15 +66,18 @@
  *   8  oauth2         无 token→302 / introspection active:false→401 / 桩 500→401 / 合法→200(+X-User)
  *   9  fail-open 契约  绑定 key-auth+basic-auth 后把两行配置 PATCH 成 {} → 请求直通 200 而非 500/401
  *   10 管理面不可达    GET 9300/v1/users 与 /v1/routes 断言 404/401（不得 200）
- *                      ⚠ 依赖主 agent 重启后生效：当前 9300 尚未修复、此两断言会失败（现返回 200），
- *                        主 agent 统一重启后全量跑即应转绿。
+ *                      —— 9300 修复已随 S18 落地并全量转绿（曾长期返回 200，见回归报告 P0-1）
  *
  * 前置（由外部环境保证，本 spec 不启动/重启任何产品进程）：
  *   - 网关 9300、管理后台 9301 已运行；PostgreSQL 容器 pg-17（gwtest_ 兜底清理，缺失时跳过）
- *   - 已知机制：网关每 30s 按「配置指纹」轮询 DB（ConfigSyncService，任何行变更即触发 reload），
- *     本 spec 用就绪轮询等待生效（≤80s），不做 publish/offline 版本体操。
+ *   - 已知机制（源码核实，gateway4j-engine config/sync）：管理端每次写配置后经 Redis pub/sub
+ *     （gateway4j:config:changed）即时推送网关 reload，另有 60s DB 内容指纹轮询兜底；
+ *     reload 不比较 config_version —— 本 spec 用就绪轮询等待生效（≤80s），不做 publish/offline
+ *     版本体操。
  *   - plugin_id 全局唯一（uk_plugin_id + 服务层校验，且逻辑删除行也计入校验），因此同一 plugin_id
- *     的用例间切换用 PATCH 配置 + 就绪轮询，不并行造多行。
+ *     的用例间切换用 PATCH 配置 + 就绪轮询，不并行造多行；beforeAll 对 8 个内置插件行一律
+ *     「存在即复用（PATCH 重置 config + 必要时 enable），不存在才创建」，防上次运行异常退出
+ *     留下的行把本次 beforeAll 打成 10605「插件标识已存在」。
  *
  * 运行：npx playwright test --config=playwright.gateway.config.ts data-plane-security.spec.ts
  */
@@ -191,6 +195,20 @@ function dbPsql(sql: string): boolean {
   }
 }
 
+// 本套件会创建的内置插件行 plugin_id 全集（复用查重与兜底清理共用一份清单）。
+// 这些行 plugin_type=BUILTIN，API DELETE 被「内置插件不可删除」拒绝 —— 清理只能物理删。
+const BUILTIN_PLUGIN_IDS = [
+  'key-auth',
+  'basic-auth',
+  'jwt',
+  'sign',
+  'waf',
+  'sentinel',
+  'circuit-breaker',
+  'oauth2',
+]
+const BUILTIN_IDS_SQL = BUILTIN_PLUGIN_IDS.map((id) => `'${id}'`).join(', ')
+
 function dbSweepGwtest(): void {
   const ok = dbPsql(`
     DELETE FROM gw_route_plugin_binding WHERE route_id IN (SELECT id FROM gw_route WHERE route_name LIKE 'gwtest%');
@@ -198,6 +216,8 @@ function dbSweepGwtest(): void {
     DELETE FROM gw_route_condition WHERE route_id IN (SELECT id FROM gw_route WHERE route_name LIKE 'gwtest%');
     DELETE FROM gw_route WHERE route_name LIKE 'gwtest%';
     DELETE FROM gw_plugin WHERE plugin_name LIKE 'gwtest%';
+    DELETE FROM gw_route_plugin_binding WHERE plugin_id IN (SELECT id FROM gw_plugin WHERE plugin_id IN (${BUILTIN_IDS_SQL}) AND plugin_name LIKE 'gwtest%');
+    DELETE FROM gw_plugin WHERE plugin_id IN (${BUILTIN_IDS_SQL}) AND plugin_name LIKE 'gwtest%';
   `)
   if (!ok) console.warn('[cleanup] DB sweep skipped（pg-17 不可用或 docker 不在）')
 }
@@ -262,11 +282,43 @@ async function publishRoute(routeId: string): Promise<void> {
 }
 
 /**
- * 创建 BUILTIN 插件行并启用。plugin_id 必须是内置常量 id（运行时按它找单例实例）；
- * plugin_name 用 gwtest_ 前缀供兜底清理。scope=ROUTE（只随绑定生效），phase=PRE。
+ * 确保 BUILTIN 插件行就位：存在即复用（PATCH 重置 config + 必要时 enable），不存在才创建。
+ * plugin_id 必须是内置常量 id（运行时按它找单例实例）；plugin_name 用 gwtest_ 前缀供兜底清理。
+ * scope=ROUTE（只随绑定生效），phase=PRE。
+ *
+ * 为什么不能无条件创建：plugin_id 全局唯一且唯一性校验连软删行一起计数；BUILTIN 行的 API
+ * DELETE 被「内置插件不可删除」拒绝 —— 上次运行若中途被杀（afterAll 兜底清理没跑成），
+ * 残留行会让本次 beforeAll 全部场景 10605「插件标识已存在」。复用路径还把凭据/配置按本轮
+ * 随机值 PATCH 回去，语义与新建等价。
  */
-async function createEnabledPluginRow(builtinId: string, label: string, config: unknown): Promise<string> {
-  const res = await api('POST', '/v1/plugins', {
+async function ensureEnabledPluginRow(builtinId: string, label: string, config: unknown): Promise<string> {
+  // 查重：keyword 模糊匹配 plugin_name/plugin_id（PluginController listPlugins），再按 plugin_id 精确过滤
+  const res = await api('GET', `/v1/plugins?page=1&page_size=100&keyword=${encodeURIComponent(builtinId)}`)
+  const records: any[] = res.body?.data?.records ?? []
+  const existing = records.find((p) => p.plugin_id === builtinId)
+  if (existing) {
+    // 只复用本套件造的行（gwtest_ 前缀命名）；外来行占用内置 id → 明确报错，不劫持也不硬删
+    expect(
+      String(existing.plugin_name ?? '').startsWith('gwtest'),
+      `plugin_id=${builtinId} 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,
+    ).toBe(true)
+    expect(
+      existing.scope === 'ROUTE' && existing.plugin_phase === 'PRE',
+      `已存在插件行 ${builtinId} 形状不符（scope=${existing.scope} phase=${existing.plugin_phase}，期望 ROUTE/PRE），无法按绑定语义复用`,
+    ).toBe(true)
+    await patchPluginConfig(String(existing.id), config)
+    const wasEnabled = String(existing.status ?? '') === 'ENABLED'
+    if (!wasEnabled) {
+      const en = await api('POST', `/v1/plugins/${existing.id}/enable`)
+      expect(
+        en.status === 200,
+        `启用已存在插件行 ${builtinId} 失败 http=${en.status} body=${JSON.stringify(en.body).slice(0, 200)}`,
+      ).toBeTruthy()
+    }
+    console.log(`[setup] 复用已存在插件行 ${builtinId}（id=${existing.id}，PATCH 重置 config${wasEnabled ? '' : ' + enable'}）`)
+    return String(existing.id)
+  }
+  const created = await api('POST', '/v1/plugins', {
     plugin_name: uid(`sec_${label}`),
     plugin_id: builtinId,
     plugin_type: 'BUILTIN',
@@ -275,10 +327,10 @@ async function createEnabledPluginRow(builtinId: string, label: string, config: 
     sort_order: 1,
     config: JSON.stringify(config),
   })
-  const row = res.body?.id != null ? res.body : res.body?.data
+  const row = created.body?.id != null ? created.body : created.body?.data
   expect(
-    res.status === 200 && row?.id,
-    `创建插件行 ${builtinId}(${label}) 失败 http=${res.status} body=${JSON.stringify(res.body).slice(0, 300)}`,
+    created.status === 200 && row?.id,
+    `创建插件行 ${builtinId}(${label}) 失败 http=${created.status} body=${JSON.stringify(created.body).slice(0, 300)}`,
   ).toBeTruthy()
   const en = await api('POST', `/v1/plugins/${row.id}/enable`)
   expect(en.status === 200, `启用插件行 ${builtinId} 失败 http=${en.status}`).toBeTruthy()
@@ -290,7 +342,7 @@ async function patchPluginConfig(rowId: string, config: unknown): Promise<void> 
   expect(res.status === 200, `PATCH 插件行 ${rowId} 失败 http=${res.status} body=${JSON.stringify(res.body).slice(0, 200)}`).toBeTruthy()
 }
 
-/** 就绪轮询：等待网关 30s 指纹轮询把新配置生效（probe 返回 {ready, desc}）。 */
+/** 就绪轮询：等待网关把新配置生效（config:changed 即时推送为主，60s 指纹轮询兜底；probe 返回 {ready, desc}）。 */
 async function waitReady(label: string, probe: () => Promise<{ ready: boolean; desc: string }>, timeoutMs = 80_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   let last = '未执行'
@@ -354,19 +406,19 @@ test.beforeAll(async () => {
   // ── 1) 插件行（凭据/阈值注入点：gw_plugin.config，经网关 reload 推入运行时单例） ──
   pluginRowIds.set(
     'ka',
-    await createEnabledPluginRow('key-auth', 'ka', { keyName: 'X-Api-Key', key: KA_KEY }),
+    await ensureEnabledPluginRow('key-auth', 'ka', { keyName: 'X-Api-Key', key: KA_KEY }),
   )
   pluginRowIds.set(
     'ba',
-    await createEnabledPluginRow('basic-auth', 'ba', { accounts: { [BA_USER]: BA_PASS } }),
+    await ensureEnabledPluginRow('basic-auth', 'ba', { accounts: { [BA_USER]: BA_PASS } }),
   )
   pluginRowIds.set(
     'jw',
-    await createEnabledPluginRow('jwt', 'jw', { algorithm: 'HS256', secretKey: JWT_SECRET }),
+    await ensureEnabledPluginRow('jwt', 'jw', { algorithm: 'HS256', secretKey: JWT_SECRET }),
   )
   pluginRowIds.set(
     'sg',
-    await createEnabledPluginRow('sign', 'sg', {
+    await ensureEnabledPluginRow('sign', 'sg', {
       appKey: SIGN_APPKEY,
       appSecret: SIGN_SECRET,
       delayMinutes: 5,
@@ -374,18 +426,18 @@ test.beforeAll(async () => {
   )
   pluginRowIds.set(
     'wf',
-    await createEnabledPluginRow('waf', 'wf', { model: 'black', permission: 'reject', statusCode: 403 }),
+    await ensureEnabledPluginRow('waf', 'wf', { model: 'black', permission: 'reject', statusCode: 403 }),
   )
   pluginRowIds.set(
     'sn',
-    await createEnabledPluginRow('sentinel', 'sn', {
+    await ensureEnabledPluginRow('sentinel', 'sn', {
       resourceMode: 'ROUTE',
       flowRules: [{ resource: `${P.sn}/ping`, count: 3, grade: 1 }],
     }),
   )
   pluginRowIds.set(
     'cb',
-    await createEnabledPluginRow('circuit-breaker', 'cb', {
+    await ensureEnabledPluginRow('circuit-breaker', 'cb', {
       circuitEnable: true,
       failureRateThreshold: 30, // 3 次记录调用中 1 次失败(33%≥30%)即 OPEN
       minimumNumberOfCalls: 3,
@@ -398,7 +450,7 @@ test.beforeAll(async () => {
   )
   pluginRowIds.set(
     'oa',
-    await createEnabledPluginRow('oauth2', 'oa', {
+    await ensureEnabledPluginRow('oauth2', 'oa', {
       clientId: 'gwtest-client',
       clientSecret: 'gwtest-client-secret',
       authorizationUri: 'https://dummy-idp.gwtest.invalid/oauth2/authorize',
@@ -806,9 +858,8 @@ test('场景9 fail-open 契约：绑定安全插件但配置为空 → 直通 20
 })
 
 // ---------- 场景 10：9300 管理面不可达（P0-1 配套回归） ----------
-test('场景10 管理面不可达：9300 上 /v1/users 与 /v1/routes 不得 200【依赖主 agent 重启后生效】', async () => {
-  // ⚠ 已知现状：9300 尚未修复，管理端点在数据面上返回 200 —— 本用例当前会失败（红是预期），
-  //   标注「依赖主 agent 重启后生效」，主 agent 统一重启后全量跑即应转绿。
+test('场景10 管理面不可达：9300 上 /v1/users 与 /v1/routes 不得 200', async () => {
+  // 管理面端点不得暴露在数据面（9300 修复已随 S18 落地：曾返回 200，现应 404/401）
   const ctx = await pwRequest.newContext() // 匿名客户端（模拟外部攻击面）
   try {
     const users = await ctx.get(`${GATEWAY}/v1/users`)

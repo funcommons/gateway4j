@@ -12,17 +12,19 @@
  *   4. 404 兜底          —— 未匹配路径 → 断言网关返回明确的非转发响应
  *   5. 插件链冒烟        —— 绑定 Mock 插件（可短路，外部可观察），观察是否生效
  *
- * 已知机制（源码核实，仅用于解释结果与绕开已知坑，不改变断言）：
- *   - 配置同步唯一通道是 30s DB 版本号轮询（ConfigPollingScheduler + ConfigSyncService），
- *     reload 条件是 DB max(config_version) 严格大于网关本地版本；新路由首发布只到 v1，
- *     若库里已存在更高版本（如历史用例留下的 v2），发布永远不会触发 reload —— 因此本 spec
- *     通过 publish/offline 循环把路由 config_version 推高到基线之上（真实用户同样需要手动绕）。
- *   - 路由 config_version 按行自增：publish +1、offline +1。
+ * 已知机制（源码核实，仅用于解释结果，不改变断言）：
+ *   - 配置同步（gateway4j-engine config/sync 包）：管理端每次写配置后经 Redis pub/sub
+ *     （channel gateway4j:config:changed，ConfigPushHandler）即时触发网关 loadAllConfig，
+ *     另有 60s 周期的 DB 内容指纹轮询兜底（ConfigSyncService.checkVersion）；
+ *     reload 判据只看内容指纹，不比较路由 config_version —— 因此本 spec 只需把路由置为
+ *     PUBLISHED（publishHelper.ensurePublished：已发布零写、未发布只 publish 一次、
+ *     结构性禁止 offline 版本体操），数据面生效交给各用例的流量轮询（≤45s）。
  */
 import { test, expect, APIRequestContext, request as pwRequest } from '@playwright/test'
 import { spawn, spawnSync, ChildProcess } from 'child_process'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { ensurePublished, type PublishDeps } from './publishHelper'
 
 const GATEWAY = 'http://localhost:9300'
 const ADMIN = 'http://localhost:9301'
@@ -99,22 +101,6 @@ function dbSweepGwtest(): void {
   if (!ok) console.warn('[cleanup] DB sweep skipped (pg-17 不可用或 docker 不在)')
 }
 
-/** 当前 DB 全量 max(config_version)（routes ∪ plugins）：路由必须 bump 到它之上才能触发网关 30s 轮询 reload */
-async function maxConfigVersion(): Promise<number> {
-  let max = 0
-  try {
-    const routes = await api('GET', '/v1/routes')
-    const routeList: any[] = Array.isArray(routes.body) ? routes.body : routes.body?.data?.records ?? []
-    for (const r of routeList) max = Math.max(max, Number(r.config_version ?? 0))
-    const plugins = await api('GET', '/v1/plugins?page=1&pageSize=100')
-    const records: any[] = plugins.body?.data?.records ?? []
-    for (const p of records) max = Math.max(max, Number(p.config_version ?? 0))
-  } catch {
-    /* 拿不到基线就按 0 处理 */
-  }
-  return max
-}
-
 // ---------- 路由操作 ----------
 async function createRoute(payload: Record<string, unknown>): Promise<any> {
   const res = await api('POST', '/v1/routes', payload)
@@ -134,19 +120,15 @@ async function offlineRoute(routeId: string | number): Promise<void> {
 }
 
 /**
- * 发布并把 config_version 推到基线之上（publish/offline 各 +1），确保 30s 轮询触发 reload；
- * 最终状态 PUBLISHED。兼容任意起始状态（DRAFT/PUBLISHED/OFFLINE）。
+ * ensurePublished 的本 spec 绑定：GET 详情（RouteController 返回裸 Route 对象）+ publish。
+ * 发布语义（零写/单次/失败即抛）见 publishHelper.ts；数据面生效由各用例轮询流量等待。
  */
-async function publishAboveBaseline(routeId: string | number, baseline: number): Promise<number> {
-  for (let i = 0; i < 12; i++) {
+const publishDeps: PublishDeps = {
+  getRoute: async (routeId) => {
     const r = await api('GET', `/v1/routes/${routeId}`)
-    const ver = Number(r.body?.config_version ?? 0)
-    if (ver > baseline && r.body?.status === 'PUBLISHED') return ver
-    if (r.body?.status === 'PUBLISHED') await offlineRoute(routeId)
-    else await publishRoute(routeId)
-  }
-  const final = await api('GET', `/v1/routes/${routeId}`)
-  return Number(final.body?.config_version ?? 0)
+    return r.body?.id != null ? r.body : r.body?.data ?? null
+  },
+  publishRoute: (routeId) => publishRoute(routeId),
 }
 
 /** 清理单个路由：PUBLISHED 先下线再删 */
@@ -216,7 +198,6 @@ test.afterAll(async () => {
 test('场景1 基础转发：建路由→发布→网关转发到 echo', async () => {
   const name = uid('base')
   const basePath = `/e2e/gw/${RUN}b1`
-  const baseline = await maxConfigVersion()
 
   const route = await createRoute({
     route_name: name,
@@ -225,8 +206,8 @@ test('场景1 基础转发：建路由→发布→网关转发到 echo', async (
     upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
     sort_order: 1,
   })
-  const ver = await publishAboveBaseline(String(route.id), baseline)
-  console.log(`[场景1] route=${name} id=${route.id} config_version=${ver}（基线 max=${baseline}）`)
+  await ensurePublished(String(route.id), publishDeps)
+  console.log(`[场景1] route=${name} id=${route.id} 已发布，等待网关生效`)
 
   // 轮询网关：必须命中本场景 echo（tag 归属，防止被其他路由抢流误判为通过）
   let lastStatus = 0
@@ -257,7 +238,6 @@ test('场景1 基础转发：建路由→发布→网关转发到 echo', async (
 // ---------- 场景 2：分发路由按 HEADER 条件分流 ----------
 test('场景2 分发路由：HEADER x-ver 条件分流到不同子路由', async () => {
   const ids: string[] = []
-  const baseline = await maxConfigVersion()
 
   // 子路由 A / B：upstream 指向不同 echo 实例（tag 区分命中归属）
   const subA = await createRoute({
@@ -304,11 +284,11 @@ test('场景2 分发路由：HEADER x-ver 条件分流到不同子路由', async
   })
   ids.push(String(parent.id))
 
-  // 三条路由全部 bump 到基线之上，确保一次 reload 同时带入
-  await publishAboveBaseline(String(subA.id), baseline)
-  await publishAboveBaseline(String(subB.id), baseline)
-  const parentVer = await publishAboveBaseline(String(parent.id), baseline)
-  console.log(`[场景2] routes a=${subA.id} b=${subB.id} dispatch=${parent.id} v=${parentVer}（基线 max=${baseline}）`)
+  // 三条路由全部置为 PUBLISHED（每条恰好一次 publish，子路由先发、父路由后发）
+  await ensurePublished(String(subA.id), publishDeps)
+  await ensurePublished(String(subB.id), publishDeps)
+  await ensurePublished(String(parent.id), publishDeps)
+  console.log(`[场景2] routes a=${subA.id} b=${subB.id} dispatch=${parent.id} 全部已发布，等待网关生效`)
 
   const verify = async (ver: string) => {
     let status = 0
@@ -350,7 +330,6 @@ test('场景2 分发路由：HEADER x-ver 条件分流到不同子路由', async
 // ---------- 场景 3：热更新（下线生效） ----------
 test('场景3 热更新：路由下线后网关在 45s 内摘除', async () => {
   const basePath = `/e2e/gw/${RUN}s3`
-  const baseline = await maxConfigVersion()
 
   const route = await createRoute({
     route_name: uid('s3'),
@@ -359,8 +338,8 @@ test('场景3 热更新：路由下线后网关在 45s 内摘除', async () => {
     upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
     sort_order: 1,
   })
-  const ver = await publishAboveBaseline(String(route.id), baseline)
-  console.log(`[场景3] route=${route.route_name} id=${route.id} config_version=${ver}`)
+  await ensurePublished(String(route.id), publishDeps)
+  console.log(`[场景3] route=${route.route_name} id=${route.id} 已发布`)
 
   // 前置确认：下线前路由已在数据面生效（否则「摘除」无从谈起，如实记录）
   let servedBefore = false
@@ -385,17 +364,10 @@ test('场景3 热更新：路由下线后网关在 45s 内摘除', async () => {
   }
   console.log(`[场景3] 下线前已生效 http=${beforeStatus}`)
 
-  // 下线并把 config_version 推到当前全量 max 之上，确保轮询触发 reload
-  const baselineAfter = await maxConfigVersion()
+  // 下线一次即可：offline 写库会广播 config:changed，网关按指纹 reload 摘除路由
   await offlineRoute(String(route.id))
-  for (let i = 0; i < 12; i++) {
-    const r = await api('GET', `/v1/routes/${route.id}`)
-    if (Number(r.body?.config_version ?? 0) > baselineAfter && r.body?.status === 'OFFLINE') break
-    if (r.body?.status === 'OFFLINE') await publishRoute(String(route.id))
-    else await offlineRoute(String(route.id))
-  }
-  const finalVer = await api('GET', `/v1/routes/${route.id}`)
-  console.log(`[场景3] 已下线 status=${finalVer.body?.status} config_version=${finalVer.body?.config_version}（新基线 max=${baselineAfter}）`)
+  const finalState = await api('GET', `/v1/routes/${route.id}`)
+  console.log(`[场景3] 已下线 status=${finalState.body?.status}，等待网关摘除`)
 
   // 轮询直到网关摘除：不再由本路由 echo 服务
   let lastStatus = 0
@@ -434,10 +406,9 @@ test('场景4 404兜底：未匹配任何路径应得到网关明确的非转发
 // ---------- 场景 5：插件链冒烟（尽力而为） ----------
 test('场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生效', async () => {
   const basePath = `/e2e/gw/${RUN}p5`
-  const baseline = await maxConfigVersion()
 
-  // 1) 记录当前 ENABLED 插件清单
-  const plugins = await api('GET', '/v1/plugins?page=1&pageSize=100&status=ENABLED')
+  // 1) 记录当前 ENABLED 插件清单（注意分页参数是 snake_case：page_size；pageSize 会被忽略按默认 20 处理）
+  const plugins = await api('GET', '/v1/plugins?page=1&page_size=100&status=ENABLED')
   const enabled: any[] = plugins.body?.data?.records ?? []
   console.log(`[场景5] ENABLED 插件: ${enabled.map((p) => `${p.plugin_id}(${p.scope}/${p.plugin_phase})`).join(', ')}`)
 
@@ -470,8 +441,8 @@ test('场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生
       sort_order: 1,
       bindings: [{ plugin_id: String(plugin.id), binding_config: '{}' }],
     })
-    const ver = await publishAboveBaseline(String(route.id), baseline)
-    console.log(`[场景5] route=${route.route_name} 插件=${plugin.plugin_id} config_version=${ver}`)
+    await ensurePublished(String(route.id), publishDeps)
+    console.log(`[场景5] route=${route.route_name} 插件=${plugin.plugin_id} 已发布，等待网关生效`)
 
     // 3) 转发仍通（本场景 echo）
     let status = 0
