@@ -15,7 +15,8 @@ import { test, expect, loginV2, writeEvidence, apiCall } from './helpers'
 test.describe('BL-09 系统设置', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/settings')
-    await page.waitForTimeout(1500)
+    // 条件等待：四分区导航渲染即页面就绪（替代固定 1500ms）
+    await expect(page.getByTestId('set-section-nav')).toBeVisible({ timeout: 20_000 })
   })
 
   test('09-01 系统设置页加载：四个分区均存在', async ({ page, shot, diag }) => {
@@ -70,10 +71,11 @@ test.describe('BL-09 系统设置', () => {
 
   test('09-07 字典查询：已知 code 返回条目并渲染表格', async ({ page, shot, diag }) => {
     await page.getByTestId('set-section-nav').locator('.fc-tab', { hasText: '字典查询' }).click()
-    await page.waitForTimeout(800)
+    // fill 自带可操作性等待（分区懒渲染完成后输入框才在场），固定 800ms 已删
     await page.getByTestId('set-dict-input').fill('ROUTE_TYPE')
     await page.getByTestId('set-dict-submit').click()
-    await page.waitForTimeout(2000)
+    // 条件等待：字典查询往返后结果行渲染（替代固定 2000ms；断言语义不变：行数 > 0）
+    await expect(page.locator('[data-testid^="set-dict-row-"]').first(), 'ROUTE_TYPE 字典应返回条目').toBeVisible({ timeout: 15_000 })
     await shot('settings', '09-07-dict-query', true)
     const rows = await page.locator('[data-testid^="set-dict-row-"]').count()
     writeEvidence('settings', '09-07-dict-query', diag, `ROUTE_TYPE 返回行数=${rows}`)
@@ -82,15 +84,15 @@ test.describe('BL-09 系统设置', () => {
 
   test('09-08 字典查询：不存在的 code 应给出友好提示且不崩溃', async ({ page, shot, diag }) => {
     await page.getByTestId('set-section-nav').locator('.fc-tab', { hasText: '字典查询' }).click()
-    await page.waitForTimeout(800)
+    // fill 自带可操作性等待（分区懒渲染完成后输入框才在场），固定 800ms 已删
     await page.getByTestId('set-dict-input').fill('NOT_EXIST_DICT_CODE')
     await page.getByTestId('set-dict-submit').click()
-    await page.waitForTimeout(2000)
     await shot('settings', '09-08-dict-not-exist', true)
     const err = page.getByTestId('set-dict-error')
+    // 条件等待：查询往返后错误条渲染（toBeVisible 自带 15s 重试，替代固定 2000ms）
+    await expect(err, '未知字典 code 应给出错误提示').toBeVisible({ timeout: 15_000 })
     const errText = await err.innerText().catch(() => '')
     writeEvidence('settings', '09-08-dict-not-exist', diag, `错误提示: "${errText.trim()}"`)
-    expect(err, '未知字典 code 应给出错误提示').toBeVisible()
     expect(errText, '错误提示应是用户友好文案而非后端原始报文').not.toMatch(/系统繁忙|trace_id/)
   })
 

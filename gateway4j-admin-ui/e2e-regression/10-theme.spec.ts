@@ -241,6 +241,8 @@ async function stableStyleOf(page: Page, selector: string, prop: string): Promis
   }
   let settled = false
   for (let i = 0; i < 100; i++) {
+    // 保留：这不是盲等而是带早退的轮询采样——连续两次读数相同（50ms 间隔）即判定
+    // .25s 主题过渡已收敛并立即返回，收敛不了才在 5s 上限抛错（S21-F9 固定等待清零的豁免口径）。
     await page.waitForTimeout(50)
     const cur = await styleOf(page, selector, prop)
     if (cur !== null && cur === prev) {
@@ -457,7 +459,9 @@ test.describe('BL-10 主题回归', () => {
     await presetTheme(page, 'dark')
     await loginV2(page, '/v2/routes')
     await expect(page.locator('.v2-shell')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(800)
+    // 条件等待：等 .25s 主题过渡收敛再取色——复用 stableStyleOf 的「连续两次读数相同」
+    // 判据（外壳底色稳定即整页过渡收敛，侧栏/表格同批次过渡），替代固定 800ms
+    await stableStyleOf(page, '.v2-shell', 'background-color')
 
     const shell = await paintOf(page, '.v2-shell')
     const sidebar = await paintOf(page, '.v2-side')

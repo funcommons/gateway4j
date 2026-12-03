@@ -81,7 +81,7 @@ async function searchAndExpand(page: import('@playwright/test').Page, name: stri
   const search = page.getByLabel('搜路径 / 名称…')
   await expect(search).toBeVisible({ timeout: 15_000 })
   await search.fill(name)
-  await page.waitForTimeout(900)
+  // 条件等待：客户端过滤（含防抖）完成后目标行渲染，toBeVisible 自带 10s 重试
   const row = page.locator('[data-testid^="route-row-"]').filter({ hasText: name })
   await expect(row).toBeVisible({ timeout: 10_000 })
   await row.locator('[data-testid^="route-expand-"]').click()
@@ -94,7 +94,8 @@ test.describe('BL-03 路由管理', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/routes')
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(1000)
+    // 条件等待：表格壳先渲染、行数据随后到——等首行出现即列表就绪（替代固定 1000ms）
+    await expect(page.locator('[data-testid^="route-row-"]').first()).toBeVisible({ timeout: 20_000 })
   })
 
   test('03-01 路由列表加载：语义表格渲染且含分发型种子路由', async ({ page, shot, diag }) => {
@@ -126,13 +127,15 @@ test.describe('BL-03 路由管理', () => {
       await apiCall(page, 'POST', `/v1/routes/${made}/offline`)
       await page.goto('/v2/routes')
       await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-      await page.waitForTimeout(800)
+      await expect(page.locator('[data-testid^="route-row-"]').first()).toBeVisible({ timeout: 20_000 })
     }
     const counts: Record<string, number> = {}
     try {
       for (const label of ['全部', '已发布', '草稿', '已下线']) {
-        await page.getByRole('radio', { name: label }).click()
-        await page.waitForTimeout(700)
+        const radio = page.getByRole('radio', { name: label })
+        await radio.click()
+        // 条件等待：选中态落地（行列表由同一响应式状态派生、同一渲染批次更新），替代固定 700ms
+        await expect(radio).toHaveAttribute('aria-checked', 'true', { timeout: 10_000 })
         counts[label] = await page.locator('[data-testid^="route-row-"]').count()
       }
       await shot('routes', '03-02-status-filter')
@@ -148,7 +151,8 @@ test.describe('BL-03 路由管理', () => {
   test('03-03 搜索框按路由名过滤（大小写不敏感）', async ({ page, shot, diag }) => {
     const search = page.getByLabel('搜路径 / 名称…')
     await search.fill('payment')
-    await page.waitForTimeout(1000)
+    // 条件等待：客户端过滤（含防抖）命中后行渲染（替代固定 1000ms）
+    await expect(page.locator('[data-testid^="route-row-"]').first(), '搜索 "payment" 应至少命中 1 行').toBeVisible({ timeout: 10_000 })
     const rows = page.locator('[data-testid^="route-row-"]')
     const n = await rows.count()
     await shot('routes', '03-03-search-filter')
@@ -159,7 +163,7 @@ test.describe('BL-03 路由管理', () => {
   test('03-04 搜索无结果时展示空态而非报错', async ({ page, shot, diag }) => {
     const search = page.getByLabel('搜路径 / 名称…')
     await search.fill('zzz_not_exist_zzz')
-    await page.waitForTimeout(1000)
+    // 空态断言自带 10s 重试（覆盖过滤防抖），固定等待已删
     await expect(page.getByTestId('route-empty')).toBeVisible({ timeout: 10_000 })
     await shot('routes', '03-04-search-empty-state')
     writeEvidence('routes', '03-04-search-empty-state', diag)
@@ -286,7 +290,6 @@ test.describe('BL-03 路由管理', () => {
     writeEvidence('routes', '03-10-create-success', diag, `新建路由名: ${name}; 提交后 URL=${page.url()}`)
     // 创建成功 → 跳回列表；按名过滤可见
     await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(900)
     const row = page.locator('[data-testid^="route-row-"]').filter({ hasText: name })
     await expect(row, '新路由应出现在列表中').toBeVisible({ timeout: 10_000 })
     await shot('routes', '03-10-create-visible-in-list')
@@ -306,7 +309,7 @@ test.describe('BL-03 路由管理', () => {
     ]
     for (const [tab, section] of tabToSection) {
       await page.getByTestId('ref-section-nav').locator('.fc-tab', { hasText: tab }).click()
-      await page.waitForTimeout(600)
+      // 分区渲染断言自带 10s 重试（覆盖 Tab 切换的懒渲染），固定等待已删
       await expect(page.getByTestId(section), `分区「${tab}」应可打开`).toBeVisible({ timeout: 10_000 })
       await shot('routes', `03-11-edit-section-${section}`)
     }
@@ -356,21 +359,25 @@ test.describe('BL-03 路由管理', () => {
     // S12-4/S12-5 保留：用例意图是「草稿 → 发布」，建路由用旧向导只是手段（发布流未变）。
     const name = uniq('e2e_pub')
     await wizardCreateRoute(page, name)
-    await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(900)
-    // 行展开区 card-actions → act-publish → /v2/publish/:id（v2 发布不再是弹窗）
+    // 行展开区 card-actions → act-publish → /v2/publish/:id（v2 发布不再是弹窗）；
+    // searchAndExpand 内含「填充→过滤→行可见」的条件等待，独立预热搜索的固定等待已删
     const detail = await searchAndExpand(page, name)
     await detail.getByTestId('act-publish').click()
     await page.waitForURL(/\/v2\/publish\//, { timeout: 10_000 })
     await shot('routes', '03-14-publish-page')
+    // 条件等待：锚定 confirmPublishV2 发出的 POST /publish 响应（替代固定 2500ms），
+    // 响应到达即发布已落库，后续导航回列表才有意义
+    const published = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/publish'),
+      { timeout: 15_000 },
+    )
     await confirmPublishV2(page)
-    await page.waitForTimeout(2500)
+    await published
     // 回列表验证状态真实变化（v2 发布成功后停留发布页，需主动返回）
     await page.goto('/v2/routes')
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(800)
+    await expect(page.locator('[data-testid^="route-row-"]').first()).toBeVisible({ timeout: 20_000 })
     await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(900)
     const row = page.locator('[data-testid^="route-row-"]').filter({ hasText: name })
     await shot('routes', '03-14-publish-status-verified')
     // D11 修复验证：确认后必须真正发出 publish 请求
@@ -394,19 +401,23 @@ test.describe('BL-03 路由管理', () => {
     // API 现造的路由不在已加载的客户端过滤列表里，先刷新再搜索
     await page.reload()
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(800)
+    await expect(page.locator('[data-testid^="route-row-"]').first()).toBeVisible({ timeout: 20_000 })
     const detail = await searchAndExpand(page, name)
     await detail.getByTestId('act-publish').click()
     await page.waitForURL(/\/v2\/publish\//, { timeout: 10_000 })
+    // 条件等待：锚定 POST /publish 响应（替代固定 2500ms，同 03-14）
+    const published = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/publish'),
+      { timeout: 15_000 },
+    )
     await confirmPublishV2(page)
-    await page.waitForTimeout(2500)
+    await published
     // v2 无下线入口 → API 下线（缺口留痕）
     const offline = await apiCall(page, 'POST', `/v1/routes/${id}/offline`)
     await page.goto('/v2/routes')
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(800)
+    await expect(page.locator('[data-testid^="route-row-"]').first()).toBeVisible({ timeout: 20_000 })
     await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(900)
     const row = page.locator('[data-testid^="route-row-"]').filter({ hasText: name })
     await shot('routes', '03-15-offline-status-verified')
     writeEvidence('routes', '03-15-offline-status-verified', diag,
@@ -436,18 +447,18 @@ test.describe('BL-03 路由管理', () => {
     const name = uniq('e2e_del')
     await wizardCreateRoute(page, name)
     await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(900)
     const all = await apiCall(page, 'GET', '/v1/routes')
     const id = findRouteId(all.payload ?? all.payload?.data, name)
     expect(id, '按名应能定位新草稿路由 id').not.toBe('')
     const del = await apiCall(page, 'DELETE', `/v1/routes/${id}`)
     await page.goto('/v2/routes')
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(800)
     await page.getByLabel('搜路径 / 名称…').fill(name)
-    await page.waitForTimeout(900)
+    // 条件等待：客户端过滤（含防抖）收敛后轮询命中行数归零（替代固定 900ms + 一次性计数）
+    const rowAfterDelete = page.locator('[data-testid^="route-row-"]').filter({ hasText: name })
+    await expect(rowAfterDelete, '删除后列表中不应再出现该路由').toHaveCount(0, { timeout: 10_000 })
     await shot('routes', '03-17-delete-verified')
-    const still = await page.locator('[data-testid^="route-row-"]').filter({ hasText: name }).count()
+    const still = await rowAfterDelete.count()
     writeEvidence('routes', '03-17-delete-verified', diag,
       `DELETE status=${del.status}; 删除后仍能搜到的行数: ${still}; v2 删除 UI 入口缺失已记录`)
     expect(del.ok, `DELETE /v1/routes/${id} 应成功`).toBe(true)

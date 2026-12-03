@@ -148,3 +148,16 @@ docker compose exec postgres pg_dump -U gateway4j -d gateway4j -Fc > /tmp/gw4j.d
 docker compose -p gateway4j down                            # 停栈（数据卷保留）
 docker compose -p gateway4j down -v                         # 危险：连数据一起删
 ```
+
+## 8. E2E CI 门禁与「连续 5 次全绿」度量（S21-F9）
+
+`ci.yml` 的 `e2e-regression` job（needs frontend+backend）：services 起 postgres:17/redis:7 →
+打双 fat jar → admin healthy（Flyway，ADR-012 顺序）→ gateway healthy → mock 上游 8091 →
+数据面 15 例 → 全量回归 114 例；证据 `test-report/`（E1 已脱敏）按 artifact 上传保留 7 天，不入库。
+
+```bash
+# 「连续 5 次全绿」= main 最近 5 次完成的 CI run 里 e2e-regression job 逐次 success：
+for id in $(gh run list --workflow ci.yml --branch main --status completed --limit 12 --json databaseId --jq '.[].databaseId'); do
+  gh run view "$id" --json jobs --jq '.jobs[] | select(.name=="e2e-regression") | .conclusion'
+done | head -5   # 期望连续 5 行 success（不足 5 次先攒；出现 failure/success 交错即不达标）
+```

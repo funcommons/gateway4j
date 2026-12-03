@@ -42,7 +42,8 @@ test.describe('BL-04 路由编排画布', () => {
     routeId = String(created.payload?.id ?? '')
     await page.goto(`/v2/routes/canvas/${routeId}`)
     await expect(page.getByTestId('cnv-toolbar')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(1200)
+    // 条件等待：VueFlow 画布实例挂载完成（点击添加节点/读节点都依赖它），替代固定 1200ms
+    await expect(page.locator('.vue-flow').first()).toBeVisible({ timeout: 15_000 })
   })
 
   test('04-01 画布页加载：工具栏 + 节点库 + VueFlow 画布 + 状态栏', async ({ page, shot, diag }) => {
@@ -106,7 +107,9 @@ test.describe('BL-04 路由编排画布', () => {
     // FcInput 的 testid 落原生 input，裸 getByTestId().fill()（步 1 铁律：禁再包 .locator('input')）
     await expect(page.getByTestId('cnv-prop-name')).toBeVisible({ timeout: 10_000 })
     await page.getByTestId('cnv-prop-name').fill(label)
-    await page.waitForTimeout(800)
+    // 条件等待：轮询直到画布节点文本回写新标签（Vue 响应式更新落地），替代固定 800ms；
+    // 断言语义不变（节点文本含新标签）
+    await expect(page.locator('.vue-flow__node').first(), '属性面板修改的标签应回写到画布节点').toContainText(label, { timeout: 10_000 })
     await shot('canvas', '04-06-prop-label-edited')
     const nodeText = await page.locator('.vue-flow__node').first().innerText()
     writeEvidence('canvas', '04-06-prop-label-edited', diag, `画布节点文本: ${nodeText.replace(/\s+/g, ' ')}`)
@@ -120,7 +123,8 @@ test.describe('BL-04 路由编排画布', () => {
     await expect(page.getByTestId('cnv-prop-panel')).toBeVisible({ timeout: 10_000 })
     // 点击画布空白处（pane）取消选中 → 面板消失
     await page.locator('.vue-flow__pane').click({ position: { x: 500, y: 380 } })
-    await page.waitForTimeout(800)
+    // 条件等待：轮询直到属性面板卸载（PropertyPanel 根 v-if 翻转），替代固定 800ms
+    await expect(page.getByTestId('cnv-prop-panel'), '未选中任何节点时属性面板不应渲染（v2 无占位形态）').toHaveCount(0, { timeout: 10_000 })
     await shot('canvas', '04-07-property-panel-hidden-when-no-selection')
     const panels = await page.getByTestId('cnv-prop-panel').count()
     writeEvidence('canvas', '04-07-property-panel-hidden-when-no-selection', diag, `未选中时属性面板元素数=${panels}`)
@@ -155,7 +159,9 @@ test.describe('BL-04 路由编排画布', () => {
     expect(putCalls.length, '自动保存应真正发出 PUT /v1/routes/{id}/canvas').toBeGreaterThan(0)
     await page.reload()
     await expect(page.getByTestId('cnv-toolbar')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(1500)
+    // 条件等待：刷新后画布从后端装载完成——轮询直到首节点渲染且标签为保存值，替代固定 1500ms；
+    // 断言语义不变（节点文本含该标签）
+    await expect(page.locator('.vue-flow__node').first(), '刷新后节点标签应保持').toContainText(label, { timeout: 20_000 })
     const nodeText = await page.locator('.vue-flow__node').first().innerText()
     const nodes = await page.locator('.vue-flow__node').count()
     await shot('canvas', '04-09-canvas-persisted-after-reload')
@@ -174,7 +180,7 @@ test.describe('BL-04 路由编排画布', () => {
     await expect(page.locator('.vue-flow__node').first()).toBeVisible({ timeout: 10_000 })
     await expect(undo, '有操作后「撤销」应变为可用').toBeEnabled({ timeout: 10_000 })
     await undo.click()
-    await page.waitForTimeout(800)
+    // 重做可用断言自带 10s 重试（覆盖撤销的状态翻转），固定等待已删
     await expect(redo, '撤销后「重做」应变为可用').toBeEnabled({ timeout: 10_000 })
     await shot('canvas', '04-10-undo-redo-state')
     writeEvidence('canvas', '04-10-undo-redo-state', diag,
@@ -216,7 +222,9 @@ test.describe('BL-04 路由编排画布', () => {
     await expect(page.getByTestId('cnv-prop-panel')).toBeVisible({ timeout: 10_000 })
     const before = await page.locator('.vue-flow__node').count()
     await page.getByTestId('cnv-prop-delete').click()
-    await page.waitForTimeout(1200)
+    // 条件等待：轮询直到节点被卸载（画布响应式移除节点），替代固定 1200ms；
+    // 用 toHaveCount 断言「计数 < before」的等价单节点形态（本用例画布恰有 1 个节点）
+    await expect(page.locator('.vue-flow__node'), '删除后节点数应减少').toHaveCount(before - 1, { timeout: 10_000 })
     const after = await page.locator('.vue-flow__node').count()
     await shot('canvas', '04-13-node-deleted')
     writeEvidence('canvas', '04-13-node-deleted', diag, `删除前=${before}, 删除后=${after}`)

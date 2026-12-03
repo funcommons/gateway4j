@@ -32,7 +32,8 @@ import { test, expect, loginV2, v2Confirm, writeEvidence, uniq, apiCall } from '
 test.describe('BL-06 插件管理', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/plugins')
-    await page.waitForTimeout(1200)
+    // 条件等待：语义表格视图渲染即列表就绪（替代固定 1200ms；06-02 切视图前后均成立）
+    await expect(page.getByTestId('plg-table-view')).toBeVisible({ timeout: 20_000 })
   })
 
   test('06-01 插件列表加载：语义表格渲染且含名称/类型/阶段/作用域/状态列', async ({ page, shot, diag }) => {
@@ -66,7 +67,8 @@ test.describe('BL-06 插件管理', () => {
   test('06-03 按插件名搜索应过滤结果', async ({ page, shot, diag }) => {
     // 旧 D6（后端忽略 keyword）已修复：v2 搜索词随 API 下发，严格断言空结果
     await page.getByTestId('plg-f-keyword').fill('__no_such_plugin__')
-    await page.waitForTimeout(2000)
+    // 条件等待：keyword 300ms 防抖 + 后端查询后渲染空态（替代固定 2000ms）
+    await expect(page.getByTestId('plg-empty'), '搜索不存在的插件名应过滤为空结果').toBeVisible({ timeout: 15_000 })
     const rows = await page.locator('[data-testid^="plg-row-"]').count()
     const empty = await page.getByTestId('plg-empty').count()
     await shot('plugins', '06-03-search-filter-empty')
@@ -140,7 +142,8 @@ test.describe('BL-06 插件管理', () => {
   test('06-05 状态筛选应生效', async ({ page, shot, diag }) => {
     // 种子 8 条内置插件均为 DISABLED（已停用），断言有结果且全为已停用
     await page.getByTestId('plg-f-status').getByRole('radio', { name: '已停用' }).click()
-    await page.waitForTimeout(2000)
+    // 条件等待：筛选请求往返后行渲染（替代固定 2000ms；行渲染后状态列文本才有读数意义）
+    await expect(page.locator('[data-testid^="plg-row-"]').first()).toBeVisible({ timeout: 15_000 })
     const rows = page.locator('[data-testid^="plg-row-"]')
     const n = await rows.count()
     const statuses = await page.locator('[data-testid^="plg-status-"]').allInnerTexts()
@@ -200,9 +203,11 @@ test.describe('BL-06 插件管理', () => {
   test('06-08 新建插件：必填与格式校验提示', async ({ page, shot, diag }) => {
     // v2 编辑器手写校验（Wizard 模式）：空表单保存 → ped-err-{prop} 逐字段提示
     await page.goto('/v2/plugins/editor/new')
-    await page.waitForTimeout(1500)
+    // 条件等待：编辑器骨架就绪（保存按钮渲染），替代固定 1500ms
+    await expect(page.getByTestId('ped-save')).toBeVisible({ timeout: 15_000 })
     await page.getByTestId('ped-save').click()
-    await page.waitForTimeout(800)
+    // 条件等待：空表单校验错误条渲染（替代固定 800ms）
+    await expect(page.locator('[data-testid^="ped-err-"]').first(), '空表单保存应触发必填校验').toBeVisible({ timeout: 10_000 })
     const errs = await page.locator('[data-testid^="ped-err-"]').count()
     const nameErr = await page.getByTestId('ped-err-plugin_name').count()
     const idErr = await page.getByTestId('ped-err-plugin_id').count()
@@ -216,14 +221,15 @@ test.describe('BL-06 插件管理', () => {
   test('06-09 Groovy 插件：脚本校验按钮返回校验结果', async ({ page, shot, diag }) => {
     const id = uniq('e2e_gvyv')
     await page.goto('/v2/plugins/editor/new')
-    await page.waitForTimeout(1500)
+    // 条件等待：编辑器骨架就绪（保存按钮渲染），替代固定 1500ms
+    await expect(page.getByTestId('ped-save')).toBeVisible({ timeout: 15_000 })
     // FcInput 的 testid 落原生 input，直接 fill；类型默认 GROOVY → 脚本区常显
     await page.getByTestId('ped-f-name').fill(id)
     await page.getByTestId('ped-f-plugin-id').fill(id)
     await page.getByTestId('ped-f-script').fill('def x = 1; return true')
     await page.getByTestId('ped-groovy-validate').click()
+    // 结果条可见断言即条件等待（校验请求往返），固定 500ms 已删
     await expect(page.getByTestId('ped-groovy-result')).toBeVisible({ timeout: 15_000 })
-    await page.waitForTimeout(500)
     const hint = (await page.getByTestId('ped-groovy-result').innerText().catch(() => '')).trim()
     await shot('plugins', '06-09-groovy-script-validate')
     writeEvidence('plugins', '06-09-groovy-script-validate', diag, `校验反馈: "${hint}"`)
@@ -236,12 +242,12 @@ test.describe('BL-06 插件管理', () => {
     await expect(enableBtn).toBeVisible({ timeout: 15_000 })
     const testid = (await enableBtn.getAttribute('data-testid')) ?? ''
     const rowId = testid.replace('plg-act-enable-', '')
-    const statusOf = () =>
-      page.locator(`[data-testid="plg-row-${rowId}"]`).locator('[data-testid^="plg-status-"]').innerText()
-    const before = (await statusOf()).trim()
+    const statusLoc = page.locator(`[data-testid="plg-row-${rowId}"]`).locator('[data-testid^="plg-status-"]')
+    const before = (await statusLoc.innerText()).trim()
     await enableBtn.click()
-    await page.waitForTimeout(2500)
-    const enabled = (await statusOf()).trim()
+    // 条件等待：轮询行状态文本翻转为「已启用」（启用 API 往返 + 列表刷新），替代固定 2500ms
+    await expect(statusLoc, '启用后行状态应变为已启用').toHaveText('已启用', { timeout: 15_000 })
+    const enabled = (await statusLoc.innerText()).trim()
     await shot('plugins', '06-10-plugin-enabled-verified')
     writeEvidence('plugins', '06-10-plugin-enabled-verified', diag,
       `行 id=${rowId}; 启用前="${before}" / 启用后="${enabled}"`)
@@ -249,8 +255,9 @@ test.describe('BL-06 插件管理', () => {
     // 禁用回滚（恢复共享种子状态），需确认弹窗
     await page.locator(`[data-testid="plg-act-disable-${rowId}"]`).click()
     await v2Confirm(page).click()
-    await page.waitForTimeout(2500)
-    const restored = (await statusOf()).trim()
+    // 条件等待：轮询行状态文本回到「已停用」（禁用 API 往返 + 列表刷新），替代固定 2500ms
+    await expect(statusLoc, '确认禁用后行状态应回到已停用').toHaveText('已停用', { timeout: 15_000 })
+    const restored = (await statusLoc.innerText()).trim()
     await shot('plugins', '06-10-plugin-disabled-restored')
     expect(restored, '确认禁用后行状态应回到已停用').toBe('已停用')
   })
@@ -269,17 +276,24 @@ test.describe('BL-06 插件管理', () => {
       })
       rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
       await page.reload()
-      await page.waitForTimeout(2000)
+      // 条件等待：刷新后表格视图渲染（列表数据就绪），替代固定 2000ms
+      await expect(page.getByTestId('plg-table-view')).toBeVisible({ timeout: 20_000 })
+      // 条件等待：keyword 300ms 防抖 + 筛选请求往返（同 06-04 锚定请求口径），替代固定 2000ms
+      const filtered = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes(`keyword=${id}`))
       await page.getByTestId('plg-f-keyword').fill(id)
-      await page.waitForTimeout(2000)
+      await filtered
+      await expect(page.locator('[data-testid^="plg-row-"]').first()).toBeVisible({ timeout: 15_000 })
       const del = page.locator('[data-testid^="plg-act-delete-"]').first()
       const visible = await del.isVisible().catch(() => false)
       if (visible) {
         await del.click()
-        await page.waitForTimeout(800)
+        // 条件等待：确认弹窗渲染完成（替代固定 800ms）——先钉证据截图再点确认
+        await expect(v2Confirm(page), '删除应弹 danger 确认弹窗').toBeVisible({ timeout: 10_000 })
         await shot('plugins', '06-11-plugin-delete-confirm')
         await v2Confirm(page).click()
-        await page.waitForTimeout(3000)
+        // 条件等待：轮询直到该插件名从页面消失（删除 + 列表刷新），替代固定 3000ms；
+        // 断言语义不变（删除后不再出现）
+        await expect(page.getByText(id), '删除后列表中不应再出现该插件').toHaveCount(0, { timeout: 15_000 })
       }
       await shot('plugins', '06-11-plugin-delete-result')
       const still = await page.getByText(id).count()
@@ -308,7 +322,8 @@ test.describe('BL-06 插件管理', () => {
     // S14-1：种子已有内置安装（security 等 GLOBAL 行）→ 已安装卡直接带「配置」，
     // 原先「无可配置项先安装」的兜底随安装钮拆除一并删除。
     await page.goto('/v2/plugins/chain')
-    await page.waitForTimeout(2500)
+    // 条件等待：市场区渲染（同 06-14 口径），替代固定 2500ms
+    await expect(page.getByTestId('chn-market')).toBeVisible({ timeout: 20_000 })
     const cards = await page.locator('[data-testid^="chn-mkt-"]').count()
     await shot('plugins', '06-13-builtin-market', true)
     expect(cards, '市场区应渲染内置插件卡片').toBeGreaterThan(0)
@@ -316,7 +331,8 @@ test.describe('BL-06 插件管理', () => {
     await expect(cfg, '已安装内置卡片应提供「配置」按钮').toBeVisible({ timeout: 10_000 })
     await cfg.click()
     await expect(page.getByTestId('chn-cfg-dialog')).toBeVisible({ timeout: 10_000 })
-    await page.waitForTimeout(1500)
+    // 条件等待：schema 动态表单项渲染（替代固定 1500ms）
+    await expect(page.getByTestId('chn-cfg-dialog').locator('.fc-form-item').first()).toBeVisible({ timeout: 10_000 })
     const fields = await page.getByTestId('chn-cfg-dialog').locator('.fc-form-item').count()
     const controls = await page.getByTestId('chn-cfg-dialog').locator('input, textarea, .el-select').count()
     await shot('plugins', '06-13-builtin-config-dialog', false)
@@ -327,7 +343,7 @@ test.describe('BL-06 插件管理', () => {
       `市场卡片数=${cards}; 弹窗表单项=${fields}, 控件=${controls}; 后端 schema 类型=${typeof raw}, 属性数=${propCount}`)
     expect(fields, '配置弹窗应按 JSON Schema 渲染动态表单项（D21 已修复）').toBeGreaterThan(0)
     await page.keyboard.press('Escape')
-    await page.waitForTimeout(600)
+    // 弹层收起仅为页面收尾，后续无断言依赖（原固定 600ms 已删）
     writeEvidence('plugins', '06-13-builtin-market', diag, `内置插件市场卡片数: ${cards}`)
   })
 
@@ -337,8 +353,8 @@ test.describe('BL-06 插件管理', () => {
     // （gw_plugin id=-1）→ 带 chn-mkt-installed-security「已安装」tag，「配置」保留，
     // 全市场不应再有任何 chn-mkt-install-*。
     await page.goto('/v2/plugins/chain')
-    await page.waitForTimeout(2500)
     const market = page.getByTestId('chn-market')
+    // 市场区可见断言自带 10s 重试（覆盖页面装载），固定等待已删
     await expect(market).toBeVisible({ timeout: 10_000 })
     const cats = await page.locator('[data-testid^="chn-market-cat-"]').count()
     const cards = await page.locator('[data-testid^="chn-mkt-"]').count()

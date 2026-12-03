@@ -120,7 +120,11 @@ test.describe('BL-02 监控大盘', () => {
     expect(await sw.getAttribute('aria-checked')).toBe('false')
     await sw.click()
     expect(await sw.getAttribute('aria-checked')).toBe('true')
-    await page.waitForTimeout(6_000)
+    // 条件等待：自动刷新节拍（5s interval）让「最近刷新」时间戳前进——轮询直到
+    // 文本变化即代表刷新真实发生，替代固定 6000ms
+    await expect
+      .poll(async () => ((await last.textContent()) ?? '').trim(), { timeout: 20_000 })
+      .not.toBe(before)
     const after = ((await last.textContent()) ?? '').trim()
     await shot('dashboard', '02-10-monitor-autorefresh')
     expect(after, '开启自动刷新后应显示「最近刷新」时间').toMatch(/最近刷新/)

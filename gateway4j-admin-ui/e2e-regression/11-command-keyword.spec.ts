@@ -26,8 +26,11 @@ function countNodes(nodes: unknown): number {
 test.describe('BL-03 ⌘K 命令面板 keyword 服务端搜索（S9-1 专项）', () => {
   test('11-01 搜索态 listRoutes 携带 keyword 且服务端真实过滤响应体', async ({ page, shot, diag }) => {
     await loginV2(page, '/v2/routes')
-    // 已知坑：登录后等 ~4s 让 token 持久化（下方 apiCall 依赖 localStorage['gw4j_token']）
-    await page.waitForTimeout(4000)
+    // 条件等待：下方 apiCall 依赖 localStorage['gw4j_token']——轮询直到登录响应处理器
+    // 把 token 写入 localStorage（替代原「等 ~4s 让 token 持久化」的固定等待）
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('gw4j_token')), { timeout: 15_000 })
+      .not.toBeNull()
 
     // 基线：拦截注册前直连全量（无参 listRoutes 分支，行为不变）
     const full = await apiCall(page, 'GET', '/v1/routes')

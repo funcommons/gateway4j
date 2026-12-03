@@ -1,11 +1,12 @@
 # CI —— PR / main 推送门槛
 #
-# 五个独立 job，全部必须绿（无 continue-on-error 容忍）：
+# 六个独立 job，全部必须绿（无 continue-on-error 容忍）：
 #   frontend          前端 ESLint + type-check + Vitest 全量单测（1681 例）
-#   backend           后端 gateway4j-admin 及其依赖模块单元测试（96 例）
+#   backend           后端全仓质量门禁（S20-B3 profile：单测 + JaCoCo + SpotBugs + PMD + CPD）
 #   guards            权限码差集 + 接口契约护栏（纯 Node 脚本，零依赖）
 #   security-secrets  gitleaks 全历史密钥扫描（S18-B6）
 #   security-vuln     trivy 仓库 fs 漏洞/密钥/错误配置扫描（S18-B6）
+#   e2e-regression    E2E 双套件（数据面 15 例 + 全量回归 114 例，S21-F9；needs frontend+backend）
 #
 # TODO(P1-8/H2)：scripts/check-write-guardrails.mjs 落地后加入 guards job
 # （写操作护栏脚本校验，具体步骤等该脚本合入后由主 agent 决定接线方式）。
@@ -41,6 +42,7 @@ on:
       - 'scripts/**'
       - '.github/workflows/ci.yml'
 
+# 同 PR / 同分支的新推跑取消旧跑（「连续 5 次全绿」只数最近 5 次，见 docs/RUNBOOK.md §8）
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -80,7 +82,7 @@ jobs:
         run: npx vitest run
 
   backend:
-    name: backend (mvn test)
+    name: "backend (quality gate: mvn -Pquality test+jacoco+spotbugs+pmd+cpd)"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -91,8 +93,10 @@ jobs:
           java-version: 17
           cache: maven
 
-      - name: Unit tests (gateway4j-admin + deps)
-        run: mvn -q -pl gateway4j-admin -am test
+      # S20-B3 质量门禁 profile：全仓单测 + JaCoCo 覆盖率门槛（engine ≥90%、其余 ≥80%）
+      # + SpotBugs 零违规 + PMD 零违规 + CPD 零重复块（门槛值见根 pom.xml quality profile）
+      - name: Quality gate (tests + jacoco + spotbugs + pmd + cpd)
+        run: mvn -Pquality test jacoco:report jacoco:check spotbugs:check pmd:check pmd:cpd-check
 
   guards:
     name: guards (permissions + api contract)
@@ -167,3 +171,181 @@ jobs:
           ignore-unfixed: true
           timeout: 15m
           trivyignores: .trivyignore.yaml
+
+  # ── S21-F9：E2E 进门禁（gateway 数据面 + admin 全量回归，全栈起）─────────
+  # 依赖 frontend / backend 构建门禁先绿；PR 与 push(main) 均触发（沿用 workflow
+  # 级 paths 过滤）。同 PR 旧跑取消由 workflow 级 concurrency 覆盖，无需 job 级再加。
+  e2e-regression:
+    name: e2e-regression
+    needs: [frontend, backend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      # 版本对齐 deploy/docker-compose.yml（postgres:17 / redis:7，CLAUDE.md 基线
+      # PostgreSQL 16+）；容器随 job 销毁，端口映射到 runner 本机。
+      postgres:
+        image: postgres:17-alpine
+        env:
+          # POSTGRES_USER/DB 沿用 e2e 脚本硬编码的 psql 口径（-U admin -d gateway4j；
+          # 官方镜像对容器内本地 socket 是 trust 认证，docker exec psql 免密），
+          # 与下方传给两个 jar 的 GATEWAY4J_DB_USERNAME / GATEWAY4J_DB_NAME 一致。
+          POSTGRES_DB: gateway4j
+          POSTGRES_USER: admin
+          # services 先于任何步骤启动，拿不到步骤里 openssl 生成的随机值 —— 该口令
+          # 只存在于本 job 的临时容器（随 job 销毁、不进镜像、不进仓库），属占位而非
+          # 密钥；真正的密钥类 env 全部运行期随机生成（见下方步骤）。
+          POSTGRES_PASSWORD: gw4j-ci-local-only
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U admin -d gateway4j"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - '6379:6379'
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # 与 services env / deploy/docker-compose.yml / deploy/.env.example 逐键对照：
+      #   GATEWAY4J_DB_HOST/_PORT/_DB_NAME/_DB_USERNAME/_DB_PASSWORD ← services postgres
+      #   GATEWAY4J_REDIS_HOST/_REDIS_PORT ← services redis
+      #   GATEWAY4J_JWT_SECRET/_JWT_HASH_SALT/_OPEN_API_SECRET/_SHADOW_TOKEN ← 运行期随机（步骤生成）
+      #   GATEWAY4J_OPEN_API_APP_KEY ← compose 缺省同值 gateway4j-open
+      #   GATEWAY4J_ENV=default + GATEWAY4J_STARTUP_CHECK=auto ← compose 缺省同值（宽松态，
+      #     密钥本身已是强随机，双保险）
+      # 与 compose 的唯一分歧：GATEWAY4J_GATEWAY_URL 不设（yml 缺省 127.0.0.1:9300
+      # 恰是 CI 形态；compose 里是服务名 gateway:9300）。
+      GATEWAY4J_DB_HOST: 127.0.0.1
+      GATEWAY4J_DB_PORT: '5432'
+      GATEWAY4J_DB_NAME: gateway4j
+      GATEWAY4J_DB_USERNAME: admin
+      GATEWAY4J_DB_PASSWORD: gw4j-ci-local-only
+      GATEWAY4J_REDIS_HOST: 127.0.0.1
+      GATEWAY4J_REDIS_PORT: '6379'
+      GATEWAY4J_OPEN_API_APP_KEY: gateway4j-open
+      GATEWAY4J_ENV: default
+      GATEWAY4J_STARTUP_CHECK: auto
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gateway4j-admin-ui/package-lock.json
+
+      # 每跑一轮全换新随机值；只进进程 env（不落 yml / 不打印到日志）
+      - name: Generate per-run secrets (env only, never in yml)
+        run: |
+          {
+            echo "GATEWAY4J_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "GATEWAY4J_JWT_HASH_SALT=$(openssl rand -hex 16)"
+            echo "GATEWAY4J_OPEN_API_SECRET=$(openssl rand -hex 24)"
+            echo "GATEWAY4J_SHADOW_TOKEN=$(openssl rand -hex 16)"
+          } >> "$GITHUB_ENV"
+
+      # e2e 的落库断言（12-04 gw_route/predicate/filter 行）与清理钩子走
+      # docker exec psql，默认容器名 pg-17 = 本机开发容器；CI 上按镜像发现
+      # services 容器名并经 GW_PG_CONTAINER 注入（e2e 脚本均支持该覆盖）。
+      # 发现失败时在此显式红——把环境问题暴露在起栈前，而不是烧到 12-04 才炸。
+      - name: Resolve postgres service container name (GW_PG_CONTAINER)
+        run: |
+          name="$(docker ps --filter ancestor=postgres:17-alpine --format '{{.Names}}' | head -n1)"
+          if [ -z "$name" ]; then
+            echo "::error::未发现 postgres 服务容器，e2e 落库断言（12-04）与清理钩子无法执行"
+            exit 1
+          fi
+          echo "GW_PG_CONTAINER=$name" >> "$GITHUB_ENV"
+          echo "postgres service container: $name"
+
+      # 既有 job 未 upload jar artifact（backend 只跑测试不打包），故本 job 自建：
+      # setup-java 的 maven cache 与 backend job 同 key，依赖解析命中缓存。
+      - name: Build fat jars (admin-boot + gateway-boot)
+        run: mvn -q -pl gateway4j-admin-boot,gateway4j-gateway-boot -am package -DskipTests
+
+      # ADR-012 部署顺序硬约束：admin 先起（Flyway 19 个迁移只在 admin-boot），
+      # /actuator/health 200 后 gateway 才起；两处等待都是「轮询直到 200」，
+      # 不用定长 sleep。超时则打印日志尾部定位（Flyway 失败 / Redis 不可达等）。
+      - name: Start admin (9301) then gateway (9300), poll actuator health
+        run: |
+          wait_url() {
+            local url="$1" label="$2" log="$3" deadline="${4:-180}" waited=0
+            until curl -fsS -o /dev/null "$url"; do
+              if [ "$waited" -ge "$deadline" ]; then
+                echo "::error::$label 未在 ${deadline}s 内 healthy（最后 $waited 秒仍在轮询）"
+                tail -120 "$log" || true
+                exit 1
+              fi
+              sleep 3; waited=$((waited + 3))
+            done
+            echo "$label healthy（耗时 ${waited}s）"
+          }
+          nohup java -jar gateway4j-admin-boot/target/gateway4j-admin-boot.jar > /tmp/gw4j-admin.log 2>&1 &
+          wait_url http://127.0.0.1:9301/actuator/health "admin 9301" /tmp/gw4j-admin.log 240
+          nohup java -jar gateway4j-gateway-boot/target/gateway4j-gateway-boot.jar > /tmp/gw4j-gateway.log 2>&1 &
+          wait_url http://127.0.0.1:9300/actuator/health "gateway 9300" /tmp/gw4j-gateway.log 120
+
+      # BL-12（12-03 真实流量断言）的 mock 上游：127.0.0.1:8091 回显 UPSTREAM OK，
+      # e2e 环境常驻、CI 上在此等价拉起；轮询探测到首个 200 即就绪。
+      - name: Start mock upstream (8091)
+        run: |
+          nohup python3 gateway4j-admin-ui/e2e-regression/mock-dingtalk/mock_dingtalk.py upstream \
+            > /tmp/gw4j-mock-upstream.log 2>&1 &
+          waited=0
+          until curl -fsS -o /dev/null http://127.0.0.1:8091/e2e-probe; do
+            if [ "$waited" -ge 30 ]; then
+              echo "::error::mock 上游未在 30s 内就绪"
+              tail -40 /tmp/gw4j-mock-upstream.log || true
+              exit 1
+            fi
+            sleep 2; waited=$((waited + 2))
+          done
+          echo "mock upstream 8091 ready（耗时 ${waited}s）"
+
+      - name: Install dependencies (npm ci)
+        working-directory: gateway4j-admin-ui
+        run: npm ci
+
+      - name: Install Playwright chromium
+        working-directory: gateway4j-admin-ui
+        run: npx playwright install --with-deps chromium
+
+      # 串行两套件，先数据面：gateway 套件 15 例约 2 分钟、纯 HTTP 无浏览器，
+      # 先跑能在烧约 16 分钟的全量回归之前快速暴露环境级故障（栈/登录/网关）。
+      # CLI 一律不传 --reporter：config 的 json reporter（results.json）会被 CLI
+      # 整体覆盖；teardown 在 json 落盘前执行属已知时序（设计如此）。
+      - name: Run gateway data-plane suite (15 cases)
+        working-directory: gateway4j-admin-ui
+        run: npx playwright test -c playwright.gateway.config.ts
+
+      # 回归套件的 webServer（playwright.regression.config.ts）自起 vite dev
+      # （9302，/v1 代理 → 9301），CI 上无需手工起前端；reuseExistingServer
+      # 在全新 runner 上等价于「总由 playwright 拉起」。
+      - name: Run admin regression suite (114 cases)
+        working-directory: gateway4j-admin-ui
+        run: npx playwright test -c playwright.regression.config.ts
+
+      # E1 已脱敏的证据（results.json / 截图 / log.txt）作为 artifact 上传，
+      # 不提交进仓库；gitleaks 的 test-report 路径 allowlist 只管已入库文件。
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-evidence
+          path: |
+            test-report/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore

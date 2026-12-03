@@ -145,7 +145,8 @@ export const test = base.extend<RegressionFixtures>({
       const dir = path.join(SHOT_ROOT, LINES[line])
       fs.mkdirSync(dir, { recursive: true })
       const file = path.join(dir, `${name}.png`)
-      // 等一帧，避免动画/骨架屏导致截图模糊
+      // 必要冷却（截图稳定）：等渲染帧落定再截证据图，避免入场动画/骨架屏半程成像。
+      // 截图前没有可锚定的 DOM 条件（本助手服务任意页面的通用取证），不能用 toBeVisible。
       await page.waitForTimeout(400)
       await page.screenshot({ path: file, fullPage })
       return file
@@ -304,11 +305,14 @@ export async function loginV2(page: Page, redirect = '/v2/overview') {
       break
     } catch (e) {
       if (attempt >= 3) throw e
+      // 必要冷却（后端限流窗口）：登录接口 @RateLimit(10/min/IP) 命中 429 后必须
+      // 退出当前分钟窗口再试，25s 退避是该限流的最短可用间隔（同 01-13 口径）。
       await page.waitForTimeout(25_000)
     }
   }
-  // 不要用 networkidle：v2 同样持有 SSE 长连接（同 login() 注释）
-  await page.waitForTimeout(800)
+  // 登录跳转完成的显式条件：v2 壳渲染即代表路由守卫放行、页面就绪。
+  // 不要用 networkidle：v2 持有 SSE 长连接，networkidle 永远等不到。
+  await expect(page.locator('.v2-shell')).toBeVisible({ timeout: 20_000 })
 }
 
 /**

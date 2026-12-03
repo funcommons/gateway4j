@@ -16,7 +16,8 @@ import { test, expect, loginV2, writeEvidence, uniq } from './helpers'
 test.describe('BL-05 导入导出', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/import-export')
-    await page.waitForTimeout(1000)
+    // 条件等待：FcTabsPanel 分区导航渲染即页面就绪（替代固定 1000ms）
+    await expect(page.locator('.fc-tab').first()).toBeVisible({ timeout: 15_000 })
   })
 
   test('05-01 导入导出页加载：导出/导入/环境对比三个 Tab 均存在', async ({ page, shot, diag }) => {
@@ -31,13 +32,14 @@ test.describe('BL-05 导入导出', () => {
 
   test('05-02 导出 Tab：路由表格加载并支持多选', async ({ page, shot, diag }) => {
     await page.locator('.fc-tab', { hasText: '导出' }).click()
-    await page.waitForTimeout(1200)
+    // 导出表格渲染断言自带 15s 重试（覆盖 Tab 懒渲染），固定等待已删
     await expect(page.getByTestId('imp-export-table')).toBeVisible({ timeout: 15_000 })
     const cbs = page.locator('[data-testid^="imp-row-check-"]')
     const rows = await cbs.count()
     const cb = cbs.first()
     await cb.check()
-    await page.waitForTimeout(400)
+    // 条件等待：轮询直到复选框勾选态生效，替代固定 400ms
+    await expect(cb).toBeChecked({ timeout: 5_000 })
     const checked = await cb.isChecked()
     await shot('importExport', '05-02-export-route-selection')
     writeEvidence('importExport', '05-02-export-route-selection', diag, `可选行数=${rows}, 勾选生效=${checked}`)
@@ -47,12 +49,12 @@ test.describe('BL-05 导入导出', () => {
 
   test('05-03 导出：下载路由包触发浏览器下载', async ({ page, shot, diag }) => {
     await page.locator('.fc-tab', { hasText: '导出' }).click()
-    await page.waitForTimeout(1200)
     await expect(page.getByTestId('imp-export-table')).toBeVisible({ timeout: 15_000 })
     const dl = page.waitForEvent('download', { timeout: 20_000 }).catch(() => null)
     await page.getByTestId('imp-export-btn').click()
     const download = await dl
-    await page.waitForTimeout(1200)
+    // 断言锚点已前置：waitForEvent('download') 本身就是「下载已触发」的条件等待，
+    // 事件resolve 即可断言，后续无固定等待
     await shot('importExport', '05-03-export-download')
     writeEvidence('importExport', '05-03-export-download', diag,
       `下载文件名: ${download ? download.suggestedFilename() : '(未触发)'}`)
@@ -62,11 +64,11 @@ test.describe('BL-05 导入导出', () => {
   test('05-04 导出：不勾选任何路由时导出全部并给出成功反馈（v2 裁决 6）', async ({ page, shot, diag }) => {
     // 旧页空选报错；v2 改为空选=导出全部路由，成功 toast（导出成功）即反馈
     await page.locator('.fc-tab', { hasText: '导出' }).click()
-    await page.waitForTimeout(1200)
     const dl = page.waitForEvent('download', { timeout: 20_000 }).catch(() => null)
     await page.getByTestId('imp-export-btn').click()
     const download = await dl
-    await page.waitForTimeout(800)
+    // 条件等待：成功 toast 渲染（el-message 挂载）即反馈已出，替代固定 800ms
+    await expect(page.locator('.el-message').first(), '空选导出应有成功 toast 反馈').toBeVisible({ timeout: 10_000 })
     const toast = await page.locator('.el-message').count()
     await shot('importExport', '05-04-export-without-selection')
     writeEvidence('importExport', '05-04-export-without-selection', diag,
@@ -79,7 +81,8 @@ test.describe('BL-05 导入导出', () => {
     await page.locator('.fc-tab', { hasText: '导入' }).click()
     await page.getByTestId('imp-json-textarea').fill('{ this is not valid json ')
     await page.getByTestId('imp-precheck-btn').click()
-    await page.waitForTimeout(1500)
+    // 条件等待：预检失败原因条渲染（含后端 validateImport 往返），替代固定 1500ms
+    await expect(page.getByTestId('imp-report-reason')).toBeVisible({ timeout: 15_000 })
     await shot('importExport', '05-05-import-invalid-json-precheck', true)
     const reason = (await page.getByTestId('imp-report-reason').innerText().catch(() => '')).trim()
     writeEvidence('importExport', '05-05-import-invalid-json-precheck', diag, `预检原因: "${reason}"`)
@@ -103,7 +106,8 @@ test.describe('BL-05 导入导出', () => {
     })
     await page.getByTestId('imp-json-textarea').fill(payload)
     await page.getByTestId('imp-precheck-btn').click()
-    await page.waitForTimeout(2500)
+    // 条件等待：预检报告渲染（含后端 validateImport 往返），替代固定 2500ms
+    await expect(page.getByTestId('imp-report')).toBeVisible({ timeout: 15_000 })
     await shot('importExport', '05-06-import-valid-precheck', true)
     const report = (await page.getByTestId('imp-report').innerText().catch(() => '')).trim()
     writeEvidence('importExport', '05-06-import-valid-precheck', diag, `预检报告文本: "${report.slice(0, 120)}"`)
@@ -140,9 +144,16 @@ test.describe('BL-05 导入导出', () => {
     })
     await page.getByTestId('imp-json-textarea').fill(payload)
     await page.getByTestId('imp-precheck-btn').click()
-    await page.waitForTimeout(1500)
+    // 条件等待：预检报告渲染后才允许正式导入（替代固定 1500ms）
+    await expect(page.getByTestId('imp-report')).toBeVisible({ timeout: 15_000 })
+    // 条件等待：锚定正式导入的 POST /v1/routes/import 响应（替代固定 3000ms）——
+    // 响应到达即导入落库，随后的列表轮询才能期望命中
+    const imported = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/v1/routes/import'),
+      { timeout: 20_000 },
+    )
     await page.getByTestId('imp-import-btn').click()
-    await page.waitForTimeout(3000)
+    await imported
     await shot('importExport', '05-08-import-done')
     // v2 路由列表：/v2/routes，客户端过滤搜索框（aria-label「搜路径 / 名称…」）
     await page.goto('/v2/routes')
@@ -161,7 +172,8 @@ test.describe('BL-05 导入导出', () => {
     await page.locator('.fc-tab', { hasText: '导入' }).click()
     await page.getByTestId('imp-json-textarea').fill(JSON.stringify({ version: '1.0' }))
     await page.getByTestId('imp-precheck-btn').click()
-    await page.waitForTimeout(1500)
+    // 条件等待：预检失败原因条渲染（同 05-05），替代固定 1500ms
+    await expect(page.getByTestId('imp-report-reason')).toBeVisible({ timeout: 15_000 })
     await shot('importExport', '05-09-import-bad-structure', true)
     const reason = (await page.getByTestId('imp-report-reason').innerText().catch(() => '')).trim()
     writeEvidence('importExport', '05-09-import-bad-structure', diag, `预检原因: "${reason}"`)
@@ -171,7 +183,6 @@ test.describe('BL-05 导入导出', () => {
   test('05-10 v2 侧栏提供「导入导出」入口并可直达本页', async ({ page, shot, diag }) => {
     // 旧 D2：路由列表无「导入」跳转按钮；v2 形态裁决 —— 侧栏导航直达（路由组第三叶子）
     await page.goto('/v2/overview')
-    await page.waitForTimeout(1200)
     const nav = page.locator('.v2-nav-item', { hasText: '导入导出' })
     await expect(nav, 'v2 侧栏应提供「导入导出」导航入口').toBeVisible({ timeout: 15_000 })
     await nav.click()

@@ -91,7 +91,9 @@ const GATEWAY = 'http://localhost:9300'
 const ADMIN = 'http://localhost:9301'
 // 项目 package.json 为 ESM（"type":"module"），echo 用 CommonJS 需 .cjs 后缀；不能用 __dirname
 const ECHO_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'echo-server.cjs')
-const PG_CONTAINER = 'pg-17'
+// PG 容器名：缺省 = 本机开发容器 pg-17；CI（ci.yml e2e job）按镜像发现 services
+// 容器名后经 GW_PG_CONTAINER 注入。仅用于 gwtest_ 残留清理兜底，不可达时 WARN 跳过。
+const PG_CONTAINER = process.env.GW_PG_CONTAINER || 'pg-17'
 const ADMIN_USER = 'admin'
 const ADMIN_PASS = 'admin123'
 

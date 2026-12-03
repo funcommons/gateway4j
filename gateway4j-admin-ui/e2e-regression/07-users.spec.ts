@@ -10,7 +10,8 @@ import { test, expect, loginV2, v2Row, v2RowAction, v2Toast, v2Confirm, writeEvi
 test.describe('BL-07 用户管理', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/users')
-    await page.waitForTimeout(1200)
+    // 条件等待：用户语义表渲染即列表就绪（替代固定 1200ms）
+    await expect(page.getByTestId('usr-table')).toBeVisible({ timeout: 20_000 })
   })
 
   test('07-01 用户列表加载：表格 + 分页 + 关键列渲染', async ({ page, shot, diag }) => {
@@ -27,7 +28,8 @@ test.describe('BL-07 用户管理', () => {
   test('07-02 用户搜索过滤生效', async ({ page, shot, diag }) => {
     // v2 搜索为 300ms 防抖自动触发（无需回车）；FcInput 的 data-testid 直接落在原生 input 上
     await page.getByTestId('usr-search').fill('admin')
-    await page.waitForTimeout(2000)
+    // 条件等待：300ms 防抖 + 后端 keyword 查询往返后命中行渲染（替代固定 2000ms）
+    await expect(v2Row(page, 'usr', 'admin').first(), '搜索 admin 应至少命中 1 行').toBeVisible({ timeout: 15_000 })
     const rows = await v2Row(page, 'usr', 'admin').count()
     await shot('users', '07-02-user-search')
     const api = await apiCall(page, 'GET', '/v1/users?page=1&page_size=20&keyword=admin')
@@ -95,8 +97,10 @@ test.describe('BL-07 用户管理', () => {
     if (await pager.isVisible().catch(() => false)) {
       const next = pager.locator('.btn-next')
       if (await next.isVisible().catch(() => false) && !(await next.isDisabled())) {
+        // 条件等待：锚定翻页触发的 /v1/users?page=2 请求（替代固定 1500ms）
+        const paged = page.waitForResponse((r) => r.url().includes('/v1/users') && /[?&]page=2/.test(r.url()))
         await next.click()
-        await page.waitForTimeout(1500)
+        await paged
       }
     }
     await shot('users', '07-07-user-pagination')

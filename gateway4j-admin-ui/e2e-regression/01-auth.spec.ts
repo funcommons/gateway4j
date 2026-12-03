@@ -39,10 +39,9 @@ test.describe('BL-01 认证与登录', () => {
     await page.locator('input').first().fill('admin')
     await page.locator('input[type="password"]').first().fill('wrong-password-xxx')
     await page.getByRole('button', { name: '登录' }).click()
-    await page.waitForTimeout(2500)
     await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
-    const errVisible = await page.locator('.auth-error').isVisible().catch(() => false)
-    expect(errVisible, '登录失败时应展示 .auth-error 错误文案').toBe(true)
+    // 条件等待：失败登录的 HTTP 往返完成后 .auth-error 渲染（替代固定 2500ms）
+    await expect(page.locator('.auth-error'), '登录失败时应展示 .auth-error 错误文案').toBeVisible({ timeout: 10_000 })
     await shot('auth', '01-03-wrong-password-error')
     writeEvidence('auth', '01-03-wrong-password-error', diag, '断言: 错误口令应停留 /login 且显示 .auth-error')
   })
@@ -149,7 +148,8 @@ test.describe('BL-01 认证与登录', () => {
     await page.locator('input').first().fill('admin')
     await page.locator('input[type="password"]').first().fill('bad-password-zzz')
     await page.getByRole('button', { name: '登录' }).click()
-    await page.waitForTimeout(2500)
+    // 条件等待：失败登录完成后错误条渲染，此时再核 token 不残留（替代固定 2500ms）
+    await expect(page.locator('.auth-error')).toBeVisible({ timeout: 10_000 })
     const token = await page.evaluate(() => localStorage.getItem('gw4j_token'))
     const refresh = await page.evaluate(() => localStorage.getItem('gw4j_refresh'))
     await shot('auth', '01-12-no-token-residue')
@@ -166,11 +166,20 @@ test.describe('BL-01 认证与登录', () => {
     // el-checkbox 的原生 input 被视觉隐藏，改点可见文案取消勾选
     const rememberLabel = page.getByText('记住我', { exact: true })
     await rememberLabel.click()
-    await page.waitForTimeout(400)
-    const checked = await page.evaluate(() => {
-      const el = document.querySelector('.el-checkbox__original') as HTMLInputElement | null
-      return el ? el.checked : null
-    })
+    // 条件等待：轮询勾选态直到点击生效（el-checkbox 视觉隐藏 input 的状态回写），替代固定 400ms
+    let checked: boolean | null = null
+    await expect
+      .poll(
+        async () => {
+          checked = await page.evaluate(() => {
+            const el = document.querySelector('.el-checkbox__original') as HTMLInputElement | null
+            return el ? el.checked : null
+          })
+          return checked
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false)
     await shot('auth', '01-13-remember-me-unchecked')
     expect(checked, '点击"记住我"文案后勾选态应为未勾选').toBe(false)
     // 本用例不走 loginV2（需自驱"记住我"状态）——登录限流 10 次/分/IP 会 429，
@@ -185,10 +194,16 @@ test.describe('BL-01 认证与登录', () => {
         break
       } catch (e) {
         if (attempt >= 3) throw e
+        // 必要冷却（后端限流窗口）：登录接口 @RateLimit(10/min/IP) 命中 429 后的
+        // 退避重试（同 loginV2 口径），必须退出当前分钟窗口。
         await page.waitForTimeout(25_000)
       }
     }
-    await page.waitForTimeout(1500)
+    // 条件等待：登录成功后 refresh_token 落 sessionStorage（登录响应处理器的写库时点），
+    // 轮询到它在场即认为登录后置逻辑完成，替代固定 1500ms
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem('gw4j_refresh')), { timeout: 15_000 })
+      .not.toBeNull()
     const ls = await page.evaluate(() => localStorage.getItem('gw4j_refresh'))
     const ss = await page.evaluate(() => sessionStorage.getItem('gw4j_refresh'))
     await shot('auth', '01-13-remember-me-storage')
@@ -201,18 +216,22 @@ test.describe('BL-01 认证与登录', () => {
     await loginV2(page, '/v2/overview')
     // 打 v2 命名空间下的未知路径（catch-all NotFound 挂旧 MainLayout 子层级，v2/旧路径同命中）
     await page.goto('/v2/this-path-does-not-exist-zzz')
-    await page.waitForTimeout(2500)
+    // 条件等待：NotFound 页渲染出提示文案（路由守卫异步挂载），替代固定 2500ms；
+    // 断言语义不变（正文命中 404/不存在/未找到/Not Found）
+    await expect(
+      page.locator('body'),
+      '未知路由应给出 404/页面不存在的明确提示',
+    ).toContainText(/404|不存在|未找到|Not Found/i, { timeout: 10_000 })
     await shot('auth', '01-14-unknown-route')
     const body = await page.locator('body').innerText()
     writeEvidence('auth', '01-14-unknown-route', diag, `落地 URL: ${page.url()}; 页面文本: ${body.trim().slice(0, 160)}`)
-    expect(body, '未知路由应给出 404/页面不存在的明确提示').toMatch(/404|不存在|未找到|Not Found/i)
   })
 
   test('01-15 直接访问 /login 已登录时不再重复登录', async ({ page, shot, diag }) => {
     await loginV2(page, '/v2/overview')
     await page.goto('/login')
-    await page.waitForTimeout(2000)
-    // Login.vue 无已登录重定向逻辑：停留登录页且表单仍可用（不死循环/不崩溃）
+    // Login.vue 无已登录重定向逻辑：停留登录页且表单仍可用（不死循环/不崩溃）。
+    // 下面的可见断言自带 10s 重试，即「停留登录页」的条件等待（原固定 2000ms 已删）
     await expect(page.getByRole('button', { name: '登录' })).toBeVisible({ timeout: 10_000 })
     await shot('auth', '01-15-login-when-already-authed')
     writeEvidence('auth', '01-15-login-when-already-authed', diag, `落地 URL: ${page.url()}`)

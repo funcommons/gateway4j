@@ -55,6 +55,9 @@ async function stableShot(
   opts: { mask?: ReturnType<Page['locator']>[]; maxDiffPixelRatio?: number } = {},
 ) {
   await page.waitForLoadState('networkidle').catch(() => {})
+  // 保留（必要冷却）：像素基线截图的最后 settle——等入场动画/骨架屏/主题过渡彻底
+  // 落定后再成像；networkidle 已做网络条件等待，这里是截图稳定性的尾段冷却。
+  // 本套件 opt-in（GW_VISUAL=1 本地专用，不进 CI），改等待时长会造成基线漂移，故不动。
   await page.waitForTimeout(800)
   await expect(page).toHaveScreenshot(name, {
     animations: 'disabled',
@@ -119,7 +122,9 @@ test.describe('视觉基线 · light', () => {
     await expect(page.locator('.vue-flow').first()).toBeVisible({ timeout: 20_000 })
     // v2 节点库（点击添加，非旧 drag 组件面板）
     await expect(page.getByTestId('cnv-node-palette')).toBeVisible({ timeout: 10_000 })
-    // Vue Flow 首帧布局/连线渲染有 JS 动画，多等一拍
+    // 保留（必要冷却）：Vue Flow 首帧布局/连线渲染的 JS 动画落定后再截图——
+    // 无 DOM 条件可锚定「布局动画已结束」（节点早已可见、动画仍在跑），且该套件
+    // opt-in（GW_VISUAL=1 本地专用，不进 CI），改时长会造成像素基线漂移，故不动。
     await page.waitForTimeout(1500)
     // 状态条含节点/边计数与自动保存 chip（3s 防抖可能恰好落"保存中"）→ mask
     await stableShot(page, 'route-canvas-light.png', { mask: [page.getByTestId('cnv-status')] })

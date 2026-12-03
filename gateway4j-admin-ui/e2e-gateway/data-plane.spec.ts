@@ -30,7 +30,9 @@ const GATEWAY = 'http://localhost:9300'
 const ADMIN = 'http://localhost:9301'
 // 项目 package.json 为 ESM（"type":"module"），echo 用 CommonJS 需 .cjs 后缀；不能用 __dirname
 const ECHO_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'echo-server.cjs')
-const PG_CONTAINER = 'pg-17'
+// PG 容器名：缺省 = 本机开发容器 pg-17；CI（ci.yml e2e job）按镜像发现 services
+// 容器名后经 GW_PG_CONTAINER 注入。仅用于 gwtest_ 残留清理兜底，不可达时 WARN 跳过。
+const PG_CONTAINER = process.env.GW_PG_CONTAINER || 'pg-17'
 const ADMIN_USER = 'admin'
 const ADMIN_PASS = 'admin123'
 
@@ -163,7 +165,23 @@ test.beforeAll(async () => {
       p.stderr?.on('data', (d) => console.warn(`[echo:${e.port}] ${d}`))
     }
   }
-  await new Promise((r) => setTimeout(r, 800))
+  // 条件等待：轮询每个 echo 的 /__probe 直到 200（替代原固定 800ms——慢环境里 node
+  // 冷启动可能不止 800ms，快环境则白等），15s 兜底
+  for (const e of ECHOES) {
+    await expect
+      .poll(
+        async () => {
+          try {
+            const probe = await fetch(`http://127.0.0.1:${e.port}/__probe`, { signal: AbortSignal.timeout(1_500) })
+            return probe.status
+          } catch {
+            return 0
+          }
+        },
+        { timeout: 15_000, intervals: [500] },
+      )
+      .toBe(200)
+  }
 
   // 2) 清理历史 gwtest_ 残留
   dbSweepGwtest()

@@ -31,11 +31,14 @@ const FILTER_A = 'AddRequestHeader=X-E2E, hello'
 const METADATA_A = '{"team":"e2e"}'
 const E2E_TRAFFIC_PATH = '/scge2e/e2e-traffic'
 
+/** PG 容器名：缺省 = 本机开发容器 pg-17；CI（ci.yml e2e job）经 GW_PG_CONTAINER 覆盖（12-04 落库断言强依赖） */
+const PG_CONTAINER = process.env.GW_PG_CONTAINER || 'pg-17'
+
 /** psql 单条查询（-t -A 裸输出；多行结果按 \n 分隔，空结果 = ''） */
 function psql(sql: string): string {
   return execFileSync(
     'docker',
-    ['exec', '-i', 'pg-17', 'psql', '-U', 'admin', '-d', 'gateway4j', '-t', '-A', '-c', sql],
+    ['exec', '-i', PG_CONTAINER, 'psql', '-U', 'admin', '-d', 'gateway4j', '-t', '-A', '-c', sql],
     { encoding: 'utf8' }
   ).trim()
 }
@@ -167,7 +170,9 @@ test.describe('BL-12 路由 SCG 批量创建（S12-8a）', () => {
     await expect(page.getByTestId('scg-goto-list'), '引导条应带「前往路由列表发布」按钮').toBeVisible()
     await expect(page.getByTestId('scg-error'), '不应出现前端校验错误条').toHaveCount(0)
     await expect(page.getByTestId('scg-submit-error'), '不应出现提交失败错误条').toHaveCount(0)
-    // 等 1.5s 再钉 URL：若存在自动跳转，此处必然翻车（S12-7c 契约 = 停留页内引导）
+    // 保留（必要冷却，负向断言专用）：等 1.5s 给「可能存在的自动跳转」留出发生窗口，
+    // 之后再钉 URL——这是「不该发生的事没发生」型断言，无法转成正向条件等待
+    // （S12-7c 契约 = 停留页内引导；缩短窗口会削弱该护栏的强度）
     await page.waitForTimeout(1500)
     await expect(page, '提交成功后必须停留 /v2/routes/new（不自动跳转）').toHaveURL(/\/v2\/routes\/new$/)
     await shot('scg', '12-02-submitted-draft-guide', true)
@@ -182,12 +187,13 @@ test.describe('BL-12 路由 SCG 批量创建（S12-8a）', () => {
     test.setTimeout(180_000) // 发布 + 网关配置重载 + 流量重试的预算
     await loginV2(page, '/v2/routes')
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
-    await page.waitForTimeout(1000)
+    // 条件等待：首行渲染即列表就绪（替代固定 1000ms）
+    await expect(page.locator('[data-testid^="route-row-"]').first()).toBeVisible({ timeout: 20_000 })
 
     // ── 列表页发布 A：行展开区 act-publish → /v2/publish/:id → 确认 ──
     const search = page.getByLabel('搜路径 / 名称…')
     await search.fill(ROUTE_A)
-    await page.waitForTimeout(900)
+    // 目标行可见断言自带 10s 重试（覆盖客户端过滤防抖），固定等待已删
     const row = page.locator('[data-testid^="route-row-"]').filter({ hasText: ROUTE_A })
     await expect(row, '批量创建的 A 应出现在路由列表').toBeVisible({ timeout: 10_000 })
     await row.locator('[data-testid^="route-expand-"]').click()
@@ -196,25 +202,35 @@ test.describe('BL-12 路由 SCG 批量创建（S12-8a）', () => {
     await detail.getByTestId('act-publish').click()
     await page.waitForURL(/\/v2\/publish\//, { timeout: 15_000 })
     await shot('scg', '12-03-publish-page')
+    // 条件等待：锚定 confirmPublishV2 发出的 POST /publish 响应（替代固定 2500ms，同 03-14）
+    const published = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/publish'),
+      { timeout: 15_000 },
+    )
     await confirmPublishV2(page, 'S12-8a E2E 发布路由 A')
-    await page.waitForTimeout(2500)
+    await published
 
     // ── 回列表核实状态真变 PUBLISHED ──
     await page.goto('/v2/routes')
     await expect(page.locator('.rt-table')).toBeVisible({ timeout: 20_000 })
     await page.getByLabel('搜路径 / 名称…').fill(ROUTE_A)
-    await page.waitForTimeout(900)
     const rowAfter = page.locator('[data-testid^="route-row-"]').filter({ hasText: ROUTE_A })
     await expect(rowAfter.locator('[data-testid="route-status"]'), '发布后状态应为「已发布」').toContainText('已发布', { timeout: 15_000 })
     await shot('scg', '12-03-published-status')
 
-    // ── 真实流量：发布 → 网关重载（Redis 广播）需要一点时间 → 轮询重试 ──
+    // ── 真实流量：发布 → 网关重载（Redis 广播 + 60s 指纹轮询兜底）→ 轮询直到命中 ──
+    // 条件等待：expect.poll 每 2s 打一次真实流量，命中即收敛（替代「15 次循环 + 固定 2s」）；
+    // hit 保留最后一次观测供下方断言与证据
     let hit: { status: string; body: string } = { status: '000', body: '' }
-    for (let attempt = 1; attempt <= 15; attempt++) {
-      hit = curlGateway(E2E_TRAFFIC_PATH, 'scg-e2e.test')
-      if (hit.status === '200' && hit.body.includes(`UPSTREAM OK ${E2E_TRAFFIC_PATH}`)) break
-      await page.waitForTimeout(2000)
-    }
+    await expect
+      .poll(
+        () => {
+          hit = curlGateway(E2E_TRAFFIC_PATH, 'scg-e2e.test')
+          return hit.status === '200' && hit.body.includes(`UPSTREAM OK ${E2E_TRAFFIC_PATH}`)
+        },
+        { timeout: 45_000, intervals: [2_000] },
+      )
+      .toBe(true)
     await shot('scg', '12-03-traffic-hit')
     writeEvidence('scg', '12-03-traffic-evidence', diag,
       `GET ${E2E_TRAFFIC_PATH}（Host: scg-e2e.test）→ status=${hit.status}; body 片段=${hit.body.slice(0, 120)}`)

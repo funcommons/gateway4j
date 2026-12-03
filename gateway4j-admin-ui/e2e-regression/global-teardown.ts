@@ -43,7 +43,9 @@ import { REPORT_ROOT, CREDENTIALS } from './helpers'
 import { redactSecrets } from './redact.ts'
 
 const ADMIN_BASE = 'http://localhost:9301'
-const PG_CONTAINER = 'pg-17'
+// PG 容器名：缺省 = 本机开发容器 pg-17；CI（ci.yml e2e job）经 GW_PG_CONTAINER 覆盖。
+// 拿不到容器时按设计降级（WARN + 跳过对应清理步），绝不让跑批变红。
+const PG_CONTAINER = process.env.GW_PG_CONTAINER || 'pg-17'
 const PSQL_ARGS = ['exec', '-i', PG_CONTAINER, 'psql', '-U', 'admin', '-d', 'gateway4j', '-t', '-A', '-c']
 
 const CODE_SYSTEM_BUSY = 10001

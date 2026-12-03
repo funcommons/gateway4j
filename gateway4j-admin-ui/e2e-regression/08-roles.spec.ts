@@ -15,7 +15,8 @@ import { test, expect, loginV2, v2RowAction, writeEvidence, apiCall } from './he
 test.describe('BL-08 角色与权限', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/roles')
-    await page.waitForTimeout(1500)
+    // 条件等待：角色表容器渲染即页面就绪（替代固定 1500ms）
+    await expect(page.getByTestId('rol-list')).toBeVisible({ timeout: 20_000 })
   })
 
   test('08-01 角色权限页加载：角色表渲染', async ({ page, shot, diag }) => {

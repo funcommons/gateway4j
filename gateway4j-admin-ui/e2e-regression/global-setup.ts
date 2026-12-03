@@ -28,7 +28,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { REPORT_ROOT } from './helpers'
 
-const PG_CONTAINER = 'pg-17'
+// PG 容器名：缺省 = 本机开发容器 pg-17；CI（ci.yml e2e job）经 GW_PG_CONTAINER 覆盖。
+// 拿不到容器时按设计降级（WARN + teardown 跳过快照清理），绝不让跑批变红。
+const PG_CONTAINER = process.env.GW_PG_CONTAINER || 'pg-17'
 const PSQL_ARGS = ['exec', '-i', PG_CONTAINER, 'psql', '-U', 'admin', '-d', 'gateway4j', '-t', '-A', '-c']
 
 function pgContainerUp(): boolean {
