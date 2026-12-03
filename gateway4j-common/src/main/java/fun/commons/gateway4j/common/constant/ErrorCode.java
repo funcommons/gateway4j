@@ -75,6 +75,39 @@ public enum ErrorCode {
      * （e2e data-plane-security 场景依赖「残留行 → 建同标识插件被拒」的语义）。
      */
     PLUGIN_IDENTITY_CONFLICT(10617, "插件标识已存在"),
+    /**
+     * S20-B4 遗留同码异义清理（CP2）：分发条件不存在或不属于该路由。原借
+     * ROUTE_NOT_FOUND(10601)「路由未找到」+ message 覆写——路由本体存在，缺的是
+     * 条件行，「不存在」类按 106xx 空位给独立码。触发点
+     * {@code RouteService#updateCondition / deleteCondition}。
+     */
+    CONDITION_NOT_FOUND(10618, "分发条件不存在或不属于该路由"),
+    /**
+     * S20-B4：路由被其他分发路由的分支条件引用（gw_route_condition.target_route_id）
+     * → 不可删除。原借 CONFIG_SYNC_FAILED(10605)「配置同步失败」——同码异义收口。
+     * 「被引用不可删」按裁决新开码。触发点 {@code RouteService#deleteRoute}。
+     */
+    ROUTE_REFERENCED(10619, "路由被其他分发路由引用，不可删除"),
+    /**
+     * S20-B4：快照包体 JSON 损坏（导入快照回滚 / 版本快照 diff 读侧反序列化失败）。
+     * 原借 CONFIG_SYNC_FAILED(10605)——数据损坏不是同步失败，按 106xx 空位新开码
+     * （detail 区分导入快照 / 版本快照）。触发点
+     * {@code ImportSnapshotService#loadSnapshotPackage}、
+     * {@code RouteVersionService#readSnapshot}。
+     */
+    SNAPSHOT_CORRUPTED(10620, "快照数据损坏"),
+    /**
+     * S20-B4：路由版本快照行不存在（diff 指定的 config_version 无对应行）。
+     * 原借 ROUTE_NOT_FOUND(10601)「路由未找到」+ message 覆写——路由本体存在，
+     * 缺的是版本行。触发点 {@code RouteVersionService#requireVersion}。
+     */
+    ROUTE_VERSION_NOT_FOUND(10621, "路由版本不存在"),
+    /**
+     * S20-B4：环境不存在（该环境无任何路由）。原借 CONFIG_SYNC_FAILED(10605)——
+     * 「不存在」类按 106xx 空位给独立码。触发点
+     * {@code RouteEnvironmentDiffService#routesByName}。
+     */
+    ENVIRONMENT_NOT_FOUND(10622, "环境不存在"),
     CYCLIC_REFERENCE(10603, "检测到循环引用"),
     DEPTH_EXCEEDED(10604, "分发路由嵌套深度超限"),
     CONFIG_SYNC_FAILED(10605, "配置同步失败"),

@@ -117,19 +117,46 @@ class PluginServiceTest {
     @Test
     void createGroupPluginWithoutMembersThrows() {
         testPlugin.setPluginType("GROUP");
-        assertThrows(BusinessException.class, () -> pluginService.createPlugin(testPlugin, null, null));
+        // S20-B4 错误码卫生：结构校验 → PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(testPlugin, null, null));
+        assertEquals(10100, e.getCode());
+        assertEquals("分组插件必须包含至少一个成员", e.getMessage());
     }
 
     @Test
     void createPluginWithoutNameThrows() {
         testPlugin.setPluginName(null);
-        assertThrows(BusinessException.class, () -> pluginService.createPlugin(testPlugin, null, null));
+        // S20-B4 错误码卫生：必填缺失 → PARAM_MISSING(10101)，不再借 CONFIG_SYNC_FAILED(10605)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(testPlugin, null, null));
+        assertEquals(10101, e.getCode());
+        assertEquals("插件名称不能为空", e.getMessage());
+    }
+
+    /** S20-B4：插件类型/阶段缺失同落 PARAM_MISSING(10101)。 */
+    @Test
+    void createPluginWithoutTypeAndPhaseThrows() {
+        Plugin noType = Plugin.builder().pluginName("n").pluginId("n-id").pluginPhase("PRE").build();
+        assertEquals(10101, assertThrows(fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(noType, null, null)).getCode());
+
+        Plugin noPhase = Plugin.builder().pluginName("n").pluginId("n-id").pluginType("JAR").build();
+        assertEquals(10101, assertThrows(fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(noPhase, null, null)).getCode());
     }
 
     @Test
     void createPluginWithoutPluginIdThrows() {
         testPlugin.setPluginId(null);
-        assertThrows(BusinessException.class, () -> pluginService.createPlugin(testPlugin, null, null));
+        // S20-B4 错误码卫生：必填缺失 → PARAM_MISSING(10101)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(testPlugin, null, null));
+        assertEquals(10101, e.getCode());
+        assertEquals("插件标识不能为空", e.getMessage());
     }
 
     @Test
@@ -159,7 +186,11 @@ class PluginServiceTest {
         testPlugin.setPluginType("BUILTIN");
         when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
 
-        assertThrows(BusinessException.class, () -> pluginService.deletePlugin(1L));
+        // S20-B4 错误码卫生：内置插件不可删除 → BUSINESS_RULE_ERROR(10106)（RbacService 同款），不再借 10605
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> pluginService.deletePlugin(1L));
+        assertEquals(10106, e.getCode());
+        assertEquals("内置插件不可删除", e.getMessage());
     }
 
     @Test
@@ -168,7 +199,11 @@ class PluginServiceTest {
         testPlugin.setStatus("ENABLED");
         when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
 
-        assertThrows(BusinessException.class, () -> pluginService.deletePlugin(1L));
+        // S20-B4 错误码卫生：状态机违反 → STATE_CONFLICT(10402)，不再借 CONFIG_SYNC_FAILED(10605)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> pluginService.deletePlugin(1L));
+        assertEquals(10402, e.getCode());
+        assertEquals("启用中的插件不可删除，请先禁用", e.getMessage());
     }
 
     @Test
@@ -198,7 +233,11 @@ class PluginServiceTest {
         testPlugin.setStatus("ENABLED");
         when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
 
-        assertThrows(BusinessException.class, () -> pluginService.enablePlugin(1L));
+        // S20-B4：已处目标状态 → STATE_CONFLICT(10402)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> pluginService.enablePlugin(1L));
+        assertEquals(10402, e.getCode());
+        assertEquals("插件已处于启用状态", e.getMessage());
     }
 
     @Test
@@ -215,7 +254,11 @@ class PluginServiceTest {
     void disableAlreadyDisabledPluginThrows() {
         when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
 
-        assertThrows(BusinessException.class, () -> pluginService.disablePlugin(1L));
+        // S20-B4：已处目标状态 → STATE_CONFLICT(10402)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> pluginService.disablePlugin(1L));
+        assertEquals(10402, e.getCode());
+        assertEquals("插件已处于禁用状态", e.getMessage());
     }
 
     @Test
@@ -236,7 +279,12 @@ class PluginServiceTest {
 
     @Test
     void sortGlobalPluginsWithoutPhaseThrows() {
-        assertThrows(BusinessException.class, () -> pluginService.sortGlobalPlugins(null, List.of(1L)));
+        // S20-B4：必填缺失 → PARAM_MISSING(10101)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.sortGlobalPlugins(null, List.of(1L)));
+        assertEquals(10101, e.getCode());
+        assertEquals("plugin_phase 不能为空", e.getMessage());
     }
 
     @Test
@@ -373,10 +421,11 @@ class PluginServiceTest {
     void createGroovyPluginWithoutScriptThrows() {
         // 契约 5.2：script_content 对 GROOVY 条件必填——缺失直接拒绝，防止落空脚本
         testPlugin.setPluginType("GROOVY");
-        assertThrows(BusinessException.class,
-                () -> pluginService.createPlugin(testPlugin, null, null));
-        assertThrows(BusinessException.class,
-                () -> pluginService.createPlugin(testPlugin, null, "   "));
+        // S20-B4：条件必填缺失 → PARAM_ERROR(10100)
+        assertEquals(10100, assertThrows(fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(testPlugin, null, null)).getCode());
+        assertEquals(10100, assertThrows(fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.createPlugin(testPlugin, null, "   ")).getCode());
         verify(pluginMapper, never()).insert(any(Plugin.class));
         verify(groovyMapper, never()).insert(any(fun.commons.gateway4j.common.model.PluginGroovy.class));
     }

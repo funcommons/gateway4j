@@ -160,7 +160,7 @@ public class RouteVersionService {
      * UPDATE 只是同版本重复修改的替换行）；同为非 UPDATE 或同为 UPDATE 时取
      * id 最大者（后写入者）。规则声明于 V1.5.0 迁移头注释。
      *
-     * @throws BusinessException 任一版本不存在（ROUTE_NOT_FOUND=10601，复用不新造）
+     * @throws BusinessException 任一版本不存在（ROUTE_VERSION_NOT_FOUND=10621，S20-B4 起独立码值）
      */
     public List<Map<String, Object>> diff(Long routeId, long fromVersion, long toVersion) {
         List<RouteVersion> versions = routeVersionMapper.selectList(new LambdaQueryWrapper<RouteVersion>()
@@ -211,24 +211,32 @@ public class RouteVersionService {
         return candidateId != null && (incumbentId == null || candidateId > incumbentId);
     }
 
-    /** 版本行必须命中：缺版本 → ROUTE_NOT_FOUND（10601，与快照/路由缺失同码）。 */
+    /**
+     * 版本行必须命中。S20-B4 错误码卫生：缺版本 → ROUTE_VERSION_NOT_FOUND(10621)，
+     * 不再借 ROUTE_NOT_FOUND(10601)「路由未找到」+ message 覆写——路由本体存在，
+     * 缺的是版本行，同码异义收口。
+     */
     private RouteVersion requireVersion(Map<Long, RouteVersion> byVersion, Long routeId, long version) {
         RouteVersion hit = byVersion.get(version);
         if (hit == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND,
-                    "路由 " + routeId + " 的版本不存在: config_version=" + version);
+            throw new BusinessException(ErrorCode.ROUTE_VERSION_NOT_FOUND,
+                    "路由 " + routeId + " 的 config_version=" + version);
         }
         return hit;
     }
 
-    /** 快照 JSON 反序列化；损坏视为业务异常（与导入快照「数据损坏」同口径），不吞。 */
+    /**
+     * 快照 JSON 反序列化；损坏视为业务异常，不吞。
+     * S20-B4 错误码卫生：SNAPSHOT_CORRUPTED(10620)（与导入快照损坏同码、detail
+     * 区分「版本快照」），不再借 CONFIG_SYNC_FAILED(10605)。
+     */
     private Map<?, ?> readSnapshot(RouteVersion version) {
         try {
             Map<?, ?> snapshot = objectMapper.readValue(version.getSnapshotData(), Map.class);
             return snapshot != null ? snapshot : Map.of();
         } catch (JsonProcessingException e) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "版本快照数据损坏: " + e.getMessage(), e);
+            throw new BusinessException(ErrorCode.SNAPSHOT_CORRUPTED,
+                    "版本快照: " + e.getMessage(), e);
         }
     }
 

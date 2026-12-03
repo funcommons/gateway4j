@@ -1,31 +1,20 @@
 package fun.commons.gateway4j.admin.controller;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
-import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.framework4j.accesstoken.context.TokenContext;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.ratelimit.annotation.RateLimit;
-import fun.commons.framework4j.web.ApiException;
 import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
-import fun.commons.gateway4j.admin.service.ImportSnapshotService;
-import fun.commons.gateway4j.admin.service.RouteBatchService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
 import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
 import fun.commons.gateway4j.admin.service.RouteCanvasService;
-import fun.commons.gateway4j.admin.service.ImportPackageGuard;
-import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteTransferService;
-import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
+import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
-import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.exception.CyclicReferenceException;
@@ -40,18 +29,24 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
+/**
+ * 路由核心域端点：CRUD / 详情 / 生命周期（发布·下线·复制）/ 分发条件 / 插件绑定 /
+ * 画布 / 版本快照 / 环境间 diff / 创建前校验。S20-B4 CP3 按职责拆分后本类只留
+ * 单路由的读写与状态机；批量建/批量动作见 {@link RouteBulkController}，
+ * 导入/导出/快照/回滚见 {@link RouteTransferController}，SCG 诊断与上游探测见
+ * {@link RouteDiagnosisController}。URL 与方法签名一个不变（四个类共用
+ * {@code @RequestMapping("/v1/routes")}），每方法的 {@code @Auditable} /
+ * {@code @RateLimit} / 参数注解原样保留。
+ */
 @RestController
 @RequestMapping("/v1/routes")
 @RequiresToken("BEARER")
@@ -61,20 +56,11 @@ public class RouteController {
     private final RouteCanvasService routeCanvasService;
     private final RouteCanvasApplyService routeCanvasApplyService;
     private final RouteBindingService routeBindingService;
-    private final RouteTransferService routeTransferService;
-    private final ImportSnapshotService importSnapshotService;
     private final RouteEnvironmentDiffService routeEnvironmentDiffService;
     private final RouteVersionService routeVersionService;
     private final ConfigSyncStatusService configSyncStatusService;
-    private final RouteBatchService routeBatchService;
-    /** S13-B3：SCG 能力清单/定义串校验（引擎支持类缺席时降级 degraded，不假装空数据）。 */
-    private final ScgDiagnoseService scgDiagnoseService;
-    /** S13-B3：遮蔽诊断（scg-shadow-check 与列表/详情 shadow_warnings 逻辑单源）。 */
+    /** S13-B3：列表树/详情的 shadow_warnings（逻辑单源；null 容忍——旧测试桩可不带）。 */
     private final ShadowCheckService shadowCheckService;
-    /** S15-B3：按需探测上游（upstream-probe 端点委托；与定时探测同源 probe 逻辑）。 */
-    private final UpstreamHealthProbe upstreamHealthProbe;
-    /** S18-B4：导入包安全门（体积/严格解析/可选 HMAC 签名），@InjectMocks 桩容忍 null。 */
-    private final ImportPackageGuard importPackageGuard;
 
     /**
      * S13-B1：SCG 定义串共享结构校验器（无状态；与 RouteBatchService 同一实例化方式，
@@ -86,45 +72,18 @@ public class RouteController {
     public RouteController(RouteService routeService, RouteCanvasService routeCanvasService,
                            RouteCanvasApplyService routeCanvasApplyService,
                            RouteBindingService routeBindingService,
-                           RouteTransferService routeTransferService,
-                           ImportSnapshotService importSnapshotService,
                            RouteEnvironmentDiffService routeEnvironmentDiffService,
                            RouteVersionService routeVersionService,
                            ConfigSyncStatusService configSyncStatusService,
-                           RouteBatchService routeBatchService,
-                           ScgDiagnoseService scgDiagnoseService,
-                           ShadowCheckService shadowCheckService,
-                           UpstreamHealthProbe upstreamHealthProbe,
-                           ImportPackageGuard importPackageGuard) {
+                           ShadowCheckService shadowCheckService) {
         this.routeService = routeService;
         this.routeCanvasService = routeCanvasService;
         this.routeCanvasApplyService = routeCanvasApplyService;
         this.routeBindingService = routeBindingService;
-        this.routeTransferService = routeTransferService;
-        this.importSnapshotService = importSnapshotService;
         this.routeEnvironmentDiffService = routeEnvironmentDiffService;
         this.routeVersionService = routeVersionService;
         this.configSyncStatusService = configSyncStatusService;
-        this.routeBatchService = routeBatchService;
-        this.scgDiagnoseService = scgDiagnoseService;
         this.shadowCheckService = shadowCheckService;
-        this.upstreamHealthProbe = upstreamHealthProbe;
-        this.importPackageGuard = importPackageGuard == null
-                ? new ImportPackageGuard("") : importPackageGuard;
-    }
-
-    /** 旧 8 参构造（存量调用方兼容，同 ImportRequest/BulkIdsRequest 旧参构造风格）：
-     * 同步状态/batch/SCG 诊断/遮蔽诊断/按需探测服务缺省 null（对应能力在本实例上不可用）。 */
-    public RouteController(RouteService routeService, RouteCanvasService routeCanvasService,
-                           RouteCanvasApplyService routeCanvasApplyService,
-                           RouteBindingService routeBindingService,
-                           RouteTransferService routeTransferService,
-                           ImportSnapshotService importSnapshotService,
-                           RouteEnvironmentDiffService routeEnvironmentDiffService,
-                           RouteVersionService routeVersionService) {
-        this(routeService, routeCanvasService, routeCanvasApplyService, routeBindingService,
-                routeTransferService, importSnapshotService, routeEnvironmentDiffService,
-                routeVersionService, null, null, null, null, null, null);
     }
 
     @GetMapping
@@ -135,7 +94,7 @@ public class RouteController {
                                                 @RequestParam(required = false) String environment) {
         List<Map<String, Object>> tree = routeService.listRouteTree(routeType, status, keyword, tag, environment);
         // S13-B3：树节点补 shadow_warnings（键恒存在；已发布 BACKEND 才非空）。
-        // null 容忍：旧 12 参构造（测试桩）不带该服务时跳过，其余行为不变。
+        // null 容忍：旧测试桩（无该服务）跳过，其余行为不变。
         if (shadowCheckService != null) {
             shadowCheckService.attachToTree(tree);
         }
@@ -199,26 +158,6 @@ public class RouteController {
                 .build();
         return routeService.createRouteWithBindings(route, request.conditions(),
                 toBindings(request.bindings(), request.pluginIds()));
-    }
-
-    // ==================== S12-7b：批量建路由（SCG RouteDefinition 1:1 形态，契约 §19.1） ====================
-
-    /**
-     * 批量建路由：一次性落成 N 条 SCG {@code RouteDefinition} 1:1 路由
-     * （{@code uri} + {@code predicates[]} + {@code filters[]} + {@code order} +
-     * {@code metadata}），取代已删除的 K8s Ingress 形态端点
-     * {@code POST /v1/routes/ingress}（S12-3 → S12-7b，避免双真相源）。
-     *
-     * <p>映射与校验口径见 {@link RouteBatchService}；整个请求一个事务，中途失败
-     * 全量回滚；返回 {@code data.created[] = {route_id, route_name, uri, path,
-     * predicates_count, filters_count}}。</p>
-     */
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    @PostMapping("/batch")
-    @Auditable(action = "CREATE_ROUTES_BATCH", targetType = "ROUTE")
-    public ApiResponse<BatchCreateResult> createRoutesBatch(
-            @Valid @RequestBody BatchCreateRequest request) {
-        return ApiResponse.success(routeBatchService.createBatch(request));
     }
 
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -386,90 +325,6 @@ public class RouteController {
         return routeService.getById(id);
     }
 
-    // ==================== S13-B3：SCG 诊断能力（能力清单 / 定义串校验 / 遮蔽检查） ====================
-
-    /**
-     * SCG 能力清单：supported=true 名单取自引擎支持类，并上「SCG 自带但本仓不收」的
-     * 工厂（supported=false + reason + alternative 指向本仓等价插件）。本 JVM 无 SCG
-     * classpath 时 degraded=true（不假装空数据是事实）。
-     */
-    @GetMapping("/scg-capabilities")
-    public ApiResponse<Map<String, Object>> scgCapabilities() {
-        return ApiResponse.success(scgDiagnoseService.capabilities());
-    }
-
-    /** 批量校验 SCG 定义串（逐条 OK/UNKNOWN/INVALID/UNSUPPORTED，顺序与入参一致）。 */
-    @PostMapping("/scg-validate")
-    public ApiResponse<Map<String, Object>> scgValidate(
-            @RequestBody ScgValidateRequest request) {
-        return ApiResponse.success(scgDiagnoseService.validate(
-                new ScgDiagnoseService.ValidateRequest(request.predicates(), request.filters())));
-    }
-
-    /**
-     * 遮蔽检查：route_id（已存路由）与草稿字段（path/route_type/order/environment/
-     * parent_route_id）可同时给，以库存路由为底、草稿字段覆盖对应值。
-     * parent_route_id（可选）：未保存草稿若打算挂在某分发路由下，前端会带上——
-     * 该分发路由及其祖先不参与遮蔽判定（子路由经父接住是设计，不是遮蔽）。
-     * 只读诊断，不改仲裁行为。
-     */
-    @PostMapping("/scg-shadow-check")
-    public ApiResponse<Map<String, Object>> scgShadowCheck(
-            @RequestBody ScgShadowCheckRequest request) {
-        List<Map<String, Object>> warnings = shadowCheckService.check(request.routeId(),
-                request.path(), request.routeType(), request.order(), request.environment(),
-                request.parentRouteId());
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("warnings", warnings);
-        return ApiResponse.success(data);
-    }
-
-    /** scg-validate 入参。 */
-    public record ScgValidateRequest(List<String> predicates, List<String> filters) {}
-
-    /** scg-shadow-check 入参（route_id 与草稿字段二选一或组合；parent_route_id 见上）。 */
-    public record ScgShadowCheckRequest(Long routeId, String path, String routeType,
-                                        Integer order, String environment, Long parentRouteId) {}
-
-    // ==================== S15-B3：发布前检查按需探测上游 ====================
-
-    /**
-     * 按需探测某路由的 {@code upstream_url}（发布前检查卡「上游可达性」行）：
-     * 复用定时探测的 HEAD→GET 兜底与 5s 超时口径（{@link UpstreamHealthProbe#probe}），
-     * 同步返回单次结果。<b>只探测不落任何状态</b>——不写 Redis 健康 HASH、不影响
-     * /v1/monitor/routes/status 的定时探测快照（快照仍由定时探测独占）。
-     *
-     * <p><b>读语义 POST</b>（同 route-simulate / scg-shadow-check）：无状态变更 →
-     * 不挂 {@code @Auditable}、无 Idempotency-Key 要求；鉴权走类级 {@code @RequiresToken}。
-     * 错误：路由不存在 → 10601（ROUTE_NOT_FOUND）；无上游地址（分发根路由等 uri 空）→
-     * 10100（{@code ApiCode.PARAM_ERROR}，配置不完整类错误，「该路由没有上游地址」）。
-     * 探测本身不可达不是错误——信封层照常成功，reachable=false + error 带原因。
-     * 契约见 docs/API_CONTRACT.md §21.1。</p>
-     */
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    @PostMapping("/{id}/upstream-probe")
-    public ApiResponse<Map<String, Object>> upstreamProbe(@PathVariable Long id) {
-        Route route = routeService.getById(id);
-        if (route == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
-        }
-        String url = route.getUpstreamUrl();
-        if (url == null || url.isBlank()) {
-            throw new ApiException(ApiCode.PARAM_ERROR, "该路由没有上游地址");
-        }
-        UpstreamHealthProbe.ProbeResult result = upstreamHealthProbe.probe(url);
-        // LinkedHashMap：error/status_code 允许 null（Map.of 拒 null value）；键 snake_case 直给
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("url", url);
-        data.put("reachable", result.reachable());
-        data.put("status_code", result.statusCode());
-        data.put("latency_ms", result.latencyMs());
-        data.put("method", result.method());
-        data.put("checked_at", result.checkedAt());
-        data.put("error", result.error());
-        return ApiResponse.success(data);
-    }
-
     // ==================== 契约 §4 S5a：路由版本快照 ====================
 
     /** 版本时间线：某路由全部快照，config_version 倒序。 */
@@ -545,33 +400,7 @@ public class RouteController {
         return routeCanvasApplyService.applyCanvas(id, request);
     }
 
-    // ==================== 阶段二 T2：导入快照与回滚 ====================
-
-    /** 把当前全量路由（含 conditions/bindings/tags）序列化存档，返回 {snapshot_id, route_count}。 */
-    @PostMapping("/import/snapshot")
-    @Auditable(action = "CREATE_IMPORT_SNAPSHOT", targetType = "ROUTE")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> createImportSnapshot() {
-        return importSnapshotService.createSnapshot();
-    }
-
-    /**
-     * 事务内清空当前路由数据并按快照恢复（S18-B5：dry_run=true 只读预览不写；
-     * 真回滚必须 confirm_snapshot_id 等于快照 id）。2/min/IP——破坏性操作最低额度。
-     */
-    @PostMapping("/import/rollback")
-    @Auditable(action = "ROLLBACK_IMPORT_SNAPSHOT", targetType = "ROUTE",
-            targetIdSpel = "#request.snapshotId()")
-    @RateLimit(limit = 2, window = "1m", scope = "ip")
-    public Map<String, Object> rollbackImport(@RequestBody RollbackRequest request) {
-        // S18-B5：dry_run 只读预览；真回滚由服务层强制 confirm_snapshot_id 等于快照 id
-        if (Boolean.TRUE.equals(request.dryRun())) {
-            return importSnapshotService.previewRollback(request.snapshotId());
-        }
-        return importSnapshotService.rollback(request.snapshotId(), request.confirmSnapshotId());
-    }
-
-    // ==================== 阶段二 T3：路由复制与批量操作 ====================
+    // ==================== 阶段二 T3：路由复制 ====================
 
     /** 深复制（含 conditions/bindings/tags，不含画布）为新 DRAFT 路由，返回新实体。 */
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -579,64 +408,6 @@ public class RouteController {
     @Auditable(action = "DUPLICATE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route duplicateRoute(@PathVariable Long id) {
         return routeService.duplicateRoute(id);
-    }
-
-    /** 批量发布（逐个执行单条逻辑：仅 DRAFT/OFFLINE 可发布），返回 {succeeded, failed}；
-     * 请求体 change_description 透传至各路由发布快照（缺省 null）。 */
-    @PostMapping("/bulk-publish")
-    @Auditable(action = "BULK_PUBLISH_ROUTES", targetType = "ROUTE")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> bulkPublish(@RequestBody BulkIdsRequest request) {
-        return bulkExecute(request.ids(),
-                id -> routeService.publishRoute(id, request.changeDescription(), "system"));
-    }
-
-    /** 批量下线（仅 PUBLISHED 可下线）。 */
-    @PostMapping("/bulk-offline")
-    @Auditable(action = "BULK_OFFLINE_ROUTES", targetType = "ROUTE")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> bulkOffline(@RequestBody BulkIdsRequest request) {
-        return bulkExecute(request.ids(), routeService::offlineRoute);
-    }
-
-    /** 批量删除（PUBLISHED 不可删、被引用不可删——同单条逻辑，失败记入 failed）。 */
-    @PostMapping("/bulk-delete")
-    @Auditable(action = "BULK_DELETE_ROUTES", targetType = "ROUTE")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> bulkDelete(@RequestBody BulkIdsRequest request) {
-        return bulkExecute(request.ids(), routeService::deleteRoute);
-    }
-
-    /** 逐个执行既有单条逻辑，单条失败不影响其余（部分成功语义）。 */
-    private Map<String, Object> bulkExecute(List<Long> ids, Consumer<Long> action) {
-        if (ids == null || ids.isEmpty()) {
-            // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
-            throw new ApiException(ApiCode.PARAM_ERROR, "ids 不能为空");
-        }
-        List<Map<String, Object>> succeeded = new ArrayList<>();
-        List<Map<String, Object>> failed = new ArrayList<>();
-        for (Long id : ids) {
-            try {
-                action.accept(id);
-                Map<String, Object> ok = new LinkedHashMap<>();
-                ok.put("id", id);
-                succeeded.add(ok);
-            } catch (BusinessException e) {
-                Map<String, Object> bad = new LinkedHashMap<>();
-                bad.put("id", id);
-                bad.put("reason", e.getMessage() != null ? e.getMessage() : "操作失败");
-                failed.add(bad);
-            } catch (Exception e) {
-                Map<String, Object> bad = new LinkedHashMap<>();
-                bad.put("id", id);
-                bad.put("reason", "操作失败");
-                failed.add(bad);
-            }
-        }
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("succeeded", succeeded);
-        result.put("failed", failed);
-        return result;
     }
 
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -712,39 +483,6 @@ public class RouteController {
         return routeBindingService.getPluginChain(id);
     }
 
-    @GetMapping("/export")
-    public RoutePackage exportRoutes(@RequestParam(name = "route_ids", required = false) List<Long> routeIds,
-                                     @RequestParam(required = false) String status,
-                                     @RequestParam(required = false) String environment) {
-        return routeTransferService.exportRoutes(routeIds, status, environment);
-    }
-
-    @PostMapping("/import")
-    @Auditable(action = "IMPORT_ROUTES", targetType = "ROUTE")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> importRoutes(
-            @RequestBody String rawBody,
-            @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
-        // S18-B4：体积上限 → 可选验签（配置了就强制）→ 严格解析（未知字段拒收）
-        importPackageGuard.checkSize(rawBody);
-        importPackageGuard.verifySignature(rawBody, packageSignature);
-        ImportPackageGuard.ParsedImportRequest request = importPackageGuard.parseImportRequest(rawBody);
-        return routeTransferService.importRoutes(request.data(), request.strategy(),
-                request.targetEnvironment());
-    }
-
-    @PostMapping("/import/validate")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> validateImport(
-            @RequestBody String rawBody,
-            @RequestParam(required = false) String environment,
-            @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
-        // S18-B4：与正式导入同一道安全门（体积/验签/严格解析）
-        importPackageGuard.checkSize(rawBody);
-        importPackageGuard.verifySignature(rawBody, packageSignature);
-        return routeTransferService.validateImport(importPackageGuard.parsePackage(rawBody), environment);
-    }
-
     @ValidBackendRouteCreate
     public record RouteCreateRequest(
             @NotBlank(message = "路由名称不能为空")
@@ -780,7 +518,7 @@ public class RouteController {
      *
      * <p>S13-B1 新增可选 {@code predicates}/{@code filters}/{@code metadata}
      * （SCG 谓词/过滤器定义串与 JSONB 元数据的改写入口；校验口径 = batch，
-     * 见 {@link ScgRouteDefinitionSupport} 与 {@code RouteBatchService}）；
+     * 见 {@link ScgRouteDefinitionSupport} 与 RouteBatchService）；
      * {@code sortOrder} 的 {@code @Min} 同步放宽为 0（SCG order 缺省 0、batch
      * 缺省即 0、种子路由也有 0）。</p>
      */
@@ -838,77 +576,6 @@ public class RouteController {
 
     public record BindingRequest(Long pluginId, String bindingConfig) {}
 
-    // ==================== S12-7b：批量建路由请求/响应（SCG RouteDefinition 1:1 形态，契约 §19.1） ====================
-
-    /**
-     * S12-7b 批量建路由请求体（SCG {@code RouteDefinition} 1:1 形态）。
-     *
-     * <p>顶层字段 {@code routes[]}（非空），每项 = 一条 SCG 路由定义。全部字段显式
-     * {@code @JsonProperty} 钉死 JSON 名（不依赖全局 snake_case 策略开关）；未知字段
-     * 忽略（旧 K8s 形态的 {@code rules[]} / {@code pathType} / 冗余 {@code upstream_url}
-     * 等一律不认 —— 单一真相源 = {@code uri}）。</p>
-     *
-     * <p>S12-7b 前身为 S12-3 的 {@code IngressCreateRequest}（K8s Ingress 形态），
-     * 已随本票删除。</p>
-     */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record BatchCreateRequest(
-            @NotEmpty(message = "routes 不能为空（至少一条路由）")
-            @Valid
-            @JsonProperty("routes") List<BatchRouteRequest> routes
-    ) {}
-
-    /**
-     * 一条路由 = 一条 SCG {@code RouteDefinition}：
-     * {@code name/uri/predicates[]/filters[]/order/metadata/environment/remark/tags}。
-     *
-     * <p>字段级校验 → framework4j 统一 {@code 10100}（REQUIRED_MISSING/FORMAT_INVALID，
-     * AdminGlobalExceptionHandler 口径）；结构级（Path= 唯一性、定义串长度）在
-     * {@link RouteBatchService} 内前置拒收，同 10100。</p>
-     */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record BatchRouteRequest(
-            @NotBlank(message = "路由名称不能为空")
-            @Pattern(regexp = "^[a-zA-Z0-9_]{2,50}$", message = "路由名称须为 2-50 位字母、数字或下划线")
-            @JsonProperty("name") String name,
-            @NotBlank(message = "上游地址不能为空")
-            @Pattern(regexp = "^https?://\\S+$",
-                    message = "上游地址须为 http:// 或 https:// 开头的完整上游地址（例：http://user-service:8080）")
-            @JsonProperty("uri") String uri,
-            /** SCG 原生谓词定义串；{@code Path=} 谓词被抽取落 gw_route.path（§19.1.3），不落谓词行。 */
-            @JsonProperty("predicates") List<String> predicates,
-            /** SCG 原生 filter 定义串（如 {@code AddRequestHeader=X-Foo, bar}），逐条落 gw_route_filter。 */
-            @JsonProperty("filters") List<String> filters,
-            /** 与 SCG {@code RouteDefinition.order} 同名同义；缺省 0 → gw_route.sort_order。 */
-            @JsonProperty("order") Integer order,
-            /** SCG {@code RouteDefinition.metadata} 同形（JSON object）→ gw_route.metadata（JSONB）。 */
-            @JsonProperty("metadata") JsonNode metadata,
-            @Pattern(regexp = "^[a-z0-9_-]{1,20}$", message = "环境标识须为 1-20 位小写字母、数字、下划线或中划线")
-            @JsonProperty("environment") String environment,
-            @Size(max = 200, message = "备注最长 200 字符")
-            @JsonProperty("remark") String remark,
-            @Size(max = 200, message = "标签最长 200 字符")
-            @JsonProperty("tags") String tags
-    ) {}
-
-    /** 响应 data：本次批量创建成功的路由清单。 */
-    public record BatchCreateResult(
-            @JsonProperty("created") List<BatchCreatedRoute> created
-    ) {}
-
-    /**
-     * 单条创建结果（route_id 序列化为字符串，雪花 ID → String 契约）；
-     * {@code path} = 抽取出的 {@code Path=} 谓词值（无 Path 谓词时为 null）。
-     */
-    public record BatchCreatedRoute(
-            @JsonProperty("route_id") Long routeId,
-            @JsonProperty("route_name") String routeName,
-            @JsonProperty("uri") String uri,
-            @JsonProperty("path") String path,
-            @JsonProperty("predicates_count") int predicatesCount,
-            @JsonProperty("filters_count") int filtersCount
-    ) {}
-
     public record RouteValidateRequest(
             Long routeId,
             List<RouteCondition> conditions
@@ -924,39 +591,6 @@ public class RouteController {
     public record UpdateBindingRequest(String bindingConfig, Integer sortOrder) {}
 
     public record SortBindingsRequest(String pluginPhase, List<Long> bindingIds) {}
-
-    /** P2-2 多环境：target_environment 可选（缺省 default）；旧包（无 environment 字段）同样落 default。 */
-    public record ImportRequest(RoutePackage data, String strategy, String targetEnvironment) {
-        /** 旧两参构造（存量调用方兼容）。 */
-        public ImportRequest(RoutePackage data, String strategy) {
-            this(data, strategy, null);
-        }
-    }
-
-    /** 阶段二 T2：回滚请求。 */
-    /**
-     * S18-B5 回滚安全：dry_run=true 只读预览（快照信息/当前计数/将删/将恢复/差异摘要，
-     * 不写任何表、不发事件）；真回滚必须 confirm_snapshot_id 等于 snapshot_id，
-     * 否则 10100「需确认快照 id」。端点限流 2/min/IP。
-     */
-    public record RollbackRequest(Long snapshotId, Boolean dryRun, String confirmSnapshotId) {
-        /** 旧单参构造（存量调用方兼容：真回滚口径，confirm 未带 → 服务层拒收）。 */
-        public RollbackRequest(Long snapshotId) {
-            this(snapshotId, null, null);
-        }
-    }
-
-    /**
-     * 阶段二 T3：批量操作请求（ids 为路由 id 数组）。
-     * P2-4 流程档轻量：可选 change_description 随请求进入审计行 args_json
-     * （action=BULK_PUBLISH_ROUTES），缺省兼容旧调用。
-     */
-    public record BulkIdsRequest(List<Long> ids, String changeDescription) {
-        /** 旧单参构造（存量调用方兼容）。 */
-        public BulkIdsRequest(List<Long> ids) {
-            this(ids, null);
-        }
-    }
 
     /** P2-4 流程档轻量：发布变更说明（可选——UI 侧必填，API 侧可选，兼容旧调用）。 */
     public record PublishRequest(String changeDescription) {}

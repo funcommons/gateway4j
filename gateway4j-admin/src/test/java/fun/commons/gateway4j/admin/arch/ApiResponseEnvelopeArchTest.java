@@ -76,7 +76,7 @@ class ApiResponseEnvelopeArchTest {
         put("MonitorStreamController#stream", "刻意裸：SSE（SseEmitter 事件流），信封不适用于事件流协议");
 
         // ---- 文件下载 / 裸包导出：客户端拿的是导出包本体 ----
-        put("RouteController#exportRoutes", "刻意裸：路由包导出（RoutePackage 本体即交付物，前端下载为文件）");
+        put("RouteTransferController#exportRoutes", "刻意裸：路由包导出（RoutePackage 本体即交付物，前端下载为文件）");
         put("OpenApiController#exportRoutes", "刻意裸：OpenAPI 路由包导出（同上，裸包契约）");
 
         // ---- /v1/routes 裸 List 树（S12 起树形列表即裸 List，前端路由树直接消费） ----
@@ -89,8 +89,8 @@ class ApiResponseEnvelopeArchTest {
         put("RouteController#offlineRoute", "刻意裸：/{id}/offline 返回裸 Route 对象（下线后对象直显）");
         put("RouteController#deleteRoute", "刻意裸：DELETE /{id} 无 body 返回（void=成功即空）");
         put("RouteController#duplicateRoute", "刻意裸：/{id}/duplicate 返回裸 Route 对象（复制后直接跳转编辑）");
-        put("RouteController#rollbackImport", "刻意裸：回滚/dry-run 裸 Map（ADR-007 回滚安全契约：dry-run 预览与 confirm 回滚同端点）");
-        put("RouteController#createImportSnapshot", "刻意裸：快照创建返回 {snapshot_id,route_count} 裸 Map（§20.7 契约）");
+        put("RouteTransferController#rollbackImport", "刻意裸：回滚/dry-run 裸 Map（ADR-007 回滚安全契约：dry-run 预览与 confirm 回滚同端点）");
+        put("RouteTransferController#createImportSnapshot", "刻意裸：快照创建返回 {snapshot_id,route_count} 裸 Map（§20.7 契约）");
 
         // ---- OpenAPI（§15 自有契约：X-Access-Key 鉴权，导出外的端点返回裸 Map） ----
         put("OpenApiController#publishRoute", "待转信封：OpenAPI 发布路由返回裸 Map（§15 OpenAPI 契约自有 wire，转信封须同步 OpenAPI 消费方）");
@@ -144,11 +144,11 @@ class ApiResponseEnvelopeArchTest {
         put("RouteController#saveCanvas", "待转信封：画布保存 void");
         put("RouteController#applyCanvas", "待转信封：画布应用返回裸 Map（S12-4 契约）");
         put("RouteController#validateRoute", "待转信封：创建前校验裸 Map（{is_valid,errors} 校验器契约）");
-        put("RouteController#importRoutes", "待转信封：导入返回 {total,created,updated,skipped,errors} 裸 Map（部分成功结构）");
-        put("RouteController#validateImport", "待转信封：导入预检裸 Map（{is_valid,conflicts,…}）");
-        put("RouteController#bulkPublish", "待转信封：批量发布 {succeeded,failed} 裸 Map（部分成功结构）");
-        put("RouteController#bulkOffline", "待转信封：批量下线 {succeeded,failed} 裸 Map");
-        put("RouteController#bulkDelete", "待转信封：批量删除 {succeeded,failed} 裸 Map");
+        put("RouteTransferController#importRoutes", "待转信封：导入返回 {total,created,updated,skipped,errors} 裸 Map（部分成功结构；S20-B4 CP3 端点拆入 RouteTransferController，条目随迁）");
+        put("RouteTransferController#validateImport", "待转信封：导入预检裸 Map（{is_valid,conflicts,…}；同上随迁）");
+        put("RouteBulkController#bulkPublish", "待转信封：批量发布 {succeeded,failed} 裸 Map（部分成功结构；S20-B4 CP3 端点拆入 RouteBulkController，条目随迁）");
+        put("RouteBulkController#bulkOffline", "待转信封：批量下线 {succeeded,failed} 裸 Map（同上随迁）");
+        put("RouteBulkController#bulkDelete", "待转信封：批量删除 {succeeded,failed} 裸 Map（同上随迁）");
         put("RouteController#addCondition", "待转信封：新增分发条件返回裸 RouteCondition 对象");
         put("RouteController#updateCondition", "待转信封：更新分发条件返回裸 RouteCondition 对象");
         put("RouteController#deleteCondition", "待转信封：删除分发条件 void");

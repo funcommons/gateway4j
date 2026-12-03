@@ -3,18 +3,13 @@ package fun.commons.gateway4j.admin.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
-import fun.commons.gateway4j.admin.service.ImportSnapshotService;
-import fun.commons.gateway4j.admin.service.RouteBatchService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
 import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
 import fun.commons.gateway4j.admin.service.RouteCanvasService;
 import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteTransferService;
 import fun.commons.gateway4j.admin.service.RouteVersionService;
-import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
-import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.admin.web.AdminGlobalExceptionHandler;
 import fun.commons.gateway4j.common.model.Route;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,12 +60,9 @@ class RouteControllerSortOrderValidationTest {
         routeService = mock(RouteService.class);
         RouteController controller = new RouteController(routeService,
                 mock(RouteCanvasService.class), mock(RouteCanvasApplyService.class),
-                mock(RouteBindingService.class), mock(RouteTransferService.class),
-                mock(ImportSnapshotService.class), mock(RouteEnvironmentDiffService.class),
+                mock(RouteBindingService.class), mock(RouteEnvironmentDiffService.class),
                 mock(RouteVersionService.class), mock(ConfigSyncStatusService.class),
-                mock(RouteBatchService.class), mock(ScgDiagnoseService.class),
-                mock(ShadowCheckService.class), mock(UpstreamHealthProbe.class),
-                null);
+                mock(ShadowCheckService.class));
         ObjectMapper snakeCase = new ObjectMapper()
                 .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)

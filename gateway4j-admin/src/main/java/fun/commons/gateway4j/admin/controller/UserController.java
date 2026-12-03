@@ -5,6 +5,7 @@ import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.web.ApiResponse;
+import fun.commons.gateway4j.admin.model.UserWithRoles;
 import fun.commons.gateway4j.admin.service.UserService;
 import fun.commons.gateway4j.common.model.User;
 import org.springframework.web.bind.annotation.*;
@@ -22,12 +23,13 @@ public class UserController {
         this.userService = userService;
     }
 
-    /** 与插件列表（D8）一致：分页响应走统一 ApiResponse 信封（data.records / data.total）。 */
+    /** 与插件列表（D8）一致：分页响应走统一 ApiResponse 信封（data.records / data.total）。
+     * R5-3：列表项为 {@link UserWithRoles}（含契约 §7.1 承诺的 role_codes）。 */
     @GetMapping
-    public ApiResponse<Page<User>> listUsers(@RequestParam(defaultValue = "1") int page,
-                                             @RequestParam(name = "page_size", defaultValue = "20") int pageSize,
-                                             @RequestParam(required = false) String status,
-                                             @RequestParam(required = false) String keyword) {
+    public ApiResponse<Page<UserWithRoles>> listUsers(@RequestParam(defaultValue = "1") int page,
+                                                      @RequestParam(name = "page_size", defaultValue = "20") int pageSize,
+                                                      @RequestParam(required = false) String status,
+                                                      @RequestParam(required = false) String keyword) {
         int safePageSize = Math.min(pageSize, 100); // S20-B3 AvoidReassigningParameters
         return ApiResponse.success(userService.listUsers(page, safePageSize, status, keyword));
     }

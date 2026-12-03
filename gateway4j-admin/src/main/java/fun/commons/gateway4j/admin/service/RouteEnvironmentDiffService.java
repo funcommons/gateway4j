@@ -1,5 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Route;
@@ -21,8 +23,8 @@ import java.util.TreeMap;
  * 一并纳入；environment 本身因两侧环境不同不参与比对）。
  * <p>
  * 「环境不存在」口径：系统中环境无独立表，gw_route 里没有任何该环境路由即视为
- * 不存在 → 业务异常（信封 10605，与全站业务错误一致——本管理面业务错误统一
- * HTTP 200 + 失败信封，见 AdminGlobalExceptionHandler）。
+ * 不存在 → 业务异常（S20-B4 起码值 ENVIRONMENT_NOT_FOUND=10622，原借 10605；
+ * 本管理面业务错误统一 HTTP 200 + 失败信封，见 AdminGlobalExceptionHandler）。
  */
 @Service
 public class RouteEnvironmentDiffService {
@@ -75,14 +77,18 @@ public class RouteEnvironmentDiffService {
 
     // ==================== 内部工具 ====================
 
-    /** 环境标识必填 + 白名单校验（与 RouteService.normalizeEnvironment 同口径）。 */
+    /**
+     * 环境标识必填 + 白名单校验（与 RouteService.normalizeEnvironment 同口径）。
+     * S20-B4 错误码卫生：纯入参校验不再借 CONFIG_SYNC_FAILED(10605)——
+     * 缺失 → PARAM_MISSING(10101)；取值非法 → PARAM_ERROR(10100)。
+     */
     private String requireEnvironment(String raw, String param) {
         if (raw == null || raw.isBlank()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, param + " 环境标识不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, param + " 环境标识不能为空");
         }
         String value = raw.trim();
         if (!value.matches(Route.ENVIRONMENT_PATTERN)) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
+            throw new ApiException(ApiCode.PARAM_ERROR,
                     param + " 环境标识须为 1-20 位小写字母、数字、下划线或中划线: " + value);
         }
         return value;
@@ -92,7 +98,8 @@ public class RouteEnvironmentDiffService {
     private Map<String, Route> routesByName(String environment) {
         List<Route> routes = routeService.listRoutes(null, null, null, null, environment);
         if (routes.isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "环境不存在: " + environment);
+            // S20-B4：「不存在」类 → ENVIRONMENT_NOT_FOUND(10622)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.ENVIRONMENT_NOT_FOUND, environment);
         }
         Map<String, Route> byName = new TreeMap<>();
         for (Route route : routes) {

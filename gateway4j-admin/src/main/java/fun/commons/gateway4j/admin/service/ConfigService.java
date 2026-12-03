@@ -1,9 +1,9 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.mapper.ConfigMapper;
-import fun.commons.gateway4j.common.exception.BusinessException;
-import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.model.Config;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import org.springframework.stereotype.Service;
@@ -52,8 +52,9 @@ public class ConfigService extends ServiceImpl<ConfigMapper, Config> {
 
     private void validateConfigType(String configType) {
         if (configType == null || !CONFIG_TYPE_PATTERN.matcher(configType).matches()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "非法的配置类型: " + configType);
+            // S20-B4 错误码卫生：非法配置类型 = 纯入参 → PARAM_ERROR(10100)，
+            // 不再借 CONFIG_SYNC_FAILED(10605)「配置同步失败」
+            throw new ApiException(ApiCode.PARAM_ERROR, "非法的配置类型: " + configType);
         }
     }
 }

@@ -3,17 +3,12 @@ package fun.commons.gateway4j.admin.controller;
 import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
-import fun.commons.gateway4j.admin.service.ImportSnapshotService;
-import fun.commons.gateway4j.admin.service.RouteBatchService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
 import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
 import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteCanvasService;
-import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteTransferService;
 import fun.commons.gateway4j.admin.service.RouteVersionService;
-import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
@@ -28,8 +23,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 
 import java.util.Arrays;
 import java.util.List;
@@ -46,13 +39,9 @@ class RouteControllerTest {
     @Mock private RouteCanvasService routeCanvasService;
     @Mock private RouteCanvasApplyService routeCanvasApplyService;
     @Mock private RouteBindingService routeBindingService;
-    @Mock private RouteTransferService routeTransferService;
-    @Mock private ImportSnapshotService importSnapshotService;
     @Mock private RouteEnvironmentDiffService routeEnvironmentDiffService;
     @Mock private RouteVersionService routeVersionService;
     @Mock private ConfigSyncStatusService configSyncStatusService;
-    @Mock private RouteBatchService routeBatchService;
-    @Mock private ScgDiagnoseService scgDiagnoseService;
     @Mock private ShadowCheckService shadowCheckService;
     @InjectMocks private RouteController controller;
 
@@ -93,57 +82,7 @@ class RouteControllerTest {
         verify(shadowCheckService).warningsForRoute(route);
     }
 
-    /** scg-capabilities：委托 ScgDiagnoseService 并回 ApiResponse 信封。 */
-    @Test
-    void scgCapabilitiesDelegatesAndEnvelops() {
-        Map<String, Object> capabilities = Map.of(
-                "degraded", false,
-                "predicates", List.of(Map.of("name", "Host", "supported", true)),
-                "filters", List.of(Map.of("name", "CircuitBreaker", "supported", false)));
-        when(scgDiagnoseService.capabilities()).thenReturn(capabilities);
-
-        var response = controller.scgCapabilities();
-        assertTrue(response.isSuccess());
-        assertEquals(capabilities, response.getData());
-        verify(scgDiagnoseService).capabilities();
-    }
-
-    /** scg-validate：委托 ScgDiagnoseService（入参逐字段映射）。 */
-    @Test
-    void scgValidateDelegatesAndEnvelops() {
-        Map<String, Object> data = Map.of("degraded", false, "results", List.of());
-        when(scgDiagnoseService.validate(any(ScgDiagnoseService.ValidateRequest.class))).thenReturn(data);
-
-        RouteController.ScgValidateRequest request =
-                new RouteController.ScgValidateRequest(List.of("Method=GET"), List.of("Retry=x"));
-        var response = controller.scgValidate(request);
-        assertTrue(response.isSuccess());
-        assertEquals(data, response.getData());
-        org.mockito.ArgumentCaptor<ScgDiagnoseService.ValidateRequest> captor =
-                org.mockito.ArgumentCaptor.forClass(ScgDiagnoseService.ValidateRequest.class);
-        verify(scgDiagnoseService).validate(captor.capture());
-        assertEquals(List.of("Method=GET"), captor.getValue().predicates());
-        assertEquals(List.of("Retry=x"), captor.getValue().filters());
-    }
-
-    /** scg-shadow-check：委托 ShadowCheckService，出参包 {warnings:[...]} 信封。 */
-    @Test
-    void scgShadowCheckDelegatesAndWrapsWarnings() {
-        List<Map<String, Object>> warnings = List.of(Map.of(
-                "route_id", "3", "route_name", "网关入口", "path", "/api/**",
-                "route_type", "DISPATCH", "level", "certain", "message", "会先接走"));
-        when(shadowCheckService.check(1L, "/api/user/**", "BACKEND", 2, "prod", 3L))
-                .thenReturn(warnings);
-
-        RouteController.ScgShadowCheckRequest request =
-                new RouteController.ScgShadowCheckRequest(1L, "/api/user/**", "BACKEND", 2, "prod", 3L);
-        var response = controller.scgShadowCheck(request);
-        assertTrue(response.isSuccess());
-        assertEquals(warnings, response.getData().get("warnings"));
-        verify(shadowCheckService).check(1L, "/api/user/**", "BACKEND", 2, "prod", 3L);
-    }
-
-    @Test
+        @Test
     void listRoutesWithFilters() {
         when(routeService.listRouteTree("BACKEND", "DRAFT", "api", "prod", null)).thenReturn(List.of());
         List<Map<String, Object>> result = controller.listRoutes("BACKEND", "DRAFT", "api", "prod", null);
@@ -163,85 +102,7 @@ class RouteControllerTest {
         verify(routeService).createRouteWithBindings(any(Route.class), isNull(), isNull());
     }
 
-    /** S12-7b：批量建路由端点（SCG RouteDefinition 1:1 形态）—— 委托服务并回信封（data.created[]）。 */
-    @Test
-    void createRoutesBatch() {
-        RouteController.BatchCreateResult created = new RouteController.BatchCreateResult(
-                List.of(new RouteController.BatchCreatedRoute(
-                        1L, "api_gateway_1", "http://user-service:8080", "/api/**", 1, 1)));
-        when(routeBatchService.createBatch(any())).thenReturn(created);
-
-        RouteController.BatchCreateRequest request = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest(
-                        "api_gateway_1", "http://user-service:8080",
-                        List.of("Path=/api/**", "Host=api.example.com"),
-                        List.of("AddRequestHeader=X-Foo, bar"),
-                        10, null, "default", "", "")));
-
-        var response = controller.createRoutesBatch(request);
-        assertNotNull(response);
-        assertTrue(response.isSuccess());
-        assertEquals(1, response.getData().created().size());
-        assertEquals("api_gateway_1", response.getData().created().get(0).routeName());
-        assertEquals("/api/**", response.getData().created().get(0).path());
-        verify(routeBatchService).createBatch(request);
-    }
-
-    /** S12-7b：batch 端点已替代 /ingress —— K8s Ingress 形态端点与方法不复存在。 */
-    @Test
-    void ingressEndpointRemoved() throws Exception {
-        List<String> declaredMethods = Arrays.stream(RouteController.class.getDeclaredMethods())
-                .map(java.lang.reflect.Method::getName)
-                .toList();
-        assertFalse(declaredMethods.contains("createIngressRoutes"),
-                "POST /v1/routes/ingress 已随 S12-7b 删除，方法不得残留");
-        List<String> nestedNames = Arrays.stream(RouteController.class.getDeclaredClasses())
-                .map(Class::getSimpleName)
-                .filter(n -> n.contains("Ingress"))
-                .toList();
-        assertTrue(nestedNames.isEmpty(), "Ingress 嵌套 record 已随 S12-7b 删除，仍存在：" + nestedNames);
-        List<String> serviceNames = Arrays.stream(RouteController.class.getDeclaredFields())
-                .map(java.lang.reflect.Field::getName)
-                .toList();
-        assertFalse(serviceNames.contains("routeIngressService"),
-                "RouteIngressService 依赖已随 S12-7b 移除");
-    }
-
-    /**
-     * S12-7b：uri 字段的 Bean Validation 契约 —— 必须是
-     * {@code ^https?://\S+$}，且错误文案点明「http:// 或 https:// 开头的完整上游地址」
-     * 与格式示例（{@code http://user-service:8080}）。
-     */
-    @Test
-    void batchUriValidationContract() throws Exception {
-        // record 组件上的约束注解按 JLS 传播到访问器方法（@Target 含 METHOD）
-        var uriAccessor = RouteController.BatchRouteRequest.class.getDeclaredMethod("uri");
-
-        Pattern pattern = uriAccessor.getAnnotation(Pattern.class);
-        assertNotNull(pattern, "BatchRouteRequest 必须有 uri 字段并标注 @Pattern");
-        assertEquals("^https?://\\S+$", pattern.regexp());
-        assertTrue(pattern.message().contains("http://"), pattern.message());
-        assertTrue(pattern.message().contains("https://"), pattern.message());
-        assertTrue(pattern.message().contains("http://user-service:8080"), pattern.message());
-
-        NotBlank notBlank = uriAccessor.getAnnotation(NotBlank.class);
-        assertNotNull(notBlank, "BatchRouteRequest.uri 必须 @NotBlank");
-    }
-
-    /** S12-7b：单一真相源 —— batch 请求不接受 upstream_url 字段（上游地址只由 uri 表达）。 */
-    @Test
-    void batchRequestRejectsUpstreamUrlAsTruthSource() {
-        List<String> components = Arrays.stream(RouteController.BatchRouteRequest.class.getRecordComponents())
-                .map(java.lang.reflect.RecordComponent::getName)
-                .toList();
-        assertFalse(components.contains("upstream_url"),
-                "batch 请求不得携带 upstream_url（单一真相源 = uri）");
-        assertFalse(components.contains("backend"), "batch 请求不得携带 backend 嵌套字段");
-        assertFalse(components.contains("rules"), "batch 请求不得保留 K8s rules[] 形态");
-        assertFalse(components.contains("pathType"), "batch 请求不得保留 pathType 字段");
-    }
-
-    @Test
+        @Test
     void updateRoute() {
         Route existing = Route.builder().id(1L).routeName("old").build();
         when(routeService.getById(1L)).thenReturn(existing);
@@ -402,19 +263,7 @@ class RouteControllerTest {
         assertEquals("只改备注", patch.getRemark());
     }
 
-    /** P2-4 流程档轻量：bulk-publish 可选 change_description（透传 3 参重载）。 */
-    @Test
-    void bulkPublishWithChangeDescription() {
-        doNothing().when(routeService).publishRoute(7L, "割接窗口发布", "system");
-
-        Map<String, Object> result = controller.bulkPublish(
-                new RouteController.BulkIdsRequest(List.of(7L), "割接窗口发布"));
-
-        assertEquals(1, ((List<?>) result.get("succeeded")).size());
-        verify(routeService).publishRoute(7L, "割接窗口发布", "system");
-    }
-
-    @Test
+        @Test
     void offlineRoute() {
         Route route = Route.builder().id(1L).status("OFFLINE").build();
         when(routeService.getById(1L)).thenReturn(route);
@@ -575,39 +424,7 @@ class RouteControllerTest {
         verify(routeBindingService).getPluginChain(1L);
     }
 
-    @Test
-    void exportRoutes() {
-        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
-        when(routeTransferService.exportRoutes(null, null, null)).thenReturn(pkg);
-        RoutePackage result = controller.exportRoutes(null, null, null);
-        assertEquals("1.0", result.version());
-        verify(routeTransferService).exportRoutes(null, null, null);
-    }
-
-    @Test
-    void importRoutes() {
-        // S18-B4：入参改为原始 body（安全门：体积/验签/严格解析后转交既有服务）
-        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
-        when(routeTransferService.importRoutes(pkg, "SKIP", null)).thenReturn(Map.of("total", 0));
-        // exportedAt:0 让严格解析出的 RoutePackage 与桩对象 record-equal
-        String raw = "{\"data\":{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]},\"strategy\":\"SKIP\"}";
-        Map<String, Object> result = controller.importRoutes(raw, null);
-        assertEquals(0, result.get("total"));
-        verify(routeTransferService).importRoutes(pkg, "SKIP", null);
-    }
-
-    @Test
-    void validateImport() {
-        // S18-B4：入参改为原始 body（安全门后 parsePackage 再进预检）
-        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
-        when(routeTransferService.validateImport(pkg, null)).thenReturn(Map.of("is_valid", true));
-        Map<String, Object> result = controller.validateImport(
-                "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]}", null, null);
-        assertEquals(true, result.get("is_valid"));
-        verify(routeTransferService).validateImport(pkg, null);
-    }
-
-    // ==================== 阶段二 ====================
+        // ==================== 阶段二 ====================
 
     @Test
     void applyCanvas() {
@@ -635,70 +452,7 @@ class RouteControllerTest {
         verify(routeService).duplicateRoute(1L);
     }
 
-    @Test
-    void bulkPublishPartialSuccess() {
-        // T3：批量发布（逐条执行、失败不中断）；2 参构造缺省 description → 透传 null
-        doNothing().when(routeService).publishRoute(1L, null, "system");
-        doThrow(new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "仅 DRAFT/OFFLINE 状态可发布"))
-                .when(routeService).publishRoute(2L, null, "system");
-
-        Map<String, Object> result = controller.bulkPublish(new RouteController.BulkIdsRequest(List.of(1L, 2L)));
-
-        assertEquals(1, ((List<?>) result.get("succeeded")).size());
-        assertEquals(1, ((List<?>) result.get("failed")).size());
-        assertEquals("配置同步失败: 仅 DRAFT/OFFLINE 状态可发布",
-                ((Map<?, ?>) ((List<?>) result.get("failed")).get(0)).get("reason"));
-    }
-
-    @Test
-    void bulkDeleteRequiresIds() {
-        // S20-B1 错误码卫生：ids 缺失属纯入参校验 → PARAM_ERROR(10100)，不再借 10605
-        fun.commons.framework4j.web.ApiException e = assertThrows(
-                fun.commons.framework4j.web.ApiException.class,
-                () -> controller.bulkDelete(new RouteController.BulkIdsRequest(List.of())));
-        assertEquals(10100, e.getCode());
-    }
-
-    @Test
-    void bulkOffline() {
-        doNothing().when(routeService).offlineRoute(5L);
-        Map<String, Object> result = controller.bulkOffline(new RouteController.BulkIdsRequest(List.of(5L)));
-        assertEquals(1, ((List<?>) result.get("succeeded")).size());
-        verify(routeService).offlineRoute(5L);
-    }
-
-    @Test
-    void createImportSnapshot() {
-        // T2：导入快照
-        when(importSnapshotService.createSnapshot())
-                .thenReturn(Map.of("snapshot_id", 1L, "route_count", 3));
-        Map<String, Object> result = controller.createImportSnapshot();
-        assertEquals(3, result.get("route_count"));
-        verify(importSnapshotService).createSnapshot();
-    }
-
-    @Test
-    void rollbackImport() {
-        // T2 + S18-B5：真回滚须带 confirm_snapshot_id（服务层再强校验一次）
-        when(importSnapshotService.rollback(1L, "1")).thenReturn(Map.of("restored", 3));
-        Map<String, Object> result = controller.rollbackImport(
-                new RouteController.RollbackRequest(1L, null, "1"));
-        assertEquals(3, result.get("restored"));
-        verify(importSnapshotService).rollback(1L, "1");
-    }
-
-    @Test
-    void rollbackImportDryRunDelegatesToPreviewWithoutWriting() {
-        // S18-B5：dry_run=true → 只读预览，不进真回滚
-        when(importSnapshotService.previewRollback(7L)).thenReturn(Map.of("will_restore", Map.of("routes", 1)));
-        Map<String, Object> result = controller.rollbackImport(
-                new RouteController.RollbackRequest(7L, true, null));
-        assertEquals(1, ((Map<?, ?>) result.get("will_restore")).get("routes"));
-        verify(importSnapshotService).previewRollback(7L);
-        verify(importSnapshotService, never()).rollback(any(), any());
-    }
-
-    // ==================== S13-B1：详情可见 + PATCH 可改（SCG 谓词/过滤器/metadata） ====================
+            // ==================== S13-B1：详情可见 + PATCH 可改（SCG 谓词/过滤器/metadata） ====================
 
     /**
      * S13-B1：详情 GET /v1/routes/{id} 的 Route 实体带出 predicates/filters——

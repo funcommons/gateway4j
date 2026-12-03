@@ -106,8 +106,10 @@
 |---|---|---|---|
 | 10001 | `SYSTEM_BUSY` | 系统繁忙，请稍后再试 | framework4j `ApiCode` |
 | 10100 | `PARAM_ERROR` | 请求参数错误 | framework4j `ApiCode` |
+| 10101 | `PARAM_MISSING` | 必填参数缺失 | framework4j `ApiCode` |
 | 10106 | `BUSINESS_RULE_ERROR` | 业务规则校验失败 | framework4j `ApiCode` |
 | 10200 | `UNAUTHORIZED` | 用户未登录 | framework4j `ApiCode` |
+| 10203 | `CREDENTIAL_ERROR` | 账号密码错误 | framework4j `ApiCode` |
 | 10400 | `NOT_FOUND` | 请求资源不存在 | framework4j `ApiCode` |
 | 10401 | `UNIQUE_CONFLICT` | 数据已存在 | framework4j `ApiCode` |
 | 10402 | `ROUTE_VERSION_CONFLICT` | 路由已被他人修改，请刷新后重试 | 项目 `ErrorCode` |
@@ -128,6 +130,11 @@
 | 10615 | `SNAPSHOT_NOT_FOUND` | 快照不存在 | 项目 `ErrorCode` |
 | 10616 | `PUBLISHED_ROUTE_IMMUTABLE` | 已发布路由不可直接修改，请先下线 | 项目 `ErrorCode` |
 | 10617 | `PLUGIN_IDENTITY_CONFLICT` | 插件标识已存在 | 项目 `ErrorCode` |
+| 10618 | `CONDITION_NOT_FOUND` | 分发条件不存在或不属于该路由 | 项目 `ErrorCode` |
+| 10619 | `ROUTE_REFERENCED` | 路由被其他分发路由引用，不可删除 | 项目 `ErrorCode` |
+| 10620 | `SNAPSHOT_CORRUPTED` | 快照数据损坏 | 项目 `ErrorCode` |
+| 10621 | `ROUTE_VERSION_NOT_FOUND` | 路由版本不存在 | 项目 `ErrorCode` |
+| 10622 | `ENVIRONMENT_NOT_FOUND` | 环境不存在 | 项目 `ErrorCode` |
 | 10699 | `ENGINE_INTERNAL_ERROR` | 网关引擎内部错误 | 项目 `ErrorCode` |
 | 40400 | `ROUTE_NOT_MATCHED` | 无匹配路由 | 项目 `ErrorCode`（数据面，镜像 HTTP 404） |
 | 40401 | `DISPATCH_NO_BRANCH_MATCHED` | 分发路由无匹配分支 | 项目 `ErrorCode`（数据面，镜像 HTTP 404） |
@@ -157,7 +164,10 @@
 - **106xx 项目段**：10600–10698 按段内空位登记（`ErrorCodeTest` 钉唯一性与段位），
   10699 = 引擎内部错误。S20-B1 同码异义收口新增：10610 导入包签名、10611 出站阻断、
   10612 用户未找到、10613 用户名已存在、10614 绑定不存在、10615 快照不存在、
-  10616 已发布路由不可改、10617 插件标识已存在。S20-B2 同义异码收口：管理面
+  10616 已发布路由不可改、10617 插件标识已存在。S20-B4 同码异义收口（CP2）新增：
+  10618 条件不存在、10619 被引用不可删、10620 快照损坏、10621 路由版本不存在、
+  10622 环境不存在；其余原借 `10605`/`10601` 的入参校验、状态机违反、业务规则、
+  登录失败分别细分到 `10100`/`10101`/`10402`/`10106`/`10203`。S20-B2 同义异码收口：管理面
   **写路径出站守卫**（`UpstreamPolicyGuard`——创建/批量/PATCH/导入/发布的
   `upstream_url` 过 CIDR 黑名单，命中拒收）原借 `10100`（PARAM_ERROR）自造文案，
   与回放侧 10611 同一语义两种码，统一为 `BusinessException(OUTBOUND_BLOCKED)` = **10611**，
@@ -233,6 +243,10 @@ SCG 过滤器链收不到，故不走 `UpstreamErrorMappingFilter`）。
 | refresh_token | String | 刷新令牌，有效期 30d |
 | expires_in | Integer | access_token 剩余秒数 |
 | password_stale | Boolean | **P2-9 平铺追加**：当前登录用户口令是否仍为出厂弱口令 admin123。**非阻断提示**——不强制改密、不拦截任何流程，仅供前端展示改密横幅；改密端点见 §7.5/§7.3（改密后下次登录即 false） |
+
+**错误码**：`10203`（`CREDENTIAL_ERROR` 账号密码错误——S20-B4 起独立码值，
+原借 `10605`；用户不存在与密码错误同文案同码，防用户名枚举。信封仍为
+HTTP 200 + 失败体，管理面统一口径）
 
 ### 3.2 POST /v1/auth/refresh
 
@@ -384,8 +398,12 @@ SCG 过滤器链收不到，故不走 `UpstreamErrorMappingFilter`）。
 
 ### 4.4 DELETE /v1/routes/{id}
 
-删除路由（DRAFT/OFFLINE 可删除；**PUBLISHED 拒收** → `10605`「已发布路由不可删除，
-请先下线」——与 §4.5 发布仅接受 DRAFT/OFFLINE 的状态机配套，见 §20.6/§20.7）。
+删除路由（DRAFT/OFFLINE 可删除；**PUBLISHED 拒收** → `10616`
+`PUBLISHED_ROUTE_IMMUTABLE`「已发布路由不可直接修改，请先下线」（detail 区分
+删除动作）——与 §4.5 发布仅接受 DRAFT/OFFLINE 的状态机配套，见 §20.6/§20.7；
+被其它分发路由分支条件引用（gw_route_condition.target_route_id 命中）同样拒收 →
+`10619` `ROUTE_REFERENCED`「路由被其他分发路由引用，不可删除」。S20-B4 错误码
+卫生：两处原借 `10605` 的同码异义收口）。
 **需携带 Idempotency-Key**
 
 > **S13-B2 删除级联**：删除时连带**逻辑删除**该路由的分发条件行、插件绑定行
@@ -411,7 +429,10 @@ SCG 过滤器链收不到，故不走 `UpstreamErrorMappingFilter`）。
 发布路由。**需携带 Idempotency-Key**
 
 > **可发布状态口径（S13-U9 实播裁决，后端口径为准）**：仅 **DRAFT / OFFLINE** 可发布；
-> PUBLISHED / CHANGING → `10605`「仅 DRAFT/OFFLINE 状态可发布」（`RouteService#publishRoute`）。
+> PUBLISHED / CHANGING → `10402 STATE_CONFLICT`「仅 DRAFT/OFFLINE 状态可发布」
+>（`RouteService#publishRoute`；S20-B4 起状态机违反统一落 framework4j `10402`，
+> 与乐观锁 `ROUTE_VERSION_CONFLICT` 同码同义——资源当前状态与所请求操作冲突，
+> 原借 `10605`）。
 > 已发布路由要先 `POST /v1/routes/{id}/offline` 才能改/再发布。配套：PUBLISHED 不可
 > DELETE（§4.4）。批量发布 `POST /v1/routes/bulk-publish` 逐条走同一逻辑。
 
@@ -429,6 +450,9 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 下线路由。**需携带 Idempotency-Key**
 
 **响应 data**：路由对象（status=OFFLINE）
+
+**错误码**：`10402`（`STATE_CONFLICT`「仅 PUBLISHED 状态可下线」——S20-B4 起
+状态机违反独立落 `10402`，原借 `10605`）
 
 ### 4.7 POST /v1/routes/validate
 
@@ -580,7 +604,7 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | config | String | 否 | 配置参数 JSON |
 | remark | String | 否 | 描述 |
 | group_member_ids | Array<String> | 条件必填 | GROUP 类型时必填 |
-| script_content | String | 条件必填 | GROOVY 类型时必填（缺失/空白拒绝，信封 10605 CONFIG_SYNC_FAILED），内容落 `gw_plugin_groovy`（P2-1 落库修复） |
+| script_content | String | 条件必填 | GROOVY 类型时必填（缺失/空白拒绝，S20-B4 起信封 `10100 PARAM_ERROR`，原借 10605），内容落 `gw_plugin_groovy`（P2-1 落库修复） |
 
 **响应 data**：插件对象
 
@@ -602,17 +626,27 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：null
 
+**错误码**：`10106`（`BUSINESS_RULE_ERROR`「内置插件不可删除」——RbacService 内置
+角色同款口径）、`10402`（`STATE_CONFLICT`「启用中的插件不可删除，请先禁用」）——
+S20-B4 起独立码值，原借 `10605`。
+
 ### 5.5 POST /v1/plugins/{id}/enable
 
 启用插件。**需携带 Idempotency-Key**
 
 **响应 data**：插件对象（status=ENABLED）
 
+**错误码**：`10402`（`STATE_CONFLICT`「插件已处于启用状态」——S20-B4 起独立码值，
+原借 `10605`）。
+
 ### 5.6 POST /v1/plugins/{id}/disable
 
 禁用插件。**需携带 Idempotency-Key**
 
 **响应 data**：插件对象（status=DISABLED）
+
+**错误码**：`10402`（`STATE_CONFLICT`「插件已处于禁用状态」——S20-B4 起独立码值，
+原借 `10605`）。
 
 ### 5.7 POST /v1/plugins/upload-jar
 
@@ -788,6 +822,12 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | created_at | Long | 创建时间戳（毫秒） |
 | updated_at | Long | 更新时间戳（毫秒） |
 
+> **S20-B4 R5-3 契约补齐**：`role_codes` 此前仅在契约承诺（实现返回裸
+> `Page<User>` 无该字段 → v2 用户页「角色」列恒空）——实现改为
+> `UserWithRoles` VO（gw_user_role_rel 整页一次 IN 联查，无角色 = 空数组、
+> 键恒存在），另带实体既有的 `last_login_at`。**password 不在响应里**
+> （VO 按本表字段集收口；旧裸实体把 BCrypt 哈希随列表透出属缺陷，已顺手收口）。
+
 ### 7.2 POST /v1/users
 
 创建用户。**需携带 Idempotency-Key**
@@ -940,11 +980,16 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：条件对象
 
+**错误码**：`10618`（`CONDITION_NOT_FOUND` 分发条件不存在或不属于该路由——
+S20-B4 起独立码值，原借 `10601`）
+
 ### 9.3 DELETE /v1/routes/{id}/conditions/{condId}
 
 删除单条分发条件。**需携带 Idempotency-Key**
 
 **响应 data**：null
+
+**错误码**：`10618`（`CONDITION_NOT_FOUND`，与 §9.2 同码）
 
 ### 9.4 GET /v1/routes/{id}/children
 
@@ -967,6 +1012,9 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | route_ids | Array<String> | 是 | 路由 ID 有序列表，顺序即 sort_order |
 
 **响应 data**：null
+
+**错误码**：`10101`（`PARAM_MISSING` route_ids 不能为空——S20-B4 起独立码值，
+原借 `10605`）
 
 ---
 
@@ -1689,9 +1737,10 @@ BEARER 类型 + jti 撤销检查 + Redis nonce 强一致，与拦截器同源收
 逐字段比对字段集：`path` / `upstream_url` / `status` / `sort_order` / `remark`
 （null sort_order 按 0、null remark 按空串归一后比对；`environment` 因两侧环境不同不参与）。
 
-**错误口径**：环境标识缺失/非法白名单、或该环境在 `gw_route` 无任何路由（环境不存在）→
-信封 `10605 CONFIG_SYNC_FAILED`（本管理面业务错误统一 HTTP 200 + 失败信封，
-非 HTTP 400，见 AdminGlobalExceptionHandler 口径）。
+**错误口径**（本管理面业务错误统一 HTTP 200 + 失败信封，非 HTTP 400，见
+AdminGlobalExceptionHandler 口径；S20-B4 起码值细分，原统一借 `10605`）：
+环境标识缺失 → `10101 PARAM_MISSING`；非法白名单 → `10100 PARAM_ERROR`；
+该环境在 `gw_route` 无任何路由（环境不存在）→ `10622 ENVIRONMENT_NOT_FOUND`。
 
 #### GET /v1/environments（环境清单，给顶栏环境切换器）
 
@@ -2374,7 +2423,7 @@ gw_route_predicate / gw_route_filter   （各 mapper 的 deleteAllHard()）
   **绝不能对开发/生产库实跑**——请仅在隔离环境演练，生产容灾走数据库备份。
 - 响应 `{snapshot_id, route_count}` / `{restored:N}`；限流 30/min（ip）。错误码：
   `10615`（`SNAPSHOT_NOT_FOUND` 快照不存在——S20-B1 起独立码值，原借 `10601`）、
-  `10605`（快照数据损坏）。
+  `10620`（`SNAPSHOT_CORRUPTED` 快照数据损坏——S20-B4 起独立码值，原借 `10605`）。
 
 ### 20.8 路由模拟重写 POST /v1/monitor/route-simulate（S13-B4）
 
@@ -2598,8 +2647,9 @@ BACKEND 行恒 `aggregated: false`。`qps`/`avg_latency_ms`/`p95_latency_ms` **�
 | `10601`（`ROUTE_NOT_FOUND`） | 路由不存在 | 与 `GET /v1/routes/{id}` 同款 |
 | `10100`（`PARAM_ERROR`） | 无上游地址 | uri 空（分发根路由等）→「该路由没有上游地址」；选 `ApiCode.PARAM_ERROR`：路由**配置不完整**属参数/配置类错误（§19.1.5 既有口径 `10100` 承载配置校验失败），message 覆写为业务文案 |
 
-**锚点**：`RouteController#upstreamProbe`（`gateway4j-admin`）、
+**锚点**：`RouteDiagnosisController#upstreamProbe`（`gateway4j-admin`；S20-B4 CP3
+自 RouteController 拆入诊断域，URL 不变）、
 `UpstreamHealthProbe#probe` / `ProbeResult`；测试
-`RouteControllerUpstreamProbeTest`（本地 stub：HEAD 200 / HEAD 405→GET 200 /
+`RouteUpstreamProbeControllerTest`（本地 stub：HEAD 200 / HEAD 405→GET 200 /
 连接拒绝 + 超时；注解契约钉）与 `UpstreamHealthProbeTest`（probe() 直测 + Redis 零写入断言）。
 

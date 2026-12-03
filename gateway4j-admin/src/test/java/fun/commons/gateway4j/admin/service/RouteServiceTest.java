@@ -170,19 +170,32 @@ class RouteServiceTest {
     @Test
     void createBackendRouteWithoutPathThrows() {
         testRoute.setPath(null);
-        assertThrows(BusinessException.class, () -> routeService.createRoute(testRoute, null, null));
+        // S20-B4：必填缺失 → PARAM_MISSING(10101)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(testRoute, null, null));
+        assertEquals(10101, e.getCode());
     }
 
     @Test
     void createBackendRouteWithoutUpstreamUrlThrows() {
         testRoute.setUpstreamUrl(null);
-        assertThrows(BusinessException.class, () -> routeService.createRoute(testRoute, null, null));
+        // S20-B4：必填缺失 → PARAM_MISSING(10101)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(testRoute, null, null));
+        assertEquals(10101, e.getCode());
     }
 
     @Test
     void createDispatchRouteWithoutConditionsThrows() {
         testRoute.setRouteType("DISPATCH");
-        assertThrows(BusinessException.class, () -> routeService.createRoute(testRoute, null, null));
+        // S20-B4 错误码卫生：结构校验 → PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(testRoute, null, null));
+        assertEquals(10100, e.getCode());
+        assertEquals("分发路由必须包含至少一个条件", e.getMessage());
     }
 
     @Test
@@ -367,20 +380,25 @@ class RouteServiceTest {
         verify(canvasMapper, never()).delete(any(LambdaQueryWrapper.class));
     }
 
+    /** S20-B4 错误码卫生：被引用不可删 → ROUTE_REFERENCED(10619)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void deleteRouteReferencedByOthersThrows() {
         when(routeMapper.selectById(1L)).thenReturn(testRoute);
         when(conditionMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(2L);
 
-        assertThrows(BusinessException.class, () -> routeService.deleteRoute(1L));
+        BusinessException e = assertThrows(BusinessException.class, () -> routeService.deleteRoute(1L));
+        assertEquals(10619, e.getCode(), "被引用不可删 = ROUTE_REFERENCED");
     }
 
+    /** S20-B4：已发布不可删与不可改共用 PUBLISHED_ROUTE_IMMUTABLE(10616)，detail 区分动作。 */
     @Test
     void deletePublishedRouteThrows() {
         testRoute.setStatus("PUBLISHED");
         when(routeMapper.selectById(1L)).thenReturn(testRoute);
 
-        assertThrows(BusinessException.class, () -> routeService.deleteRoute(1L));
+        BusinessException e = assertThrows(BusinessException.class, () -> routeService.deleteRoute(1L));
+        assertEquals(10616, e.getCode(), "已发布不可删 = PUBLISHED_ROUTE_IMMUTABLE");
+        assertTrue(e.getMessage().contains("先下线"), e.getMessage());
     }
 
     @Test
@@ -392,12 +410,16 @@ class RouteServiceTest {
         assertEquals("PUBLISHED", testRoute.getStatus());
     }
 
+    /** S20-B4 错误码卫生：状态机违反 → STATE_CONFLICT(10402)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void publishAlreadyPublishedRouteThrows() {
         testRoute.setStatus("PUBLISHED");
         when(routeMapper.selectById(1L)).thenReturn(testRoute);
 
-        assertThrows(BusinessException.class, () -> routeService.publishRoute(1L));
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> routeService.publishRoute(1L));
+        assertEquals(10402, e.getCode(), "已发布再发布 = STATE_CONFLICT");
+        assertEquals("仅 DRAFT/OFFLINE 状态可发布", e.getMessage());
     }
 
     @Test
@@ -410,12 +432,16 @@ class RouteServiceTest {
         assertEquals("OFFLINE", testRoute.getStatus());
     }
 
+    /** S20-B4 错误码卫生：草稿下线 → STATE_CONFLICT(10402)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void offlineDraftRouteThrows() {
         testRoute.setStatus("DRAFT");
         when(routeMapper.selectById(1L)).thenReturn(testRoute);
 
-        assertThrows(BusinessException.class, () -> routeService.offlineRoute(1L));
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> routeService.offlineRoute(1L));
+        assertEquals(10402, e.getCode(), "仅 PUBLISHED 可下线 = STATE_CONFLICT");
+        assertEquals("仅 PUBLISHED 状态可下线", e.getMessage());
     }
 
     @Test
@@ -436,6 +462,83 @@ class RouteServiceTest {
     void validateRouteNotFoundThrows() {
         when(routeMapper.selectById(999L)).thenReturn(null);
         assertThrows(BusinessException.class, () -> routeService.validateRoute(999L, List.of()));
+    }
+
+    // ==================== S20-B4 遗留同码异义清理：新码钉 ====================
+
+    /** 条件不存在或不属于该路由 → CONDITION_NOT_FOUND(10618)，不再借 ROUTE_NOT_FOUND(10601)。 */
+    @Test
+    void updateConditionMissingOrForeignThrowsConditionNotFound() {
+        // 条件不存在
+        when(conditionMapper.selectById(404L)).thenReturn(null);
+        BusinessException missing = assertThrows(BusinessException.class,
+                () -> routeService.updateCondition(1L, 404L, new RouteCondition()));
+        assertEquals(10618, missing.getCode(), "条件不存在 = CONDITION_NOT_FOUND");
+
+        // 条件存在但不属于该路由（routeId 不匹配）
+        RouteCondition foreign = RouteCondition.builder().id(5L).routeId(999L).build();
+        when(conditionMapper.selectById(5L)).thenReturn(foreign);
+        BusinessException foreignEx = assertThrows(BusinessException.class,
+                () -> routeService.updateCondition(1L, 5L, new RouteCondition()));
+        assertEquals(10618, foreignEx.getCode(), "不属于该路由 = 同码 CONDITION_NOT_FOUND");
+    }
+
+    /** deleteCondition 与 updateCondition 同码：CONDITION_NOT_FOUND(10618)。 */
+    @Test
+    void deleteConditionMissingThrowsConditionNotFound() {
+        when(conditionMapper.selectById(404L)).thenReturn(null);
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> routeService.deleteCondition(1L, 404L));
+        assertEquals(10618, e.getCode());
+    }
+
+    /** 创建必填字段缺失 → PARAM_MISSING(10101)，不再借 CONFIG_SYNC_FAILED(10605)。 */
+    @Test
+    void createRouteMissingRequiredFieldsThrowsParamMissing() {
+        Route noName = Route.builder().routeType("BACKEND").path("/a").upstreamUrl("http://a").build();
+        fun.commons.framework4j.web.ApiException e1 = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(noName, null, null));
+        assertEquals(10101, e1.getCode(), "路由名称缺失 = PARAM_MISSING");
+        assertEquals("路由名称不能为空", e1.getMessage());
+
+        Route noType = Route.builder().routeName("r").path("/a").upstreamUrl("http://a").build();
+        fun.commons.framework4j.web.ApiException e2 = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(noType, null, null));
+        assertEquals(10101, e2.getCode(), "路由类型缺失 = PARAM_MISSING");
+
+        Route noUpstream = Route.builder().routeName("r").routeType("BACKEND").path("/a").build();
+        fun.commons.framework4j.web.ApiException e3 = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(noUpstream, null, null));
+        assertEquals(10101, e3.getCode(), "上游地址缺失 = PARAM_MISSING");
+
+        verify(routeMapper, never()).insert(any(Route.class));
+    }
+
+    /** sortRoutes 空 ids → PARAM_MISSING(10101)，不再借 CONFIG_SYNC_FAILED(10605)。 */
+    @Test
+    void sortRoutesWithoutIdsThrowsParamMissing() {
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> routeService.sortRoutes(List.of()));
+        assertEquals(10101, e.getCode());
+        assertEquals("route_ids 不能为空", e.getMessage());
+    }
+
+    /** 副本路由名耗尽（业务规则）→ BUSINESS_RULE_ERROR(10106)，不再借 CONFIG_SYNC_FAILED(10605)。 */
+    @Test
+    void duplicateRouteNameExhaustionThrowsBusinessRule() {
+        Route source = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/api").upstreamUrl("http://api").status("DRAFT").build();
+        when(routeMapper.selectById(1L)).thenReturn(source);
+        // 所有候选名（_copy、_copy_2…_copy_99）全被占用 → 名称生成耗尽
+        when(routeMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
+
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> routeService.duplicateRoute(1L));
+        assertEquals(10106, e.getCode(), "副本名耗尽 = BUSINESS_RULE_ERROR");
+        assertTrue(e.getMessage().contains("副本路由名"), e.getMessage());
     }
 
     // ==================== 阶段二 T3：路由复制 ====================
@@ -530,7 +633,11 @@ class RouteServiceTest {
     void createRouteRejectsInvalidEnvironment() {
         Route bad = Route.builder().routeName("bad").routeType("BACKEND")
                 .path("/a").upstreamUrl("http://a").environment("PROD X!").build();
-        assertThrows(BusinessException.class, () -> routeService.createRoute(bad, null, null));
+        // S20-B4 错误码卫生：非法 environment = 纯入参 → PARAM_ERROR(10100)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRoute(bad, null, null));
+        assertEquals(10100, e.getCode());
         verify(routeMapper, never()).insert(any(Route.class));
     }
 
@@ -557,7 +664,11 @@ class RouteServiceTest {
         Route patch = new Route();
         patch.setId(1L);
         patch.setEnvironment("BAD NAME");
-        assertThrows(BusinessException.class, () -> routeService.updateRoute(patch, null, null));
+        // S20-B4：environment 非法 = 纯入参 → PARAM_ERROR(10100)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.updateRoute(patch, null, null));
+        assertEquals(10100, e.getCode());
     }
 
     @Test

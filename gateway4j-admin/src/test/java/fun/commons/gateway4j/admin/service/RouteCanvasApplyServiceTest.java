@@ -48,8 +48,12 @@ class RouteCanvasApplyServiceTest {
     void applyRequiresDispatchParent() {
         when(routeService.getById(100L)).thenReturn(Route.builder().id(100L)
                 .routeType("BACKEND").build());
-        assertThrows(BusinessException.class, () -> service.applyCanvas(100L,
-                new CanvasApplyRequest(List.of(), List.of(), true, null)));
+        // S20-B4 错误码卫生：父路由非分发 → BUSINESS_RULE_ERROR(10106)，不再借 CONFIG_SYNC_FAILED(10605)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class, () -> service.applyCanvas(100L,
+                        new CanvasApplyRequest(List.of(), List.of(), true, null)));
+        assertEquals(10106, e.getCode());
+        assertEquals("父路由必须是分发路由（DISPATCH）", e.getMessage());
     }
 
     @Test
@@ -174,8 +178,8 @@ class RouteCanvasApplyServiceTest {
         when(routeService.getById(100L)).thenReturn(parent);
         when(routeService.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(removedChild));
         when(routeService.list()).thenReturn(List.of(parent, removedChild));
-        doThrow(new BusinessException(fun.commons.gateway4j.common.constant.ErrorCode.CONFIG_SYNC_FAILED,
-                "已发布路由不可删除，请先下线")).when(routeService).deleteRoute(2L);
+        doThrow(new BusinessException(fun.commons.gateway4j.common.constant.ErrorCode.PUBLISHED_ROUTE_IMMUTABLE,
+                "删除被拒（PUBLISHED 状态）")).when(routeService).deleteRoute(2L);
 
         Map<String, Object> report = service.applyCanvas(100L, new CanvasApplyRequest(
                 List.of(), List.of(), false, List.of(2L)));

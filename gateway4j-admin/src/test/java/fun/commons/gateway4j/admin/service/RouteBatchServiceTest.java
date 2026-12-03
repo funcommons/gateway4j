@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
-import fun.commons.gateway4j.admin.controller.RouteController;
+import fun.commons.gateway4j.admin.controller.RouteBulkController;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.mapper.RouteFilterMapper;
@@ -99,14 +99,14 @@ class RouteBatchServiceTest {
     }
 
     /** 一条路由请求（SCG RouteDefinition 1:1 线格式）。 */
-    private RouteController.BatchRouteRequest route(String name, String uri,
+    private RouteBulkController.BatchRouteRequest route(String name, String uri,
                                                     List<String> predicates, List<String> filters) {
-        return new RouteController.BatchRouteRequest(name, uri, predicates, filters,
+        return new RouteBulkController.BatchRouteRequest(name, uri, predicates, filters,
                 null, null, null, null, null);
     }
 
-    private RouteController.BatchCreateRequest batch(RouteController.BatchRouteRequest... routes) {
-        return new RouteController.BatchCreateRequest(List.of(routes));
+    private RouteBulkController.BatchCreateRequest batch(RouteBulkController.BatchRouteRequest... routes) {
+        return new RouteBulkController.BatchCreateRequest(List.of(routes));
     }
 
     // ==================== 1. SCG 1:1 映射 ====================
@@ -120,18 +120,18 @@ class RouteBatchServiceTest {
         ObjectMapper om = new ObjectMapper();
         JsonNode metadata = om.readTree("{\"team\":\"core\",\"tier\":2}");
 
-        RouteController.BatchCreateRequest req = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest(
+        RouteBulkController.BatchCreateRequest req = new RouteBulkController.BatchCreateRequest(
+                List.of(new RouteBulkController.BatchRouteRequest(
                         "api_gateway_1", "http://user-service:8080",
                         List.of("Host=api.example.com", "Method=GET,POST"),
                         List.of("AddRequestHeader=X-Foo, bar", "StripPrefix=1"),
                         10, metadata, "staging", "入口", "prod")));
 
-        RouteController.BatchCreateResult result = service.createBatch(req);
+        RouteBulkController.BatchCreateResult result = service.createBatch(req);
 
         assertNotNull(result);
         assertEquals(1, result.created().size());
-        RouteController.BatchCreatedRoute created = result.created().get(0);
+        RouteBulkController.BatchCreatedRoute created = result.created().get(0);
         assertEquals("api_gateway_1", created.routeName());
         assertEquals("http://user-service:8080", created.uri());
         // 无 Path= 谓词 → path 落 null（SCG 原生语义：路由不限路径）
@@ -158,7 +158,7 @@ class RouteBatchServiceTest {
     /** 缺省值：order→0、metadata→{}、environment→default、tags→""。 */
     @Test
     void defaultsAppliedWhenOptionalFieldsMissing() {
-        RouteController.BatchCreateRequest req = batch(
+        RouteBulkController.BatchCreateRequest req = batch(
                 route("minimal", "https://svc.example.com", List.of("Path=/api/**"), List.of()));
 
         service.createBatch(req);
@@ -177,12 +177,12 @@ class RouteBatchServiceTest {
     /** Path= 抽取落 gw_route.path，不落谓词行；其余谓词 sort_order 从 0 连续递增。 */
     @Test
     void pathPredicateExtractedToPathColumnNotPredicateRow() {
-        RouteController.BatchCreateRequest req = batch(route("extract_demo",
+        RouteBulkController.BatchCreateRequest req = batch(route("extract_demo",
                 "http://svc:8080",
                 List.of("Path=/api/**", "Host=api.example.com", "Method=GET"),
                 List.of()));
 
-        RouteController.BatchCreateResult result = service.createBatch(req);
+        RouteBulkController.BatchCreateResult result = service.createBatch(req);
 
         assertEquals("/api/**", result.created().get(0).path());
         assertEquals(2, result.created().get(0).predicatesCount()); // 不含被抽取的 Path=
@@ -205,7 +205,7 @@ class RouteBatchServiceTest {
     /** 一条路由多个 Path= → 10100 整单拒收（gw_route.path 单值，无法承载）。 */
     @Test
     void multiplePathPredicatesRejectedWith10100() {
-        RouteController.BatchCreateRequest req = batch(route("multi_path",
+        RouteBulkController.BatchCreateRequest req = batch(route("multi_path",
                 "http://svc:8080",
                 List.of("Path=/api/**", "Path=/other/**"),
                 List.of()));
@@ -220,7 +220,7 @@ class RouteBatchServiceTest {
     /** Path=/a,/b 多 pattern 形态明确不支持（SCG GATHER_LIST vs gw_route.path 单值）→ 10100。 */
     @Test
     void multiPatternPathRejected() {
-        RouteController.BatchCreateRequest req = batch(route("multi_pattern",
+        RouteBulkController.BatchCreateRequest req = batch(route("multi_pattern",
                 "http://svc:8080",
                 List.of("Path=/api,/other"),
                 List.of()));
@@ -233,12 +233,12 @@ class RouteBatchServiceTest {
     /** 无 Path= 允许（SCG 原生语义），gw_route.path 落 null。 */
     @Test
     void noPathPredicateAllowedWithNullPath() {
-        RouteController.BatchCreateRequest req = batch(route("no_path",
+        RouteBulkController.BatchCreateRequest req = batch(route("no_path",
                 "http://svc:8080",
                 List.of("Host=api.example.com"),
                 List.of()));
 
-        RouteController.BatchCreateResult result = service.createBatch(req);
+        RouteBulkController.BatchCreateResult result = service.createBatch(req);
 
         assertNull(result.created().get(0).path());
         ArgumentCaptor<Route> routeCap = ArgumentCaptor.forClass(Route.class);
@@ -252,7 +252,7 @@ class RouteBatchServiceTest {
         List<String> badPaths = List.of("api/**", "/api /x", "");
         for (String bad : badPaths) {
             String definition = "Path=" + bad;
-            RouteController.BatchCreateRequest req = batch(route("bad_path_" + bad.hashCode(),
+            RouteBulkController.BatchCreateRequest req = batch(route("bad_path_" + bad.hashCode(),
                     "http://svc:8080", List.of(definition), List.of()));
             ApiException ex = assertThrows(ApiException.class, () -> service.createBatch(req),
                     "非法 Path 值必须拒收：" + definition);
@@ -266,12 +266,12 @@ class RouteBatchServiceTest {
     /** filters 逐条落 gw_route_filter，sort_order = 数组下标；定义串原样（不解析语义）。 */
     @Test
     void filtersStoredWithArrayIndexSortOrder() {
-        RouteController.BatchCreateRequest req = batch(route("filter_demo",
+        RouteBulkController.BatchCreateRequest req = batch(route("filter_demo",
                 "http://svc:8080",
                 List.of("Path=/api/**"),
                 List.of("AddRequestHeader=X-Foo, bar", "StripPrefix=1", "PreserveHostHeader")));
 
-        RouteController.BatchCreateResult result = service.createBatch(req);
+        RouteBulkController.BatchCreateResult result = service.createBatch(req);
 
         assertEquals(3, result.created().get(0).filtersCount());
         ArgumentCaptor<RouteFilter> filterCap = ArgumentCaptor.forClass(RouteFilter.class);
@@ -288,12 +288,12 @@ class RouteBatchServiceTest {
     /** 未知 filter 名不在写入侧校验（引擎装配期兜底）——任何非空定义串均放行落库。 */
     @Test
     void unknownFilterNameNotValidatedAtWriteSide() {
-        RouteController.BatchCreateRequest req = batch(route("opaque_filter",
+        RouteBulkController.BatchCreateRequest req = batch(route("opaque_filter",
                 "http://svc:8080",
                 List.of("Path=/api/**"),
                 List.of("Foo=bar", "=novalue")));
 
-        RouteController.BatchCreateResult result = service.createBatch(req);
+        RouteBulkController.BatchCreateResult result = service.createBatch(req);
 
         assertEquals(2, result.created().get(0).filtersCount());
         verify(filterMapper, times(2)).insert(any(RouteFilter.class));
@@ -303,12 +303,12 @@ class RouteBatchServiceTest {
     @Test
     void overlongDefinitionRejected() {
         String tooLong = "Header=x," + "a".repeat(500); // > 500 chars
-        RouteController.BatchCreateRequest reqFilter = batch(route("long_filter",
+        RouteBulkController.BatchCreateRequest reqFilter = batch(route("long_filter",
                 "http://svc:8080", List.of("Path=/api/**"), List.of(tooLong)));
         ApiException exFilter = assertThrows(ApiException.class, () -> service.createBatch(reqFilter));
         assertEquals(ApiCode.PARAM_ERROR.getCode(), exFilter.getCode());
 
-        RouteController.BatchCreateRequest reqPred = batch(route("long_pred",
+        RouteBulkController.BatchCreateRequest reqPred = batch(route("long_pred",
                 "http://svc:8080", List.of(tooLong), List.of()));
         ApiException exPred = assertThrows(ApiException.class, () -> service.createBatch(reqPred));
         assertEquals(ApiCode.PARAM_ERROR.getCode(), exPred.getCode());
@@ -322,11 +322,11 @@ class RouteBatchServiceTest {
     @Test
     void metadataNullOrObjectHandled() throws Exception {
         ObjectMapper om = new ObjectMapper();
-        RouteController.BatchCreateRequest req = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest(
+        RouteBulkController.BatchCreateRequest req = new RouteBulkController.BatchCreateRequest(
+                List.of(new RouteBulkController.BatchRouteRequest(
                                 "meta_obj", "http://svc:8080", List.of("Path=/a"), List.of(),
                                 null, om.readTree("{\"k\":\"v\",\"n\":1}"), null, null, null),
-                        new RouteController.BatchRouteRequest(
+                        new RouteBulkController.BatchRouteRequest(
                                 "meta_null", "http://svc:8080", List.of("Path=/b"), List.of(),
                                 null, null, null, null, null)));
 
@@ -348,7 +348,7 @@ class RouteBatchServiceTest {
                 .routeType("BACKEND").environment("default").build();
         when(routeMapper.selectList(any())).thenReturn(List.of(existing));
 
-        RouteController.BatchCreateRequest req = batch(
+        RouteBulkController.BatchCreateRequest req = batch(
                 route("fresh_route", "http://svc:8080", List.of("Path=/a"), List.of()),
                 route("dup_route", "http://svc:8080", List.of("Path=/b"), List.of()));
 
@@ -361,7 +361,7 @@ class RouteBatchServiceTest {
     /** 批内重复（同环境同名）→ 10609 整单拒收、零落库。 */
     @Test
     void duplicateNamesWithinBatchRejected() {
-        RouteController.BatchCreateRequest req = batch(
+        RouteBulkController.BatchCreateRequest req = batch(
                 route("twin", "http://svc-a:8080", List.of("Path=/a"), List.of()),
                 route("twin", "http://svc-b:8080", List.of("Path=/b"), List.of()));
 
@@ -373,15 +373,15 @@ class RouteBatchServiceTest {
     /** 同名不同环境：批内允许（唯一索引为 (environment, route_name)）。 */
     @Test
     void sameNameInDifferentEnvironmentsAllowed() {
-        RouteController.BatchCreateRequest req = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest(
+        RouteBulkController.BatchCreateRequest req = new RouteBulkController.BatchCreateRequest(
+                List.of(new RouteBulkController.BatchRouteRequest(
                                 "shared_name", "http://svc-a:8080", List.of("Path=/a"), List.of(),
                                 null, null, "default", null, null),
-                        new RouteController.BatchRouteRequest(
+                        new RouteBulkController.BatchRouteRequest(
                                 "shared_name", "http://svc-b:8080", List.of("Path=/b"), List.of(),
                                 null, null, "staging", null, null)));
 
-        RouteController.BatchCreateResult result = service.createBatch(req);
+        RouteBulkController.BatchCreateResult result = service.createBatch(req);
 
         assertEquals(2, result.created().size());
         verify(routeMapper, times(2)).insert(any(Route.class));
@@ -392,7 +392,7 @@ class RouteBatchServiceTest {
     /** 空 routes → 整单拒收（零命中拒收口径）。 */
     @Test
     void emptyRoutesRejected() {
-        RouteController.BatchCreateRequest req = new RouteController.BatchCreateRequest(List.of());
+        RouteBulkController.BatchCreateRequest req = new RouteBulkController.BatchCreateRequest(List.of());
         ApiException ex = assertThrows(ApiException.class, () -> service.createBatch(req));
         assertEquals(ApiCode.PARAM_ERROR.getCode(), ex.getCode());
         verify(routeMapper, never()).insert(any(Route.class));
@@ -408,7 +408,7 @@ class RouteBatchServiceTest {
                 "user-service"              // 裸 host
         );
         for (String bad : invalidUris) {
-            RouteController.BatchCreateRequest req = batch(
+            RouteBulkController.BatchCreateRequest req = batch(
                     route("uri_demo", bad, List.of("Path=/a"), List.of()));
             ApiException ex = assertThrows(ApiException.class, () -> service.createBatch(req),
                     "非法 uri 必须拒收：" + bad);
@@ -424,8 +424,8 @@ class RouteBatchServiceTest {
     /** 非法 environment → 拒收（白名单口径同既有创建路由）。 */
     @Test
     void illegalEnvironmentRejected() {
-        RouteController.BatchCreateRequest req = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest(
+        RouteBulkController.BatchCreateRequest req = new RouteBulkController.BatchCreateRequest(
+                List.of(new RouteBulkController.BatchRouteRequest(
                         "env_demo", "http://svc:8080", List.of("Path=/a"), List.of(),
                         null, null, "BAD ENV", null, null)));
         assertThrows(Exception.class, () -> service.createBatch(req));
@@ -444,7 +444,7 @@ class RouteBatchServiceTest {
             return 1;
         });
 
-        RouteController.BatchCreateRequest req = batch(
+        RouteBulkController.BatchCreateRequest req = batch(
                 route("first", "http://svc:8080", List.of("Host=api.example.com"), List.of()),
                 route("second", "http://svc:8080", List.of("Host=api.example.com"), List.of()));
 
@@ -459,7 +459,7 @@ class RouteBatchServiceTest {
     /** 配置变更事件整批只发 1 条（AFTER_COMMIT 由监听器保证，此处只验证发布次数）。 */
     @Test
     void configChangeEventPublishedOncePerBatch() {
-        RouteController.BatchCreateRequest req = batch(
+        RouteBulkController.BatchCreateRequest req = batch(
                 route("evt_a", "http://svc:8080", List.of("Path=/a"), List.of()),
                 route("evt_b", "http://svc:8080", List.of("Path=/b"), List.of()),
                 route("evt_c", "http://svc:8080", List.of("Path=/c"), List.of()));
@@ -474,7 +474,7 @@ class RouteBatchServiceTest {
     void noEventPublishedOnValidationFailure() {
         when(routeMapper.selectList(any())).thenReturn(List.of(
                 Route.builder().id(1L).routeName("dup_route").environment("default").build()));
-        RouteController.BatchCreateRequest req = batch(
+        RouteBulkController.BatchCreateRequest req = batch(
                 route("dup_route", "http://svc:8080", List.of("Path=/a"), List.of()));
 
         assertThrows(BusinessException.class, () -> service.createBatch(req));
@@ -498,11 +498,11 @@ class RouteBatchServiceTest {
         ObjectMapper mapper = new ObjectMapper()
                 .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
 
-        RouteController.BatchCreateRequest request =
-                mapper.readValue(json, RouteController.BatchCreateRequest.class);
+        RouteBulkController.BatchCreateRequest request =
+                mapper.readValue(json, RouteBulkController.BatchCreateRequest.class);
 
         assertEquals(1, request.routes().size());
-        RouteController.BatchRouteRequest route = request.routes().get(0);
+        RouteBulkController.BatchRouteRequest route = request.routes().get(0);
         assertEquals("api_gateway_1", route.name());
         assertEquals("http://user-service:8080", route.uri());
         assertEquals(List.of("Path=/api/**", "Host=api.example.com"), route.predicates());
@@ -523,8 +523,8 @@ class RouteBatchServiceTest {
                 """;
         ObjectMapper mapper = new ObjectMapper()
                 .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
-        RouteController.BatchCreateRequest request =
-                mapper.readValue(json, RouteController.BatchCreateRequest.class);
+        RouteBulkController.BatchCreateRequest request =
+                mapper.readValue(json, RouteBulkController.BatchCreateRequest.class);
         assertEquals("api_gateway_1", request.routes().get(0).name());
         assertEquals("http://user-service:8080", request.routes().get(0).uri());
     }
@@ -538,8 +538,8 @@ class RouteBatchServiceTest {
         longToString.addSerializer(Long.class, ToStringSerializer.instance);
         mapper.registerModule(longToString);
 
-        String json = mapper.writeValueAsString(new RouteController.BatchCreateResult(
-                List.of(new RouteController.BatchCreatedRoute(
+        String json = mapper.writeValueAsString(new RouteBulkController.BatchCreateResult(
+                List.of(new RouteBulkController.BatchCreatedRoute(
                         123L, "api_gateway_1", "http://user-service:8080",
                         "/api/**", 1, 1))));
 
@@ -555,7 +555,7 @@ class RouteBatchServiceTest {
     /** name 字段 Bean Validation 契约：@NotBlank + ^[a-zA-Z0-9_]{2,50}$（与 §4.2 一致）。 */
     @Test
     void routeNameValidationContractOnRecord() throws Exception {
-        var nameAccessor = RouteController.BatchRouteRequest.class.getDeclaredMethod("name");
+        var nameAccessor = RouteBulkController.BatchRouteRequest.class.getDeclaredMethod("name");
         NotBlank notBlank = nameAccessor.getAnnotation(NotBlank.class);
         assertNotNull(notBlank, "BatchRouteRequest.name 必须 @NotBlank");
         Pattern pattern = nameAccessor.getAnnotation(Pattern.class);
@@ -566,7 +566,7 @@ class RouteBatchServiceTest {
     /** uri 字段 Bean Validation 契约：@NotBlank + ^https?://\\S+$，文案点明格式与示例。 */
     @Test
     void uriValidationContractOnRecord() throws Exception {
-        var uriAccessor = RouteController.BatchRouteRequest.class.getDeclaredMethod("uri");
+        var uriAccessor = RouteBulkController.BatchRouteRequest.class.getDeclaredMethod("uri");
         Pattern pattern = uriAccessor.getAnnotation(Pattern.class);
         assertNotNull(pattern, "BatchRouteRequest.uri 必须 @Pattern");
         assertEquals("^https?://\\S+$", pattern.regexp());

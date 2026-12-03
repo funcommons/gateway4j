@@ -3,6 +3,8 @@ package fun.commons.gateway4j.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.admin.mapper.PluginGroupItemMapper;
 import fun.commons.gateway4j.admin.mapper.PluginGroovyMapper;
@@ -190,12 +192,13 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
             throw new BusinessException(ErrorCode.PLUGIN_NOT_FOUND);
         }
         if ("BUILTIN".equals(existing.getPluginType())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "内置插件不可删除");
+            // S20-B4 错误码卫生：内置插件不可删除 = 业务规则 → BUSINESS_RULE_ERROR(10106)
+            // （RbacService「内置角色不可删除」同款口径），不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.BUSINESS_RULE_ERROR, "内置插件不可删除");
         }
         if ("ENABLED".equals(existing.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "启用中的插件不可删除，请先禁用");
+            // S20-B4：状态机违反 → STATE_CONFLICT(10402)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.STATE_CONFLICT, "启用中的插件不可删除，请先禁用");
         }
         getBaseMapper().deleteById(pluginId);
         groupItemMapper.delete(new LambdaQueryWrapper<PluginGroupItem>()
@@ -215,8 +218,8 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
             throw new BusinessException(ErrorCode.PLUGIN_NOT_FOUND);
         }
         if ("ENABLED".equals(plugin.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "插件已处于启用状态");
+            // S20-B4：已处目标状态 = 状态冲突 → STATE_CONFLICT(10402)
+            throw new ApiException(ApiCode.STATE_CONFLICT, "插件已处于启用状态");
         }
         plugin.setStatus("ENABLED");
         updateById(plugin);
@@ -231,8 +234,8 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
             throw new BusinessException(ErrorCode.PLUGIN_NOT_FOUND);
         }
         if ("DISABLED".equals(plugin.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "插件已处于禁用状态");
+            // S20-B4：已处目标状态 = 状态冲突 → STATE_CONFLICT(10402)
+            throw new ApiException(ApiCode.STATE_CONFLICT, "插件已处于禁用状态");
         }
         plugin.setStatus("DISABLED");
         updateById(plugin);
@@ -243,7 +246,8 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
     @Transactional
     public void sortGlobalPlugins(String pluginPhase, List<Long> pluginIds) {
         if (pluginPhase == null || pluginPhase.isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "plugin_phase 不能为空");
+            // S20-B4：必填缺失 = 纯入参 → PARAM_MISSING(10101)
+            throw new ApiException(ApiCode.PARAM_MISSING, "plugin_phase 不能为空");
         }
         int order = 0;
         for (Long id : pluginIds) {
@@ -256,27 +260,32 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         }
     }
 
+    /**
+     * 创建字段校验。S20-B4 错误码卫生：纯入参校验不再借 CONFIG_SYNC_FAILED(10605)——
+     * 必填缺失 → PARAM_MISSING(10101)；结构性规则（分组须有成员、GROOVY 须带脚本）
+     * → PARAM_ERROR(10100)。
+     */
     private void validateCreateFields(Plugin plugin, List<Long> groupMemberIds, String scriptContent) {
         if (plugin.getPluginName() == null || plugin.getPluginName().isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "插件名称不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, "插件名称不能为空");
         }
         if (plugin.getPluginId() == null || plugin.getPluginId().isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "插件标识不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, "插件标识不能为空");
         }
         if (plugin.getPluginType() == null) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "插件类型不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, "插件类型不能为空");
         }
         if (plugin.getPluginPhase() == null) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "插件阶段不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, "插件阶段不能为空");
         }
         if ("GROUP".equals(plugin.getPluginType()) && (groupMemberIds == null || groupMemberIds.isEmpty())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "分组插件必须包含至少一个成员");
+            throw new ApiException(ApiCode.PARAM_ERROR, "分组插件必须包含至少一个成员");
         }
         // P2-1：契约 5.2 script_content 条件必填——GROOVY 建插件必须带脚本，
         // 否则落库后编辑页永远拿到空脚本（正是本次修复的数据丢失形态）。
         if ("GROOVY".equals(plugin.getPluginType())
                 && (scriptContent == null || scriptContent.isBlank())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
+            throw new ApiException(ApiCode.PARAM_ERROR,
                     "GROOVY 插件必须携带脚本内容（script_content）");
         }
     }

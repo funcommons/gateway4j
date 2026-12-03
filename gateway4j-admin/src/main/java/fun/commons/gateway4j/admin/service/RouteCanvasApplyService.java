@@ -2,6 +2,8 @@ package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Route;
@@ -71,8 +73,9 @@ public class RouteCanvasApplyService {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
         if (!"DISPATCH".equals(parent.getRouteType())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "父路由必须是分发路由（DISPATCH）");
+            // S20-B4 错误码卫生：业务规则（画布只能套在分发路由上）→ BUSINESS_RULE_ERROR(10106)，
+            // 不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.BUSINESS_RULE_ERROR, "父路由必须是分发路由（DISPATCH）");
         }
         if ("PUBLISHED".equals(parent.getStatus())) {
             // S20-B1 错误码卫生：PUBLISHED_ROUTE_IMMUTABLE(10616)，不再借 CONFIG_SYNC_FAILED(10605)

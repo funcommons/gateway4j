@@ -105,13 +105,24 @@ class RouteEnvironmentDiffServiceTest {
         when(routeService.listRoutes(null, null, null, null, "ghost"))
                 .thenReturn(List.of());
 
-        // to 环境不存在（该环境无任何路由）→ 业务异常
-        assertThrows(BusinessException.class, () -> service.diff("default", "ghost"));
+        // S20-B4 错误码卫生：环境不存在 → ENVIRONMENT_NOT_FOUND(10622)，不再借 10605
+        fun.commons.gateway4j.common.exception.BusinessException ghost = assertThrows(
+                fun.commons.gateway4j.common.exception.BusinessException.class,
+                () -> service.diff("default", "ghost"));
+        assertEquals(10622, ghost.getCode(), "环境不存在 = ENVIRONMENT_NOT_FOUND");
         // from 环境不存在同样拒绝
-        assertThrows(BusinessException.class, () -> service.diff("ghost", "default"));
-        // 非法环境标识（白名单外）同样拒绝
-        assertThrows(BusinessException.class, () -> service.diff("default", "PROD X!"));
-        // 缺省环境标识拒绝
-        assertThrows(BusinessException.class, () -> service.diff(" ", "default"));
+        assertThrows(fun.commons.gateway4j.common.exception.BusinessException.class,
+                () -> service.diff("ghost", "default"));
+        // S20-B4：非法环境标识（白名单外）= 纯入参 → PARAM_ERROR(10100)
+        fun.commons.framework4j.web.ApiException badFormat = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> service.diff("default", "PROD X!"));
+        assertEquals(10100, badFormat.getCode());
+        // S20-B4：缺省环境标识 → PARAM_MISSING(10101)
+        fun.commons.framework4j.web.ApiException blank = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> service.diff(" ", "default"));
+        assertEquals(10101, blank.getCode());
+        assertEquals("from 环境标识不能为空", blank.getMessage());
     }
 }

@@ -1,8 +1,10 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import fun.commons.gateway4j.admin.mapper.UserMapper;
 import fun.commons.gateway4j.admin.mapper.UserRoleRelMapper;
+import fun.commons.gateway4j.admin.model.UserWithRoles;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.User;
 import fun.commons.gateway4j.common.model.UserRoleRel;
@@ -43,6 +45,41 @@ class UserServiceTest {
             try { return c.getDeclaredField(name); } catch (NoSuchFieldException e) { /* continue */ }
         }
         throw new RuntimeException("Field not found: " + name);
+    }
+
+    /** R5-3 契约钉：列表 VO 带 role_codes（一次 IN 联查，无角色 = 空数组）。 */
+    @Test
+    void listUsersCarriesRoleCodesViaSingleBatchQuery() {
+        Page<User> userPage = new Page<>(1, 20, 2);
+        userPage.setRecords(List.of(
+                User.builder().id(1L).username("admin").status("ENABLED").build(),
+                User.builder().id(2L).username("guest").status("ENABLED").build()));
+        when(userMapper.selectPage(any(Page.class), any(LambdaQueryWrapper.class))).thenReturn(userPage);
+        when(userRoleRelMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                UserRoleRel.builder().userId(1L).roleCode("ROLE_SUPER_ADMIN").build(),
+                UserRoleRel.builder().userId(1L).roleCode("ROLE_OPS").build()));
+
+        Page<UserWithRoles> result = userService.listUsers(1, 20, null, null);
+
+        assertEquals(2, result.getRecords().size());
+        assertEquals(List.of("ROLE_SUPER_ADMIN", "ROLE_OPS"), result.getRecords().get(0).roleCodes());
+        assertTrue(result.getRecords().get(1).roleCodes().isEmpty(), "无角色用户 role_codes = 空数组");
+        assertEquals("admin", result.getRecords().get(0).username());
+        // 整页角色联查恒一次（禁 N+1：每用户一查在用户页必炸）
+        verify(userRoleRelMapper, times(1)).selectList(any(LambdaQueryWrapper.class));
+    }
+
+    /** 空页（无用户）不做角色联查。 */
+    @Test
+    void listUsersEmptyPageSkipsRoleQuery() {
+        Page<User> userPage = new Page<>(1, 20, 0);
+        userPage.setRecords(List.of());
+        when(userMapper.selectPage(any(Page.class), any(LambdaQueryWrapper.class))).thenReturn(userPage);
+
+        Page<UserWithRoles> result = userService.listUsers(1, 20, null, null);
+
+        assertTrue(result.getRecords().isEmpty());
+        verify(userRoleRelMapper, never()).selectList(any(LambdaQueryWrapper.class));
     }
 
     @Test

@@ -403,7 +403,8 @@ public class ImportSnapshotService {
             return new LoadedSnapshot(snapshot,
                     JsonUtils.parseObject(snapshot.getSnapshotData(), SnapshotPackage.class));
         } catch (Exception e) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "快照数据损坏: " + e.getMessage(), e);
+            // S20-B4 错误码卫生：数据损坏不是同步失败 → SNAPSHOT_CORRUPTED(10620)，不再借 10605
+            throw new BusinessException(ErrorCode.SNAPSHOT_CORRUPTED, String.valueOf(e.getMessage()), e);
         }
     }
 

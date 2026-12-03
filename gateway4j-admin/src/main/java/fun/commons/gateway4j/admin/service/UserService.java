@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import fun.commons.gateway4j.admin.mapper.UserMapper;
 import fun.commons.gateway4j.admin.mapper.UserRoleRelMapper;
+import fun.commons.gateway4j.admin.model.UserWithRoles;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.model.User;
@@ -13,7 +14,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class UserService extends ServiceImpl<UserMapper, User> {
@@ -25,7 +30,13 @@ public class UserService extends ServiceImpl<UserMapper, User> {
         this.userRoleRelMapper = userRoleRelMapper;
     }
 
-    public Page<User> listUsers(int page, int pageSize, String status, String keyword) {
+    /**
+     * 用户列表（R5-3 契约补齐）：分页查 {@code gw_user} 后，对<b>本页</b>用户 id
+     * 集合做一次 {@code IN} 联查 {@code gw_user_role_rel} 取角色码（整页恒 2 条
+     * SQL，禁 N+1），组装 {@link UserWithRoles}（含 {@code role_codes}，契约 §7.1；
+     * 无角色的用户给空数组——键恒存在，前端角色列不再恒空）。
+     */
+    public Page<UserWithRoles> listUsers(int page, int pageSize, String status, String keyword) {
         LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<>();
         if (status != null) {
             wrapper.eq(User::getStatus, status);
@@ -34,7 +45,35 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             wrapper.and(w -> w.like(User::getUsername, keyword).or().like(User::getRealName, keyword));
         }
         wrapper.orderByDesc(User::getCreatedAt);
-        return page(new Page<>(page, pageSize), wrapper);
+        Page<User> users = page(new Page<>(page, pageSize), wrapper);
+        Map<Long, List<String>> rolesByUser = loadRoleCodesByUser(users.getRecords());
+        Page<UserWithRoles> result = new Page<>(users.getCurrent(), users.getSize(), users.getTotal());
+        result.setRecords(users.getRecords().stream()
+                .map(user -> new UserWithRoles(
+                        user.getId(), user.getUsername(), user.getRealName(), user.getPhone(),
+                        user.getStatus(),
+                        rolesByUser.getOrDefault(user.getId(), List.of()),
+                        user.getLastLoginAt(), user.getCreatedAt(), user.getUpdatedAt()))
+                .toList());
+        return result;
+    }
+
+    /** 本页用户 → 角色码列表（一次 IN 查询后按 userId 分组；保底 Map.of 空页）。 */
+    private Map<Long, List<String>> loadRoleCodesByUser(List<User> users) {
+        if (users == null || users.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> userIds = users.stream().map(User::getId).filter(Objects::nonNull).toList();
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UserRoleRel> rels = userRoleRelMapper.selectList(new LambdaQueryWrapper<UserRoleRel>()
+                .in(UserRoleRel::getUserId, userIds));
+        Map<Long, List<String>> byUser = new LinkedHashMap<>();
+        for (UserRoleRel rel : rels) {
+            byUser.computeIfAbsent(rel.getUserId(), k -> new ArrayList<>()).add(rel.getRoleCode());
+        }
+        return byUser;
     }
 
     @Transactional

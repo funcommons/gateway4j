@@ -138,13 +138,23 @@ class RouteTransferServiceTest {
 
     @Test
     void importNullPackageThrows() {
-        assertThrows(BusinessException.class, () -> transferService.importRoutes(null, "SKIP"));
+        // S20-B4 错误码卫生：必填缺失 → PARAM_MISSING(10101)，不再借 CONFIG_SYNC_FAILED(10605)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> transferService.importRoutes(null, "SKIP"));
+        assertEquals(10101, e.getCode());
+        assertEquals("导入包不能为空", e.getMessage());
     }
 
     @Test
     void importInvalidStrategyThrows() {
         RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
-        assertThrows(BusinessException.class, () -> transferService.importRoutes(pkg, "BAD"));
+        // S20-B4 错误码卫生：取值非法 → PARAM_ERROR(10100)
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> transferService.importRoutes(pkg, "BAD"));
+        assertEquals(10100, e.getCode());
+        assertEquals("strategy 必须为 SKIP/OVERWRITE/ERROR", e.getMessage());
     }
 
     @Test
@@ -550,8 +560,11 @@ class RouteTransferServiceTest {
     @Test
     void importRejectsInvalidTargetEnvironment() {
         RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
-        assertThrows(BusinessException.class,
+        // S20-B4：目标环境标识非法 = 纯入参 → PARAM_ERROR(10100)（normalizeEnvironment 同口径）
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
                 () -> transferService.importRoutes(pkg, "SKIP", "INVALID ENV"));
+        assertEquals(10100, e.getCode());
     }
 
     @Test

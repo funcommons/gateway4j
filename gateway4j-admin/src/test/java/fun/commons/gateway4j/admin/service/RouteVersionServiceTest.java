@@ -52,7 +52,8 @@ import static org.mockito.Mockito.*;
  *   <li><b>异常语义决策表</b>（「配置写失败应阻断发布」→ 抛业务异常使事务回滚）：
  *       快照 JSON 序列化失败 → BusinessException(CONFIG_SYNC_FAILED)，不吞也不透传
  *       原始受检异常；mapper.insert 返回 0 → BusinessException(CONFIG_SYNC_FAILED)；
- *       diff 版本不存在 → BusinessException(ROUTE_NOT_FOUND)（复用现有码 10601，不新造）。</li>
+ *       diff 版本不存在 → BusinessException(ROUTE_VERSION_NOT_FOUND=10621)（S20-B4 起
+ *       独立码值，原借 ROUTE_NOT_FOUND=10601）；快照 JSON 损坏 → SNAPSHOT_CORRUPTED(10620)。</li>
  * </ul>
  */
 class RouteVersionServiceTest {
@@ -190,8 +191,26 @@ class RouteVersionServiceTest {
                 .build();
         when(routeVersionMapper.selectList(any())).thenReturn(List.of(only));
 
-        assertThrows(BusinessException.class, () -> service.diff(7L, 3, 4), "to 版本缺失 → 拒绝");
+        // S20-B4 错误码卫生：版本不存在 → ROUTE_VERSION_NOT_FOUND(10621)，
+        // 不再借 ROUTE_NOT_FOUND(10601)「路由未找到」（路由本体存在，缺的是版本行）
+        fun.commons.gateway4j.common.exception.BusinessException e = assertThrows(
+                fun.commons.gateway4j.common.exception.BusinessException.class,
+                () -> service.diff(7L, 3, 4), "to 版本缺失 → 拒绝");
+        assertEquals(10621, e.getCode(), "版本不存在 = ROUTE_VERSION_NOT_FOUND");
         assertThrows(BusinessException.class, () -> service.diff(7L, 5, 6), "from/to 均缺失 → 拒绝");
+    }
+
+    /** S20-B4：版本快照 JSON 损坏 → SNAPSHOT_CORRUPTED(10620)，不再借 CONFIG_SYNC_FAILED(10605)。 */
+    @Test
+    void diffCorruptedSnapshotThrowsSnapshotCorrupted() {
+        RouteVersion broken = RouteVersion.builder().routeId(7L).configVersion(3L)
+                .snapshotData("{not-valid-json").build();
+        when(routeVersionMapper.selectList(any())).thenReturn(List.of(broken));
+
+        fun.commons.gateway4j.common.exception.BusinessException e = assertThrows(
+                fun.commons.gateway4j.common.exception.BusinessException.class,
+                () -> service.diff(7L, 3, 3));
+        assertEquals(10620, e.getCode(), "版本快照损坏 = SNAPSHOT_CORRUPTED");
     }
 
     @Test

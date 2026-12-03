@@ -251,12 +251,14 @@ public class RouteTransferService {
     @Transactional
     public Map<String, Object> importRoutes(RoutePackage pkg, String strategy, String targetEnvironment) {
         if (pkg == null || pkg.routes() == null) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "导入包不能为空");
+            // S20-B4 错误码卫生：必填缺失 = 纯入参 → PARAM_MISSING(10101)，不再借 10605
+            throw new ApiException(ApiCode.PARAM_MISSING, "导入包不能为空");
         }
         // S18-B4：结构与字段口径校验（名称/路径/上游/深度/数量）——与预检同一入口
         checkPackageStructure(pkg);
         if (!List.of("SKIP", "OVERWRITE", "ERROR").contains(strategy)) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "strategy 必须为 SKIP/OVERWRITE/ERROR");
+            // S20-B4：取值非法 = 纯入参 → PARAM_ERROR(10100)
+            throw new ApiException(ApiCode.PARAM_ERROR, "strategy 必须为 SKIP/OVERWRITE/ERROR");
         }
         String targetEnv = RouteService.normalizeEnvironment(targetEnvironment);
 

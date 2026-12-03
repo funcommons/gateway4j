@@ -3,7 +3,6 @@ package fun.commons.gateway4j.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import fun.commons.gateway4j.admin.mapper.UserMapper;
 import fun.commons.gateway4j.admin.mapper.UserRoleRelMapper;
-import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.User;
 import fun.commons.gateway4j.common.model.UserRoleRel;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +59,7 @@ class AuthServiceTest {
         assertEquals("admin", result.getUsername());
     }
 
+    /** S20-B4 错误码卫生：登录失败 → CREDENTIAL_ERROR(10203)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void authenticateWrongPasswordThrows() {
         org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encoder =
@@ -70,13 +70,21 @@ class AuthServiceTest {
                 .status("ENABLED").build();
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(user);
 
-        assertThrows(BusinessException.class, () -> authService.authenticate("admin", "wrong"));
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> authService.authenticate("admin", "wrong"));
+        assertEquals(10203, e.getCode(), "登录失败 = framework4j CREDENTIAL_ERROR");
+        assertEquals("用户名或密码错误", e.getMessage());
     }
 
+    /** 用户不存在与密码错误同文案同码（防用户名枚举），同样 10203。 */
     @Test
     void authenticateUserNotFoundThrows() {
         when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
-        assertThrows(BusinessException.class, () -> authService.authenticate("nobody", "pass"));
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> authService.authenticate("nobody", "pass"));
+        assertEquals(10203, e.getCode());
     }
 
     @Test

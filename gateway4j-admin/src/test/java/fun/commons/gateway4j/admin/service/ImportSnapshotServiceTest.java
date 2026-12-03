@@ -85,6 +85,18 @@ class ImportSnapshotServiceTest {
         return snapshot;
     }
 
+    /** S20-B4 错误码卫生：快照包体损坏 → SNAPSHOT_CORRUPTED(10620)，不再借 CONFIG_SYNC_FAILED(10605)。 */
+    @Test
+    void rollbackCorruptedSnapshotThrowsSnapshotCorrupted() {
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf("{not-valid-json"));
+
+        fun.commons.gateway4j.common.exception.BusinessException e = assertThrows(
+                fun.commons.gateway4j.common.exception.BusinessException.class,
+                () -> service.rollback(1L, "1"));
+        assertEquals(10620, e.getCode(), "快照数据损坏 = SNAPSHOT_CORRUPTED");
+        assertTrue(e.getMessage().contains("快照数据损坏"), e.getMessage());
+    }
+
     /** 快照原路由 environment=staging → 回滚还原为 staging（不再落 default）。 */
     @Test
     void rollbackRestoresSnapshotEnvironment() {

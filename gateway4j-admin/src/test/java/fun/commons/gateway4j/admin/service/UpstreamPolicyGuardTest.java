@@ -1,7 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
 import fun.commons.gateway4j.common.exception.BusinessException;
-import fun.commons.gateway4j.admin.controller.RouteController;
+import fun.commons.gateway4j.admin.controller.RouteBulkController;
 import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteFilterMapper;
@@ -136,8 +136,8 @@ class UpstreamPolicyGuardTest {
 
     @Test
     void batchCreateWithMetadataUpstreamIsRejected() {
-        RouteController.BatchCreateRequest request = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest("policy_route", METADATA_UPSTREAM,
+        RouteBulkController.BatchCreateRequest request = new RouteBulkController.BatchCreateRequest(
+                List.of(new RouteBulkController.BatchRouteRequest("policy_route", METADATA_UPSTREAM,
                         List.of("Path=/policy/**"), null, null, null, null, null, null)));
         BusinessException e = assertThrows(BusinessException.class, () -> batchService.createBatch(request));
         assertEquals(10611, e.getCode());
@@ -145,8 +145,8 @@ class UpstreamPolicyGuardTest {
 
     @Test
     void batchCreateWithLoopbackUpstreamIsNotPolicyBlocked() {
-        RouteController.BatchCreateRequest request = new RouteController.BatchCreateRequest(
-                List.of(new RouteController.BatchRouteRequest("policy_route", "http://127.0.0.1:9300",
+        RouteBulkController.BatchCreateRequest request = new RouteBulkController.BatchCreateRequest(
+                List.of(new RouteBulkController.BatchRouteRequest("policy_route", "http://127.0.0.1:9300",
                         List.of("Path=/policy/**"), null, null, null, null, null, null)));
         Exception thrown = catchException(() -> batchService.createBatch(request));
         assertFalse(thrown instanceof BusinessException && thrown.getMessage().contains("安全策略"),

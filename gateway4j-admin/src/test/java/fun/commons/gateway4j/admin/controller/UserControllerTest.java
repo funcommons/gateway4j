@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import fun.commons.gateway4j.admin.model.UserWithRoles;
 import fun.commons.gateway4j.admin.service.UserService;
 import fun.commons.gateway4j.common.model.User;
 import org.junit.jupiter.api.Test;
@@ -21,20 +22,24 @@ class UserControllerTest {
     @Mock private UserService userService;
     @InjectMocks private UserController controller;
 
+    /** R5-3：列表返回带 role_codes 的 UserWithRoles 分页（契约 §7.1）。 */
     @Test
     void listUsers() {
-        Page<User> page = new Page<>(1, 20);
+        Page<UserWithRoles> page = new Page<>(1, 20);
+        page.setRecords(List.of(new UserWithRoles(1L, "admin", null, null, "ENABLED",
+                List.of("ROLE_SUPER_ADMIN"), null, null, null)));
         when(userService.listUsers(1, 20, null, null)).thenReturn(page);
         var result = controller.listUsers(1, 20, null, null);
         assertNotNull(result);
         assertEquals(0, result.getCode());
         assertEquals(page, result.getData());
+        assertEquals(List.of("ROLE_SUPER_ADMIN"), result.getData().getRecords().get(0).roleCodes());
         verify(userService).listUsers(1, 20, null, null);
     }
 
     @Test
     void listUsersPageSizeCapped() {
-        Page<User> page = new Page<>(1, 100);
+        Page<UserWithRoles> page = new Page<>(1, 100);
         when(userService.listUsers(1, 100, null, null)).thenReturn(page);
         controller.listUsers(1, 500, null, null);
         verify(userService).listUsers(1, 100, null, null);

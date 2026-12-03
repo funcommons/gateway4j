@@ -48,10 +48,10 @@ class WriteEndpointRateLimitArchTest {
 
     static {
         // POST 形只读：无写副作用、无 @Auditable 的纯计算/诊断端点，语义上不是变更端点
-        ALLOWLIST.put("fun.commons.gateway4j.admin.controller.RouteController#scgValidate",
-                "POST 形只读诊断：SCG 定义串静态校验（S13-B3），无写无审计");
-        ALLOWLIST.put("fun.commons.gateway4j.admin.controller.RouteController#scgShadowCheck",
-                "POST 形只读诊断：遮蔽警告计算（S13-B3），无写无审计");
+        ALLOWLIST.put("fun.commons.gateway4j.admin.controller.RouteDiagnosisController#scgValidate",
+                "POST 形只读诊断：SCG 定义串静态校验（S13-B3），无写无审计（S20-B4 CP3 拆入 RouteDiagnosisController）");
+        ALLOWLIST.put("fun.commons.gateway4j.admin.controller.RouteDiagnosisController#scgShadowCheck",
+                "POST 形只读诊断：遮蔽警告计算（S13-B3），无写无审计（S20-B4 CP3 拆入 RouteDiagnosisController）");
         ALLOWLIST.put("fun.commons.gateway4j.admin.controller.RouteController#validateRoute",
                 "POST 形只读预检：创建前字段校验，无写无审计");
         ALLOWLIST.put("fun.commons.gateway4j.admin.controller.PluginController#validateConfig",
@@ -127,12 +127,14 @@ class WriteEndpointRateLimitArchTest {
     void quotaPins() throws Exception {
         var routeController = Class.forName(
                 "fun.commons.gateway4j.admin.controller.RouteController");
+        var transferController = Class.forName(
+                "fun.commons.gateway4j.admin.controller.RouteTransferController");
         var debugController = Class.forName(
                 "fun.commons.gateway4j.admin.controller.V2DebugController");
-        // 回滚 2/min/IP（S18-B5）
-        assertEquals(2, limitOf(routeController, "rollbackImport",
-                routeController.getClassLoader().loadClass(
-                        "fun.commons.gateway4j.admin.controller.RouteController$RollbackRequest")),
+        // 回滚 2/min/IP（S18-B5；S20-B4 CP3 端点拆入 RouteTransferController）
+        assertEquals(2, limitOf(transferController, "rollbackImport",
+                transferController.getClassLoader().loadClass(
+                        "fun.commons.gateway4j.admin.controller.RouteTransferController$RollbackRequest")),
                 "回滚必须 2/min/IP");
         // 调试台回放 10/min/IP
         var replayRequest = Class.forName(

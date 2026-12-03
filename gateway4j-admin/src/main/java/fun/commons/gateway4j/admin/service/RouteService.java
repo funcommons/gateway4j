@@ -3,6 +3,8 @@ package fun.commons.gateway4j.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.mapper.RouteCanvasMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
@@ -454,14 +456,16 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
         if ("PUBLISHED".equals(existing.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "已发布路由不可删除，请先下线");
+            // S20-B4 错误码卫生：「已发布不可删」与「不可改」共用 PUBLISHED_ROUTE_IMMUTABLE(10616)
+            // （同一用户动作「先下线」，detail 区分动作），不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.PUBLISHED_ROUTE_IMMUTABLE,
+                    "删除被拒（PUBLISHED 状态）");
         }
         Long refCount = conditionMapper.selectCount(new LambdaQueryWrapper<RouteCondition>()
                 .eq(RouteCondition::getTargetRouteId, routeId));
         if (refCount > 0) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "该路由被其他分发路由引用，不可删除");
+            // S20-B4：「被引用不可删」新开 ROUTE_REFERENCED(10619)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.ROUTE_REFERENCED);
         }
         getBaseMapper().deleteById(routeId);
         conditionMapper.delete(new LambdaQueryWrapper<RouteCondition>()
@@ -494,8 +498,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
         if (!"DRAFT".equals(route.getStatus()) && !"OFFLINE".equals(route.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "仅 DRAFT/OFFLINE 状态可发布");
+            // S20-B4：状态机违反 → STATE_CONFLICT(10402)（与乐观锁 ROUTE_VERSION_CONFLICT
+            // 同码同义：资源当前状态与所请求操作冲突），不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.STATE_CONFLICT, "仅 DRAFT/OFFLINE 状态可发布");
         }
         // S18-B2：发布闸——存量被污染路由（绕过写路径直插库）发布即拒（10100）；
         // 前端发布预检（S13-U9）的 upstream 项经 /upstream-probe 拿到同口径「安全策略」文案标 fail
@@ -515,8 +520,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
         if (!"PUBLISHED".equals(route.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "仅 PUBLISHED 状态可下线");
+            // S20-B4：状态机违反 → STATE_CONFLICT(10402)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.STATE_CONFLICT, "仅 PUBLISHED 状态可下线");
         }
         route.setStatus("OFFLINE");
         route.setConfigVersion((route.getConfigVersion() != null ? route.getConfigVersion() : 0L) + 1);
@@ -558,7 +563,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     public RouteCondition updateCondition(Long routeId, Long condId, RouteCondition patch) {
         RouteCondition existing = conditionMapper.selectById(condId);
         if (existing == null || !existing.getRouteId().equals(routeId)) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "条件不存在或不属于该路由");
+            // S20-B4：条件不存在或不属于该路由 → CONDITION_NOT_FOUND(10618)，
+            // 不再借 ROUTE_NOT_FOUND(10601)「路由未找到」+ message 覆写
+            throw new BusinessException(ErrorCode.CONDITION_NOT_FOUND);
         }
         if (patch.getConditionType() != null) existing.setConditionType(patch.getConditionType());
         if (patch.getOperator() != null) existing.setOperator(patch.getOperator());
@@ -578,7 +585,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     public void deleteCondition(Long routeId, Long condId) {
         RouteCondition existing = conditionMapper.selectById(condId);
         if (existing == null || !existing.getRouteId().equals(routeId)) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "条件不存在或不属于该路由");
+            // S20-B4：CONDITION_NOT_FOUND(10618)（与 updateCondition 同码）
+            throw new BusinessException(ErrorCode.CONDITION_NOT_FOUND);
         }
         conditionMapper.deleteById(condId);
     }
@@ -596,7 +604,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     @Transactional
     public void sortRoutes(List<Long> routeIds) {
         if (routeIds == null || routeIds.isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "route_ids 不能为空");
+            // S20-B4：必填缺失 = 纯入参 → PARAM_MISSING(10101)
+            throw new ApiException(ApiCode.PARAM_MISSING, "route_ids 不能为空");
         }
         int order = 0;
         for (Long id : routeIds) {
@@ -626,7 +635,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         }
         String value = raw.trim();
         if (!value.matches(Route.ENVIRONMENT_PATTERN)) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
+            // S20-B4：携带但取值非法 = 纯入参 → PARAM_ERROR(10100)（与契约 §19.1.5
+            // 字段级校验口径一致），不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.PARAM_ERROR,
                     "environment 须为 1-20 位小写字母、数字、下划线或中划线（^[a-z0-9_-]{1,20}$）");
         }
         return value;
@@ -709,30 +720,35 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                     ? base + suffix
                     : base.substring(0, 50 - suffix.length()) + suffix;
             if (i >= 99) {
-                throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
+                // S20-B4：业务规则（候选名耗尽）→ BUSINESS_RULE_ERROR(10106)，不再借 10605
+                throw new ApiException(ApiCode.BUSINESS_RULE_ERROR,
                         "无法生成副本路由名，请先重命名原路由");
             }
         }
         return candidate;
     }
 
+    /**
+     * 创建必填校验。S20-B4 错误码卫生：纯入参校验不再借 CONFIG_SYNC_FAILED(10605)——
+     * 必填缺失 → PARAM_MISSING(10101)；结构规则（分发须有条件）→ PARAM_ERROR(10100)。
+     */
     private void validateRequiredFields(Route route, List<RouteCondition> conditions) {
         if (route.getRouteName() == null || route.getRouteName().isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "路由名称不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, "路由名称不能为空");
         }
         if (route.getRouteType() == null) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "路由类型不能为空");
+            throw new ApiException(ApiCode.PARAM_MISSING, "路由类型不能为空");
         }
         if ("BACKEND".equals(route.getRouteType())) {
             if (route.getPath() == null || route.getPath().isEmpty()) {
-                throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "后端路由路径不能为空");
+                throw new ApiException(ApiCode.PARAM_MISSING, "后端路由路径不能为空");
             }
             if (route.getUpstreamUrl() == null || route.getUpstreamUrl().isEmpty()) {
-                throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "后端路由上游地址不能为空");
+                throw new ApiException(ApiCode.PARAM_MISSING, "后端路由上游地址不能为空");
             }
         }
         if ("DISPATCH".equals(route.getRouteType()) && (conditions == null || conditions.isEmpty())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "分发路由必须包含至少一个条件");
+            throw new ApiException(ApiCode.PARAM_ERROR, "分发路由必须包含至少一个条件");
         }
     }
 

@@ -2,7 +2,7 @@ package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import fun.commons.framework4j.web.ApiException;
-import fun.commons.gateway4j.admin.controller.RouteController;
+import fun.commons.gateway4j.admin.controller.RouteBulkController;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.mapper.RouteFilterMapper;
@@ -110,20 +110,20 @@ public class RouteBatchService {
      * @return 创建成功的路由清单（route_id / route_name / uri / path / 谓词与 filter 行数）
      */
     @Transactional
-    public RouteController.BatchCreateResult createBatch(RouteController.BatchCreateRequest request) {
+    public RouteBulkController.BatchCreateResult createBatch(RouteBulkController.BatchCreateRequest request) {
         if (request == null || request.routes() == null || request.routes().isEmpty()) {
             throw paramError("routes 不能为空（至少一条路由）");
         }
 
         // 先逐条解析（校验 + Path= 抽取 + metadata 序列化）→ 任一条非法即整单拒收、零落库
         List<Plan> plans = new ArrayList<>();
-        for (RouteController.BatchRouteRequest item : request.routes()) {
+        for (RouteBulkController.BatchRouteRequest item : request.routes()) {
             plans.add(buildPlan(item));
         }
         // 重名预检：批内（同环境）重复 + 已入库（同环境）同名 → 10609
         checkNameConflicts(plans);
 
-        List<RouteController.BatchCreatedRoute> created = new ArrayList<>();
+        List<RouteBulkController.BatchCreatedRoute> created = new ArrayList<>();
         for (Plan plan : plans) {
             Route route = Route.builder()
                     .routeName(plan.routeName())
@@ -150,7 +150,7 @@ public class RouteBatchService {
                 insertFilter(routeId, plan.filters().get(i), i);
             }
 
-            created.add(new RouteController.BatchCreatedRoute(routeId, plan.routeName(),
+            created.add(new RouteBulkController.BatchCreatedRoute(routeId, plan.routeName(),
                     plan.uri(), plan.path(), plan.predicates().size(), plan.filters().size()));
         }
 
@@ -160,7 +160,7 @@ public class RouteBatchService {
             eventPublisher.publishEvent(new ConfigChangeEvent(this, "ROUTE",
                     created.get(0).routeId(), 0L, "CREATE"));
         }
-        return new RouteController.BatchCreateResult(created);
+        return new RouteBulkController.BatchCreateResult(created);
     }
 
     // ==================== 单条解析（校验 + 映射） ====================
@@ -170,7 +170,7 @@ public class RouteBatchService {
                         List<String> filters, Integer order, String metadata,
                         String environment, String remark, String tags) {}
 
-    private Plan buildPlan(RouteController.BatchRouteRequest item) {
+    private Plan buildPlan(RouteBulkController.BatchRouteRequest item) {
         if (item == null) {
             throw paramError("routes[n] 不能为空");
         }

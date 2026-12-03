@@ -4,16 +4,7 @@ import com.sun.net.httpserver.HttpServer;
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.web.ApiResponse;
-import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
-import fun.commons.gateway4j.admin.service.ImportSnapshotService;
-import fun.commons.gateway4j.admin.service.RouteBatchService;
-import fun.commons.gateway4j.admin.service.RouteBindingService;
-import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
-import fun.commons.gateway4j.admin.service.RouteCanvasService;
-import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteTransferService;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.ScgDiagnoseService;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
@@ -49,6 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * S15-B3 T 步（RED）：发布前检查按需探测上游 {@code POST /v1/routes/{id}/upstream-probe}。
+ * S20-B4 CP3：端点自 {@code RouteController} 拆入 {@code RouteDiagnosisController}
+ * （诊断域，URL 不变），本测试同步改挂新控制器。
  *
  * <p><b>测试即契约</b>（端点委托 {@link UpstreamHealthProbe#probe(String)}，定时探测共用
  * 同一段 HEAD→GET 兜底逻辑；<b>不写 Redis、不影响定时探测快照</b>）：
@@ -70,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 依赖 mock 掉）——顺带证明端点路径不触 Redis。参数绑定例（非数字 id → 10102 类型不匹配
  * 信封）跟随 RouteControllerSyncStatusTest / PluginControllerParamBindingTest 写法。</p>
  */
-class RouteControllerUpstreamProbeTest {
+class RouteUpstreamProbeControllerTest {
 
     private RouteService routeService;
     private UpstreamHealthProbe probeService;
@@ -105,13 +98,9 @@ class RouteControllerUpstreamProbeTest {
         });
         server.start();
 
-        RouteController controller = new RouteController(routeService,
-                mock(RouteCanvasService.class), mock(RouteCanvasApplyService.class),
-                mock(RouteBindingService.class), mock(RouteTransferService.class),
-                mock(ImportSnapshotService.class), mock(RouteEnvironmentDiffService.class),
-                mock(RouteVersionService.class), mock(ConfigSyncStatusService.class),
-                mock(RouteBatchService.class), mock(ScgDiagnoseService.class),
-                mock(ShadowCheckService.class), probeService, null);
+        RouteDiagnosisController controller = new RouteDiagnosisController(
+                routeService, mock(ScgDiagnoseService.class),
+                mock(ShadowCheckService.class), probeService);
         // AdminGlobalExceptionHandler：BusinessException/ApiException → HTTP 200 失败信封
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new AdminGlobalExceptionHandler())
@@ -236,7 +225,7 @@ class RouteControllerUpstreamProbeTest {
      * /v1/routes + @RequiresToken("BEARER") 下。 */
     @Test
     void upstreamProbeEndpointAnnotationsMatchContract() {
-        Method endpoint = Arrays.stream(RouteController.class.getDeclaredMethods())
+        Method endpoint = Arrays.stream(RouteDiagnosisController.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(PostMapping.class))
                 .filter(m -> Stream.of(m.getAnnotation(PostMapping.class).value(),
                                 m.getAnnotation(PostMapping.class).path())
@@ -245,20 +234,20 @@ class RouteControllerUpstreamProbeTest {
                 .findFirst()
                 .orElse(null);
 
-        assertNotNull(endpoint, "RED：RouteController 尚未声明 POST {id}/upstream-probe 端点");
+        assertNotNull(endpoint, "RED：RouteDiagnosisController 尚未声明 POST {id}/upstream-probe 端点");
         assertEquals(ApiResponse.class, endpoint.getReturnType(),
                 "返回类型必须是 ApiResponse 信封（data 内字段 snake_case）");
         assertNull(endpoint.getAnnotation(Auditable.class),
                 "探测是读语义 POST，不得挂 @Auditable（同 route-simulate 口径）");
 
-        RequestMapping classMapping = RouteController.class.getAnnotation(RequestMapping.class);
+        RequestMapping classMapping = RouteDiagnosisController.class.getAnnotation(RequestMapping.class);
         assertNotNull(classMapping, "类上必须有 @RequestMapping");
         assertTrue(Stream.of(classMapping.value(), classMapping.path())
                         .flatMap(Stream::of)
                         .anyMatch("/v1/routes"::equals),
                 "新端点挂在既有类级 /v1/routes 下");
 
-        RequiresToken token = RouteController.class.getAnnotation(RequiresToken.class);
+        RequiresToken token = RouteDiagnosisController.class.getAnnotation(RequiresToken.class);
         assertNotNull(token, "类上必须有 @RequiresToken（framework4j-accesstoken）");
         assertEquals("BEARER", token.value(), "鉴权口径与既有路由端点一致");
     }

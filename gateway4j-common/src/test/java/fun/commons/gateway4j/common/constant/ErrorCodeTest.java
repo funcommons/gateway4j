@@ -28,6 +28,12 @@ class ErrorCodeTest {
         assertEquals(10615, ErrorCode.SNAPSHOT_NOT_FOUND.code());
         assertEquals(10616, ErrorCode.PUBLISHED_ROUTE_IMMUTABLE.code());
         assertEquals(10617, ErrorCode.PLUGIN_IDENTITY_CONFLICT.code());
+        // S20-B4 遗留同码异义清理（CP2）：新码从 10618 起按段内空位分配
+        assertEquals(10618, ErrorCode.CONDITION_NOT_FOUND.code());
+        assertEquals(10619, ErrorCode.ROUTE_REFERENCED.code());
+        assertEquals(10620, ErrorCode.SNAPSHOT_CORRUPTED.code());
+        assertEquals(10621, ErrorCode.ROUTE_VERSION_NOT_FOUND.code());
+        assertEquals(10622, ErrorCode.ENVIRONMENT_NOT_FOUND.code());
         // S14-B7 数据面 5xxxx 段（HTTP 502/504 镜像）
         assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
         assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
@@ -47,6 +53,7 @@ class ErrorCodeTest {
         assertEquals("10402", ErrorCode.ROUTE_VERSION_CONFLICT.codeStr());
         assertEquals("10611", ErrorCode.OUTBOUND_BLOCKED.codeStr());
         assertEquals("10610", ErrorCode.IMPORT_PACKAGE_SIGNATURE_DENIED.codeStr());
+        assertEquals("10618", ErrorCode.CONDITION_NOT_FOUND.codeStr());
     }
 
     @Test
