@@ -538,6 +538,45 @@ describe('S18-U1 — 签名强制提示（imp-signature-hint，只在错误发�
   })
 })
 
+// ── ⑥b 签名拒绝改按错误码分流：10610 IMPORT_PACKAGE_SIGNATURE_DENIED 为主 ──
+// S20-B1（后端 b977c25）：导入预检/导入被签名拒绝从「10100 + message 含『签名』」
+// 迁到专用码 10610（message「导入包签名校验失败: …」仍含「签名」）。前端判定改
+// code === 10610 为主，保留 10100+「签名」message 分支作旧 jar 混跑期兼容。
+describe('S20-B1 — 签名拒绝按 10610 分流（新码主分支，10100+文案兼容）', () => {
+  const NEW_MSG = '导入包签名校验失败: 缺少 X-Signature 头'
+
+  it('导入遇 10610（message 含「签名」）→ imp-signature-hint 指路 + imp-action-error 服务端原话', async () => {
+    mocks.importRoutes.mockRejectedValue(new BusinessError(10610, NEW_MSG))
+    const wrapper = await factory()
+    ;(wrapper.vm as any).jsonText = PKG_TEXT
+    await need(wrapper, 'imp-import-btn', '导入钮').trigger('click')
+    await flushPromises()
+    expect(need(wrapper, 'imp-action-error', '动作错误条').text()).toContain(NEW_MSG)
+    expect(need(wrapper, 'imp-signature-hint', '签名指路提示').exists()).toBe(true)
+  })
+
+  it('导入遇 10610 且 message 不含「签名」→ 码即语义，hint 仍渲染（旧文案判定下此例为红）', async () => {
+    mocks.importRoutes.mockRejectedValue(new BusinessError(10610, 'signature verify failed: bad hmac'))
+    const wrapper = await factory()
+    ;(wrapper.vm as any).jsonText = PKG_TEXT
+    await need(wrapper, 'imp-import-btn', '导入钮').trigger('click')
+    await flushPromises()
+    expect(need(wrapper, 'imp-signature-hint', '签名指路提示').exists()).toBe(true)
+    expect(need(wrapper, 'imp-action-error', '动作错误条').text()).toContain('signature verify failed')
+  })
+
+  it('兼容：预检遇 10610 → 改走 imp-action-error + 指路提示（不落 imp-report-reason 报告区）', async () => {
+    mocks.validateImport.mockRejectedValue(new BusinessError(10610, NEW_MSG))
+    const wrapper = await factory()
+    ;(wrapper.vm as any).jsonText = PKG_TEXT
+    await need(wrapper, 'imp-precheck-btn', '预检钮').trigger('click')
+    await flushPromises()
+    expect(need(wrapper, 'imp-action-error', '动作错误条').text()).toContain(NEW_MSG)
+    expect(one(wrapper, 'imp-signature-hint').exists()).toBe(true)
+    expect(one(wrapper, 'imp-report').exists()).toBe(false)
+  })
+})
+
 // ── 面板源码契约 ──────────────────────────────────────────────────────────
 describe('S18-U1 — ImportRollbackPanel 源码契约', () => {
   it('无 <el- 直用；template 无 CJK（文案一律 t()）；不做任何前端 HMAC/签名计算', () => {

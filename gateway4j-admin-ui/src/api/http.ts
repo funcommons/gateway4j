@@ -15,6 +15,12 @@ export const ERR_VALIDATION = 10100
 export const ERR_PERMISSION_DENIED = 10300
 export const ERR_RATE_LIMITED = 10500
 export const ERR_DUPLICATE_SUBMIT = 10501
+/**
+ * S20-B1（后端 b977c25）：导入包签名拒绝专用码 IMPORT_PACKAGE_SIGNATURE_DENIED。
+ * 原与请求参数错误同用 10100、前端只能凭 message 含「签名」分流；独立码值后
+ * 按码分流为主，message 分支仅作旧 jar 混跑期兼容。触发点 ImportPackageGuard#verifySignature。
+ */
+export const ERR_IMPORT_SIGNATURE = 10610
 
 export interface FieldError {
   field: string

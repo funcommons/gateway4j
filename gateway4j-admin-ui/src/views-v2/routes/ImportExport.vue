@@ -352,7 +352,7 @@ import {
   validateImport
 } from '@/api/routes'
 import type { ImportReport, ImportResult, RouteNode, RoutePackage } from '@/api/routes'
-import { BusinessError, ERR_VALIDATION } from '@/api/http'
+import { BusinessError, ERR_IMPORT_SIGNATURE, ERR_VALIDATION } from '@/api/http'
 import { getEnvironmentDiff } from '@/api/environment'
 import type { EnvDiffChangedRoute, EnvDiffResult } from '@/api/environment'
 import { useEnvironmentStore } from '@/store/environment'
@@ -451,16 +451,19 @@ const targetEnv = ref('default')
 const report = ref<ImportReport | null>(null)
 const result = ref<ImportResult | null>(null)
 const importing = ref(false)
-/** S18-U1（S18-B4 服务端签名强制）：导入/预检被 10100+「签名」拒绝时置真 →
- *  imp-signature-hint 指路提示（平时不占位；每次动作开始时清除） */
+/** S18-U1（S18-B4 服务端签名强制）→ S20-B1 改码：导入/预检被签名拒绝（10610 为主；
+ *  旧 jar 混跑期 10100+「签名」兼容）时置真 → imp-signature-hint 指路提示
+ *  （平时不占位；每次动作开始时清除） */
 const signatureDenied = ref(false)
 
-/** 签名拒绝识别：10100 且服务端 message 含「签名」。浏览器端不可能也不应该持有
- *  gateway4j.import.signing-key，UI 只负责讲清楚 + 指路，不做任何 HMAC 计算。 */
+/** 签名拒绝识别（S20-B1）：10610 IMPORT_PACKAGE_SIGNATURE_DENIED 为主分支（码即语义，
+ *  message 不含「签名」也命中）；兼容分支保留 10100 且 message 含「签名」（后端
+ *  b977c25 前的旧 jar 混跑期）。浏览器端不可能也不应该持有 gateway4j.import.signing-key，
+ *  UI 只负责讲清楚 + 指路，不做任何 HMAC 计算。 */
 function isSignatureDenied(e: unknown): boolean {
-  return e instanceof BusinessError
-    && e.code === ERR_VALIDATION
-    && (e.message ?? '').includes('签名')
+  if (!(e instanceof BusinessError)) return false
+  if (e.code === ERR_IMPORT_SIGNATURE) return true
+  return e.code === ERR_VALIDATION && (e.message ?? '').includes('签名')
 }
 
 const strategyOpts = [
