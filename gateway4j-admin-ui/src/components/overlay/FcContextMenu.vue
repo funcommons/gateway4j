@@ -40,7 +40,7 @@ export interface FcContextMenuProps {
   items: MenuItem[]
 }
 
-const props = defineProps<FcContextMenuProps>()
+defineProps<FcContextMenuProps>()
 
 const emit = defineEmits<{
   /** 选中某项 */

@@ -10,9 +10,15 @@
   --app-text-secondary: #646a73;
   /* P3E: 说明级弱化字 ≥3:1（WCAG caption 档）。原 #8f959e 对白卡 3.02:1、
      对页底 #f5f7fa 仅 2.81:1 / muted #f5f5f5 2.77:1 不达标；
-     #82868e = 3.65 / 3.40 / 3.35 全达标（quaternary 是装饰/占位档，另行豁免裁决）。 */
-  --app-text-tertiary: #82868e;
+     #82868e = 3.65 / 3.40 / 3.35 达 caption 档，但 S21-F3 axe wcag2aa 实测
+     11px 说明字按 4.5:1 计（全站侧栏组标签/页头 hint/卡片 mono 全中）→
+     再压暗一档 #6a6e76：白卡 5.11 / muted #f5f5f5 4.69 / 侧栏 #fafbfc 4.94 全达标。
+     （quaternary 仍是装饰/占位档，另行豁免裁决。） */
+  --app-text-tertiary: #6a6e76;
   --app-text-quaternary: #b7bcc3;
+  /* S21-F3: 危险色文字档按白卡 4.5:1 收口 —— #f53f3f 对白 3.7:1（usr-danger/
+     角色删除钮全中）→ 压暗到 #d93025 对白 4.77:1。深/橙黑主题向白走维持原值。 */
+  --app-danger: #d93025;
   --app-border: #e5e6eb;
   --app-border-light: #ebedf0;
   --app-border-extra-light: #f2f3f5;
@@ -61,6 +67,9 @@
   --app-color-success-text: color-mix(in srgb, var(--app-color-success) 70%, white);
   --app-color-warning-text: color-mix(in srgb, var(--app-color-warning) 70%, white);
   --app-color-danger-text: color-mix(in srgb, var(--app-color-danger) 70%, white);
+  /* S21-F3: 浅色层把 --app-danger 压暗到 #d93025（白卡 4.77:1）；深底上该值
+     只有 3.54:1 会回退 → 本主题显式回填原值（对 #1a1d23 卡底 4.55:1）。 */
+  --app-danger: #f53f3f;
   /* 染色底专用墨色：深底上染色底比卡片更暗 → 墨色比白卡那档再亮一档 */
   --app-color-success-text-on-tint: color-mix(in srgb, var(--app-color-success) 60%, white);
   --app-color-warning-text-on-tint: color-mix(in srgb, var(--app-color-warning) 60%, white);
@@ -102,6 +111,8 @@
   --app-color-success-text: color-mix(in srgb, var(--app-color-success) 70%, white);
   --app-color-warning-text: color-mix(in srgb, var(--app-color-warning) 70%, white);
   --app-color-danger-text: color-mix(in srgb, var(--app-color-danger) 70%, white);
+  /* S21-F3: 同 dark —— 浅色层压暗后的 #d93025 在 #18181b 卡底会回退，显式回填原值。 */
+  --app-danger: #f53f3f;
   /* 染色底专用墨色（同一套规则） */
   --app-color-success-text-on-tint: color-mix(in srgb, var(--app-color-success) 60%, white);
   --app-color-warning-text-on-tint: color-mix(in srgb, var(--app-color-warning) 60%, white);

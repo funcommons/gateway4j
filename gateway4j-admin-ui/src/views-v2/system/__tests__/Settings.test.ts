@@ -559,7 +559,7 @@ describe('P4d-3 — 脏态与离开拦截（onBeforeRouteLeave + confirm danger�
   })
 
   it('未编辑离开 → 不弹 confirm 直接放行（零脏零打扰）', async () => {
-    const { wrapper, router } = await factory()
+    const { router } = await factory()
     await router.push('/v2/nowhere')
     await flushPromises()
     expect(mocks.fcConfirm).not.toHaveBeenCalled()

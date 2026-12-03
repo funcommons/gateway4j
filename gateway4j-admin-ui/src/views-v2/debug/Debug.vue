@@ -295,12 +295,12 @@
               {{ result?.status ?? '—' }}
             </span>
             <span class="dbg-latency" data-testid="dbg-latency">
-              {{ t('v2.debug.latency') }} <b>{{ result?.latency_ms ?? '—' }} ms</b>
+              {{ t('v2.debug.latency') }} <b>{{ result?.latency_ms ?? '—' }} {{ t('v2.debug.unitMs') }}</b>
             </span>
           </div>
           <div class="dbg-resp-headers" data-testid="dbg-resp-headers">
             <b class="dbg-kv-label">{{ t('v2.debug.respHeaders') }}</b>
-            <p v-if="respHeaderRows.length === 0" class="dbg-empty-line">—</p>
+            <p v-if="respHeaderRows.length === 0" class="dbg-empty-line">{{ t('v2.debug.emptyDash') }}</p>
             <div v-for="h in respHeaderRows" :key="h.name" class="dbg-resp-hdr-row" data-testid="dbg-resp-hdr-row">
               <code>{{ h.name }}</code>
               <span>{{ h.value }}</span>
@@ -330,7 +330,7 @@
             <div class="dbg-phase" data-testid="dbg-phase-fwd">
               <b>{{ t('v2.debug.phaseForward') }}</b>
               <p>{{ t('v2.debug.phaseForwardHint') }}</p>
-              <span class="dbg-phase-ms">{{ result?.latency_ms ?? '—' }} ms</span>
+              <span class="dbg-phase-ms">{{ result?.latency_ms ?? '—' }} {{ t('v2.debug.unitMs') }}</span>
             </div>
           </div>
         </div>

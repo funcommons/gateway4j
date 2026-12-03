@@ -13,9 +13,10 @@
   --app-text: #1f2329;
   --app-text-primary: var(--app-text);
   --app-text-secondary: #646a73;
-  /* P3E: 与 themes.scss [data-theme="light"] 同步 —— 说明级弱化字 ≥3:1
-     （#82868e 对白卡 3.65:1 / 页底 3.40:1 / muted 3.35:1；原 #8f959e 页底仅 2.81:1）。 */
-  --app-text-tertiary: #82868e;
+  /* P3E: 与 themes.scss [data-theme="light"] 同步 —— S21-F3 axe wcag2aa 收口：
+     #82868e 只有 3.65:1（caption 档），11px 说明字按 4.5:1 计全中 →
+     #6a6e76 对白卡 5.11 / 页底 4.75 / muted 4.69 / 侧栏 #fafbfc 4.94 全达标。 */
+  --app-text-tertiary: #6a6e76;
   --app-text-quaternary: #b7bcc3;
   --app-text-inverse: #ffffff;
   --app-text-link: var(--app-accent-text);
@@ -40,7 +41,10 @@
   // semantic
   --app-success: #00b42a;
   --app-warning: #ff7d00;
-  --app-danger: #f53f3f;
+  /* S21-F3: #f53f3f 作白卡文字只有 3.7:1（axe color-contrast serious）→
+     压暗一档 #d93025 对白 4.77:1；实底白字同步 3.7 → 4.77。
+     深/橙黑主题层（themes.scss）各自回填 #f53f3f 保持深底亮度。 */
+  --app-danger: #d93025;
   // SDK 组件侧的语义别名（同一套语义，两个命名）
   --app-color-success: var(--app-success);
   --app-color-warning: var(--app-warning);
@@ -48,7 +52,10 @@
   // 语义色的「文字档」：语义色本身在白卡上只有 2.4~3.2:1，作正文不达标；
   // 作文字时压暗一档（色相不变）。深色主题层里改为向白走。
   --app-color-success-text: color-mix(in srgb, var(--app-color-success) 70%, black);
-  --app-color-warning-text: color-mix(in srgb, var(--app-color-warning) 70%, black);
+  /* S21-F3: 70% 档 #b35700 落在 10% 染色底（ts-source snapshot）只有 4.46:1、
+     落在 4% 染色底（tree tb-warn）2.93:1 → 同色相再压一档 65%：
+     #fff2e6 染底 5.02 / #fffbf8 5.37 / 白卡 5.53 全达标。深/橙黑层走白混不受影响。 */
+  --app-color-warning-text: color-mix(in srgb, var(--app-color-warning) 65%, black);
   --app-color-danger-text: color-mix(in srgb, var(--app-color-danger) 70%, black);
 
   /* 染色底专用墨色（gate 40）

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { mount, flushPromises } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
+import { defineComponent } from 'vue'
 
 // Shared stubs
 const stubs: Record<string, any> = {
@@ -51,7 +51,6 @@ describe('RouteBindingsTable — i18n', () => {
       global: { components: stubs, plugins: [i18n] }
     })
     await flushPromises()
-    const vm = wrapper.vm as any
     // Verify i18n is used by checking the component mounts
     expect(wrapper.html()).toContain('fc-table')
   })

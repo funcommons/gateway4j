@@ -1,4 +1,4 @@
-import { test, expect, loginV2, shot, writeEvidence } from './helpers'
+import { test, expect, loginV2, writeEvidence } from './helpers'
 
 /**
  * BL-01 认证与登录 + 全局应用外壳（v2 迁移版，P4e 步 4）

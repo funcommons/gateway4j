@@ -42,6 +42,7 @@
             <FcSelect
               v-model="form.language"
               :options="languageOptions"
+              :aria-label="t('v2.settings.fLanguage')"
               data-testid="set-input-language"
             />
             <p v-if="fieldErrors.language" class="set-err" role="alert" data-testid="set-field-error-language">

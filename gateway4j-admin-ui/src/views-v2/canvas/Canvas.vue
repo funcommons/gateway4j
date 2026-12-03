@@ -191,7 +191,7 @@
           <!-- Bottom status bar: counters stay visible in read-only (viewing is never restricted) -->
           <div class="cnv-status" data-testid="cnv-status">
             {{ t('v2.canvas.statusNodes', { n: nodes.length }) }}
-            <span class="cnv-status-sep" aria-hidden="true">·</span>
+            <span class="cnv-status-sep" aria-hidden="true">{{ t('v2.canvas.statusSep') }}</span>
             {{ t('v2.canvas.statusEdges', { n: edges.length }) }}
             <!-- S9b: autosave state chip (idle | dirty | saving | saved | failed) -->
             <span
@@ -219,7 +219,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { VueFlow, useVueFlow } from '@vue-flow/core'
@@ -258,6 +258,35 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { canEdit } = usePermission()
+
+/* S21-F3 axe（button-name critical）：@vue-flow/controls 内置四钮（zoom in/out、
+ * fit view、interactive）无 accessible name。组件无 label prop → 挂载后等控件
+ * 渲染再补 aria-label（500ms 步进重试，命中即停；卸载清理定时器）。 */
+let controlsLabelTimer: ReturnType<typeof setInterval> | null = null
+function labelFlowControls() {
+  document.querySelectorAll('.vue-flow__controls button').forEach((b) => {
+    if (b.getAttribute('aria-label')) return
+    const cls = b.className
+    if (cls.includes('zoomin')) b.setAttribute('aria-label', t('v2.canvas.zoomIn'))
+    else if (cls.includes('zoomout')) b.setAttribute('aria-label', t('v2.canvas.zoomOut'))
+    else if (cls.includes('fitview')) b.setAttribute('aria-label', t('v2.canvas.fitView'))
+    else if (cls.includes('interactive')) b.setAttribute('aria-label', t('v2.canvas.toggleInteractive'))
+  })
+}
+onMounted(() => {
+  let tries = 0
+  controlsLabelTimer = setInterval(() => {
+    labelFlowControls()
+    const done = document.querySelectorAll('.vue-flow__controls button[aria-label]').length >= 4
+    if (done || ++tries >= 40) {
+      if (controlsLabelTimer) clearInterval(controlsLabelTimer)
+      controlsLabelTimer = null
+    }
+  }, 500)
+})
+onBeforeUnmount(() => {
+  if (controlsLabelTimer) clearInterval(controlsLabelTimer)
+})
 const canEditRoute = computed(() => canEdit('route'))
 const routeId = computed(() => String(route.params.id ?? ''))
 

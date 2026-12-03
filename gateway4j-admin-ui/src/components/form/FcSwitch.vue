@@ -32,6 +32,8 @@ export interface FcSwitchProps {
   disabled?: boolean
   /** 加载中. */
   loading?: boolean
+  /** 无障碍名（S21-F3 axe：role=switch 按钮需 accessible name；本组件 inheritAttrs=false，attrs 不透传）。 */
+  ariaLabel?: string
   /** 尺寸. 不传时继承 el-form 的 size. */
   size?: 'large' | 'default' | 'small'
   /** 内联文案 (写在 knob 内部). */
@@ -90,6 +92,7 @@ function toggle() {
     type="button"
     role="switch"
     :aria-checked="isActive"
+    :aria-label="ariaLabel"
     :disabled="isDisabled || loading"
     class="fc-switch"
     :class="[
@@ -115,7 +118,10 @@ function toggle() {
     <span class="fc-switch__track">
       <span class="fc-switch__knob">
         <span v-if="loading" class="fc-switch__spinner" />
-        <span v-else-if="inlinePrompt && isActive" class="fc-switch__inline">✓</span>
+        <!-- language-neutral glyph; SDK component must not depend on i18n (sdk tests run on an
+     empty i18n instance, where t() echoes the key) -- single-line disable, S20-F1 -->
+<!-- eslint-disable-next-line @intlify/vue-i18n/no-raw-text -->
+<span v-else-if="inlinePrompt && isActive" class="fc-switch__inline">✓</span>
       </span>
     </span>
     <span v-if="activeText && isActive" class="fc-switch__label fc-switch__label--active">

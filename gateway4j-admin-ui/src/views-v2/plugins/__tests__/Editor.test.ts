@@ -594,7 +594,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
   })
 
   it('edit JAR 换新文件 → updatePlugin(行主键, FormData)：jar_file 在；禁改字段不回传（plugin_name/plugin_id/plugin_type 缺席）', async () => {
-    const { wrapper } = await factory({ id: '7001' })
+    const { wrapper: _wrapper } = await factory({ id: '7001' })
     mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'JAR', script_content: '' })))
     const { wrapper: w2 } = await factory({ id: '7001' })
     expect(findTab(w2, 'jar')).toBeDefined()
@@ -615,7 +615,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
   })
 
   it('edit JAR 不换文件 → JSON PATCH：keys 恰为可变集（无 name/id/type/jar_file/script_content）', async () => {
-    const { wrapper } = await factory({ id: '7001' })
+    const { wrapper: _wrapper } = await factory({ id: '7001' })
     mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'JAR', script_content: '' })))
     const { wrapper: w2 } = await factory({ id: '7001' })
     await need(w2, 'ped-save', '保存钮').trigger('click')
@@ -703,7 +703,7 @@ describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updateP
   })
 
   it('edit GROUP → payload 含 group_member_ids', async () => {
-    const { wrapper } = await factory({ id: '7001' })
+    const { wrapper: _wrapper } = await factory({ id: '7001' })
     mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'GROUP', script_content: '', group_member_ids: ['7002'] })))
     const { wrapper: w2 } = await factory({ id: '7001' })
     const vm = w2.vm as any

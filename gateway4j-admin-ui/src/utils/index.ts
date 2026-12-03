@@ -1,12 +1,12 @@
 // Utils stub for SDK imports of '@/utils'
 
-export function resolveIcon(name: string) {
+export function resolveIcon(_name: string) {
   // Best-effort dynamic icon resolver; SDK components only use this for sidebar.
   // Return null so the calling code falls back to default rendering.
   return null
 }
 
-export function formatDate(d: Date | number | string, fmt = 'YYYY-MM-DD HH:mm') {
+export function formatDate(d: Date | number | string, _fmt = 'YYYY-MM-DD HH:mm') {
   const date = d instanceof Date ? d : new Date(d)
   const pad = (n: number) => (n < 10 ? '0' + n : '' + n)
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `

@@ -115,7 +115,6 @@ vi.mock('@/components', async (importOriginal) => {
 import Users from '@/views-v2/system/Users.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'en-US', messages: { 'zh-CN': zhCN, 'en-US': enUS } })
-const stub = { template: '<div />' }
 
 // dig: 按点路径取 locale 值；undefined = key 缺失（P4a-2 先例）
 function dig(obj: unknown, dotPath: string): unknown {

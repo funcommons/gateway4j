@@ -514,7 +514,9 @@ function renderBranch(b: DecisionTreeBranch): VNode {
 
     /* 未发布目标：置灰 + 虚线警示边（data-resolvable="false" 的样式钩子） */
     &.is-unresolvable {
-      opacity: 0.72;
+      /* S21-F3 axe: 整卡 opacity 0.72 会把 tb-mono/tb-cond/tb-warn 墨色拉到
+         2.31~2.93:1（color-contrast serious）→ 去 opacity，弱化语义由
+         4% warning 染底 + 45% amber 虚线边承担（墨色各档已达标） */
       background: color-mix(in srgb, var(--app-color-warning) 4%, var(--app-bg-card));
       border-style: dashed;
       border-color: color-mix(in srgb, var(--app-color-warning) 45%, transparent);

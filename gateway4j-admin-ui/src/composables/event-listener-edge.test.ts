@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { useEventListener } from '@/composables'
 
 describe('useEventListener — React-style and other names', () => {

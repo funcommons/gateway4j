@@ -2,7 +2,7 @@
   <!-- D15: 未知路由兜底页 — 替代原先静默 redirect:'/routes' -->
   <div class="notfound-page">
     <FcSectionCard width="420" class="notfound-card">
-      <p class="code">404</p>
+      <p class="code">{{ t('common.code404') }}</p>
       <h2 class="title">{{ t('common.notFoundTitle') }}</h2>
       <p class="desc">{{ t('common.notFoundDesc') }}</p>
       <FcButton variant="primary" class="home-btn" @click="goHome">{{ t('common.notFoundBackHome') }}</FcButton>

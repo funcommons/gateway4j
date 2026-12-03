@@ -54,7 +54,8 @@ describe('PluginDynamicForm', () => {
       plugin_id: 'rate-limit',
       config_schema: { properties: {} }
     })
-    const wrapper = factory({ pluginId: 'rate-limit' })
+    // mount 有副作用（onMounted 触发 getBuiltinSchema），返回的 wrapper 本用例不需要
+    const _wrapper = factory({ pluginId: 'rate-limit' })
     await flushPromises()
     expect(mocked).toHaveBeenCalledWith('rate-limit')
   })

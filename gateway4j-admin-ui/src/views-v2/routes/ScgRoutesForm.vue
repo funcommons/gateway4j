@@ -807,7 +807,9 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
 .scg-go-wizard {
   padding: 0;
   font-size: 12px;
-  color: var(--app-primary);
+  /* S21-F3 axe（color-contrast serious）：12px 链接字用 --app-primary（#1677ff）对白只有
+     3.68:1 → 换正文档强调色 --app-accent-text（primary 压暗一档，白底 6.7:1） */
+  color: var(--app-accent-text);
   background: transparent;
   border: none;
   cursor: pointer;

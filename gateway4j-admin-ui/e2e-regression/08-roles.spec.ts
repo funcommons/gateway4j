@@ -1,4 +1,4 @@
-import { test, expect, loginV2, v2RowAction, shot, writeEvidence, apiCall } from './helpers'
+import { test, expect, loginV2, v2RowAction, writeEvidence, apiCall } from './helpers'
 
 /**
  * BL-08 角色与权限（RBAC，v2 迁移版，P4e 步 1）

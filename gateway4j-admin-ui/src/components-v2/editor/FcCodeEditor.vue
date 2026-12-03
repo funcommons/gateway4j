@@ -42,6 +42,8 @@ const props = withDefaults(
     disabled?: boolean
     maxlength?: number
     rows?: number
+    /** 无障碍名（S21-F3 axe：CodeMirror .cm-content 可编辑区需 accessible name） */
+    ariaLabel?: string
   }>(),
   { rows: 6 }
 )
@@ -218,6 +220,9 @@ async function initEditor() {
           cmTheme,
           errorLineDeco,
           readOnlyCompartment.of(EditorState.readOnly.of(props.disabled)),
+          // S21-F3 axe（aria-input-field-name serious）：.cm-content 可编辑区需要
+          // accessible name，业务侧经 ariaLabel prop 传入
+          ...(props.ariaLabel ? [EV.contentAttributes.of({ 'aria-label': props.ariaLabel })] : []),
           EV.updateListener.of(onViewUpdate)
         ]
       }),

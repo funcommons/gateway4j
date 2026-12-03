@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import axios from 'axios'
 import { envelope, getToken, setToken } from '@/api/http'
 
@@ -44,8 +44,6 @@ describe('envelope', () => {
 
 describe('interceptors behaviour', () => {
   const interceptors: any = { reqs: [] as any[] }
-  const setReq = axios.interceptors.request.use as unknown as Mock
-  const setRes = axios.interceptors.response.use as unknown as Mock
 
   beforeEach(() => {
     interceptors.reqs = []

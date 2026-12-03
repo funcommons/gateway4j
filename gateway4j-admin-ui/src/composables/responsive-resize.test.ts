@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { ref } from 'vue'
 import { useResponsive } from '@/composables'
 
 describe('useResponsive — reactive resize', () => {

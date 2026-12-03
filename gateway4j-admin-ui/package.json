@@ -33,6 +33,7 @@
     "vueuc": "^0.4.64"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@intlify/eslint-plugin-vue-i18n": "^4.5.1",
     "@playwright/test": "^1.61.1",
     "@types/node": "^22.7.5",

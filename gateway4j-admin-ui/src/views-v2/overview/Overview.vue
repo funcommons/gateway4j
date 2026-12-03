@@ -76,8 +76,8 @@
                   </template>
                 </template>
                 <div v-if="n.showStats" class="tn-stats">
-                  <span>QPS <b data-testid="topo-qps">{{ n.qpsText }}</b></span>
-                  <span>P95 <b data-testid="topo-p95">{{ n.p95Text }}</b></span>
+                  <span>{{ t('v2.overview.metricQps') }} <b data-testid="topo-qps">{{ n.qpsText }}</b></span>
+                  <span>{{ t('v2.overview.metricP95') }} <b data-testid="topo-p95">{{ n.p95Text }}</b></span>
                 </div>
                 <!-- 上游 chip：单上游端点语义（S2），upstream!=null 才渲染；健康点随 chip -->
                 <div v-if="n.up" class="tn-up" :data-testid="`topo-up-${n.eid}`">
@@ -826,12 +826,10 @@ const edges = computed<LaidEdge[]>(() => {
     border-color: color-mix(in srgb, var(--app-primary) 45%, transparent);
     background: color-mix(in srgb, var(--app-primary) 4%, var(--app-bg-card));
   }
-  &.is-client {
-    opacity: 0.6;
-  }
+  /* S21-F3 axe: 旧 is-client/is-draft 的整节点 opacity（0.6/0.62）会把节点文字
+     压到 4.5:1 以下（color-contrast serious）→ 已移除；草稿降饱和由 grayscale 滤镜承担 */
   /* S17-U3 S-10：草稿路由节点降饱和（未注册到网关，与执行节点区分；主题令牌灰阶走 */
   &.is-draft {
-    opacity: 0.62;
     filter: grayscale(0.55);
   }
   /* OPT-1：路由节点可双击下钻，指针 + focus-ring token（Wizard wiz-chip 同款，无新样式体系） */

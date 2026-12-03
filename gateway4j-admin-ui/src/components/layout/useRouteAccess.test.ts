@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { useRouteAccess, filterRoutes } from '@/components/layout/useRouteAccess'
+import { useRouteAccess } from '@/components/layout/useRouteAccess'
 import type { Router, RouteRecordNormalized } from 'vue-router'
 import { ref } from 'vue'
 

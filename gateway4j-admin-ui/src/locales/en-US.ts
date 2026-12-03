@@ -33,6 +33,8 @@ export default {
     notFoundTitle: 'Page not found',
     notFoundDesc: 'The page you visited has been moved or removed.',
     notFoundBackHome: 'Back to home',
+    // S20-F1: symbol-only raw text (identical in both locales; language-neutral symbols/units)
+    code404: '404',
     enabled: 'Enabled',
     disabled: 'Disabled',
     success: 'Success',
@@ -404,6 +406,8 @@ export default {
       eventsLoadFailed: 'Failed to load recent events',
       kpiRequests: 'Requests (24h)',
       kpiQps: 'Current QPS',
+      metricQps: 'QPS',
+      metricP95: 'P95',
       kpiP95: 'Avg P95',
       kpiUpstream: 'Upstreams reachable',
       canvasTitle: 'Live topology',
@@ -831,9 +835,14 @@ export default {
       undo: 'Undo',
       redo: 'Redo',
       keyboardHint: 'Ctrl+Z undo · Ctrl+Y redo',
+      // S21-F3 axe: accessible names for vue-flow controls buttons (fitView reuses existing key)
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      toggleInteractive: 'Toggle interaction',
       delete: 'Delete selected node',
       statusNodes: '{n} nodes',
       statusEdges: '{n} links',
+      statusSep: '·',
       checkPass: 'Validation passed',
       orphanWarn: 'Some dispatch nodes have no outgoing edge',
       depthWarn: 'Dispatch nesting exceeds 5 levels',
@@ -954,6 +963,9 @@ export default {
       // lanes; route view shows global lanes locked read-only; kept strictly in sync with zh-CN)
       scopeRouteHint: 'Route-level plugins are configured per route in the "Route-level" view',
       laneLockedNote: 'Global plugins apply to all routes; edit them in the "Global" view',
+      countPrefix: '×',
+      dragGrip: '⠿',
+      switchAria: 'Toggle plugin {name} enabled state',
       unbind: 'Unbind',
       unbindConfirm: 'Unbind this plugin? This route will no longer run it',
       addPickerTitle: 'Add to {lane}',
@@ -1053,7 +1065,9 @@ export default {
       confirmDelete: 'The plugin instance and its config are removed and route bindings using it stop working; this cannot be undone.',
       actionFailed: 'Action failed, please retry later',
       empty: 'No plugins yet. Use New Plugin in the top-right corner to start',
-      readonlyHint: 'Read-only permission: you can view the plugin list only'
+      readonlyHint: 'Read-only permission: you can view the plugin list only',
+      // S21-F3 axe: accessible name for the CodeMirror editable region
+      codeEditorAria: 'Plugin config JSON editor'
     },
     // OPT-5: plugin config editor FcCodeEditor (CodeMirror 6 wrapper, v2.cde.* 4 keys kept strictly in sync with zh-CN)
     cde: {
@@ -1227,6 +1241,8 @@ export default {
       responseTitle: 'Response',
       status: 'Status code',
       latency: 'Latency',
+      unitMs: 'ms',
+      emptyDash: '—',
       respHeaders: 'Response headers',
       respBody: 'Response body',
       truncated: 'Response body exceeds 64KB; truncated to the first 65536 characters',
@@ -1309,6 +1325,7 @@ export default {
       preCheck: 'Precheck',
       doImport: 'Start import',
       preCheckHint: 'Paste a route package JSON and click "Precheck" to see conflicts and dependencies',
+      labelSep: ': ',
       reportValid: 'Precheck passed — ready to import',
       reportInvalid: 'Precheck failed',
       reportEnvironment: 'Target environment',
@@ -1332,6 +1349,9 @@ export default {
       diffMissingPluginDetail: 'Depends on a plugin that does not exist; rebind after import',
       diffMissingTargetDetail: 'Dispatch target route does not exist; recreate after import',
       jsonParseError: 'Route package is not valid JSON',
+      // S21-F2: local precheck reasons previously hardcoded Chinese concatenation
+      jsonParseFailed: 'JSON parse failed: {msg}',
+      invalidPackageNoRoutes: 'Invalid route package: missing routes array',
       validationFailed: 'Precheck failed; please retry later',
       importSuccess: 'Import completed',
       importFailed: 'Import failed; please retry later',

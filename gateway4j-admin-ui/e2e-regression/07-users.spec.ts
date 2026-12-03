@@ -1,4 +1,4 @@
-import { test, expect, loginV2, v2Row, v2RowAction, v2Toast, v2Confirm, shot, writeEvidence, uniq, apiCall } from './helpers'
+import { test, expect, loginV2, v2Row, v2RowAction, v2Toast, v2Confirm, writeEvidence, uniq, apiCall } from './helpers'
 
 /**
  * BL-07 用户管理（v2 迁移版，P4e 步 1）

@@ -294,7 +294,7 @@ describe('S6 — dtl-refresh 手动刷新加发一次 per-route 同步查询（�
 describe('S7 — 详情角标为一次性快照：挂载后无任何周期轮询（侦察结论 ⑥ 口径）', () => {
   it('挂载后推进 3s，getRouteSyncStatus 仍只 1 次', async () => {
     mocks.getRouteSyncStatus.mockResolvedValue(routeSync({ in_sync: false }))
-    const { wrapper } = await factory()
+    const { wrapper: _wrapper } = await factory()
     await vi.advanceTimersByTimeAsync(3000)
     expect(mocks.getRouteSyncStatus).toHaveBeenCalledTimes(1)
   })

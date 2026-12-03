@@ -127,7 +127,13 @@
                    same v-model, so DOM-baseline dirty tracking never misses (and the swap is a
                    same-slot same-value replacement). Label association rides the id passthrough;
                    cde-content aria-label is the 2nd belt. -->
-              <FcCodeEditor v-else-if="editorChunkReady" id="ped-config" v-model="form.config" :maxlength="10000" />
+              <FcCodeEditor
+                v-else-if="editorChunkReady"
+                id="ped-config"
+                v-model="form.config"
+                :maxlength="10000"
+                :aria-label="t('v2.plugins.codeEditorAria')"
+              />
               <FcInput
                 v-else
                 id="ped-config"

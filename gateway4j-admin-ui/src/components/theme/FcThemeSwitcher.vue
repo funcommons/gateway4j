@@ -72,6 +72,15 @@ const messages: Record<string, Record<string, string>> = {
     'theme.reset': '恢复默认',
     'theme.reset-desc': '重置主题和品牌到默认配置',
     'theme.trigger': '外观',
+    // S21-F2：品牌描述原直读 brands.ts 的 zh-only desc 字段 → 收编内部 i18n（zh 值与原字段逐字一致）
+    'theme.brand.ldx2.desc': 'Apple-inspired 大圆角 + 橙色主调',
+    'theme.brand.apple.desc': 'Apple HIG 风格, 系统蓝色',
+    'theme.brand.google.desc': 'Material Design 紫色',
+    'theme.brand.mchuan.desc': 'B 端工程化蓝色',
+    'theme.brand.manyun.desc': '海洋青绿, KPI 三档色',
+    'theme.brand.acme.desc': 'Acme Blue 工程化基调',
+    'theme.brand.microsoft.desc': 'Fluent Design 微软蓝',
+    'theme.brand.vonnex.desc': 'Vonnex 绿色, glass 效果',
   },
   'en-US': {
     'theme.title': 'Theme',
@@ -83,6 +92,15 @@ const messages: Record<string, Record<string, string>> = {
     'theme.reset': 'Reset',
     'theme.reset-desc': 'Reset theme and brand to defaults',
     'theme.trigger': 'Appearance',
+    // S21-F2: brand descriptions (formerly read from brands.ts zh-only desc field)
+    'theme.brand.ldx2.desc': 'Apple-inspired large radii with orange accent',
+    'theme.brand.apple.desc': 'Apple HIG style, system blue',
+    'theme.brand.google.desc': 'Material Design purple',
+    'theme.brand.mchuan.desc': 'B-end engineering blue',
+    'theme.brand.manyun.desc': 'Ocean teal, KPI tri-tone colors',
+    'theme.brand.acme.desc': 'Acme Blue engineering baseline',
+    'theme.brand.microsoft.desc': 'Fluent Design Microsoft blue',
+    'theme.brand.vonnex.desc': 'Vonnex green, glass effect',
   },
 }
 
@@ -167,7 +185,7 @@ function reset() {
         >
           <span class="fc-ts-brand-card__swatch" :style="{ background: b.accent }"></span>
           <span class="fc-ts-brand-card__name">{{ b.label }}</span>
-          <span class="fc-ts-brand-card__desc">{{ b.desc }}</span>
+          <span class="fc-ts-brand-card__desc">{{ tt('theme.brand.' + b.id + '.desc') }}</span>
           <i v-if="innerBrand === b.id" class="ri-check-line fc-ts-brand-card__check" />
         </button>
       </div>
@@ -226,7 +244,7 @@ function reset() {
           >
             <span class="fc-ts-brand-card__swatch" :style="{ background: b.accent }"></span>
             <span class="fc-ts-brand-card__name">{{ b.label }}</span>
-            <span class="fc-ts-brand-card__desc">{{ b.desc }}</span>
+            <span class="fc-ts-brand-card__desc">{{ tt('theme.brand.' + b.id + '.desc') }}</span>
             <i v-if="innerBrand === b.id" class="ri-check-line fc-ts-brand-card__check" />
           </button>
         </div>
@@ -282,7 +300,7 @@ function reset() {
             >
               <span class="fc-ts-brand-card__swatch" :style="{ background: b.accent }"></span>
               <span class="fc-ts-brand-card__name">{{ b.label }}</span>
-              <span class="fc-ts-brand-card__desc">{{ b.desc }}</span>
+              <span class="fc-ts-brand-card__desc">{{ tt('theme.brand.' + b.id + '.desc') }}</span>
               <i v-if="innerBrand === b.id" class="ri-check-line fc-ts-brand-card__check" />
             </button>
           </div>

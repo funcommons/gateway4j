@@ -70,7 +70,6 @@ const classes = computed(() => [
   <span
     class="fc-tag"
     :class="classes"
-    role="tag"
     :tabindex="disabled ? -1 : 0"
     @click="!disabled && emit('click')"
     @keydown.enter.prevent="!disabled && emit('click')"

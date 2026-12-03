@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, loginV2, shot, writeEvidence, uniq, apiCall } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq, apiCall } from './helpers'
 
 /**
  * BL-04 路由编排画布（v2 迁移版，P4e 步 3）

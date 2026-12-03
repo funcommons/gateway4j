@@ -1,4 +1,4 @@
-import { test, expect, loginV2, shot, writeEvidence, uniq, apiCall, confirmPublishV2 } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2 } from './helpers'
 
 /**
  * BL-03 路由管理（列表 + 向导 + 详情/编辑，v2 迁移版，P4e 步 3）

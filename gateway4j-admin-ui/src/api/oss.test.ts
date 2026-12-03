@@ -21,7 +21,7 @@ beforeEach(() => {
   createdUrls.length = 0
   Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, configurable: true })
   localStorageMock.clear()
-  ;(URL as any).createObjectURL = vi.fn((blob: Blob) => {
+  ;(URL as any).createObjectURL = vi.fn((_blob: Blob) => {
     const u = `blob:mock-${++createCount}`
     createdUrls.push(u)
     return u

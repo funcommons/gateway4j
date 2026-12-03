@@ -158,7 +158,7 @@
               <header class="lane-h" :data-testid="lane.locked ? `chn-lane-locked-${lane.key}` : undefined">
                 <FcIcon v-if="lane.locked" name="ri-lock-line" :size="13" />
                 <b>{{ t(lane.labelKey) }}</b>
-                <span class="lane-count">×{{ lane.cards.length }}</span>
+                <span class="lane-count">{{ t('v2.chain.countPrefix') }}{{ lane.cards.length }}</span>
               </header>
               <p v-if="lane.locked" class="lane-locked-note" role="note">{{ t('v2.chain.laneLockedNote') }}</p>
               <div class="lane-b">
@@ -176,7 +176,7 @@
                   @dragend="onDragEnd"
                 >
                   <div class="pg-top">
-                    <span v-if="canWrite && !lane.locked" class="pg-grip" aria-hidden="true">⠿</span>
+                    <span v-if="canWrite && !lane.locked" class="pg-grip" aria-hidden="true">{{ t('v2.chain.dragGrip') }}</span>
                     <b class="pg-name" :title="card.name">{{ card.name }}</b>
                     <FcTag color="gray" size="sm">{{ card.kind === 'global' ? t('v2.chain.badgeGlobal') : t('v2.chain.badgeRoute') }}</FcTag>
                     <FcTag v-if="card.status === 'DISABLED'" color="warning" size="sm">{{ t('v2.chain.disabledLabel') }}</FcTag>
@@ -206,7 +206,13 @@
                       :data-testid="`chn-switch-${card.id}`"
                       @click="toggleCard(card)"
                     >
-                      <FcSwitch :model-value="card.status !== 'DISABLED'" size="small" />
+                      <!-- S21-F3 axe (button-name critical): role=switch needs an accessible
+                           name; FcSwitch sets inheritAttrs=false so use its explicit ariaLabel prop -->
+                      <FcSwitch
+                        :model-value="card.status !== 'DISABLED'"
+                        size="small"
+                        :aria-label="t('v2.chain.switchAria', { name: card.name })"
+                      />
                     </span>
                     <FcButton
                       v-else-if="canWrite && !lane.locked && card.kind === 'binding' && card.status === 'DISABLED'"
@@ -1596,9 +1602,14 @@ async function removeCustom(p: PluginItem) {
 }
 
 .pg.is-disabled {
-  opacity: 0.6;
+  /* S21-F3 axe: 整卡 opacity 0.6 会把 12.5px 名称/标签墨色拉到 4.09:1 以下
+     （color-contrast serious）→ 去 opacity，弱化语义由底色混灰 + 名称降档承担 */
   background: color-mix(in srgb, var(--app-bg-muted) 55%, var(--app-bg-card));
   border-style: dashed;
+
+  .pg-name {
+    color: var(--app-text-secondary);
+  }
 }
 
 .pg-top {

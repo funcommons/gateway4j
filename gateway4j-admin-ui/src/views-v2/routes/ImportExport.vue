@@ -177,26 +177,26 @@
               {{ report.reason }}
             </p>
             <p v-if="report.environment" data-testid="imp-report-environment">
-              {{ t('v2.importExport.reportEnvironment') }}: {{ report.environment }}
+              {{ t('v2.importExport.reportEnvironment') }}{{ t('v2.importExport.labelSep') }}{{ report.environment }}
             </p>
             <p v-if="report.package_environment" data-testid="imp-report-package-environment">
-              {{ t('v2.importExport.reportPackageEnvironment') }}: {{ report.package_environment }}
+              {{ t('v2.importExport.reportPackageEnvironment') }}{{ t('v2.importExport.labelSep') }}{{ report.package_environment }}
             </p>
             <p v-if="(report.conflicts?.length ?? 0) > 0" data-testid="imp-report-conflicts">
-              {{ t('v2.importExport.reportConflicts') }}: {{ report.conflicts!.join(', ') }}
+              {{ t('v2.importExport.reportConflicts') }}{{ t('v2.importExport.labelSep') }}{{ report.conflicts!.join(', ') }}
             </p>
             <!-- S16-U3: published route conflicts (backend a66ee05 rejects OVERWRITE on published routes) -->
             <p v-if="(report.published_conflicts?.length ?? 0) > 0" data-testid="imp-report-published-conflicts">
               {{ t('v2.importExport.reportPublishedConflicts', { names: report.published_conflicts!.join(', ') }) }}
             </p>
             <p v-if="(report.missing_plugins?.length ?? 0) > 0" data-testid="imp-report-missing-plugins">
-              {{ t('v2.importExport.reportMissingPlugins') }}: {{ report.missing_plugins!.join(', ') }}
+              {{ t('v2.importExport.reportMissingPlugins') }}{{ t('v2.importExport.labelSep') }}{{ report.missing_plugins!.join(', ') }}
             </p>
             <p v-if="(report.missing_targets?.length ?? 0) > 0" data-testid="imp-report-missing-targets">
-              {{ t('v2.importExport.reportMissingTargets') }}: {{ report.missing_targets!.join(', ') }}
+              {{ t('v2.importExport.reportMissingTargets') }}{{ t('v2.importExport.labelSep') }}{{ report.missing_targets!.join(', ') }}
             </p>
             <p v-if="(report.cycle_warnings?.length ?? 0) > 0" data-testid="imp-report-cycle-warnings">
-              {{ t('v2.importExport.reportCycleWarnings') }}: {{ report.cycle_warnings!.join('; ') }}
+              {{ t('v2.importExport.reportCycleWarnings') }}{{ t('v2.importExport.labelSep') }}{{ report.cycle_warnings!.join('; ') }}
             </p>
             <!-- Precheck diff table: package rows + four problem rows; action flips with strategy -->
             <table v-if="importDiffRows.length > 0" class="imp-table" data-testid="imp-diff-table">
@@ -652,10 +652,11 @@ async function onPrecheck() {
   try {
     parsed = JSON.parse(jsonText.value) as RoutePackage
   } catch (pe) {
-    reason = `JSON 解析失败：${(pe as Error)?.message || t('v2.importExport.jsonParseError')}`
+    // S21-F2: 硬编码中文拼接收编 i18n（zh 值与原串逐字一致，imp-report-reason 断言/E2E 正则不受扰）
+    reason = t('v2.importExport.jsonParseFailed', { msg: (pe as Error)?.message || t('v2.importExport.jsonParseError') })
   }
   if (!reason && !Array.isArray((parsed as { routes?: unknown } | null)?.routes)) {
-    reason = '路由包结构无效：缺少 routes 数组'
+    reason = t('v2.importExport.invalidPackageNoRoutes')
   }
   if (reason) {
     // Local failures surface in the report region, never as an action error

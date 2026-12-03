@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { test, expect, loginV2, shot, writeEvidence, uniq, apiCall, confirmPublishV2 } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2 } from './helpers'
 
 /**
  * BL-12 路由 SCG 批量创建主链路（S12-8a，2026-11-23）

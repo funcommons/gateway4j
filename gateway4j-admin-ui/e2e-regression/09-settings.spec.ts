@@ -1,4 +1,4 @@
-import { test, expect, loginV2, shot, writeEvidence, apiCall } from './helpers'
+import { test, expect, loginV2, writeEvidence, apiCall } from './helpers'
 
 /**
  * BL-09 系统设置（v2 迁移版，P4e 步 1）

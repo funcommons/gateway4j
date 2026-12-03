@@ -14,7 +14,7 @@ defineOptions({ name: 'FcPagination', inheritAttrs: false })
  *     @change="onPage"
  *   />
  */
-import { computed, useAttrs } from 'vue'
+import { computed, nextTick, onMounted, useAttrs } from 'vue'
 import { useResponsive } from '../utils/useResponsive'
 import { ElConfigProvider } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
@@ -102,6 +102,17 @@ function onPageSize(s: number) {
   emit('update:pageSize', s)
   emit('change', props.currentPage ?? 1, s)
 }
+
+/* S21-F3 axe（label critical）：EP 的每页条数选择器内嵌 el-select 的 combobox input
+ * 无 accessible name（业务 label 关联不到 EP 内部 input）。EP 也未暴露透传口 →
+ * 挂载后补 aria-label；文档级查询 + 已有 label 跳过，幂等且不扰他处分页器。
+ * 文案与本组件既有 zhCn 硬编码 locale（跳至/共 N 条）同一约定。 */
+function labelSizesSelect() {
+  document.querySelectorAll('.el-pagination__sizes .el-select__input').forEach((el) => {
+    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', '每页条数')
+  })
+}
+onMounted(() => nextTick(labelSizesSelect))
 </script>
 
 <template>

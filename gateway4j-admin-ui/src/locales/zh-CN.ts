@@ -30,6 +30,8 @@ export default {
     notFoundTitle: '页面不存在',
     notFoundDesc: '你访问的页面已被移动或删除',
     notFoundBackHome: '返回首页',
+    // S20-F1：符号类 raw text 收编（双语同值，仅语言无关的符号/单位）
+    code404: '404',
     enabled: '已启用',
     disabled: '已禁用',
     success: '操作成功',
@@ -402,6 +404,8 @@ export default {
       kpiRequests: '近 24h 请求',
       kpiQps: '当前 QPS',
       kpiP95: '平均 P95',
+      metricQps: 'QPS',
+      metricP95: 'P95',
       kpiUpstream: '上游可达',
       canvasTitle: '实时拓扑',
       canvasHint: '节点内为 QPS / P95 · 连线标签为匹配路径',
@@ -826,9 +830,14 @@ export default {
       undo: '撤销',
       redo: '重做',
       keyboardHint: 'Ctrl+Z 撤销 · Ctrl+Y 重做',
+      // S21-F3 axe：vue-flow controls 四钮 accessible name（fitView 复用既有键）
+      zoomIn: '放大',
+      zoomOut: '缩小',
+      toggleInteractive: '切换交互模式',
       delete: '删除选中节点',
       statusNodes: '{n} 节点',
       statusEdges: '{n} 连线',
+      statusSep: '·',
       checkPass: '校验通过',
       orphanWarn: '存在没有出边的分发节点',
       depthWarn: '分发嵌套超过 5 层',
@@ -949,6 +958,9 @@ export default {
       // S14-1/V-fix 补 pickScopeNote：新行落 DISABLED（后端忽略请求 status），启用入口在路由卡）
       scopeRouteHint: '路由级插件在「路由级」视图按路由配置',
       laneLockedNote: '全局插件对所有路由生效，请到「全局」视图修改',
+      countPrefix: '×',
+      dragGrip: '⠿',
+      switchAria: '切换插件 {name} 启用状态',
       unbind: '解绑',
       unbindConfirm: '确认解绑该插件？解绑后该路由不再执行此插件',
       addPickerTitle: '添加到{lane}',
@@ -1048,7 +1060,9 @@ export default {
       confirmDelete: '删除后插件实例及其配置将被移除，相关路由的插件绑定随之失效；此操作不可撤销。',
       actionFailed: '操作失败，请稍后重试',
       empty: '暂无插件，点击右上角「新建插件」开始',
-      readonlyHint: '当前为只读权限，仅可查看插件列表'
+      readonlyHint: '当前为只读权限，仅可查看插件列表',
+      // S21-F3 axe：CodeMirror 可编辑区的 accessible name
+      codeEditorAria: '插件配置 JSON 编辑器'
     },
     // OPT-5：插件 config 编辑器 FcCodeEditor（CodeMirror 6 封装，v2.cde.* 4 key，与 en-US 严格同步）
     cde: {
@@ -1222,6 +1236,8 @@ export default {
       responseTitle: '响应',
       status: '状态码',
       latency: '耗时',
+      unitMs: 'ms',
+      emptyDash: '—',
       respHeaders: '响应头',
       respBody: '响应体',
       truncated: '响应体超过 64KB，已截断为前 65536 字符展示',
@@ -1304,6 +1320,7 @@ export default {
       preCheck: '预检',
       doImport: '开始导入',
       preCheckHint: '粘贴路由包 JSON 后点击「预检」查看冲突与依赖报告',
+      labelSep: ': ',
       reportValid: '预检通过，可以导入',
       reportInvalid: '预检未通过',
       reportEnvironment: '目标环境',
@@ -1327,6 +1344,9 @@ export default {
       diffMissingPluginDetail: '依赖的插件不存在，导入后需补挂',
       diffMissingTargetDetail: '分发的目标路由不存在，导入后需补建',
       jsonParseError: '路由包不是合法 JSON',
+      // S21-F2：本地预检 reason 原为硬编码中文拼接，收编 i18n（zh 值与原串逐字一致，测试/E2E 断言不受扰）
+      jsonParseFailed: 'JSON 解析失败：{msg}',
+      invalidPackageNoRoutes: '路由包结构无效：缺少 routes 数组',
       validationFailed: '预检失败，请稍后重试',
       importSuccess: '导入完成',
       importFailed: '导入失败，请稍后重试',

@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { useResponsive, useEventListener, useDocumentVisibility } from '@/composables'
+import { useEventListener } from '@/composables'
 
 describe('useResponsive — SSR fallback', () => {
-  const originalWindow = (globalThis as any).window
   const originalInnerWidth = 1280
   const originalInnerHeight = 800
 

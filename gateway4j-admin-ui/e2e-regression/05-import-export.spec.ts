@@ -1,4 +1,4 @@
-import { test, expect, loginV2, shot, writeEvidence, uniq } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq } from './helpers'
 
 /**
  * BL-05 导入导出（v2 迁移版，P4e 步 2）

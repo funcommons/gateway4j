@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 
@@ -29,7 +29,7 @@ async function getDiagLogs() {
   const FcImagePicker = (await import('@/components/overlay/FcImagePicker.vue')).default
   const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
   try {
-    const wrapper = mount(FcImagePicker, {
+    const _wrapper = mount(FcImagePicker, {
       props: { modelValue: '' }
     })
     await nextTick()
