@@ -184,6 +184,10 @@ framework4j:
     table-name: audit_log
 
 gateway4j:
+  # S19-B1 启动密钥守卫（StartupSecretGuard）开关：取值不在 {dev,default,local,test}
+  # （如 prod）时，检出开发缺省/弱口令密钥直接拒启并列出 env 键名。
+  env: ${GATEWAY4J_ENV:default}
+
   engine:
     # S13-B3：engine 的 GatewayFilterBeansConfiguration（数据面 SCG 桥接过滤器
     # DispatchRoutingFilter / PluginExecutionFilter 及同住的 InFlightRequestTracker /
@@ -212,7 +216,9 @@ gateway4j:
     # shadow-token 须与 gateway-boot 的 gateway4j.debug.shadow-token 一致
     # （X-Gw4j-Shadow 头防伪造口令，引擎空/不匹配一律按普通流量计数）；
     # 默认值仅供本地联调，生产必改（两侧同步覆盖，或置空禁用影子链路）。
-    shadow-token: local-debug-shadow
+    # S19-B1：GATEWAY4J_SHADOW_TOKEN 占位（与 gateway-boot / compose 同名 env），
+    # gateway4j.env=prod 下守卫拒绝开发缺省值。
+    shadow-token: ${GATEWAY4J_SHADOW_TOKEN:local-debug-shadow}
     # 网关数据面基址：回放转发目标 {base}{path}?{query}（connect 1s / read 3s，
     # 不可达/超时按 SERVICE_UNAVAILABLE=10607 报错）
     gateway-base-url: ${GATEWAY4J_GATEWAY_URL:http://127.0.0.1:9300}

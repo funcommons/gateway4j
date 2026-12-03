@@ -123,6 +123,9 @@ services:
       GATEWAY4J_PROMETHEUS_URL: ${GATEWAY4J_PROMETHEUS_URL:-}
       GATEWAY4J_API_DOCS_ENABLED: ${GATEWAY4J_API_DOCS_ENABLED:-true}
       GATEWAY4J_SWAGGER_UI_ENABLED: ${GATEWAY4J_SWAGGER_UI_ENABLED:-false}
+      # S19-B1：启动密钥守卫开关（缺省 default=宽松；设 prod 则检出默认/弱密钥拒启），
+      # 与 gateway 服务同口径——此前只透传给了 gateway，admin 缺此行永远进不了严格态
+      GATEWAY4J_ENV: ${GATEWAY4J_ENV:-default}
     ports:
       # 宿主缺省 19301（避开本机开发实例 9301）
       - "${BIND_HOST_IP:-127.0.0.1}:${ADMIN_HOST_PORT:-19301}:9301"

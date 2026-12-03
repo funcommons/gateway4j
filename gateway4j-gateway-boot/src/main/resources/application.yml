@@ -81,9 +81,11 @@ framework4j:
     enabled: true
     datasources:
       default:
-        url: jdbc:postgresql://localhost:5432/gateway4j
-        username: admin
-        password: test@2026
+        # S19-B1 密钥外部化：${ENV:缺省} 形态，env 名与 admin 侧 / deploy/docker-compose.yml
+        # 完全一致（事实 4）；本机开发与 E2E 零 env 时用缺省值原样启动
+        url: jdbc:postgresql://${GATEWAY4J_DB_HOST:localhost}:${GATEWAY4J_DB_PORT:5432}/${GATEWAY4J_DB_NAME:gateway4j}
+        username: ${GATEWAY4J_DB_USERNAME:admin}
+        password: ${GATEWAY4J_DB_PASSWORD:test@2026}
         driver-class-name: org.postgresql.Driver
         druid:
           initial-size: 2
@@ -96,8 +98,8 @@ framework4j:
     enabled: true
     datasources:
       default:
-        host: localhost
-        port: 6379
+        host: ${GATEWAY4J_REDIS_HOST:localhost}   # S19-B1：与 compose 对齐的 env 占位
+        port: ${GATEWAY4J_REDIS_PORT:6379}
         database: 0
 
   signature:
@@ -107,8 +109,9 @@ framework4j:
 
 gateway4j:
   # P2-2 多环境：本数据面实例装载的环境标识（引擎按 environment 过滤 gw_route）。
-  # 单环境部署保持 default，与多环境前行为完全一致；多环境部署时每个实例覆盖此值。
-  env: default
+  # S19-B1 起兼作启动密钥守卫（StartupSecretGuard）的 fail-fast 开关：取值不在
+  # {dev,default,local,test}（如 prod）时检出开发缺省/弱口令密钥直接拒启。
+  env: ${GATEWAY4J_ENV:default}
   config:
     # Fallback poll only — primary propagation is the Redis push channel gateway4j:config:changed
     poll-interval-ms: 60000
@@ -120,13 +123,16 @@ gateway4j:
       # 额外放行的包前缀；扩白名单会削弱隔离，优先把依赖打进插件 jar。
       # jar-parent-packages: ["com.fasterxml.jackson."]
   open-api:
-    app-key: gateway4j-open
-    app-secret: dev-test-secret-key
+    # S19-B1：开放 API 签名对（与 admin 侧 / compose 同名 env）；生产必须覆盖 app-secret，
+    # gateway4j.env=prod 下守卫会拒绝开发缺省值
+    app-key: ${GATEWAY4J_OPEN_API_APP_KEY:gateway4j-open}
+    app-secret: ${GATEWAY4J_OPEN_API_SECRET:dev-test-secret-key}
   debug:
     # S11a 影子回放共享口令：admin 调试台以 X-Gw4j-Shadow 头携带此口令标记影子
     # 请求（引擎豁免其 in-flight gauge / 插件级统计 / 路由计数，插件链照跑留痕）。
-    # 空值 = 影子识别关闭（任何头都不构成影子）。默认值仅供本地联调，生产必改。
-    shadow-token: local-debug-shadow
+    # 空值 = 影子识别关闭（任何头都不构成影子）。默认值仅供本地联调，生产必改
+    # （S19-B1：GATEWAY4J_SHADOW_TOKEN 占位，两侧同值；prod 下守卫拒绝缺省值）。
+    shadow-token: ${GATEWAY4J_SHADOW_TOKEN:local-debug-shadow}
 
   security:
     # S18-B2 出站地址守卫：守卫 bean 在两侧 JVM 同名装配（engine SecurityGuardConfiguration），

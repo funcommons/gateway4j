@@ -41,8 +41,9 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
   安排在维护窗口，两把一起换（详见 SECRET_ROTATION §2/§3）。
 - **没有热更新**：任何凭证轮换都要重启对应进程；compose 下 `docker compose up -d`
   （改 .env 后）重建容器。
-- 启动 fail-fast（S19-B1）：非 dev profile 下检出默认口令 / 默认 secret / 弱口令
-  **拒启并列出键名**——`.env.example` 的占位原样拷贝不填是起不来的，这是设计。
+- 启动 fail-fast（S19-B1）：`GATEWAY4J_ENV` 不在 `dev/default/local/test`（如 `prod`）时，
+  启动期检出默认口令 / 默认 secret / 弱口令 **拒启并列出键名**——`.env.example` 的占位
+  原样拷贝不填是起不来的，这是设计；开发/默认形态（不设 env）不拦截。
 
 ## 3. 回滚
 

@@ -1,0 +1,5 @@
+# S19-B1 启动密钥守卫：EnvironmentPostProcessor 经 spring.factories 注册（Boot 3 仍用
+# 该机制加载 EPP）。engine jar 在 admin-boot / gateway-boot 的 classpath 上，Boot 会合并
+# 全部 jar 的 spring.factories，两侧 JVM 启动即生效；见 StartupSecretGuard 的时机依据。
+org.springframework.boot.env.EnvironmentPostProcessor=\
+fun.commons.gateway4j.engine.config.StartupSecretGuard
