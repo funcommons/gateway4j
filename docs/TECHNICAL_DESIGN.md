@@ -156,7 +156,7 @@ graph TB
 
 | 层次 | 技术 | 版本 | 说明 |
 |---|---|---|---|
-| 网关引擎 | Spring Cloud Gateway | 4.3.1 | 响应式非阻塞，基于 Netty |
+| 网关引擎 | Spring Cloud Gateway | 4.3.2 | 响应式非阻塞，基于 Netty |
 | Web 框架 | Spring Boot | 3.5.16 | 管理后台 API |
 | 基础框架 | framework4j | v1.10.1 | 鉴权/签名/限流/缓存/审计/脱敏/幂等/ID/多Redis/多DataSource |
 | 数据库 | PostgreSQL | 16+ | 配置持久化 |
@@ -641,7 +641,7 @@ public class DynamicRouteLocator implements RouteLocator {
 
 不配响应超时的路由遇到「只 accept 不回话」的挂死上游会**无限悬挂**（连接阶段 Netty
 渠道默认 30s，响应等待阶段没有任何超时——即便 S14-B7 的 504 映射已就位也不可达）。
-数据面 `application.yml` 以 SCG 4.3.1 `HttpClientProperties` 的绑定前缀
+数据面 `application.yml` 以 SCG 4.3.2 `HttpClientProperties` 的绑定前缀
 `spring.cloud.gateway.server.webflux.httpclient` 配置全局默认：
 
 | 配置项 | 类型 | 默认值 | 生效点 | 超时映射 |
@@ -679,7 +679,7 @@ metadata:
   response-timeout: -1      # 负值 = 该路由不限响应超时，直接绕过全局默认
 ```
 
-覆盖语义以 SCG 4.3.1 `NettyRoutingFilter` 源码为准：
+覆盖语义以 SCG 4.3.2 `NettyRoutingFilter` 源码为准：
 
 - metadata `response-timeout` **包含键**且值 ≥ 0 → `Duration.ofMillis(value)`；值 < 0 →
   `null` = 不限，且**不再回退**全局默认；值非数字串（`NumberFormatException`）→ 回退
@@ -919,7 +919,7 @@ public ApiResponse<RouteVO> updateRoute(@PathVariable Long id,
 | 项 | 内容 |
 |---|---|
 | **背景** | 需要选择 HTTP 网关的基础框架，候选方案包括：自研 Netty Server、Spring Cloud Gateway、Kong、APISIX |
-| **决策** | 采用 Spring Cloud Gateway 4.3.1 作为网关基础，在其上层封装路由决策和插件体系 |
+| **决策** | 采用 Spring Cloud Gateway 4.3.2 作为网关基础，在其上层封装路由决策和插件体系 |
 | **理由** | (1) 基于 Reactor + Netty，天然非阻塞，满足高并发需求；(2) 与 Spring Boot 生态无缝集成，降低运维复杂度；(3) 内置路由转发、过滤器链等能力，减少重复造轮子；(4) 社区活跃，长期维护有保障 |
 | **后果** | 正面：快速交付、生态丰富、非阻塞性能优异。负面：与 Spring 生态强绑定，迁移成本高；SCG 的 RouteLocator 抽象需适配自定义路由模型 |
 | **状态** | 已采纳 |

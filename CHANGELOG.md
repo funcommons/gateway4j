@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S19 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S21 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
 
 ## 版本策略（建议，未执行）
 
@@ -38,6 +38,12 @@
 - **S19** 压测与 soak 脚本：wrk 三场景（直通 / 插件链 / 分发）+ 2 小时 soak，`docs/PERF.md` 骨架（契约 §16.2）
 - **S19** 告警规则 `docs/alerts/`（经 promtool 校验）+ `docs/RUNBOOK.md`（契约 §16.2）
 - **S19** 密钥外部化：两侧 yml 全量 `${GATEWAY4J_*}` env 占位，名字与 compose 逐键对齐（契约 §16.2）
+- **S20-B1** 错误码表自动生成 + 防漂移钉：`ErrorCodeTableTest`（admin test）反射 `ErrorCode` 全部常量 + 正则扫主代码实际引用的 `ApiCode.*`，按码值升序生成 `API_CONTRACT.md` §2.5 错误码表块；默认跑 = 比对（空白归一化），不一致即红，`-Dgateway4j.docgen=true` 重写（契约 §16.3，ADR-018）
+- **S20-B1** 信封 ArchUnit 钉：`ApiResponseEnvelopeArchTest` 盘点 93 端点 = 信封 16 / 刻意裸 12 / 待转 65，例外走显式 allowlist（`类#方法` + 一行理由，陈旧 / 空理由即红）；裁决**不批量转**、新端点必须信封（契约 §16.3，ADR-018）
+- **S20-B2** 防回归钉三组：`Slf4jProviderContractPinTest`（classpath SLF4J provider 恰 1 个且为 logback）、`ScgConfigKeyFreshnessPinTest` + 运行时 `migrategatewayflux*` property source 断言（SCG 4.3 弃用键）、`DispatchMeteringAttributionPinTest`（分发 placeholder 占位 URI 结构上不可转发、计量归因目标路由）（契约 §16.3）
+- **S20-B3** 质量门禁 profile `quality`（默认不激活，普通构建零影响）：SpotBugs threshold Medium / effort Max、PMD errorprone + bestpractices 双集 ruleset、JaCoCo BUNDLE LINE ≥80%（engine 模块 override 到 90%）、CPD minimumTokens 100 且注解不计数；豁免基线冻结于 `config/spotbugs-exclude.xml` 与 `config/pmd-ruleset.xml`（契约 §16.3，ADR-017）
+- **S21-F9** E2E 双套件进 CI 门禁：`e2e-regression` job（needs frontend+backend，45min）——gateway 数据面 15 例先跑（纯 HTTP 快速失败）→ 回归 122 例（114 + 8 opt-in visual，webServer 自起 vite）；services postgres:17 / redis:7、per-run 随机密钥（openssl rand 只进进程 env）、admin 先 healthy（Flyway，ADR-012）再 gateway；E1 已脱敏证据 artifact 保留 7 天不提交；「连续 5 次全绿」job 级度量口径入 `docs/RUNBOOK.md` §8（契约 §16.4，ADR-019）
+- **S21-F7** `@codemirror/language` 6.13.1 / `@lezer/highlight` 1.2.5 补为前端直接依赖（原经 `codemirror` 传递解析，lock 现值零跳变）（契约 §16.4）
 - **S22**（进行中）文档重构起步：`CHANGELOG.md` 建账、ADR-004…ADR-016 十三篇决策记录（`docs/adr/`）（契约 §16）
 
 ### Changed
@@ -55,6 +61,13 @@
 - **S16** E2E 报告入库策略：只入 `results.json` 与 txt 证据，截图不入库（见 ADR-013）（契约 §14）
 - **S17** 调试台默认「只预测」；真实回放需显式切换 + 一次性确认 + 目标路由必选（契约 §15）
 - **S17** 监控口径与可读性：「错误数」徽标改名「异常路由」+ tooltip、慢路由无样本不画条、dark 次级对比度加档、拓扑 / 画布进页 fit、实时事件同质聚合（契约 §15）
+- **S20-B1** 错误码卫生：既有 18 个码值一个不动，新码 10610–10617——`IMPORT_PACKAGE_SIGNATURE_DENIED 10610`、`OUTBOUND_BLOCKED` 10100→**10611**、`USER_NOT_FOUND 10612` / `USERNAME_CONFLICT 10613`（原借 10601 / 10605）、`BINDING_NOT_FOUND 10614`、`SNAPSHOT_NOT_FOUND 10615`（原借 10601 前缀）、`PUBLISHED_ROUTE_IMMUTABLE 10616` / `PLUGIN_IDENTITY_CONFLICT 10617`（原借 10605）；纯入参校验归 framework4j `ApiCode.PARAM_ERROR`(10100)、全局插件拒绑归 `BUSINESS_RULE_ERROR`(10106)；抛点迁移 10 处 / 单测断言 7 处 / API_CONTRACT 同步（契约 §16.3，ADR-018）
+- **S20-B2** 运维残留清理：三处不生效的 `spring-boot-starter-log4j2` 摘除（实际门面一直是 logback，消除 SLF4J 双 provider 启动告警）；SCG 4.3 弃用键迁 `spring.cloud.gateway.server.webflux.*`（两侧 yml + 3 个 E2E `@DynamicPropertySource`；机制是 SCG 自带 `GatewayServerWebfluxPropertiesMigrationListener` 而非 Boot properties-migrator）；`UpstreamPolicyGuard` 写路径出站阻断统一 `OUTBOUND_BLOCKED 10611`（与回放侧同码，11 处测试钉迁移）（契约 §16.3）
+- **S20-B3** 门禁达标：SpotBugs 327→0（`EI_EXPOSE_REP2`/`MS_EXPOSE_REP` 全局 pattern 豁免 + `EI_EXPOSE_REP` 103 条逐类豁免，基线冻结）、PMD 499→0（8 条 rule 关闭逐条理由入 ruleset 头注、隔离边界 NOPMD 精确豁免）、CPD 全模块 0 块（builtins 抽 `PluginBodySupport`、DTO 校验注解 `ignoreAnnotations`）、JaCoCo engine 83.4→**90.0**（全模块 ≥80）；补测 +119 例，测试 1718→**1837**（契约 §16.3，ADR-017）
+- **S21-F5** 体验收口：`FcPagination` locale 跟随（zh 文案逐字保留 / en 用 EP 原生包）；4 处承载文字 / 交互的 opacity 弱化改令牌（light/dark ≥4.5:1，纯装饰 4 处保留并注明理由）；`FcYamlEditor` accessible name（locale 运行期重配）+ 暗色 token-only 语法高亮（契约 §16.4）
+- **S21-F6** `FcCodeEditor` 可访问名随 locale 重配 + 暗色语法高亮（抽共用 `components-v2/editor/tokenHighlight.ts`，FcYamlEditor 同工厂零退化）；F5 报的「dark 全站 1 serious」定性为扫描夹具伪态（axe 夹具未走应用真实 boot），产品零改动 + 三主题配对 ≥4.5:1 契约钉（契约 §16.4）
+- **S21-F7** 导入包签名拒绝按专用码 `10610` 分流（保留 10100 + 文案兼容分支，旧 jar 混跑期）；rollback 测试 +3 RED 先行（契约 §16.4）
+- **S21-F9** 固定等待清零：两套 E2E 的 `waitForTimeout` 90→7，仅保留截图冷却 / 429 限流退避 / 负向断言 / opt-in 视觉基线 / 轮询采样五类各带理由的等待；`networkidle` 仅 visual 保留；CI backend job 测试步骤接 `mvn -Pquality` 质量门禁命令（契约 §16.4）
 
 ### Fixed
 
@@ -73,6 +86,8 @@
 - **S17** 发布页生效条件竞态（precheck 不等影响面加载）、路由选择器不含子路由、详情链路停用插件灰显、草稿详情不再显「已生效」（契约 §15）
 - **S18** 插件 PATCH 静默重置 status / config（`@Builder.Default` 缺省值绕过 MP null-skip）→ 部分更新语义，全空 PATCH 明确 10100（契约 §16.1）
 - **S18-E2** 网关数据面 E2E 套件自身缺陷：`publishAboveBaseline` 的 config_version 时代假设致 publish/offline 乒乓、`key-auth` 等 fixture 跨会话泄漏（契约 §16.1）
+- **S20-B3** `RouteDispatcher` 两处真缺陷（**补覆盖率暴露的生产缺陷**，`RouteDispatcherTest.s20b3*` 钉住）：①`ensureBodyCachedIfNeeded` 以 `Mono.map` 返回 null（Reactor 禁止）——带请求体命中 BODY/GROOVY 条件的分发入口一律 NPE，BODY 条件形同虚设 → 改 `doOnNext` 缓存 + `then()`；②`dispatchRecursive` 在 body 缓存订阅前被急切装配，BODY 条件读到的缓存体恒空（生产被 `DispatchRoutingFilter` 预缓存掩盖）→ `Mono.defer` 延迟装配（契约 §16.3）
+- **S21-F8** 第五轮 v2 全页巡检三缺陷（P2×2 + P3×1）：主题弹层 / `html lang` 不随 locale（`index.html` 硬编码 zh-CN 且全仓无写入点）；`/v2/plugins/chain` 路由级新绑定卡「解绑」钮溢出卡缘被转发泳道背景盖住（`flex-wrap` 折行修）；发布成功后徽标仍「草稿」（`onPublish` 补 `loadRouteMeta()`）；顺带 6 处陈旧错误码注释改准（快照 10615 / 已发布 10616）（契约 §16.4）
 
 ### Security
 
@@ -85,3 +100,7 @@
 - **S18-B9** open-api 签名绑定 body：`CachedBodyRequestWrapper` 预读缓解 framework4j-signature 1.10.1 空内容 md5 缺口（真实 body 签名 200 / 篡改 body 401 / 空 body md5 签名 401）（契约 §16.1，ADR-010）
 - **S18-E1** E2E 证据 token 脱敏：`redact.ts` 写入侧逐行脱敏 + teardown 兜底清扫（终局 113 个 txt/json 零 JWT）+ `.gitleaks.toml` 历史路径放行（契约 §16.1，ADR-013）
 - **S19-B1** 密钥外部化 + 启动 fail-fast：`StartupSecretGuard`（EnvironmentPostProcessor 级拒启、宽松环境集合、防漂移测试钉；实播 `GATEWAY4J_ENV=prod` 点名 6/4 键 exit 1 零端口监听）；独立三态开关 `gateway4j.security.startup-check` 与路由环境解耦（契约 §16.2，ADR-011）
+
+### S20-B4（进行中——占位标题，内容落地后由主 agent 回填）
+
+- **S20-B4** 用户列表 `role_codes` / 遗留同码异义错误码清理 / `RouteController` 拆分（契约 §16.3 B4 行、§16.4 R5-3）

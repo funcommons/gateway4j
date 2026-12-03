@@ -6,7 +6,7 @@
 
 ## 技术栈
 
-- **后端**：Java 17、Spring Boot 3.5.16、Spring Cloud Gateway 4.3.1、framework4j v1.10.1、MyBatis-Plus、PostgreSQL 16+、Groovy 4.0
+- **后端**：Java 17、Spring Boot 3.5.16、Spring Cloud Gateway 4.3.2、framework4j v1.10.1、MyBatis-Plus、PostgreSQL 16+、Groovy 4.0
 - **基础框架**：framework4j v1.10.1（鉴权/签名/限流/缓存/审计/脱敏/幂等/ID/多Redis/多DataSource/ApiResponse）
 - **前端**：Vue 3、TypeScript、Element Plus、Vue Flow、Pinia、ECharts
 - **监控**：Micrometer + Prometheus
@@ -102,4 +102,8 @@ cd gateway4j-admin-ui && npm run build
 | ADR-014 插件链作用域隔离（全局只看只改全局、路由级只看只改绑定） | docs/adr/ADR-014-plugin-chain-scope-isolation.md |
 | ADR-015 失败请求进计量与错误出口统一信封 | docs/adr/ADR-015-failed-request-metrics-and-error-envelope.md |
 | ADR-016 CI 安全门禁（gitleaks 全历史 + trivy fs） | docs/adr/ADR-016-ci-security-gates.md |
+| ADR-017 质量门禁（SpotBugs / PMD / JaCoCo / CPD profile `quality`，豁免纪律与基线冻结） | docs/adr/ADR-017-quality-gates-spotbugs-pmd-jacoco-cpd.md |
+| ADR-018 错误码卫生（106xx 领域码 / 10100 纯入参 / 不批量转信封） | docs/adr/ADR-018-error-code-hygiene-and-envelope-policy.md |
+| ADR-019 E2E 进 CI 门禁与证据策略更新（两套件串行先短后长；「连续 5 次全绿」job 级度量） | docs/adr/ADR-019-e2e-ci-gate-and-evidence-update.md |
+| ADR-020 配置水位语义（锚「最近一次成功同步检查」而非「最近装载」，空闲不再单调增长误报） | docs/adr/ADR-020-config-watermark-semantics.md |
 | Flyway 初始迁移 | gateway4j-admin-boot/src/main/resources/db/migration/V1.0.0__init_schema.sql |

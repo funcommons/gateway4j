@@ -861,7 +861,7 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
   区别只在语义侧 —— 谓词决定「这条路由接不接这个请求」（AND 组合、准入层），
   filter 决定「请求通过后做什么」（请求/响应改写链，SCG `filters:` 的对应物）。
 - **definition 语法**：`<名字>=<参数>[,<参数>...]`，解析器 = SCG 自己的 `FilterDefinition`
-  （与 SCG YAML `filters:` 同款）。SCG 标准 `GatewayFilterFactory` 集合（4.3.1）含
+  （与 SCG YAML `filters:` 同款）。SCG 标准 `GatewayFilterFactory` 集合（4.3.2）含
   `AddRequestHeader` / `AddResponseHeader` / `RemoveRequestHeader` / `RemoveResponseHeader` /
   `SetStatus` / `RewritePath` / `SetPath` / `PrefixPath` / `RedirectTo` /
   `ModifyRequestBody` / `ModifyResponseBody` / `RequestRateLimiter` / `CircuitBreaker` /
