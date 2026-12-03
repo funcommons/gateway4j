@@ -185,7 +185,7 @@ class MonitorTimeseriesServiceTest {
     void snapshotReadFailureMarksTimeseriesDegraded() {
         MonitorTimeseriesService service = serviceWith("");
         mockRoute();
-        when(hashOperations.get(METRICS_KEY, PATH))
+        when(hashOperations.entries(METRICS_KEY))
                 .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("conn refused"));
 
         Map<String, Object> result = assertDoesNotThrow(() -> service.timeseries(1L, "1h", "1m"));
@@ -201,8 +201,8 @@ class MonitorTimeseriesServiceTest {
     void healthySnapshotIsNotDegraded() {
         MonitorTimeseriesService service = serviceWith("");
         mockRoute();
-        when(hashOperations.get(METRICS_KEY, PATH))
-                .thenReturn("{\"total\":5,\"errors\":0,\"latency_ms_sum\":10.0,\"latency_count\":2,\"active\":1}");
+        when(hashOperations.entries(METRICS_KEY))
+                .thenReturn(Map.of(PATH, "{\"total\":5,\"errors\":0,\"latency_ms_sum\":10.0,\"latency_count\":2,\"active\":1}"));
 
         Map<String, Object> result = service.timeseries(1L, "1h", "1m");
 
@@ -239,8 +239,8 @@ class MonitorTimeseriesServiceTest {
     @Test
     void gatewayTimeseriesHealthySnapshotIsNotDegraded() {
         MonitorTimeseriesService service = serviceWith("");
-        when(hashOperations.get(METRICS_KEY, "unknown"))
-                .thenReturn("{\"total\":2,\"errors\":0,\"latency_ms_sum\":4.0,\"latency_count\":2,\"active\":0}");
+        when(hashOperations.entries(METRICS_KEY))
+                .thenReturn(Map.of("unknown", "{\"total\":2,\"errors\":0,\"latency_ms_sum\":4.0,\"latency_count\":2,\"active\":0}"));
 
         Map<String, Object> result = service.gatewayTimeseries("1h", "1m");
 
@@ -251,7 +251,7 @@ class MonitorTimeseriesServiceTest {
     @Test
     void snapshotFlatPointsMarksDegradedOnReadFailure() {
         MonitorTimeseriesService service = serviceWith("");
-        when(hashOperations.get(METRICS_KEY, PATH))
+        when(hashOperations.entries(METRICS_KEY))
                 .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
 
         Map<String, Object> flat = service.snapshotFlatPoints(PATH, "1h", "1m");

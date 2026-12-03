@@ -18,6 +18,19 @@ import java.util.Set;
  * 键名、绝不回显值】、附「设置 env XXX」指引。宽松环境（dev/default/local/test）
  * 放行并打一行 INFO——本机开发与 E2E 零 env 照常可跑。
  *
+ * <p><b>S19-B1 补：校验开关与路由环境解耦</b>——{@code gateway4j.env} 同时是数据面
+ * 路由环境标识（{@code ConfigService.ENV_PROPERTY}，prod 值下网关只装载
+ * {@code environment=prod} 的路由），「想严格校验」不能被迫路由环境。新增三态开关
+ * {@link #STARTUP_CHECK_PROPERTY}（env 名 {@link #STARTUP_CHECK_ENV_NAME}）：
+ * <ul>
+ *   <li>{@code auto}（缺省，= 原 B1 行为）：env ∉ {dev,default,local,test} 则严格；</li>
+ *   <li>{@code strict}：无条件严格（env=default 也可强制校验——不用环境功能的
+ *       生产部署推荐，deploy/.env.example 同口径注释）；</li>
+ *   <li>{@code off}：永不校验（显式逃生口，仅建议临时排障用）。</li>
+ * </ul>
+ * 无法识别的取值按 {@code auto} 处理并 WARN 一行（宁缺勿滥，不因拼写错误意外放行
+ * 或拒绝）。
+ *
  * <p><b>时机依据（Spring Boot 3.5.4 源码核对）</b>：本类实现
  * {@link EnvironmentPostProcessor}，经 {@code META-INF/spring.factories} 注册（engine
  * jar 在 admin-boot / gateway-boot 的 classpath 上，Boot 会合并所有 jar 的
@@ -58,6 +71,23 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
 
     /** fail-fast 判定键（事实 4：{@code GATEWAY4J_ENV}，缺省 {@code default}）。 */
     public static final String ENV_KEY = "gateway4j.env";
+
+    /**
+     * 校验三态开关属性键（S19-B1 补）：{@code gateway4j.security.startup-check}，
+     * 取值 {@code auto}（缺省）/ {@code strict} / {@code off}，语义见类注释。
+     * 放在 {@code gateway4j.security} 前缀下与出站守卫（blocked-cidrs）同组。
+     */
+    public static final String STARTUP_CHECK_PROPERTY = "gateway4j.security.startup-check";
+
+    /** 开关的 env 变量名（两侧 yml 占位 / compose / .env.example 与此对齐）。 */
+    public static final String STARTUP_CHECK_ENV_NAME = "GATEWAY4J_STARTUP_CHECK";
+
+    /** 开关取值：缺省，按 gateway4j.env 是否宽松判定（原 B1 行为）。 */
+    static final String MODE_AUTO = "auto";
+    /** 开关取值：无条件严格（env=default 也校验）。 */
+    static final String MODE_STRICT = "strict";
+    /** 开关取值：永不校验（显式逃生口）。 */
+    static final String MODE_OFF = "off";
 
     /**
      * 宽松环境集合：这些取值下跳过校验（INFO 一行）。其余任何取值（prod、production、
@@ -117,10 +147,24 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
         String env = environment.getProperty(ENV_KEY, "");
         env = env == null ? "" : env.trim();
         String effective = env.isEmpty() ? "default" : env.toLowerCase(Locale.ROOT);
-        boolean strict = !LENIENT_ENVS.contains(effective);
+        String mode = resolveMode(environment);
+        boolean strict;
+        switch (mode) {
+            case MODE_OFF -> {
+                info("[启动密钥守卫] " + STARTUP_CHECK_PROPERTY + "=off，启动密钥校验已显式"
+                        + "关闭（逃生口，仅建议临时排障使用；生产常态不建议）");
+                return;
+            }
+            // strict：无条件严格——gateway4j.env 只是路由环境标识，不再影响校验与否
+            case MODE_STRICT -> strict = true;
+            // auto（含无法识别取值回退）：env ∉ 宽松集合才严格（原 B1 行为）
+            default -> strict = !LENIENT_ENVS.contains(effective);
+        }
         if (!strict) {
             info("[启动密钥守卫] gateway4j.env=" + effective + "（开发/默认形态），跳过启动密钥"
-                    + "校验；生产部署设置 GATEWAY4J_ENV=prod 启用 fail-fast");
+                    + "校验；生产部署设置 GATEWAY4J_ENV=prod 启用 fail-fast。注意 gateway4j.env"
+                    + " 同时决定数据面装载哪个 environment 的路由（ConfigService.ENV_PROPERTY）——"
+                    + "只想要严格校验请设 " + STARTUP_CHECK_ENV_NAME + "=strict");
             return;
         }
 
@@ -157,9 +201,14 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
         if (!violations.isEmpty()) {
             String settings = String.join("、",
                     envNames.stream().map(name -> name + "=<强随机值>").toList());
+            // strict 态注明是开关强制（env=default 的部署看到这句话就知道为什么被拦）
+            String forcedNote = MODE_STRICT.equals(mode)
+                    ? "（本次严格校验由 " + STARTUP_CHECK_ENV_NAME + "=strict 强制，与 "
+                    + ENV_KEY + "=" + effective + " 无关）\n" : "";
             String message = "[启动密钥守卫] gateway4j.env=" + effective + " 检测到 "
                     + violations.size() + " 个未合规密钥，拒绝启动：\n"
                     + String.join("\n", violations) + "\n"
+                    + forcedNote
                     + "生产部署必须设置 env：" + settings + "\n"
                     + "（生成命令见 docs/RUNBOOK.md §2：DB 口令 openssl rand -base64 24，"
                     + "JWT openssl rand -hex 32，其余 openssl rand -hex 16）";
@@ -181,6 +230,26 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
         }
         info("[启动密钥守卫] gateway4j.env=" + effective + " 严格校验通过（" + checked
                 + " 个被检密钥均非开发缺省/弱口令）");
+    }
+
+    /**
+     * 解析三态开关：读占位展开后的属性（yml 占位 {@code ${GATEWAY4J_STARTUP_CHECK:auto}}
+     * + env 变量优先），缺省/空 = {@code auto}；无法识别取值回退 {@code auto} 并 WARN
+     * 一行（不因拼写错误意外改变行为）。
+     */
+    private static String resolveMode(ConfigurableEnvironment environment) {
+        String raw = environment.getProperty(STARTUP_CHECK_PROPERTY, "");
+        String mode = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (mode.isEmpty()) {
+            return MODE_AUTO;
+        }
+        if (MODE_AUTO.equals(mode) || MODE_STRICT.equals(mode) || MODE_OFF.equals(mode)) {
+            return mode;
+        }
+        warn("[启动密钥守卫] " + STARTUP_CHECK_PROPERTY + "='" + raw + "' 无法识别（合法取值 "
+                + MODE_AUTO + "/" + MODE_STRICT + "/" + MODE_OFF + "，env 名 "
+                + STARTUP_CHECK_ENV_NAME + "），按 " + MODE_AUTO + " 处理");
+        return MODE_AUTO;
     }
 
     /**

@@ -69,6 +69,11 @@ class AdminBootApplicationSmokeTest {
         registry.add("framework4j.redis.datasources.default.port", SharedContainers::redisPort);
         registry.add("framework4j.redis.datasources.default.database",
                 () -> SharedContainers.redisDatabase(AdminBootApplicationSmokeTest.class));
+        // S19-B5：Boot 的 ObservabilityContextCustomizerFactory 在每个 @SpringBootTest
+        // 上下文注入 test 源 management.defaults.metrics.export.enabled=false（测试提速，
+        // 仅测试有效，生产 fat jar 不含 test-scope jar 不受影响）——本类要验证
+        // /actuator/prometheus，须在此显式开回
+        registry.add("management.defaults.metrics.export.enabled", () -> "true");
     }
 
     @LocalServerPort
@@ -123,6 +128,28 @@ class AdminBootApplicationSmokeTest {
         assertThat(flyway.info().pending())
                 .as("不允许存在 pending 迁移")
                 .isEmpty();
+    }
+
+    // ==================== S19-B5：管理面暴露 prometheus ====================
+
+    /**
+     * S19-B5：/actuator/prometheus 200 且含 {@code gateway4j_} 前缀指标——此前 admin
+     * 未暴露该端点，deploy/prometheus.yml 的 gateway4j-admin target 恒 DOWN、
+     * AdminInstanceDown 恒 firing。{@code gateway4j_} 序列来自
+     * MonitorSseMetricsConfiguration（SSE 订阅数 gauge）；暴露面与 9300 数据面同口径
+     * （health,info,prometheus）。
+     */
+    @Test
+    void prometheusEndpointExposedWithGateway4jMetrics() {
+        ResponseEntity<String> prometheus =
+                restTemplate.getForEntity("/actuator/prometheus", String.class);
+        assertThat(prometheus.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(prometheus.getBody())
+                .as("管理面必须暴露 gateway4j_ 前缀业务指标（不能只是裸 JVM 序列）")
+                .contains("gateway4j_");
+        // 优雅停机同钉（两侧同口径；gateway 侧钉在 GatewayBootApplicationSmokeTest）
+        assertThat(context.getBean(org.springframework.boot.autoconfigure.context.LifecycleProperties.class)
+                .getTimeoutPerShutdownPhase()).isEqualTo(java.time.Duration.ofSeconds(30));
     }
 
     private static final Pattern VERSION_PATTERN =

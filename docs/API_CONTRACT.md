@@ -1553,7 +1553,7 @@ Redis HASH `gateway4j:upstream:health`（field=route_id，value
 
 | 事件 | 频率 | data |
 |---|---|---|
-| `metrics` | 每 5s 节流（+订阅建立后首个 5s 周期） | `{"routes_total":N,"error_count":N,"total_requests":N,"at":epoch_ms,"degraded":bool[,"reason":str]}`（口径同 /v1/monitor/routes/status：异常数=total>0 且 error_rate>0.05 的路由数。**S16-B3-1：`degraded` 键恒在**——任一路由的指标快照读失败（Redis 超时/拒连）即 `true` + `reason`（首条非空降级原因，如「上游健康态读取失败（Redis 不可用）」），数据仍照常给出（失败分量按 0）；下一拍读成功即回 `degraded:false`、`reason` 键消失。不新增事件类型、既有字段不变，前端旧消费方无感） |
+| `metrics` | 每 5s 节流（+订阅建立后首个 5s 周期） | `{"routes_total":N,"error_count":N,"total_requests":N,"at":epoch_ms,"degraded":bool[,"reason":str],"instance_count":N}`（口径同 /v1/monitor/routes/status：异常数=total>0 且 error_rate>0.05 的路由数。**S16-B3-1：`degraded` 键恒在**——任一路由的指标快照读失败（Redis 超时/拒连）即 `true` + `reason`（首条非空降级原因，如「上游健康态读取失败（Redis 不可用）」），数据仍照常给出（失败分量按 0）；下一拍读成功即回 `degraded:false`、`reason` 键消失。不新增事件类型、既有字段不变，前端旧消费方无感。**S19-B4：增补 `instance_count`** = Redis 指标快照里的存活数据面实例数（per-instance field 去重、60s 新鲜窗口内；0 = 快照不可用/未部署数据面）——`total_requests` 是**各实例快照的合并合计**（S19-B4 起多实例求和），而其中 in-flight 类数值本质是各实例采样时刻的近似合并：**单实例精确在途以数据面 `/actuator/prometheus` 的 `gateway4j_in_flight` gauge 为准**（S19-B5 导出），本事件与大盘的 `active_connections` 均为集群合并口径） |
 | `config_changed` | 挂既有 ConfigChangeEvent | `{"type":"route\|plugin\|global-plugin","at":epoch_ms}` |
 
 **鉴权形态（与全站不同）**：EventSource 无法携带 Authorization 头，本端点**不加

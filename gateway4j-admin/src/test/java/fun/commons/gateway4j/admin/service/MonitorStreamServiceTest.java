@@ -30,12 +30,13 @@ class MonitorStreamServiceTest {
 
     @Mock private RouteService routeService;
     @Mock private MonitorTimeseriesService timeseriesService;
+    @Mock private MetricsSnapshotReader snapshotReader;
 
     private MonitorStreamService service;
 
     @BeforeEach
     void setUp() {
-        service = new MonitorStreamService(routeService, timeseriesService);
+        service = new MonitorStreamService(routeService, timeseriesService, snapshotReader);
         lenient().when(routeService.listRoutes(null, null, null)).thenReturn(List.of(
                 Route.builder().id(1L).routeName("ok").routeType("BACKEND").path("/ok").build(),
                 Route.builder().id(2L).routeName("bad").routeType("BACKEND").path("/bad").build()));
@@ -43,6 +44,7 @@ class MonitorStreamServiceTest {
                 .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 0, 0.0, 0, false, null));
         lenient().when(timeseriesService.pathStatusMetrics("/bad"))
                 .thenReturn(new MonitorTimeseriesService.PathMetrics(10, 5, 0.5, 0, false, null));
+        lenient().when(snapshotReader.instanceCount()).thenReturn(1);
     }
 
     @Test
@@ -59,6 +61,18 @@ class MonitorStreamServiceTest {
         assertEquals(1, summary.get("error_count"));
         assertEquals(20L, summary.get("total_requests"));
         assertNotNull(summary.get("at"));
+        // S19-B4：instance_count = 存活数据面实例数（快照 per-instance field 去重）
+        assertEquals(1, summary.get("instance_count"));
+    }
+
+    /** S19-B4：快照不可用（Redis 失败）→ instance_count=0，不随 degraded 波动出假值。 */
+    @Test
+    void instanceCountIsZeroWhenSnapshotUnavailable() {
+        when(snapshotReader.instanceCount()).thenReturn(0);
+
+        Map<String, Object> summary = service.buildMetricsSummary();
+
+        assertEquals(0, summary.get("instance_count"));
     }
 
     // ------------------------------------------------------------------

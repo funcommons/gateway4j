@@ -270,6 +270,105 @@ class StartupSecretGuardTest {
                 "宽松集合之外的一切取值都按生产口径 fail-fast");
     }
 
+    // ---- S19-B1 补：三态开关 × env=default/prod 矩阵 -------------------------
+    // gateway4j.env 同时是数据面路由环境标识（ConfigService.ENV_PROPERTY），校验与否
+    // 必须由独立的 gateway4j.security.startup-check（env 名 GATEWAY4J_STARTUP_CHECK）
+    // 三态开关控制：auto（缺省=现行为）/ strict（无条件严格）/ off（永不）。
+
+    @Test
+    void matrixAutoWithDefaultEnvSkipsChecks() {
+        env.setProperty("gateway4j.env", "default");
+        env.setProperty(StartupSecretGuard.STARTUP_CHECK_PROPERTY, "auto");
+        devDefaultValues().forEach(env::setProperty);
+        assertDoesNotThrow(() -> guard.postProcessEnvironment(env, null),
+                "auto + default（宽松 env）必须放行（现行为不变）");
+        assertLenientSkipInfoLogged();
+    }
+
+    @Test
+    void matrixAutoWithProdEnvAndDefaultsRefuses() {
+        env.setProperty("gateway4j.env", "prod");
+        env.setProperty(StartupSecretGuard.STARTUP_CHECK_PROPERTY, "auto");
+        devDefaultValues().forEach(env::setProperty);
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> guard.postProcessEnvironment(env, null),
+                "auto + prod + 缺省密钥必须拒启（现行为不变）");
+        assertTrue(ex.getMessage().contains("GATEWAY4J_DB_PASSWORD"));
+        // auto 态不注明「开关强制」（强制只发生在 strict 态）
+        assertFalse(ex.getMessage().contains("强制"));
+    }
+
+    @Test
+    void matrixStrictForcesChecksEvenOnDefaultEnv() {
+        env.setProperty("gateway4j.env", "default");
+        env.setProperty(StartupSecretGuard.STARTUP_CHECK_PROPERTY, "strict");
+        devDefaultValues().forEach(env::setProperty);
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> guard.postProcessEnvironment(env, null),
+                "strict 必须无视宽松 env 强制校验——「想严格校验」不再被迫路由环境");
+        // 守卫文案注明严格态是被开关强制的
+        assertTrue(ex.getMessage().contains("GATEWAY4J_STARTUP_CHECK=strict"),
+                "strict 强制时消息必须注明：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("GATEWAY4J_DB_PASSWORD"));
+    }
+
+    @Test
+    void matrixStrictPassesStrongSecretsOnDefaultEnv() {
+        env.setProperty("gateway4j.env", "default");
+        env.setProperty(StartupSecretGuard.STARTUP_CHECK_PROPERTY, "strict");
+        strongValues().forEach(env::setProperty);
+        assertDoesNotThrow(() -> guard.postProcessEnvironment(env, null),
+                "strict + 合规密钥照常放行");
+    }
+
+    @Test
+    void matrixOffNeverChecksEvenOnProd() {
+        env.setProperty("gateway4j.env", "prod");
+        env.setProperty(StartupSecretGuard.STARTUP_CHECK_PROPERTY, "off");
+        devDefaultValues().forEach(env::setProperty);
+        assertDoesNotThrow(() -> guard.postProcessEnvironment(env, null),
+                "off 显式逃生口：prod + 全缺省也不拒启");
+        assertTrue(logAppender.list.stream()
+                        .filter(e -> e.getLevel() == Level.INFO)
+                        .map(ILoggingEvent::getFormattedMessage)
+                        .anyMatch(msg -> msg.contains("=off")),
+                "off 态必须打一行 INFO 说明校验已关闭");
+    }
+
+    @Test
+    void lenientEnvInfoMentionsRouteEnvironmentCoupling() {
+        env.setProperty("gateway4j.env", "dev");
+        devDefaultValues().forEach(env::setProperty);
+        assertDoesNotThrow(() -> guard.postProcessEnvironment(env, null));
+        assertLenientSkipInfoLogged();
+        assertTrue(logAppender.list.stream()
+                        .map(ILoggingEvent::getFormattedMessage)
+                        .anyMatch(msg -> msg.contains("GATEWAY4J_STARTUP_CHECK=strict")),
+                "宽松态 INFO 必须提示「只想要严格校验请设 GATEWAY4J_STARTUP_CHECK=strict」");
+    }
+
+    @Test
+    void unrecognizedStartupCheckValueFallsBackToAutoWithWarn() {
+        env.setProperty("gateway4j.env", "prod");
+        env.setProperty(StartupSecretGuard.STARTUP_CHECK_PROPERTY, "STRICK");
+        devDefaultValues().forEach(env::setProperty);
+        // 拼写错误回退 auto：prod 仍严格（不会意外放行），且 WARN 一行
+        assertThrows(IllegalStateException.class, () -> guard.postProcessEnvironment(env, null));
+        assertTrue(logAppender.list.stream()
+                        .filter(e -> e.getLevel() == Level.WARN)
+                        .map(ILoggingEvent::getFormattedMessage)
+                        .anyMatch(msg -> msg.contains("无法识别")),
+                "无法识别的取值必须 WARN");
+    }
+
+    private void assertLenientSkipInfoLogged() {
+        assertTrue(logAppender.list.stream()
+                        .filter(e -> e.getLevel() == Level.INFO)
+                        .map(ILoggingEvent::getFormattedMessage)
+                        .anyMatch(msg -> msg.contains("跳过启动密钥校验")),
+                "宽松形态必须打一行跳过 INFO");
+    }
+
     // ---- 防漂移钉：常量表缺省值 = 两侧 yml 占位缺省值 -------------------------
 
     /**
@@ -310,6 +409,15 @@ class StartupSecretGuardTest {
         for (String envName : gatewayMustHave) {
             assertTrue(gateway.contains(envName + ":"), gatewayYml + " 必须有 " + envName + " 占位");
         }
+        // S19-B1 补：三态开关占位两侧齐全，缺省段恒为 auto（改名/换缺省直接红）
+        Pattern startupCheck = Pattern.compile(
+                "\\$\\{GATEWAY4J_STARTUP_CHECK:([^}]*)\\}");
+        Matcher adminCheck = startupCheck.matcher(admin);
+        Matcher gatewayCheck = startupCheck.matcher(gateway);
+        assertTrue(adminCheck.find(), adminYml + " 必须有 GATEWAY4J_STARTUP_CHECK 占位");
+        assertTrue(gatewayCheck.find(), gatewayYml + " 必须有 GATEWAY4J_STARTUP_CHECK 占位");
+        assertEquals("auto", adminCheck.group(1), "admin 侧开关缺省必须是 auto");
+        assertEquals("auto", gatewayCheck.group(1), "gateway 侧开关缺省必须是 auto");
     }
 
     private static Path locateYml(String bootModule) throws IOException {

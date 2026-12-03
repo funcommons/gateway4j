@@ -1,9 +1,26 @@
 server:
   port: 9301
+  # S19-B5 优雅停机：shutdown 钩子先停止接受新请求、等待在途请求完成（最长
+  # spring.lifecycle.timeout-per-shutdown-phase=30s）再关容器——Tomcat 与 gateway
+  # 侧 Netty 同口径。滚动发布/重启时不再掐断在途管理请求。
+  shutdown: graceful
 
 spring:
   application:
     name: gateway4j-admin
+
+  lifecycle:
+    # S19-B5：优雅停机宽限（server.shutdown=graceful 的等待上限）
+    timeout-per-shutdown-phase: 30s
+
+  data:
+    redis:
+      # S19-B1 补：redisson-spring-boot-starter（framework4j-redis 传递引入）只读
+      # spring.data.redis.*、不读 framework4j 多 Redis 的占位——缺这段时容器内会落回
+      # localhost:6379 崩溃循环（宿主开发 localhost 恰好通，从未暴露）。占位与
+      # framework4j.redis.datasources.default 同源（GATEWAY4J_REDIS_HOST/PORT）。
+      host: ${GATEWAY4J_REDIS_HOST:localhost}
+      port: ${GATEWAY4J_REDIS_PORT:6379}
 
   cloud:
     gateway:
@@ -91,6 +108,15 @@ logging:
   level:
     fun.commons: info
     fun.commons.framework4j: info
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # S19-B5：管理面暴露 prometheus（9301 数据面/管理面对齐——此前 admin 未暴露，
+        # deploy/prometheus.yml 的 gateway4j-admin target 恒 DOWN、AdminInstanceDown
+        # 恒 firing）。暴露面与 9300 数据面同口径收敛：health/info/prometheus。
+        include: health,info,prometheus
 
 mybatis-plus:
   configuration:
@@ -184,8 +210,8 @@ framework4j:
     table-name: audit_log
 
 gateway4j:
-  # S19-B1 启动密钥守卫（StartupSecretGuard）开关：取值不在 {dev,default,local,test}
-  # （如 prod）时，检出开发缺省/弱口令密钥直接拒启并列出 env 键名。
+  # S19-B1 启动密钥守卫（StartupSecretGuard）判定输入之一：admin 侧无路由环境语义
+  # （数据面才有 ConfigService.ENV_PROPERTY），校验与否由 security.startup-check 开关控制。
   env: ${GATEWAY4J_ENV:default}
 
   engine:
@@ -234,3 +260,7 @@ gateway4j:
     # 〔阿里云元数据〕、fd00:ec2::254/128；私网（10/8、172.16/12、192.168/16）与
     # 回环不拦。配置了即【整体替换】缺省黑名单；坏条目忽略；未配置/配空 = 用缺省。
     # blocked-cidrs: "169.254.0.0/16, fe80::/10, 100.100.100.200/32, fd00:ec2::254/128"
+    # S19-B1 补：启动密钥校验三态开关（StartupSecretGuard），与 gateway4j.env 解耦——
+    # auto（缺省，env ∉ {dev,default,local,test} 则严格）/ strict（无条件严格，
+    # 不用环境功能的生产部署推荐）/ off（永不校验，仅排障用）。
+    startup-check: ${GATEWAY4J_STARTUP_CHECK:auto}

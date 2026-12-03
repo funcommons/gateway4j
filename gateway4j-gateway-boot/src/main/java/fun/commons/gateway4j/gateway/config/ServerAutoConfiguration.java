@@ -278,19 +278,24 @@ public class ServerAutoConfiguration {
      * every 5s, so the admin console (a separate JVM with an empty local
      * registry) can render the monitor dashboard. The in-flight tracker feeds
      * the snapshot's {@code active} field (P1-1). Fail-open, EXPIRE 60 per write.
+     * S19-B4：field = {@code path#instanceId}（Environment 注入解析实例标识，
+     * {@code gateway4j.instance-id} 可显式覆盖）——多实例互不覆盖。
      */
     @Bean
     public MetricsSnapshotPublisher metricsSnapshotPublisher(
             fun.commons.framework4j.redis.manager.MultiRedisManager redisManager,
             io.micrometer.core.instrument.MeterRegistry meterRegistry,
-            fun.commons.gateway4j.engine.metrics.InFlightRequestTracker inFlightRequestTracker) {
-        return new MetricsSnapshotPublisher(redisManager, meterRegistry, inFlightRequestTracker);
+            fun.commons.gateway4j.engine.metrics.InFlightRequestTracker inFlightRequestTracker,
+            org.springframework.core.env.Environment environment) {
+        return new MetricsSnapshotPublisher(redisManager, meterRegistry, inFlightRequestTracker,
+                environment);
     }
 
     /**
      * Publishes the config sync status ({@code gateway4j:config:sync}, P1-3)
      * after every completed reload so the admin console can show whether the
      * data plane is serving the latest config. Fail-open, TTL 120s.
+     * S19-B4：HASH per-instance field（field = instanceId）。
      */
     @Bean
     public ConfigSyncStatusPublisher configSyncStatusPublisher(
@@ -298,6 +303,18 @@ public class ServerAutoConfiguration {
             ConfigSyncService configSyncService,
             org.springframework.core.env.Environment environment) {
         return new ConfigSyncStatusPublisher(redisManager, configSyncService, environment);
+    }
+
+    /**
+     * S19-B5：数据面自观测 gauge（{@code gateway4j_in_flight} / 配置水位年龄
+     * {@code gateway4j_config_sync_watermark_seconds}）注册到 MeterRegistry——
+     * 此前二者只在内存 tracker / Redis 心跳里可见，告警规则无处落脚。
+     */
+    @Bean
+    public GatewayObservabilityMetrics gatewayObservabilityMetrics(
+            io.micrometer.core.instrument.MeterRegistry meterRegistry,
+            fun.commons.gateway4j.engine.metrics.InFlightRequestTracker inFlightRequestTracker) {
+        return new GatewayObservabilityMetrics(meterRegistry, inFlightRequestTracker);
     }
 
     /**

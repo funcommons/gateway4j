@@ -72,6 +72,18 @@ public class InFlightRequestTracker {
         return adder == null ? 0L : adder.sum();
     }
 
+    /**
+     * S19-B5：全桶在途合计（{@code gateway4j_in_flight} gauge 的取值）。
+     * 广播遍历桶并求和，无锁、O(桶数=路由数)。
+     */
+    public long totalInFlight() {
+        long total = 0;
+        for (LongAdder adder : inFlight.values()) {
+            total += adder.sum();
+        }
+        return total;
+    }
+
     /** Snapshot of all buckets (bucket → count, including zeros once touched). */
     public Map<String, Long> snapshot() {
         Map<String, Long> out = new LinkedHashMap<>();

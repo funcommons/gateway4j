@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  S19-B5：gateway-boot 日志装配（logback-spring.xml）。
+
+  * 票面写 logback-spring.xml 是对的：gateway-boot pom 里虽有 spring-boot-starter-log4j2，
+    但 framework4j-redis 传递引入 spring-boot-starter → spring-boot-starter-logging
+    （compile），Boot 的 LoggingSystem 解析顺序 logback 在前 —— 实际生效的日志门面是
+    logback（log4j2 starter 双份并存但不生效，历史遗留不动）。
+  * 滚动：按天 + 50MB 切片（SizeAndTimeBased），保留 30 天 / 单日总量 1GB 量级
+    （maxHistory 30d + totalSizeCap 1GB，cleanHistoryOnStart 启动即清过期切片）。
+  * pattern 带 %X{traceId:-}（framework4j traceIdMdcFilter 写入的 MDC key，
+    framework4j.api.trace.mdc-key 缺省 traceId——TraceIdMdcAutoConfiguration
+    DEFAULT_MDC_KEY 实证；数据面 reactive 栈无该 Servlet 过滤器时该位为空串）。
+  * springProfile 区分：dev 只写控制台；非 dev（含缺省无 profile 的生产容器）写
+    文件 + 控制台（compose 的 json-file 驱动采集控制台、容器内另有滚动文件兜底）。
+  * 不改变任何日志级别：root 保持 INFO，application.yml 的 logging.level.* 照常
+    经 Boot LoggingSystem 覆盖生效。
+-->
+<configuration>
+  <property name="LOG_DIR" value="logs"/>
+  <property name="LOG_PATTERN"
+            value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{36} - %msg%n%ex"/>
+
+  <appender name="Console" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>${LOG_PATTERN}</pattern>
+      <charset>UTF-8</charset>
+    </encoder>
+  </appender>
+
+  <appender name="RollingFile" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_DIR}/gateway4j-gateway.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/gateway4j-gateway-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>50MB</maxFileSize>
+      <maxHistory>30</maxHistory>
+      <totalSizeCap>1GB</totalSizeCap>
+      <cleanHistoryOnStart>true</cleanHistoryOnStart>
+    </rollingPolicy>
+    <encoder>
+      <pattern>${LOG_PATTERN}</pattern>
+      <charset>UTF-8</charset>
+    </encoder>
+  </appender>
+
+  <springProfile name="dev">
+    <root level="INFO">
+      <appender-ref ref="Console"/>
+    </root>
+  </springProfile>
+  <springProfile name="!dev">
+    <root level="INFO">
+      <appender-ref ref="Console"/>
+      <appender-ref ref="RollingFile"/>
+    </root>
+  </springProfile>
+</configuration>

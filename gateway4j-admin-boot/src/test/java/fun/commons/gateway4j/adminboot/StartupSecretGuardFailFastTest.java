@@ -61,6 +61,29 @@ class StartupSecretGuardFailFastTest {
     }
 
     /**
+     * S19-B1 补（开关与路由环境解耦）：env=default + startup-check=strict → 无条件
+     * 严格校验，缺省密钥照样拒启，且消息注明「由 GATEWAY4J_STARTUP_CHECK=strict
+     * 强制」。同样走命令行参数（EPP 阶段可见且优先级最高；properties() 落
+     * defaultProperties 会被 yml 占位覆盖——见类注释）。
+     */
+    @Test
+    void strictStartupCheckForcesRefusalEvenOnDefaultEnv() {
+        assertThatThrownBy(() -> new SpringApplicationBuilder(Gateway4jAdminBootApplication.class)
+                .run(
+                        "--gateway4j.env=default",
+                        "--gateway4j.security.startup-check=strict",
+                        "--server.port=0",
+                        // 违规态钉住两键即可证明校验确实发生了（auto 态下 default env 会放行）
+                        "--framework4j.datasource.datasources.default.password=test@2026",
+                        "--framework4j.access-token.secret-key=gateway4j-dev-secret-key-0123456789abcdef0123456789"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasStackTraceContaining("GATEWAY4J_DB_PASSWORD")
+                .hasStackTraceContaining("GATEWAY4J_JWT_SECRET")
+                // strict 强制的注明：default env 被拦的根因是开关而非 env
+                .hasStackTraceContaining("GATEWAY4J_STARTUP_CHECK=strict");
+    }
+
+    /**
      * 放行态：prod + 全部被检键为非缺省长值 → 上下文真实起来（连库/连 Redis/监听
      * 端口全部走通），证明 fail-fast 只拦违规态、不误伤合规生产形态。
      */

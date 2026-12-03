@@ -24,8 +24,8 @@
 #     由 S19-B1 在 application.yml 落地——本文件按「将有占位」传递 env，命名与
 #     admin 侧完全一致。S19-B1 落地前，gateway 容器会按 yml 硬编码缺省连
 #     localhost:5432 起不来（冒烟脚本会给出该提示）。
-#   * admin 未暴露 prometheus（S19-B5 补），observability profile 下 admin target
-#     暂时 DOWN 属预期。
+#   * admin 的 /actuator/prometheus 已由 S19-B5 暴露（health,info,prometheus），
+#     observability profile 下两个 up target 均正常。
 #   * Redis 不发布端口到宿主（无认证，仅 compose 内网可达）；调试走
 #     `docker compose exec redis redis-cli`。
 # =============================================================================
@@ -111,11 +111,8 @@ services:
       GATEWAY4J_REDIS_HOST: redis
       GATEWAY4J_REDIS_PORT: "6379"
       # redisson-spring-boot-starter（framework4j-redis 传递引入）读 spring.data.redis.*，
-      # 不读 framework4j 多 Redis 的 GATEWAY4J_REDIS_HOST —— 不注入则容器内落回
-      # localhost:6379 崩溃循环（宿主开发 localhost 恰好通，故从未暴露）。
-      # 产品侧正解是 application.yml 补 spring.data.redis.host 占位（S19 报告项）。
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: "6379"
+      # 该占位 S19-B1 补已在两侧 application.yml 落地（同引 GATEWAY4J_REDIS_HOST/PORT），
+      # 历史上的 SPRING_DATA_REDIS_HOST/PORT 注入 workaround 已随之移除。
       # ---- 凭证（S19-B1 启动 fail-fast 会拒绝默认/弱值，务必填强随机值）----
       GATEWAY4J_JWT_SECRET: ${GATEWAY4J_JWT_SECRET:?GATEWAY4J_JWT_SECRET 必填（≥32 字符），见 deploy/.env.example}
       GATEWAY4J_JWT_HASH_SALT: ${GATEWAY4J_JWT_HASH_SALT:?GATEWAY4J_JWT_HASH_SALT 必填，见 deploy/.env.example}
@@ -132,6 +129,9 @@ services:
       # S19-B1：启动密钥守卫开关（缺省 default=宽松；设 prod 则检出默认/弱密钥拒启），
       # 与 gateway 服务同口径——此前只透传给了 gateway，admin 缺此行永远进不了严格态
       GATEWAY4J_ENV: ${GATEWAY4J_ENV:-default}
+      # S19-B1 补：校验三态开关（auto/strict/off），与 gateway4j.env 解耦——不用环境
+      # 功能的生产部署把 GATEWAY4J_ENV 保持 default、只设 GATEWAY4J_STARTUP_CHECK=strict
+      GATEWAY4J_STARTUP_CHECK: ${GATEWAY4J_STARTUP_CHECK:-auto}
     ports:
       # 宿主缺省 19301（避开本机开发实例 9301）
       - "${BIND_HOST_IP:-127.0.0.1}:${ADMIN_HOST_PORT:-19301}:9301"
@@ -163,13 +163,13 @@ services:
       GATEWAY4J_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填，见 deploy/.env.example}
       GATEWAY4J_REDIS_HOST: redis
       GATEWAY4J_REDIS_PORT: "6379"
-      # 同 admin：redisson-spring-boot-starter 读 spring.data.redis.*（默认 localhost）
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: "6379"
       GATEWAY4J_OPEN_API_APP_KEY: ${GATEWAY4J_OPEN_API_APP_KEY:-gateway4j-open}
       GATEWAY4J_OPEN_API_SECRET: ${GATEWAY4J_OPEN_API_SECRET:?GATEWAY4J_OPEN_API_SECRET 必填，见 deploy/.env.example}
       GATEWAY4J_SHADOW_TOKEN: ${GATEWAY4J_SHADOW_TOKEN:?GATEWAY4J_SHADOW_TOKEN 必填，见 deploy/.env.example}
       GATEWAY4J_ENV: ${GATEWAY4J_ENV:-default}
+      # S19-B1 补：校验三态开关（auto/strict/off），与 gateway4j.env 解耦——不用环境
+      # 功能的生产部署把 GATEWAY4J_ENV 保持 default、只设 GATEWAY4J_STARTUP_CHECK=strict
+      GATEWAY4J_STARTUP_CHECK: ${GATEWAY4J_STARTUP_CHECK:-auto}
     ports:
       # 宿主缺省 19300（避开本机开发实例 9300）
       - "${BIND_HOST_IP:-127.0.0.1}:${GATEWAY_HOST_PORT:-19300}:9300"

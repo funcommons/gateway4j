@@ -17,3 +17,5 @@ test-report/*/snapshots-before.json
 
 # 日志
 *.log
+# S19-B5 log4j2-spring.xml 滚动文件（非 dev profile 启动/测试时落在模块工作目录）
+logs/

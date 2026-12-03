@@ -1,7 +1,7 @@
 # 告警规则说明（gateway4j-alerts.yml）
 
 > 规则文件：`docs/alerts/gateway4j-alerts.yml`（已过 `promtool check rules`，
-> `SUCCESS: 5 rules found`）。部署载体：`deploy/docker-compose.yml` 的
+> `SUCCESS: 7 rules found`）。部署载体：`deploy/docker-compose.yml` 的
 > observability profile（规则文件挂进 prometheus 容器，`deploy/prometheus.yml`
 > 的 `rule_files` 引用）。逐条含义、阈值依据与处置动作如下。
 
@@ -12,13 +12,14 @@
 | `gateway4j_requests_total{method,path}` | Counter | MetricsPlugin（PRE 实例） | 命中路由并过插件链的请求计数 |
 | `gateway4j_requests_errors_total{method,path,status}` | Counter | MetricsPlugin（POST 实例） | 转发失败（引擎映射 502/504）与 5xx 都计入；404 无路由【不】计入（未进过滤器链，fail-fast） |
 | `gateway4j_request_latency_seconds{method,path,status,quantile}` | Gauge | Timer `publishPercentiles(0.5/0.95/0.99)` | **只有 quantile 分位 gauge，没有 histogram `_bucket`**——告警里禁止 `histogram_quantile()`，直取 `{quantile="0.99"}` |
-| `up{job=...}` | 系列 | prometheus.yml 两个 job | gateway:9300 / admin:9301 的 `/actuator/prometheus` |
-| `gateway4j_in_flight` | — | **尚未导出**（TODO S19-B5） | in-flight 现只在内存 `InFlightRequestTracker`，经 Redis 快照 `active` 字段暴露（单实例口径） |
-| `gateway4j_config_sync_timestamp_ms` | — | **尚未导出**（TODO S19-B5） | 配置水位现是 Redis key `gateway4j:config:sync`（TTL 120s，30s 心跳） |
-| `gateway4j_config_push_failures_total` | — | **尚未导出** | 推送失败落 `gw_config_push_log` 表 + 60s 指纹轮询兜底，无 Prometheus 序列 |
+| `gateway4j_in_flight` | Gauge | S19-B5：gateway-boot `GatewayObservabilityMetrics` | in-flight 全桶合计；**单实例口径**（每实例导出自己的序列），告警按 `max by (instance)` 判断 |
+| `gateway4j_config_sync_watermark_seconds` | Gauge | S19-B5：同上 | 配置水位年龄 = now − 最近一次成功装载（ConfigLoadedEvent）；**单实例口径**；`-1` = 尚未完成首次装载（告警不触发） |
+| `up{job=...}` | 系列 | prometheus.yml 两个 job | gateway:9300 / admin:9301 的 `/actuator/prometheus`（admin 侧 S19-B5 已暴露，两 target 正常） |
+| `gateway4j_config_push_failures_total` | — | **尚未导出**（遗留 TODO） | 推送失败落 `gw_config_push_log` 表 + 60s 指纹轮询兜底，无 Prometheus 序列 |
 
-规则文件里三条 TODO 告警以注释留位（`GatewayConfigWatermarkStale` /
-`GatewayInFlightBacklog`），指标由 S19-B5 导出后取消注释即可。
+多实例语义（S19-B4/B5）：`gateway4j_in_flight` 与 `gateway4j_config_sync_watermark_seconds`
+都是**每实例各自导出**的序列——告警表达式必须带 instance 维度（`max by (instance)`），
+跨实例聚合会用平均掩盖单实例堆积/掉队。
 
 ## 1. GatewayInstanceDown —— 数据面进程失联
 
@@ -35,13 +36,27 @@
 ## 2. AdminInstanceDown —— 管理面进程失联
 
 - **表达式**：`up{job="gateway4j-admin"} == 0`，`for: 1m`，severity **critical**
-- **含义**：抓不到 admin:9301 的 prometheus 端点。
-- **重要前置**：**S19-B5 给 admin 暴露 prometheus 端点之前，本告警恒 firing**
-  （target 恒 DOWN，不代表故障）。落地前建议在 Alertmanager 侧对
-  `alertname="AdminInstanceDown"` 配抑制/独立静默接收器；**不要删规则**，B5 落地后即刻生效。
-- **处置**（B5 落地后）：查容器状态 → Flyway 迁移日志（迁移失败会直接启动失败）→ DB 可达性。
+- **含义**：抓不到 admin:9301 的 prometheus 端点。S19-B5 已给 admin 暴露
+  `/actuator/prometheus`（`management.endpoints.web.exposure.include:
+  health,info,prometheus`），本告警直接反映真实故障（不再有「落地前恒 firing」的
+  抑制期——原 README 的 Alertmanager 抑制建议随暴露落地一并撤销）。
+- **处置**：查容器状态 → Flyway 迁移日志（迁移失败会直接启动失败）→ DB 可达性。
 
-## 3. GatewayRouteErrorRateHigh —— 单路由错误率超阈值
+## 3. GatewayConfigWatermarkStale —— 配置水位断流（S19-B5 落地）
+
+- **表达式**：`gateway4j_config_sync_watermark_seconds > 120`，`for: 2m`，severity **warning**
+- **阈值依据**：写侧 Redis 心跳 TTL 120s、每 30s 续期一次；水位年龄 >120s 只可能是
+  心跳断流（进程假活 / Redis 失联 / 30s 指纹轮询与推送双双停摆）。`-1`（实例尚未完成
+  首次装载）不满足 `>120` 天然不触发；进程死亡由 `GatewayInstanceDown`（critical）
+  覆盖，本条专抓「活着但不工作」。
+- **含义**：该实例的配置水位持续 2 分钟未续期。多实例部署按 instance 点名掉队实例。
+- **处置**：
+  1. 对照 admin `GET /v1/config/sync-status`：`instances_out_of_sync` 点名 +
+     `in_sync` 全局判定；
+  2. 查该实例日志（Redis 写失败会 WARN「Failed to publish config sync status」）；
+  3. RUNBOOK §排障「水位」。
+
+## 4. GatewayRouteErrorRateHigh —— 单路由错误率超阈值
 
 - **表达式**：per-path `errors 5m rate / requests 5m rate > 5%`，且该 path 流量
   `> 0.5 rps`（流量门槛防低流量抖动），`for: 10m`，severity **warning**
@@ -53,7 +68,7 @@
   2. 用调试台对目标路由做回放，定位是上游还是插件链；
   3. 上游确认故障 → 摘流量（路由下线）或修上游；502/50202 语义见错误码表。
 
-## 4. GatewayErrorBurst —— 全局错误突发
+## 5. GatewayErrorBurst —— 全局错误突发
 
 - **表达式**：`sum(rate(gateway4j_requests_errors_total[2m])) > 1`，`for: 3m`，severity **warning**
 - **含义**：全网关错误速率持续 >1/s，补「低流量高错误率」「多路由同时劣化」盲区。
@@ -64,7 +79,20 @@
   2. `docker compose logs --tail 200 gateway` 看 Redis / 上游报错形态；
   3. 若是上游集体故障，本告警会和 `GatewayRouteErrorRateHigh` 同时响——以全局这条为准排上游。
 
-## 5. GatewayRouteLatencyP99High —— 单路由 p99 延迟超阈值
+## 6. GatewayInFlightBacklog —— 在途请求堆积（S19-B5 落地）
+
+- **表达式**：`max by (instance) (gateway4j_in_flight) > 500`，`for: 5m`，severity **warning**
+- **阈值依据**：`docs/PERF.md` wrk 三场景（直通/插件链/分发）最高 200 并发连接/实例，
+  压测峰值在途 ≈ 连接数 200；取 500 = 2.5× 压测峰值——正常流量打不进去，触到即
+  上游拖慢或下游积压（`response-timeout` 30s 全局兜底前的悬挂堆积）。`for: 5m`
+  排除瞬时毛刺；`max by (instance)` 逐实例判断，多实例互不稀释（gauge 本就是
+  单实例口径）。
+- **处置**：
+  1. 看 `gateway4j_request_latency_seconds{quantile="0.99"}` 找慢路由；
+  2. 看该路由 `upstream.reachable` / `latency_ms` 探测值，确认是上游还是插件链；
+  3. 必要时摘路由（下线）或扩容实例；对照 admin 大盘 traffic-summary。
+
+## 7. GatewayRouteLatencyP99High —— 单路由 p99 延迟超阈值
 
 - **表达式**：`max by (path) (gateway4j_request_latency_seconds{quantile="0.99"}) > 1`，
   `for: 10m`，severity **warning**
@@ -76,19 +104,18 @@
   3. 看上游自身延迟（`upstream.latency_ms` 探测值）与网关
      `response-timeout` 路由级 metadata 是否配了放宽。
 
-## 6. 待补（TODO S19-B5 对齐后取消注释）
+## 8. 遗留（未导出指标）
 
 | 告警 | 缺的指标 | 口径 |
 |---|---|---|
-| `GatewayConfigWatermarkStale` | `gateway4j_config_sync_timestamp_ms` | `time() - watermark > 120000`：水位心跳断流（假活 / Redis 失联 / 推送链路死） |
-| `GatewayInFlightBacklog` | `gateway4j_in_flight` | 在途 >500 持续 5m（阈值以 PERF 基线校准） |
+| 推送失败告警 | `gateway4j_config_push_failures_total` | 推送失败目前落 `gw_config_push_log` 表 + 60s 指纹轮询兜底；导出后再补规则 |
 
-## 7. 部署与校验
+## 9. 部署与校验
 
 ```bash
 # 语法校验（轻量，不起服务；注意 prom/prometheus 镜像入口是 prometheus 本体，须 --entrypoint promtool）
-docker run --rm --entrypoint promtool -v $PWD/docs/alerts:/a prom/prometheus check rules /a/gateway4j-alerts.yml
-# 期望输出：SUCCESS: 5 rules found
+docker run --rm --entrypoint promtool -v $PWD/docs/alerts:/a prom/prometheus:v2.55.1 check rules /a/gateway4j-alerts.yml
+# 期望输出：SUCCESS: 7 rules found
 
 # 起 prometheus（连同规则与抓取配置）
 cd deploy && docker compose --profile observability up -d prometheus

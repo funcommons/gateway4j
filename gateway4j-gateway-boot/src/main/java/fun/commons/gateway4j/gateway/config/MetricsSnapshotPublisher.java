@@ -28,9 +28,12 @@ import java.util.concurrent.TimeUnit;
  * into Redis for the admin side to merge into its sums.</p>
  *
  * <p>Cross-agent contract (verbatim, do not rename): Redis HASH key
- * {@code gateway4j:metrics:routes}, field = the meter {@code path} tag verbatim
- * (the same value MonitorController matches against normalizePath(route.getPath())),
- * value = compact JSON
+ * {@code gateway4j:metrics:routes}, field = {@code <path>#<instanceId>} where
+ * {@code <path>} is the meter {@code path} tag verbatim (the same value
+ * MonitorController matches against normalizePath(route.getPath())) and
+ * {@code <instanceId>} is {@link DataPlaneInstanceId#resolve} (S19-B4：多实例
+ * 部署每实例写自己的 field，后写不得覆盖他实例——修前整键 HASH putAll 后写覆盖，
+ * 双实例监控失真). value = compact JSON
  * {@code {"total":N,"errors":N,"errors_5xx":N,"latency_ms_sum":F,"latency_count":N,"active":N,"updated_at":epoch_ms}}
  * (total/errors/errors_5xx/latency_count/active integers, latency_ms_sum fractional
  * millis). {@code errors} stays the FULL error sum (4xx+5xx+unknown) so old
@@ -40,9 +43,16 @@ import java.util.concurrent.TimeUnit;
  * without the key degrade to c5xx=0 on the reader side). {@code active} is the
  * in-flight request count for that path (P1-1), read live from the
  * {@link InFlightRequestTracker} — it is always present (0 when no requests are
- * in flight or no tracker is wired). Every publish cycle ends with
- * {@code EXPIRE 60}, so stale data self-expires within 60s of the data plane
- * dying.</p>
+ * in flight or no tracker is wired), <b>single-instance 口径</b>（admin 侧合并为
+ * 各实例之和的集群近似；单实例精确值见 gateway 的 {@code gateway4j_in_flight}
+ * gauge，S19-B5）。Every publish cycle ends with {@code EXPIRE 60}; 多实例共存时
+ * key 级 EXPIRE 被存活实例续期，已死实例的陈旧 field 由 admin 读侧按
+ * {@code updated_at} 新鲜窗口（60s）跳过——HASH field 无独立 TTL，这是唯一
+ * 死实例剔除手段.</p>
+ *
+ * <p><b>老实例混跑兼容（注释口径，不另实现）</b>：不写 per-instance field 的旧版本
+ * 数据面仍写裸 {@code path} field；admin 读侧把无 {@code #} 的 field 当作
+ * {@code legacy} 实例一并合并求和，滚动升级窗口内的混跑集群合计依然正确。</p>
  *
  * <p>Meter selection mirrors MonitorController#sumByPath exactly: meter name
  * {@code endsWith} "requests.total" / "requests.errors" / "request.latency",
@@ -59,6 +69,14 @@ public class MetricsSnapshotPublisher {
     /** Cross-agent contract key (admin side reads it) — keep verbatim. */
     public static final String METRICS_SNAPSHOT_KEY = "gateway4j:metrics:routes";
 
+    /**
+     * field 分隔符：{@code <path>#<instanceId>}（S19-B4）。path 归一化（URL 片段）
+     * 不含 {@code #}，实例标识由 {@link DataPlaneInstanceId#sanitize} 保证不含
+     * {@code #}，按最后一个 {@code #} 切分无双义。admin 读侧
+     * {@code MetricsSnapshotReader} 同口径解析——勿单方面修改。
+     */
+    public static final String FIELD_SEPARATOR = "#";
+
     /** Data-plane death → snapshot gone within this TTL. */
     static final long TTL_SECONDS = 60L;
     /** Redis failure WARN is rate-limited to one line per this window. */
@@ -72,18 +90,27 @@ public class MetricsSnapshotPublisher {
     private final MultiRedisManager redisManager;
     private final MeterRegistry meterRegistry;
     private final InFlightRequestTracker inFlightTracker;
+    /** 发布时的实例标识来源（每次发布解析一次，支持 local.server.port 就绪后变准）。 */
+    private final org.springframework.core.env.Environment environment;
 
     private volatile long lastWarnAtMs = 0L;
 
     public MetricsSnapshotPublisher(MultiRedisManager redisManager, MeterRegistry meterRegistry) {
-        this(redisManager, meterRegistry, null);
+        this(redisManager, meterRegistry, null, null);
     }
 
     public MetricsSnapshotPublisher(MultiRedisManager redisManager, MeterRegistry meterRegistry,
                                     InFlightRequestTracker inFlightTracker) {
+        this(redisManager, meterRegistry, inFlightTracker, null);
+    }
+
+    public MetricsSnapshotPublisher(MultiRedisManager redisManager, MeterRegistry meterRegistry,
+                                    InFlightRequestTracker inFlightTracker,
+                                    org.springframework.core.env.Environment environment) {
         this.redisManager = redisManager;
         this.meterRegistry = meterRegistry;
         this.inFlightTracker = inFlightTracker;
+        this.environment = environment;
     }
 
     /**
@@ -93,14 +120,17 @@ public class MetricsSnapshotPublisher {
     @Scheduled(fixedDelayString = "${gateway4j.metrics.snapshot-interval-ms:5000}", initialDelay = 10_000)
     public void publishSnapshot() {
         try {
+            String instanceId = DataPlaneInstanceId.resolve(environment);
             Map<String, String> snapshot = collectSnapshot(meterRegistry, System.currentTimeMillis());
             if (snapshot.isEmpty()) {
                 // no local data (metrics plugin absent/disabled) → don't create the key;
                 // any previous hash ages out via its own EXPIRE
                 return;
             }
+            Map<String, String> fields = new LinkedHashMap<>();
+            snapshot.forEach((path, json) -> fields.put(path + FIELD_SEPARATOR + instanceId, json));
             StringRedisTemplate template = redisManager.getStringRedisTemplate();
-            template.opsForHash().putAll(METRICS_SNAPSHOT_KEY, snapshot);
+            template.opsForHash().putAll(METRICS_SNAPSHOT_KEY, fields);
             template.expire(METRICS_SNAPSHOT_KEY, TTL_SECONDS, TimeUnit.SECONDS);
         } catch (Exception e) {
             warnRateLimited("Failed to publish metrics snapshot to Redis (fail-open): {}", e.getMessage());

@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.time.Duration;
 import java.util.Map;
@@ -25,23 +26,45 @@ import static org.mockito.Mockito.*;
 class MetricsSnapshotPublisherTest {
 
     private static final String KEY = MetricsSnapshotPublisher.METRICS_SNAPSHOT_KEY;
+    /** 测试实例标识（经 gateway4j.instance-id 显式钉住，field = path#it-a）。 */
+    private static final String INSTANCE = "it-a";
+    private static final String FIELD_SUFFIX = "#" + INSTANCE;
 
     @Mock private MultiRedisManager redisManager;
     @Mock private StringRedisTemplate stringRedisTemplate;
     @Mock private HashOperations<String, Object, Object> hashOperations;
 
     private SimpleMeterRegistry meterRegistry;
+    private MockEnvironment environment;
 
     @BeforeEach
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
+        environment = new MockEnvironment().withProperty(DataPlaneInstanceId.PROPERTY, INSTANCE);
         lenient().when(redisManager.getStringRedisTemplate()).thenReturn(stringRedisTemplate);
         lenient().when(stringRedisTemplate.opsForHash()).thenReturn(hashOperations);
+    }
+
+    private MetricsSnapshotPublisher publisher() {
+        return new MetricsSnapshotPublisher(redisManager, meterRegistry, null, environment);
     }
 
     @Test
     void redisKeyContractStaysVerbatim() {
         assertEquals("gateway4j:metrics:routes", MetricsSnapshotPublisher.METRICS_SNAPSHOT_KEY);
+    }
+
+    /** S19-B4：field 分隔符契约与 DataPlaneInstanceId 的 sanitize 规则逐字固定。 */
+    @Test
+    void fieldFormatIsPathHashInstanceId() {
+        assertEquals("#", MetricsSnapshotPublisher.FIELD_SEPARATOR);
+        assertEquals("it-a", DataPlaneInstanceId.sanitize(" it-a "));
+        assertEquals("host_1", DataPlaneInstanceId.sanitize("host#1"), "# 是分隔符，实例标识里必须被替换");
+        assertEquals("unknown", DataPlaneInstanceId.sanitize("  "));
+        // 显式覆盖优先于 server.port
+        assertEquals("it-a", DataPlaneInstanceId.resolve(environment));
+        MockEnvironment noOverride = new MockEnvironment().withProperty("server.port", "9300");
+        assertTrue(DataPlaneInstanceId.resolve(noOverride).endsWith(":9300"));
     }
 
     @Test
@@ -62,7 +85,7 @@ class MetricsSnapshotPublisherTest {
         latency.record(Duration.ofMillis(100));
         latency.record(Duration.ofMillis(50));
 
-        new MetricsSnapshotPublisher(redisManager, meterRegistry).publishSnapshot();
+        publisher().publishSnapshot();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
@@ -72,10 +95,12 @@ class MetricsSnapshotPublisherTest {
 
         Map<String, Object> fields = captor.getValue();
         assertEquals(1, fields.size());
-        assertEquals(path, fields.keySet().iterator().next());
+        String field = fields.keySet().iterator().next();
+        // S19-B4：field = path#instanceId（admin 读侧按前缀合并）
+        assertEquals(path + FIELD_SUFFIX, field);
 
         Map<?, ?> value = fun.commons.gateway4j.common.util.JsonUtils
-                .parseObject((String) fields.get(path), Map.class);
+                .parseObject((String) fields.get(field), Map.class);
         assertEquals(5L, asLong(value.get("total")));          // 3 (default prefix) + 2 (custom prefix)
         assertEquals(1L, asLong(value.get("errors")));
         assertEquals(1L, asLong(value.get("errors_5xx")), "唯一错误计数 status=502 → errors_5xx=1");
@@ -91,6 +116,37 @@ class MetricsSnapshotPublisherTest {
                 java.util.List.of("total", "errors", "errors_5xx", "latency_ms_sum",
                         "latency_count", "active", "updated_at"),
                 ((java.util.LinkedHashMap<?, ?>) value).keySet());
+    }
+
+    /**
+     * S19-B4 核心：两个实例发布同一 path → 各写各的 field，后写不覆盖先写
+     * （修前整键 putAll 后写覆盖，admin 只能看到最后一个实例）。
+     */
+    @Test
+    void twoInstancesWriteDisjointFieldsForSamePath() {
+        String path = "/e2e/multi/**";
+        Counter.builder("gateway4j.requests.total").tag("method", "GET").tag("path", path)
+                .register(meterRegistry).increment(3);
+        publisher().publishSnapshot();
+
+        SimpleMeterRegistry otherRegistry = new SimpleMeterRegistry();
+        Counter.builder("gateway4j.requests.total").tag("method", "GET").tag("path", path)
+                .register(otherRegistry).increment(7);
+        MockEnvironment otherEnv = new MockEnvironment().withProperty(DataPlaneInstanceId.PROPERTY, "it-b");
+        new MetricsSnapshotPublisher(redisManager, otherRegistry, null, otherEnv).publishSnapshot();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(hashOperations, times(2)).putAll(eq(KEY), captor.capture());
+        Map<String, Object> firstFields = captor.getAllValues().get(0);
+        Map<String, Object> secondFields = captor.getAllValues().get(1);
+        assertTrue(firstFields.containsKey(path + "#it-a"));
+        assertTrue(secondFields.containsKey(path + "#it-b"));
+        // 两份 field 集合互不相交（各自只含自己的实例后缀）
+        assertFalse(firstFields.containsKey(path + "#it-b"));
+        assertFalse(secondFields.containsKey(path + "#it-a"));
+        assertEquals(1, firstFields.size());
+        assertEquals(1, secondFields.size());
     }
 
     /**
@@ -110,13 +166,13 @@ class MetricsSnapshotPublisherTest {
         Counter.builder("gateway4j.requests.errors").tag("method", "GET").tag("path", path)
                 .tag("status", "unknown").register(meterRegistry).increment();
 
-        new MetricsSnapshotPublisher(redisManager, meterRegistry).publishSnapshot();
+        publisher().publishSnapshot();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
         verify(hashOperations).putAll(eq(KEY), captor.capture());
         Map<?, ?> value = fun.commons.gateway4j.common.util.JsonUtils
-                .parseObject((String) captor.getValue().get(path), Map.class);
+                .parseObject((String) captor.getValue().get(path + FIELD_SUFFIX), Map.class);
         assertEquals(5L, asLong(value.get("errors")), "errors 口径不变：全部错误合计（502×2+504+404+unknown）");
         assertEquals(3L, asLong(value.get("errors_5xx")), "502×2 + 504×1 → 5xx 拆分=3；404/unknown 不计");
     }
@@ -131,22 +187,22 @@ class MetricsSnapshotPublisherTest {
 
         tracker.increment(path);
         tracker.increment(path);
-        new MetricsSnapshotPublisher(redisManager, meterRegistry, tracker).publishSnapshot();
+        new MetricsSnapshotPublisher(redisManager, meterRegistry, tracker, environment).publishSnapshot();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
         verify(hashOperations).putAll(eq(KEY), captor.capture());
         Map<?, ?> value = fun.commons.gateway4j.common.util.JsonUtils
-                .parseObject((String) captor.getValue().get(path), Map.class);
+                .parseObject((String) captor.getValue().get(path + FIELD_SUFFIX), Map.class);
         assertEquals(2L, asLong(value.get("active")), "active must reflect live in-flight count");
 
         tracker.decrement(path);
-        new MetricsSnapshotPublisher(redisManager, meterRegistry, tracker).publishSnapshot();
+        new MetricsSnapshotPublisher(redisManager, meterRegistry, tracker, environment).publishSnapshot();
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor2 = ArgumentCaptor.forClass(Map.class);
         verify(hashOperations, times(2)).putAll(eq(KEY), captor2.capture());
         Map<?, ?> after = fun.commons.gateway4j.common.util.JsonUtils
-                .parseObject((String) captor2.getValue().get(path), Map.class);
+                .parseObject((String) captor2.getValue().get(path + FIELD_SUFFIX), Map.class);
         assertEquals(1L, asLong(after.get("active")));
     }
 
@@ -157,7 +213,7 @@ class MetricsSnapshotPublisherTest {
         Counter.builder("gateway4j.requests.total").tag("method", "GET").tag("path", "/api/b")
                 .register(meterRegistry).increment(7);
 
-        new MetricsSnapshotPublisher(redisManager, meterRegistry).publishSnapshot();
+        publisher().publishSnapshot();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
@@ -165,9 +221,9 @@ class MetricsSnapshotPublisherTest {
         Map<String, Object> fields = captor.getValue();
         assertEquals(2, fields.size());
         assertEquals(1L, asLong(((Map<?, ?>) fun.commons.gateway4j.common.util.JsonUtils
-                .parseObject((String) fields.get("/api/a"), Map.class)).get("total")));
+                .parseObject((String) fields.get("/api/a" + FIELD_SUFFIX), Map.class)).get("total")));
         assertEquals(7L, asLong(((Map<?, ?>) fun.commons.gateway4j.common.util.JsonUtils
-                .parseObject((String) fields.get("/api/b"), Map.class)).get("total")));
+                .parseObject((String) fields.get("/api/b" + FIELD_SUFFIX), Map.class)).get("total")));
     }
 
     /** Jackson parses small JSON integers as Integer, large as Long — compare via Number. */
@@ -187,7 +243,7 @@ class MetricsSnapshotPublisherTest {
         meterRegistry.counter("jvm.memory.used");
         Counter.builder("gateway4j.other").tag("path", "/api/a").register(meterRegistry).increment();
 
-        new MetricsSnapshotPublisher(redisManager, meterRegistry).publishSnapshot();
+        publisher().publishSnapshot();
 
         verify(hashOperations, never()).putAll(any(), any());
         verify(stringRedisTemplate, never()).expire(any(String.class), anyLong(), any(TimeUnit.class));
@@ -200,7 +256,7 @@ class MetricsSnapshotPublisherTest {
         doThrow(new RedisConnectionFailureException("Connection refused"))
                 .when(hashOperations).putAll(eq(KEY), any());
 
-        MetricsSnapshotPublisher publisher = new MetricsSnapshotPublisher(redisManager, meterRegistry);
+        MetricsSnapshotPublisher publisher = publisher();
         // 调度永不退出：本周期失败 + 下一周期（WARN 限频窗口内）都不允许抛出
         assertDoesNotThrow(publisher::publishSnapshot);
         assertDoesNotThrow(publisher::publishSnapshot);

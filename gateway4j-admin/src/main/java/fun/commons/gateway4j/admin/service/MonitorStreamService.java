@@ -21,8 +21,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <ul>
  *   <li>{@code metrics} —— 每 5s 节流推 routes/status 摘要
  *       {@code {"routes_total":N,"error_count":N,"total_requests":N,"at":epoch,
- *       "degraded":bool[, "reason":str]}}（S16-B3-1：快照读失败显式降级标记，键恒在；
- *       下一拍读成功即恢复 false）;</li>
+ *       "degraded":bool[, "reason":str],"instance_count":N}}（S16-B3-1：快照读失败显式
+ *       降级标记，键恒在；下一拍读成功即恢复 false。S19-B4：增补
+ *       {@code instance_count} = Redis 快照里的存活数据面实例数，0 = 快照不可用/
+ *       未部署数据面；<b>total_requests 是各实例快照的合并合计</b>，而其中 in-flight
+ *       {@code active} 类数值本质是各实例采样时刻的近似合并——单实例精确在途以数据面
+ *       {@code gateway4j_in_flight} gauge 为准）;</li>
  *   <li>{@code config_changed} —— 挂既有 ConfigChangeEvent，
  *       推 {@code {"type":"route|plugin|global-plugin","at":epoch}}。</li>
  * </ul>
@@ -39,11 +43,14 @@ public class MonitorStreamService {
 
     private final RouteService routeService;
     private final MonitorTimeseriesService timeseriesService;
+    private final MetricsSnapshotReader snapshotReader;
     private final CopyOnWriteArrayList<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
-    public MonitorStreamService(RouteService routeService, MonitorTimeseriesService timeseriesService) {
+    public MonitorStreamService(RouteService routeService, MonitorTimeseriesService timeseriesService,
+                                MetricsSnapshotReader snapshotReader) {
         this.routeService = routeService;
         this.timeseriesService = timeseriesService;
+        this.snapshotReader = snapshotReader;
     }
 
     /**
@@ -135,6 +142,9 @@ public class MonitorStreamService {
         if (degraded) {
             summary.put("reason", degradedReason != null ? degradedReason : "snapshot_read_failed");
         }
+        // S19-B4：存活数据面实例数（快照 per-instance field 去重）；0 = 快照不可用。
+        // 前端契约见类注释 metrics 事件说明与 docs/API_CONTRACT.md。
+        summary.put("instance_count", snapshotReader.instanceCount());
         return summary;
     }
 

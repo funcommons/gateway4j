@@ -5,12 +5,12 @@
 #         observability profile 已把本文件挂进 prometheus 容器
 #         （/etc/prometheus/gateway4j-alerts.yml，deploy/prometheus.yml rule_files 引用）。
 # 用法  : 语法校验（轻量，可单独跑）：
-#           docker run --rm -v $PWD/docs/alerts:/a prom/prometheus promtool check rules /a/gateway4j-alerts.yml
+#           docker run --rm --entrypoint promtool -v $PWD/docs/alerts:/a prom/prometheus:v2.55.1 check rules /a/gateway4j-alerts.yml
 #         自检 + 评估测试（推荐补 alerts_test.yml 时）：
-#           docker run --rm -v $PWD/docs/alerts:/a prom/prometheus promtool test rules /a/gateway4j-alerts_test.yml
+#           docker run --rm --entrypoint promtool -v $PWD/docs/alerts:/a prom/prometheus:v2.55.1 test rules /a/gateway4j-alerts_test.yml
 # 退出码 : promtool check 非 0 = 规则文件不合法（表达式/标签/注解错误）。
 #
-# 指标事实源（读码核实，2026-12-03）：
+# 指标事实源（读码核实，2026-12-03；S19-B5 后更新）：
 #   * gateway4j_requests_total{method,path}            Counter —— MetricsPlugin PRE 实例
 #   * gateway4j_requests_errors_total{method,path,status} Counter —— POST 实例，
 #     转发失败（引擎置 FORWARD_ERROR_ATTR→502/504）与 5xx 都计入
@@ -18,19 +18,17 @@
 #     Timer publishPercentiles(0.5,0.95,0.99)。注意：插件只发 quantile 分位 gauge，
 #     【没有 histogram _bucket 序列】——告警里禁用 histogram_quantile()，
 #     直取 {quantile="0.99"}。
-#   * admin 侧 /actuator/prometheus 由 S19-B5 暴露；落地前 up{job="gateway4j-admin"}
-#     恒 0 → AdminInstanceDown 会一直 firing（README 说明处置）。
-#
-# TODO(S19-B5)：以下三个指标【尚未从网关导出】，对应告警先以注释形式留位，指标
-# 落地后取消注释即可：
-#   * gateway4j_in_flight —— in-flight 计数目前只在内存 InFlightRequestTracker，
-#     经 Redis 快照 metrics:routes 的 active 字段暴露（单实例口径）。需要把
-#     tracker 注册成 Micrometer Gauge 才有本名序列。
-#   * gateway4j_config_sync_timestamp_ms —— 配置水位目前是 Redis key
-#     gateway4j:config:sync（JSON：version/fingerprint/updated_at/instance，
-#     TTL 120s，30s 心跳）。需要 gateway 侧导出成 Prometheus gauge。
+#   * admin 侧 /actuator/prometheus 已由 S19-B5 暴露（management.endpoints…
+#     include: health,info,prometheus）——两个 up{job=…} target 落地后均正常。
+#   * gateway4j_in_flight —— S19-B5 落地：InFlightRequestTracker 全桶在途合计的
+#     gauge（gateway-boot GatewayObservabilityMetrics 注册）。【单实例口径】——每
+#     个数据面实例导出自己的序列，聚合告警必须按 instance 维度判断。
+#   * gateway4j_config_sync_watermark_seconds —— S19-B5 落地：now − 最近一次成功
+#     装载配置的秒数（ConfigLoadedEvent 驱动，30s 轮询/推送都会刷新）。单实例口径；
+#     取值 -1 = 该实例尚未完成首次装载（告警表达式 > 120 天然不触发，死进程由
+#     GatewayInstanceDown 覆盖）。
 #   * gateway4j_config_push_failures_total —— 推送失败目前落 gw_config_push_log
-#     表 + 60s 指纹轮询兜底，无 Prometheus 序列。
+#     表 + 60s 指纹轮询兜底，仍无 Prometheus 序列（TODO，暂不落地）。
 # =============================================================================
 
 groups:
@@ -50,9 +48,6 @@ groups:
             容器可能退出 / Netty 未监听 / 网络分区。处置见 docs/RUNBOOK.md §排障：
             先看容器状态与 /actuator/health，再查启动日志（表不存在类错误 = 部署顺序违例）。
 
-      # 注意：S19-B5 给 admin 暴露 prometheus 端点之前，本告警会恒 firing。
-      # 若暂不升 admin 的告警通道，可在 Alertmanager 侧对 alertname=AdminInstanceDown
-      # 配接收器抑制；勿删本规则（B5 落地后即刻生效）。
       - alert: AdminInstanceDown
         expr: up{job="gateway4j-admin"} == 0
         for: 1m
@@ -61,23 +56,25 @@ groups:
         annotations:
           summary: "管理面实例不可抓取 (instance={{ $labels.instance }})"
           description: >-
-            admin:9301 的 /actuator/prometheus 连续 1 分钟抓不到。S19-B5 落地前该
-            target 恒 DOWN（端点未暴露），此告警不代表真实故障；落地后按下述处置：
-            查容器 / Flyway 迁移日志 / DB 可达性。
+            admin:9301 的 /actuator/prometheus 连续 1 分钟抓不到（S19-B5 已暴露该
+            端点，up=0 即真实故障）。处置：查容器状态 → Flyway 迁移日志（迁移失败会
+            直接启动失败）→ DB 可达性。
 
-      # 单实例部署的「进程活着但配置水位死了」探测哨兵：水位 key 由 gateway 每 30s
-      # 心跳、TTL 120s。本规则借 admin 大盘自答……实现上是 TODO(S19-B5)——水位指标
-      # 导出前无法在 Prometheus 侧判 stale，见文件头 TODO 块。
-      # - alert: GatewayConfigWatermarkStale
-      #   expr: (time() - gateway4j_config_sync_timestamp_ms) > 120000
-      #   for: 2m
-      #   labels:
-      #     severity: warning
-      #   annotations:
-      #     summary: "网关配置水位超过 120s 未续期 (instance={{ $labels.instance }})"
-      #     description: >-
-      #       gateway4j:config:sync 心跳断流：gateway 进程假活、Redis 心跳失败，
-      #       或推送失败后轮询也停了。处置：RUNBOOK §排障「水位」。
+      # S19-B5 落地（水位年龄 gauge 单实例导出）：水位 > 120s = 该实例的配置心跳断流
+      # （写侧 Redis 心跳 TTL 120s、30s 一次续期；>120s 只可能是进程假活、Redis 失联
+      # 或装载停摆）。-1（从未装载）不触发；进程死亡由 GatewayInstanceDown 覆盖。
+      - alert: GatewayConfigWatermarkStale
+        expr: gateway4j_config_sync_watermark_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关配置水位超过 120s 未续期 (instance={{ $labels.instance }}，当前 {{ $value | humanizeDuration }})"
+          description: >-
+            该数据面实例的配置水位年龄持续 >120s：进程假活、Redis 心跳失败，或推送
+            失败后 30s 指纹轮询也停了。多实例部署时本告警按 instance 点名掉队实例。
+            处置：docs/RUNBOOK.md §排障「水位」；对照 admin
+            GET /v1/config/sync-status 的 instances_out_of_sync。
 
   # ---------------------------------------------------------- 流量/错误 ----
   - name: gateway4j-traffic
@@ -113,17 +110,23 @@ groups:
             全网关 2m 窗口错误速率持续 >1/s。上游集体不可达 / Redis 故障 /
             配置错误发布都会打出该形态。先看 gateway 日志与最近一次配置发布。
 
-      # TODO(S19-B5)：in-flight 指标导出后取消注释（阈值按压测基线 docs/PERF.md 校准）
-      # - alert: GatewayInFlightBacklog
-      #   expr: gateway4j_in_flight > 500
-      #   for: 5m
-      #   labels:
-      #     severity: warning
-      #   annotations:
-      #     summary: "在途请求堆积（{{ $value }}）"
-      #     description: >-
-      #       在途请求持续 >500：上游拖慢（response-timeout 30s 兜底前）或下游积压。
-      #       处置：看慢路由与上游健康，必要时摘路由。
+      # S19-B5 落地（in-flight gauge 单实例导出）。阈值依据：docs/PERF.md wrk 场景
+      # 上限 200 并发连接/实例（bench 2/50/200 连接三档），压测峰值在途 ≈ 连接数
+      # 200；取 500 = 2.5× 压测峰值——常态流量不可能触到，触到即上游拖慢/下游积压
+      # （response-timeout 30s 兜底前的悬挂堆积）。for 5m 排除瞬时毛刺；
+      # max by (instance) 逐实例判断，多实例不互相稀释。
+      - alert: GatewayInFlightBacklog
+        expr: max by (instance) (gateway4j_in_flight) > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "在途请求堆积 (instance={{ $labels.instance }}，当前 {{ $value | humanize }})"
+          description: >-
+            该实例在途请求持续 5 分钟 >500（压测峰值 200 并发的 2.5 倍）：上游拖慢
+            （response-timeout 30s 兜底前）或下游积压。处置：看慢路由与上游健康，
+            必要时摘路由；对照 gateway4j_request_latency_seconds{quantile="0.99"}
+            找慢路由。
 
   # ---------------------------------------------------------- 延迟 ----
   - name: gateway4j-latency

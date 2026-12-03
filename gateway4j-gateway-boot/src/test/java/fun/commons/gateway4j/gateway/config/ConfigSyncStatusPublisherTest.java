@@ -6,25 +6,27 @@ import fun.commons.framework4j.redis.manager.MultiRedisManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.mock.env.MockEnvironment;
 
 import java.time.Duration;
 import java.util.Collections;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
- * ConfigSyncStatusPublisher 单测（P1-3 稳态心跳补丁）：
- * reload 发布、TTL 120s 契约、首发事件前心跳跳过、静默存活续期、fail-open。
+ * ConfigSyncStatusPublisher 单测（P1-3 稳态心跳补丁 + S19-B4 per-instance HASH）：
+ * reload 发布、key TTL 120s 契约、field=instanceId、首发事件前心跳跳过、静默存活
+ * 续期、fail-open。
  */
 class ConfigSyncStatusPublisherTest {
 
@@ -32,7 +34,8 @@ class ConfigSyncStatusPublisherTest {
 
     private MultiRedisManager redisManager;
     private StringRedisTemplate template;
-    private ValueOperations<String, String> valueOps;
+    @SuppressWarnings("unchecked")
+    private final HashOperations<String, Object, Object> hashOps = mock(HashOperations.class);
     private ConfigSyncStatusPublisher publisher;
 
     @BeforeEach
@@ -40,13 +43,14 @@ class ConfigSyncStatusPublisherTest {
     void setUp() {
         redisManager = mock(MultiRedisManager.class);
         template = mock(StringRedisTemplate.class);
-        valueOps = mock(ValueOperations.class);
         org.mockito.Mockito.when(redisManager.getStringRedisTemplate()).thenReturn(template);
-        org.mockito.Mockito.when(template.opsForValue()).thenReturn(valueOps);
+        org.mockito.Mockito.when(template.opsForHash()).thenReturn(hashOps);
         // getLocalVersion() 是内部字段（Supplier 仅供 checkVersion 比对用），先写入再断言
         ConfigSyncService syncService = new ConfigSyncService(() -> 4242L);
         syncService.updateLocalVersion(4242L);
-        MockEnvironment env = new MockEnvironment().withProperty("server.port", "9300");
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("server.port", "9300")
+                .withProperty(DataPlaneInstanceId.PROPERTY, "it-a");
         publisher = new ConfigSyncStatusPublisher(redisManager, syncService, env);
     }
 
@@ -55,16 +59,24 @@ class ConfigSyncStatusPublisherTest {
     }
 
     @Test
-    @DisplayName("reload 事件发布水位：version=快照 max(config_version)，TTL 120s")
+    @DisplayName("key 契约逐字固定：gateway4j:config:sync")
+    void redisKeyContractStaysVerbatim() {
+        assertThat(KEY).isEqualTo("gateway4j:config:sync");
+    }
+
+    @Test
+    @DisplayName("reload 事件发布水位：HASH field=instanceId，version=快照 max(config_version)，key TTL 120s")
     void reloadPublishesWatermarkWithContractTtl() {
         publisher.onConfigLoaded(event(7L));
 
-        org.mockito.ArgumentCaptor<String> json = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(valueOps).set(eq(KEY), json.capture(), eq(Duration.ofSeconds(120)));
+        verify(template).expire(eq(KEY), eq(Duration.ofSeconds(120)));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(hashOps).put(eq(KEY), eq("it-a"), json.capture());
         assertThat(json.getValue())
                 .contains("\"version\":7")
                 .contains("\"fingerprint\":\"4242\"")
-                .contains("\"instance\":")
+                .contains("\"instance\":\"it-a\"")
                 .contains("\"updated_at\":");
     }
 
@@ -72,7 +84,7 @@ class ConfigSyncStatusPublisherTest {
     @DisplayName("首次装载前心跳为 no-op（无水位可续）")
     void heartbeatBeforeFirstLoadIsNoop() {
         publisher.heartbeat();
-        verifyNoInteractions(valueOps);
+        verifyNoInteractions(hashOps);
     }
 
     @Test
@@ -81,8 +93,9 @@ class ConfigSyncStatusPublisherTest {
         publisher.onConfigLoaded(event(7L));
         publisher.heartbeat();
 
-        org.mockito.ArgumentCaptor<String> json = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(valueOps, org.mockito.Mockito.times(2)).set(eq(KEY), json.capture(), eq(Duration.ofSeconds(120)));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(hashOps, org.mockito.Mockito.times(2)).put(eq(KEY), eq("it-a"), json.capture());
         // 发布器走真实时钟：两次发布都带 updated_at，且心跳那一次 >= reload 那一次
         assertThat(json.getAllValues()).hasSize(2);
         assertThat(json.getAllValues().get(0)).contains("\"version\":7").contains("\"updated_at\":");
@@ -100,13 +113,31 @@ class ConfigSyncStatusPublisherTest {
         publisher.heartbeat();
         publisher.heartbeat();
 
-        verify(valueOps, org.mockito.Mockito.times(3)).set(eq(KEY), org.mockito.ArgumentMatchers.contains("\"version\":7"), eq(Duration.ofSeconds(120)));
+        verify(hashOps, org.mockito.Mockito.times(3)).put(eq(KEY), eq("it-a"),
+                org.mockito.ArgumentMatchers.contains("\"version\":7"));
+    }
+
+    @Test
+    @DisplayName("S19-B4：多实例各写各的 field（不同 instanceId → 不同 field，后写不覆盖）")
+    void twoInstancesWriteDisjointHashFields() {
+        ConfigSyncService syncService = new ConfigSyncService(() -> 4242L);
+        syncService.updateLocalVersion(4242L);
+        MockEnvironment envB = new MockEnvironment()
+                .withProperty("server.port", "9300")
+                .withProperty(DataPlaneInstanceId.PROPERTY, "it-b");
+        ConfigSyncStatusPublisher publisherB = new ConfigSyncStatusPublisher(redisManager, syncService, envB);
+
+        publisher.onConfigLoaded(event(7L));
+        publisherB.onConfigLoaded(event(7L));
+
+        verify(hashOps).put(eq(KEY), eq("it-a"), anyString());
+        verify(hashOps).put(eq(KEY), eq("it-b"), anyString());
     }
 
     @Test
     @DisplayName("fail-open：Redis 异常不向 reload/心跳调用方传播")
     void redisFailureIsSwallowed() {
-        doThrow(new RuntimeException("redis down")).when(valueOps).set(eq(KEY), anyString(), eq(Duration.ofSeconds(120)));
+        doThrow(new RuntimeException("redis down")).when(hashOps).put(eq(KEY), anyString(), anyString());
 
         assertThatCode(() -> publisher.onConfigLoaded(event(1L))).doesNotThrowAnyException();
         assertThatCode(() -> publisher.heartbeat()).doesNotThrowAnyException();

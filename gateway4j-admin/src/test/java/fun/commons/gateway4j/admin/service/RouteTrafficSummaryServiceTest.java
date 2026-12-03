@@ -16,6 +16,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -352,7 +353,7 @@ class RouteTrafficSummaryServiceTest {
     @Test
     void snapshotReadFailureMarksRowsDegraded() {
         mockRoutes(Route.builder().id(1L).routeName("alpha").path("/api/a").status("PUBLISHED").build());
-        when(hashOperations.get(MetricsSnapshotReader.METRICS_SNAPSHOT_KEY, "/api/a"))
+        when(hashOperations.entries(MetricsSnapshotReader.METRICS_SNAPSHOT_KEY))
                 .thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
 
         List<Map<String, Object>> rows = assertDoesNotThrow(() -> service("").summary());
@@ -508,8 +509,13 @@ class RouteTrafficSummaryServiceTest {
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(routes));
     }
 
+    /** S19-B4：读侧改为整 HASH 合并读 → 多条 snapshotFor 桩累积进同一张 field 表。 */
+    private final Map<Object, Object> snapshotFields = new HashMap<>();
+
     private void snapshotFor(String path, String json) {
-        when(hashOperations.get(MetricsSnapshotReader.METRICS_SNAPSHOT_KEY, path)).thenReturn(json);
+        snapshotFields.put(path, json);
+        when(hashOperations.entries(MetricsSnapshotReader.METRICS_SNAPSHOT_KEY))
+                .thenReturn(snapshotFields);
     }
 
     private RouteTrafficSummaryService service(String prometheusUrl) {

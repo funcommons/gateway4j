@@ -159,8 +159,7 @@ class MonitorControllerTest {
     void redisSnapshotFeedsRouteStatusWhenLocalRegistryEmpty() {
         Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
-        when(hashOperations.get(METRICS_KEY, "/api/a")).thenReturn(
-                "{\"total\":3,\"errors\":1,\"latency_ms_sum\":150.0,\"latency_count\":2,\"updated_at\":1}");
+        when(hashOperations.entries(METRICS_KEY)).thenReturn(Map.of("/api/a", "{\"total\":3,\"errors\":1,\"latency_ms_sum\":150.0,\"latency_count\":2}"));
 
         List<Map<String, Object>> result = controller.listRouteStatus(null);
 
@@ -176,7 +175,7 @@ class MonitorControllerTest {
     void routeStatusRowMarksDegradedOnSnapshotFailure() {
         Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
-        when(hashOperations.get(METRICS_KEY, "/api/a"))
+        when(hashOperations.entries(METRICS_KEY))
                 .thenThrow(new RedisConnectionFailureException("conn refused"));
 
         List<Map<String, Object>> result = assertDoesNotThrow(() -> controller.listRouteStatus(null));
@@ -192,7 +191,7 @@ class MonitorControllerTest {
     void routeStatusRowNotDegradedWhenAllSourcesHealthy() {
         Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
-        when(hashOperations.get(METRICS_KEY, "/api/a")).thenReturn("{\"total\":1,\"errors\":0}");
+        when(hashOperations.entries(METRICS_KEY)).thenReturn(Map.of("/api/a", "{\"total\":1,\"errors\":0}"));
         when(hashOperations.entries(UpstreamHealthProbe.HEALTH_KEY)).thenReturn(Map.of());
 
         Map<String, Object> row = controller.listRouteStatus(null).get(0);
@@ -208,7 +207,7 @@ class MonitorControllerTest {
         Route r2 = Route.builder().id(2L).routeName("backend").routeType("BACKEND").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1, r2));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
-        when(hashOperations.get(any(), any())).thenThrow(new RedisConnectionFailureException("down"));
+        when(hashOperations.entries(any())).thenThrow(new RedisConnectionFailureException("down"));
 
         Map<String, Object> result = assertDoesNotThrow(() -> controller.getTopology());
 
@@ -222,7 +221,7 @@ class MonitorControllerTest {
     void routeMetricsMarksDegradedOnSnapshotFailure() {
         Route route = Route.builder().id(1L).path("/api/a").build();
         when(routeService.getById(1L)).thenReturn(route);
-        when(hashOperations.get(METRICS_KEY, "/api/a"))
+        when(hashOperations.entries(METRICS_KEY))
                 .thenThrow(new RedisConnectionFailureException("down"));
 
         Map<String, Object> result = controller.routeMetrics(1L, "1h", "1m");
@@ -252,7 +251,7 @@ class MonitorControllerTest {
     void redisFailureFallsBackToZeroWithoutThrowing() {
         Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
-        when(hashOperations.get(METRICS_KEY, "/api/a"))
+        when(hashOperations.entries(METRICS_KEY))
                 .thenThrow(new RedisConnectionFailureException("conn refused"));
 
         List<Map<String, Object>> result = assertDoesNotThrow(() -> controller.listRouteStatus(null));
@@ -284,8 +283,7 @@ class MonitorControllerTest {
     void routeMetricsAvgLatencyUsesSnapshotWhenLocalEmpty() {
         Route route = Route.builder().id(1L).path("/api/a").build();
         when(routeService.getById(1L)).thenReturn(route);
-        when(hashOperations.get(METRICS_KEY, "/api/a")).thenReturn(
-                "{\"total\":2,\"errors\":0,\"latency_ms_sum\":300.0,\"latency_count\":2,\"updated_at\":1}");
+        when(hashOperations.entries(METRICS_KEY)).thenReturn(Map.of("/api/a", "{\"total\":2,\"errors\":0,\"latency_ms_sum\":300.0,\"latency_count\":2}"));
 
         Map<String, Object> result = controller.routeMetrics(1L, "1h", "1m");
 
@@ -304,8 +302,7 @@ class MonitorControllerTest {
     void activeConnectionsReadFromSnapshotActiveField() {
         Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
-        when(hashOperations.get(METRICS_KEY, "/api/a")).thenReturn(
-                "{\"total\":3,\"errors\":0,\"latency_ms_sum\":0,\"latency_count\":0,\"active\":7,\"updated_at\":1}");
+        when(hashOperations.entries(METRICS_KEY)).thenReturn(Map.of("/api/a", "{\"total\":3,\"errors\":0,\"latency_ms_sum\":0,\"latency_count\":0,\"active\":7}"));
 
         List<Map<String, Object>> result = controller.listRouteStatus(null);
 
@@ -317,8 +314,7 @@ class MonitorControllerTest {
     void activeConnectionsFallBackToZeroWhenSnapshotLacksField() {
         Route route = Route.builder().id(1L).routeName("r1").routeType("BACKEND").path("/api/a").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
-        when(hashOperations.get(METRICS_KEY, "/api/a")).thenReturn(
-                "{\"total\":3,\"errors\":0,\"latency_ms_sum\":0,\"latency_count\":0,\"updated_at\":1}");
+        when(hashOperations.entries(METRICS_KEY)).thenReturn(Map.of("/api/a", "{\"total\":3,\"errors\":0,\"latency_ms_sum\":0,\"latency_count\":0}"));
 
         List<Map<String, Object>> result = controller.listRouteStatus(null);
 
@@ -368,7 +364,7 @@ class MonitorControllerTest {
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(route));
         when(hashOperations.entries(UpstreamHealthProbe.HEALTH_KEY))
                 .thenThrow(new RedisConnectionFailureException("conn refused"));
-        when(hashOperations.get(METRICS_KEY, "/api/a"))
+        when(hashOperations.entries(METRICS_KEY))
                 .thenThrow(new RedisConnectionFailureException("conn refused"));
 
         List<Map<String, Object>> result = assertDoesNotThrow(() -> controller.listRouteStatus(null));

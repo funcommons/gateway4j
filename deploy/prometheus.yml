@@ -7,10 +7,8 @@
 #           docker compose --profile observability up -d prometheus
 #         本地校验配置语法（轻量，不起服务）：
 #           docker run --rm -v $PWD/deploy:/d prom/prometheus promtool check config /d/prometheus.yml
-# 事实源 : gateway 9300 已暴露 prometheus（application.yml management.endpoints...
-#         include: health,info,prometheus）。admin 9301 在 S19-B5 落地前【未】暴露
-#         prometheus 端点 → 下面 admin target 会持续 DOWN，属预期边界，见
-#         docs/alerts/README.md「admin 暴露前」一节；S19-B5 落地后自动恢复，无需改本文件。
+# 事实源 : 两个 boot 均暴露 prometheus（application.yml management.endpoints...
+#         include: health,info,prometheus；admin 侧 S19-B5 落地），两个 target 均正常。
 # =============================================================================
 
 global:
@@ -27,7 +25,7 @@ scrape_configs:
     static_configs:
       - targets: ["gateway:9300"]
 
-  # 管理面：S19-B5 落地前该 target 恒 DOWN（端点未暴露），落地后自动转 UP。
+  # 管理面：admin 侧 S19-B5 已暴露 /actuator/prometheus（gateway4j_admin_* 序列 + JVM）。
   - job_name: gateway4j-admin
     metrics_path: /actuator/prometheus
     static_configs:

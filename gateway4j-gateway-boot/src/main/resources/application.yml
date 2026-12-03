@@ -1,9 +1,26 @@
 server:
   port: 9300
+  # S19-B5 优雅停机：shutdown 钩子先停止接受新请求、等在途请求完成（最长
+  # spring.lifecycle.timeout-per-shutdown-phase=30s）再关 Netty——响应式在途请求
+  # 由此获得完成窗口，滚动发布/重启不再掐断在途上游转发。
+  shutdown: graceful
 
 spring:
   application:
     name: gateway4j-gateway
+
+  lifecycle:
+    # S19-B5：优雅停机宽限（server.shutdown=graceful 的等待上限）
+    timeout-per-shutdown-phase: 30s
+
+  data:
+    redis:
+      # S19-B1 补：redisson-spring-boot-starter（framework4j-redis 传递引入）只读
+      # spring.data.redis.*、不读 framework4j 多 Redis 的占位——缺这段时容器内会落回
+      # localhost:6379 崩溃循环（宿主开发 localhost 恰好通，从未暴露）。占位与
+      # framework4j.redis.datasources.default 同源（GATEWAY4J_REDIS_HOST/PORT）。
+      host: ${GATEWAY4J_REDIS_HOST:localhost}
+      port: ${GATEWAY4J_REDIS_PORT:6379}
 
   autoconfigure:
     # 曾长期排除 fun.commons.framework4j.openid.config.OpenIdAutoConfiguration（无
@@ -109,8 +126,8 @@ framework4j:
 
 gateway4j:
   # P2-2 多环境：本数据面实例装载的环境标识（引擎按 environment 过滤 gw_route）。
-  # S19-B1 起兼作启动密钥守卫（StartupSecretGuard）的 fail-fast 开关：取值不在
-  # {dev,default,local,test}（如 prod）时检出开发缺省/弱口令密钥直接拒启。
+  # S19-B1 起兼作启动密钥守卫（StartupSecretGuard）的判定输入之一，但校验与否由
+  # 下面的 security.startup-check 三态开关独立控制（解耦）。
   env: ${GATEWAY4J_ENV:default}
   config:
     # Fallback poll only — primary propagation is the Redis push channel gateway4j:config:changed
@@ -140,3 +157,7 @@ gateway4j:
     # 配置了即【整体替换】缺省黑名单（169.254.0.0/16、fe80::/10、100.100.100.200/32、
     # fd00:ec2::254/128）；私网与回环不拦；未配置/配空 = 用缺省。
     # blocked-cidrs: "169.254.0.0/16, fe80::/10, 100.100.100.200/32, fd00:ec2::254/128"
+    # S19-B1 补：启动密钥校验三态开关（StartupSecretGuard），与 gateway4j.env（路由
+    # 环境标识）解耦——auto（缺省，env ∉ {dev,default,local,test} 则严格）/ strict
+    # （无条件严格，不用环境功能的生产部署推荐）/ off（永不校验，仅排障用）。
+    startup-check: ${GATEWAY4J_STARTUP_CHECK:auto}

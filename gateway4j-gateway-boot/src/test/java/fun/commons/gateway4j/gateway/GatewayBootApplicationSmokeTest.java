@@ -72,6 +72,11 @@ class GatewayBootApplicationSmokeTest {
         // DataSource bean 自动激活并以 classpath:db/migration 为默认位置，对本测试
         // 的 filesystem 迁移报"resolved 不到"的 ERROR；网关本身不内嵌 Flyway，关掉。
         registry.add("spring.flyway.enabled", () -> false);
+        // S19-B5：Boot 的 ObservabilityContextCustomizerFactory 在每个 @SpringBootTest
+        // 上下文注入 test 源 management.defaults.metrics.export.enabled=false（仅测试
+        // 有效；生产 fat jar 不含 test-scope jar 不受影响）——本类要抓
+        // /actuator/prometheus，须在此显式开回
+        registry.add("management.defaults.metrics.export.enabled", () -> "true");
         String dbUrl = SharedContainers.freshDatabaseUrl(GatewayBootApplicationSmokeTest.class);
         registry.add("framework4j.datasource.datasources.default.url", () -> dbUrl);
         registry.add("framework4j.datasource.datasources.default.username", SharedContainers::postgresUsername);
@@ -155,5 +160,54 @@ class GatewayBootApplicationSmokeTest {
                 .jsonPath("$.code").isEqualTo(40400)
                 .jsonPath("$.message").isEqualTo("无匹配路由")
                 .jsonPath("$.success").isEqualTo(false);
+    }
+
+    // ==================== S19-B5：优雅停机 + 自观测 gauge ====================
+
+    /**
+     * S19-B5 优雅停机钉：yml 配置绑定（server.shutdown=graceful + lifecycle 30s 宽限）
+     * 且 GracefulShutdown 相关 bean 真实装配（Netty graceful 在上下文 close 时先等
+     * 在途请求完成再关容器；在途完成本身难以在单测等价证明，此处钉住配置与 bean 存在——
+     * 缺配置时 Boot 缺省 IMMEDIATE 且不注册该 lifecycle bean，立即红）。
+     */
+    @Test
+    void gracefulShutdownConfiguredAndLifecycleBeanPresent() {
+        org.springframework.boot.autoconfigure.web.ServerProperties serverProperties =
+                context.getBean(org.springframework.boot.autoconfigure.web.ServerProperties.class);
+        assertThat(serverProperties.getShutdown())
+                .as("server.shutdown 必须是 graceful（yml 缺省 IMMEDIATE 会掐断在途请求）")
+                .isEqualTo(org.springframework.boot.web.server.Shutdown.GRACEFUL);
+
+        org.springframework.boot.autoconfigure.context.LifecycleProperties lifecycleProperties =
+                context.getBean(org.springframework.boot.autoconfigure.context.LifecycleProperties.class);
+        assertThat(lifecycleProperties.getTimeoutPerShutdownPhase())
+                .as("spring.lifecycle.timeout-per-shutdown-phase=30s")
+                .isEqualTo(java.time.Duration.ofSeconds(30));
+
+        assertThat(context.getBeanProvider(
+                        org.springframework.boot.web.context.WebServerGracefulShutdownLifecycle.class)
+                .getIfAvailable())
+                .as("graceful 形态下 Boot 必须注册 WebServerGracefulShutdownLifecycle")
+                .isNotNull();
+    }
+
+    /**
+     * S19-B5 自观测 gauge：{@code gateway4j_in_flight} 与配置水位年龄注册在数据面
+     * MeterRegistry，且经 /actuator/prometheus 真实可抓（deploy/prometheus.yml 与
+     * docs/alerts 的两条 S19-B5 告警规则的序列事实源）。
+     */
+    @Test
+    void observabilityGaugesRegisteredOnMeterRegistry() {
+        io.micrometer.core.instrument.MeterRegistry registry = context.getBean(io.micrometer.core.instrument.MeterRegistry.class);
+        assertThat(registry.get("gateway4j.in_flight").gauge().value()).isGreaterThanOrEqualTo(0d);
+        assertThat(registry.get("gateway4j.config.sync.watermark.seconds").gauge().value())
+                .as("启动首载完成 → 水位年龄非负且 < 60s（-1 = 从未装载，不该出现）")
+                .isBetween(0d, 60d);
+        client.get().uri("/actuator/prometheus").exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .value(body -> assertThat(body)
+                        .contains("gateway4j_in_flight")
+                        .contains("gateway4j_config_sync_watermark_seconds"));
     }
 }
