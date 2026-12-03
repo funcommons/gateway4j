@@ -111,7 +111,7 @@ class RouteControllerUpstreamProbeTest {
                 mock(ImportSnapshotService.class), mock(RouteEnvironmentDiffService.class),
                 mock(RouteVersionService.class), mock(ConfigSyncStatusService.class),
                 mock(RouteBatchService.class), mock(ScgDiagnoseService.class),
-                mock(ShadowCheckService.class), probeService);
+                mock(ShadowCheckService.class), probeService, null);
         // AdminGlobalExceptionHandler：BusinessException/ApiException → HTTP 200 失败信封
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new AdminGlobalExceptionHandler())

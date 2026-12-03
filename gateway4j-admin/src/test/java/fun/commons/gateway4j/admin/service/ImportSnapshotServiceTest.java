@@ -8,6 +8,7 @@ import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.model.ImportSnapshot;
 import fun.commons.gateway4j.common.model.Route;
+import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
@@ -93,7 +95,7 @@ class ImportSnapshotServiceTest {
                         null, null, null, "staging", null, null)));
         when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(JsonUtils.toCompactJson(pkg)));
 
-        Map<String, Object> result = service.rollback(1L);
+        Map<String, Object> result = service.rollback(1L, "1");
 
         assertEquals(1, result.get("restored"));
         ArgumentCaptor<Route> captor = ArgumentCaptor.forClass(Route.class);
@@ -111,7 +113,7 @@ class ImportSnapshotServiceTest {
                 + "\"parentRouteName\":null,\"conditions\":null,\"bindings\":null}]}";
         when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(legacyJson));
 
-        Map<String, Object> result = service.rollback(1L);
+        Map<String, Object> result = service.rollback(1L, "1");
 
         assertEquals(1, result.get("restored"));
         ArgumentCaptor<Route> captor = ArgumentCaptor.forClass(Route.class);
@@ -124,7 +126,7 @@ class ImportSnapshotServiceTest {
     void rollbackMissingSnapshotThrows() {
         when(snapshotMapper.selectById(404L)).thenReturn(null);
         assertThrows(fun.commons.gateway4j.common.exception.BusinessException.class,
-                () -> service.rollback(404L));
+                () -> service.rollback(404L, "404"));
     }
 
     // ==================== S13-B2：快照携带 SCG 谓词/过滤器/metadata ====================
@@ -166,7 +168,7 @@ class ImportSnapshotServiceTest {
 
         // 回滚还原
         when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
-        Map<String, Object> result = service.rollback(1L);
+        Map<String, Object> result = service.rollback(1L, "1");
         assertEquals(1, result.get("restored"));
 
         org.mockito.ArgumentCaptor<Route> routeCap = org.mockito.ArgumentCaptor.forClass(Route.class);
@@ -201,7 +203,7 @@ class ImportSnapshotServiceTest {
                 + "\"parentRouteName\":null,\"conditions\":null,\"bindings\":null}]}";
         when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(legacyJson));
 
-        Map<String, Object> result = service.rollback(1L);
+        Map<String, Object> result = service.rollback(1L, "1");
 
         assertEquals(1, result.get("restored"));
         org.mockito.ArgumentCaptor<Route> captor = org.mockito.ArgumentCaptor.forClass(Route.class);
@@ -234,7 +236,7 @@ class ImportSnapshotServiceTest {
                 + "\"parentRouteName\":null,\"conditions\":null,\"bindings\":null}]}";
         when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
 
-        service.rollback(1L);
+        service.rollback(1L, "1");
 
         verify(routeMapper, times(1)).deleteAllHard();
         verify(conditionMapper, times(1)).deleteAllHard();
@@ -242,5 +244,83 @@ class ImportSnapshotServiceTest {
         verify(canvasMapper, times(1)).deleteAllHard();
         verify(predicateMapper, times(1)).deleteAllHard();
         verify(filterMapper, times(1)).deleteAllHard();
+    }
+
+    // ==================== S18-B5 回滚安全 ====================
+
+    /** 真回滚必须 confirm_snapshot_id 等于 snapshot_id（缺失/不符 → 10100，零写库）。 */
+    @Test
+    void rollbackWithoutMatchingConfirmIdIsRejectedBeforeAnyWrite() {
+        String json = "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]}";
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
+
+        fun.commons.framework4j.web.ApiException missing =
+                assertThrows(fun.commons.framework4j.web.ApiException.class,
+                        () -> service.rollback(1L, null));
+        assertEquals(10100, missing.getCode());
+        assertTrue(missing.getMessage().contains("需确认快照 id"), missing.getMessage());
+
+        fun.commons.framework4j.web.ApiException wrong =
+                assertThrows(fun.commons.framework4j.web.ApiException.class,
+                        () -> service.rollback(1L, "999"));
+        assertEquals(10100, wrong.getCode());
+
+        verify(routeMapper, never()).deleteAllHard();
+        verify(conditionMapper, never()).deleteAllHard();
+        verify(bindingMapper, never()).deleteAllHard();
+        verify(canvasMapper, never()).deleteAllHard();
+        verify(routeService, never()).save(any(Route.class));
+    }
+
+    /** dry-run 预览：快照信息 / 当前计数 / 将删 / 将恢复 / 差异摘要，且零写零事件。 */
+    @Test
+    void previewRollbackIsReadOnlyAndCarriesCountsAndDiff() {
+        String json = "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":["
+                + "{\"routeName\":\"api\",\"routeType\":\"BACKEND\",\"path\":\"/api\","
+                + "\"upstreamUrl\":\"http://api\",\"status\":\"DRAFT\",\"sortOrder\":0,"
+                + "\"parentRouteName\":null,\"conditions\":null,\"bindings\":null}]}";
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
+        when(routeService.listRoutes(null, null, null)).thenReturn(List.of(
+                Route.builder().id(1L).routeName("api").build(),
+                Route.builder().id(2L).routeName("zzz_extra").build()));
+        when(routeMapper.selectCount(isNull())).thenReturn(2L);
+        when(conditionMapper.selectCount(isNull())).thenReturn(7L);
+        when(bindingMapper.selectCount(isNull())).thenReturn(3L);
+        when(canvasMapper.selectCount(isNull())).thenReturn(1L);
+        when(predicateMapper.selectCount(isNull())).thenReturn(2L);
+        when(filterMapper.selectCount(isNull())).thenReturn(1L);
+
+        Map<String, Object> preview = service.previewRollback(1L);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> snapshotInfo = (Map<String, Object>) preview.get("snapshot");
+        assertEquals("1", snapshotInfo.get("snapshot_id"));
+        assertEquals(1, snapshotInfo.get("route_count"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> current = (Map<String, Object>) preview.get("current_counts");
+        assertEquals(2L, current.get("routes"));
+        assertEquals(7L, current.get("conditions"));
+        assertEquals(3L, current.get("bindings"));
+        assertEquals(1L, current.get("canvases"));
+        assertEquals(3L, current.get("scg_definitions"));
+
+        assertSame(preview.get("current_counts"), preview.get("will_delete"), "将删=六表硬删清空=现状计数");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> willRestore = (Map<String, Object>) preview.get("will_restore");
+        assertEquals(1, willRestore.get("routes"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> diff = (Map<String, Object>) preview.get("diff");
+        assertEquals(0, diff.get("to_add_count"));
+        assertEquals(1, diff.get("to_delete_count"));
+        assertEquals(List.of("zzz_extra"), diff.get("to_delete"));
+        assertEquals(List.of("api"), diff.get("unchanged"));
+
+        // 零写零事件：不硬删、不 save、不 insert
+        verify(routeMapper, never()).deleteAllHard();
+        verify(routeService, never()).save(any(Route.class));
+        verify(routeService, never()).updateById(any(Route.class));
+        verify(conditionMapper, never()).insert(any(RouteCondition.class));
     }
 }

@@ -59,6 +59,8 @@ public class DebugReplayService {
     private final String shadowToken;
     /** S18-B2 出站地址守卫：回放目标（base+path）先过 CIDR 黑名单再发请求。 */
     private final OutboundAddressGuard guard;
+    /** S18-B2 写路径守卫：目标路由的 upstream_url 同口径（10100 文案统一）。 */
+    private final UpstreamPolicyGuard upstreamPolicy;
     private final RestClient restClient;
 
     /**
@@ -70,12 +72,14 @@ public class DebugReplayService {
                               RouteSimulateService simulateService,
                               @Value("${gateway4j.debug.gateway-base-url:}") String gatewayBaseUrl,
                               @Value("${gateway4j.debug.shadow-token:}") String shadowToken,
-                              OutboundAddressGuard guard) {
+                              OutboundAddressGuard guard,
+                              UpstreamPolicyGuard upstreamPolicy) {
         this.routeService = routeService;
         this.simulateService = simulateService;
         this.gatewayBaseUrl = gatewayBaseUrl;
         this.shadowToken = shadowToken;
         this.guard = guard == null ? new OutboundAddressGuard() : guard;
+        this.upstreamPolicy = upstreamPolicy == null ? new UpstreamPolicyGuard() : upstreamPolicy;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
         factory.setReadTimeout(READ_TIMEOUT_MS);
@@ -87,7 +91,8 @@ public class DebugReplayService {
                               RouteSimulateService simulateService,
                               @Value("${gateway4j.debug.gateway-base-url:}") String gatewayBaseUrl,
                               @Value("${gateway4j.debug.shadow-token:}") String shadowToken) {
-        this(routeService, simulateService, gatewayBaseUrl, shadowToken, new OutboundAddressGuard());
+        this(routeService, simulateService, gatewayBaseUrl, shadowToken,
+                new OutboundAddressGuard(), null);
     }
 
     /**
@@ -98,7 +103,16 @@ public class DebugReplayService {
      * @return status/latency_ms/headers/body/simulate 五键响应 Map
      */
     public Map<String, Object> replay(V2DebugReplayRequest request, Long routeId) {
-        validateRoute(routeId);
+        Route route = validateRoute(routeId);
+        // S18-B2：目标路由的 upstream_url 再查一道出站黑名单——回放经网关转发后
+        // 真实外连的就是这个地址（网关 base 是回环，守卫放行；上游是元数据地址则
+        // 真实请求会打到 link-local）。命中 → 业务错 10100（与本服务 base 守卫同一
+        // BusinessException 形态），请求不发。
+        if (upstreamPolicy.blocked(route.getUpstreamUrl())) {
+            log.warn("[调试回放] 目标路由上游被安全策略禁止，已拦截: route_id={} upstream={}",
+                    routeId, route.getUpstreamUrl());
+            throw new BusinessException(ErrorCode.OUTBOUND_BLOCKED);
+        }
 
         Map<String, String> headers = request.headers() == null ? Map.of() : request.headers();
         Map<String, String> query = request.query() == null ? Map.of() : request.query();
@@ -167,7 +181,7 @@ public class DebugReplayService {
     }
 
     /** route_id 仅 admin 侧校验：不存在 / 非 PUBLISHED（DRAFT/OFFLINE）→ ROUTE_NOT_FOUND。 */
-    private void validateRoute(Long routeId) {
+    private Route validateRoute(Long routeId) {
         if (routeId == null) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
@@ -175,6 +189,7 @@ public class DebugReplayService {
         if (route == null || !"PUBLISHED".equals(route.getStatus())) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
+        return route;
     }
 
     /** {gateway-base-url}{path}?{query}：path 原样拼接，query 走 form URL 编码（顺序不敏感）。 */

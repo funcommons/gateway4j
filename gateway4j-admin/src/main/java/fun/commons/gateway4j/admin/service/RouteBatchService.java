@@ -70,7 +70,8 @@ import java.util.Set;
 public class RouteBatchService {
 
     /** 路由名字符集与长度口径（对齐 RouteCreateRequest.routeName）。 */
-    private static final String NAME_PATTERN = "^[a-zA-Z0-9_]{2,50}$";
+    /** S18-B4 起导入包结构校验复用同一口径（RouteTransferService.checkPackageStructure 引用）。 */
+    public static final String NAME_PATTERN = "^[a-zA-Z0-9_]{2,50}$";
 
     /** 共享结构校验器（无状态，S13-B1 抽取自本类，行为零变化）。 */
     private final ScgRouteDefinitionSupport support = new ScgRouteDefinitionSupport();
@@ -79,15 +80,28 @@ public class RouteBatchService {
     private final RoutePredicateMapper predicateMapper;
     private final RouteFilterMapper filterMapper;
     private final ApplicationEventPublisher eventPublisher;
+    /** S18-B2 出站地址守卫：批量建路由的 uri 过 CIDR 黑名单。 */
+    private final UpstreamPolicyGuard upstreamPolicy;
 
     public RouteBatchService(RouteMapper routeMapper,
                              RoutePredicateMapper predicateMapper,
                              RouteFilterMapper filterMapper,
                              ApplicationEventPublisher eventPublisher) {
+        this(routeMapper, predicateMapper, filterMapper, eventPublisher, null);
+    }
+
+    /** S18-B2 全参构造：守卫为 null 时用缺省黑名单（旧测试桩容忍）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public RouteBatchService(RouteMapper routeMapper,
+                             RoutePredicateMapper predicateMapper,
+                             RouteFilterMapper filterMapper,
+                             ApplicationEventPublisher eventPublisher,
+                             UpstreamPolicyGuard upstreamPolicy) {
         this.routeMapper = routeMapper;
         this.predicateMapper = predicateMapper;
         this.filterMapper = filterMapper;
         this.eventPublisher = eventPublisher;
+        this.upstreamPolicy = upstreamPolicy == null ? new UpstreamPolicyGuard() : upstreamPolicy;
     }
 
     /**
@@ -168,6 +182,8 @@ public class RouteBatchService {
             throw paramError("路由名称须为 2-50 位字母、数字或下划线（" + NAME_PATTERN + "）：" + name);
         }
         String uri = ScgRouteDefinitionSupport.normalizeUri(item.uri());
+        // S18-B2：批量建路由的 uri 过出站黑名单（link-local/云元数据 → 10100）
+        upstreamPolicy.check(uri);
         // environment 白名单口径同既有创建路由（缺省 default，非法值业务异常拒收）
         String environment = RouteService.normalizeEnvironment(item.environment());
 

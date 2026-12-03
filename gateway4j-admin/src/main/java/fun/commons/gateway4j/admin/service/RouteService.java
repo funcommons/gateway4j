@@ -40,6 +40,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private final RouteScgService routeScgService;
     /** S13-B2：删除级联画布行（gw_route_canvas 只读写在 RouteCanvasService，删除经 mapper 避免循环依赖）。 */
     private final RouteCanvasMapper canvasMapper;
+    /** S18-B2 出站地址守卫：创建/PATCH/发布对 upstream_url 做 CIDR 黑名单检查（下线刻意不拦）。 */
+    private final UpstreamPolicyGuard upstreamPolicy;
 
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
@@ -49,6 +51,21 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                         RouteVersionService routeVersionService,
                         RouteScgService routeScgService,
                         RouteCanvasMapper canvasMapper) {
+        this(conditionMapper, bindingMapper, routeValidator, pluginService, eventPublisher,
+                routeVersionService, routeScgService, canvasMapper, null);
+    }
+
+    /** S18-B2 全参构造：守卫为 null 时用缺省黑名单（@InjectMocks/旧测试桩容忍）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public RouteService(RouteConditionMapper conditionMapper,
+                        RoutePluginBindingMapper bindingMapper,
+                        RouteValidator routeValidator,
+                        @Lazy PluginService pluginService,
+                        ApplicationEventPublisher eventPublisher,
+                        RouteVersionService routeVersionService,
+                        RouteScgService routeScgService,
+                        RouteCanvasMapper canvasMapper,
+                        UpstreamPolicyGuard upstreamPolicy) {
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.routeValidator = routeValidator;
@@ -57,6 +74,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         this.routeVersionService = routeVersionService;
         this.routeScgService = routeScgService;
         this.canvasMapper = canvasMapper;
+        this.upstreamPolicy = upstreamPolicy == null ? new UpstreamPolicyGuard() : upstreamPolicy;
     }
 
     private void publishRouteChange(Long routeId, Long version, String changeType) {
@@ -240,6 +258,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
 
     @Transactional
     public Route createRouteWithBindings(Route route, List<RouteCondition> conditions, List<BindingInput> bindings) {
+        // S18-B2：入库前对 upstream_url 做出站黑名单检查（link-local/云元数据 → 10100）
+        upstreamPolicy.check(route.getUpstreamUrl());
         validateRequiredFields(route, conditions);
         // P2-2 多环境：缺省落 default；非法值在入库前拒绝（白名单 ^[a-z0-9_-]{1,20}$）
         route.setEnvironment(normalizeEnvironment(route.getEnvironment()));
@@ -278,6 +298,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
 
     @Transactional
     public void updateRouteWithBindings(Route route, List<RouteCondition> conditions, List<BindingInput> bindings) {
+        // S18-B2：PATCH 改 upstream_url 同样过出站黑名单（未携带 upstream 时 null 不拦）
+        upstreamPolicy.check(route.getUpstreamUrl());
         Route existing = getById(route.getId());
         if (existing == null) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
@@ -473,6 +495,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
                     "仅 DRAFT/OFFLINE 状态可发布");
         }
+        // S18-B2：发布闸——存量被污染路由（绕过写路径直插库）发布即拒（10100）；
+        // 前端发布预检（S13-U9）的 upstream 项经 /upstream-probe 拿到同口径「安全策略」文案标 fail
+        upstreamPolicy.check(route.getUpstreamUrl());
         route.setStatus("PUBLISHED");
         route.setConfigVersion((route.getConfigVersion() != null ? route.getConfigVersion() : 0L) + 1);
         updateById(route);

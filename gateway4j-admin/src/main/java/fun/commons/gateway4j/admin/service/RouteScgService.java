@@ -49,6 +49,13 @@ public class RouteScgService {
     private final RoutePredicateMapper predicateMapper;
     private final RouteFilterMapper filterMapper;
 
+    /** S18-B5 dry-run 预览：谓词 + 过滤器两表当前行数合计（回滚将清空的 SCG 侧计数）。 */
+    public long countDefinitions() {
+        Long predicates = predicateMapper.selectCount(null);
+        Long filters = filterMapper.selectCount(null);
+        return (predicates == null ? 0L : predicates) + (filters == null ? 0L : filters);
+    }
+
     public RouteScgService(RoutePredicateMapper predicateMapper, RouteFilterMapper filterMapper) {
         this.predicateMapper = predicateMapper;
         this.filterMapper = filterMapper;

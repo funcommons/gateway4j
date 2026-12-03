@@ -1,7 +1,9 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.web.ApiException;
+import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
@@ -47,6 +49,8 @@ public class RouteTransferService {
     private final PluginMapper pluginMapper;
     private final RouteScgService routeScgService;
     private final RouteValidator routeValidator;
+    /** S18-B2 出站地址守卫：导入包每个节点的 upstreamUrl 过 CIDR 黑名单。 */
+    private final UpstreamPolicyGuard upstreamPolicy;
 
     /** S13-B2：与 batch/PATCH 同一实例化方式的结构校验器（结构级拒收 10100）。 */
     private final ScgRouteDefinitionSupport scgSupport = new ScgRouteDefinitionSupport();
@@ -57,12 +61,26 @@ public class RouteTransferService {
                                 PluginMapper pluginMapper,
                                 RouteScgService routeScgService,
                                 RouteValidator routeValidator) {
+        this(routeService, conditionMapper, bindingMapper, pluginMapper, routeScgService,
+                routeValidator, null);
+    }
+
+    /** S18-B2 全参构造：守卫为 null 时用缺省黑名单（旧测试桩容忍）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public RouteTransferService(RouteService routeService,
+                                RouteConditionMapper conditionMapper,
+                                RoutePluginBindingMapper bindingMapper,
+                                PluginMapper pluginMapper,
+                                RouteScgService routeScgService,
+                                RouteValidator routeValidator,
+                                UpstreamPolicyGuard upstreamPolicy) {
         this.routeService = routeService;
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.pluginMapper = pluginMapper;
         this.routeScgService = routeScgService;
         this.routeValidator = routeValidator;
+        this.upstreamPolicy = upstreamPolicy == null ? new UpstreamPolicyGuard() : upstreamPolicy;
     }
 
     // ==================== 导出 ====================
@@ -236,6 +254,8 @@ public class RouteTransferService {
         if (pkg == null || pkg.routes() == null) {
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "导入包不能为空");
         }
+        // S18-B4：结构与字段口径校验（名称/路径/上游/深度/数量）——与预检同一入口
+        checkPackageStructure(pkg);
         if (!List.of("SKIP", "OVERWRITE", "ERROR").contains(strategy)) {
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "strategy 必须为 SKIP/OVERWRITE/ERROR");
         }
@@ -369,6 +389,60 @@ public class RouteTransferService {
 
     // ==================== 预检 ====================
 
+
+    /**
+     * S18-B4 导入包结构校验（docs/ui-v2/实施契约.md §16.1）：importRoutes 与
+     * validateImport 同一入口（预检拒收的，正式导入必然拒收）。口径复用创建侧：
+     * 名称 {@link RouteBatchService#NAME_PATTERN}、路径 {@code ^/\S+$}、上游
+     * {@code ^https?://\S+$}；嵌套深度 ≤ {@link GatewayConstants#MAX_DISPATCH_DEPTH}（5）、
+     * 包内路由总数 ≤ {@link #MAX_PACKAGE_ROUTES}（200）。任一违规 → 10100 整单拒收。
+     */
+    static final int MAX_PACKAGE_ROUTES = 200;
+
+    public void checkPackageStructure(RoutePackage pkg) {
+        if (pkg == null || pkg.routes() == null) {
+            throw new ApiException(ApiCode.PARAM_ERROR, "导入包不能为空");
+        }
+        int[] count = {0};
+        walkStructure(pkg.routes(), 1, count);
+    }
+
+    private void walkStructure(List<RoutePackage.RouteNode> nodes, int depth, int[] count) {
+        if (nodes == null || nodes.isEmpty()) {
+            return;
+        }
+        if (depth > GatewayConstants.MAX_DISPATCH_DEPTH) {
+            throw new ApiException(ApiCode.PARAM_ERROR,
+                    "导入包分发嵌套深度超限（≤" + GatewayConstants.MAX_DISPATCH_DEPTH + "）");
+        }
+        for (RoutePackage.RouteNode node : nodes) {
+            if (node == null) {
+                continue;
+            }
+            count[0]++;
+            if (count[0] > MAX_PACKAGE_ROUTES) {
+                throw new ApiException(ApiCode.PARAM_ERROR,
+                        "导入包路由数量超上限（≤" + MAX_PACKAGE_ROUTES + "）");
+            }
+            if (node.routeName() == null || !node.routeName().matches(RouteBatchService.NAME_PATTERN)) {
+                throw new ApiException(ApiCode.PARAM_ERROR,
+                        "导入包路由名称不合法（须为 2-50 位字母、数字或下划线）: " + node.routeName());
+            }
+            if (node.path() != null && !node.path().isBlank() && !node.path().matches("^/\\S+$")) {
+                throw new ApiException(ApiCode.PARAM_ERROR,
+                        "导入包路由路径不合法（须以 / 开头且不含空白）: " + node.path());
+            }
+            if (node.upstreamUrl() != null && !node.upstreamUrl().isBlank()
+                    && !node.upstreamUrl().matches("^https?://\\S+$")) {
+                throw new ApiException(ApiCode.PARAM_ERROR,
+                        "导入包上游地址不合法（须为 http:// 或 https:// 开头）: " + node.upstreamUrl());
+            }
+            // S18-B2：入库前对上游做出站黑名单检查（link-local/云元数据 → 10100）
+            upstreamPolicy.check(node.upstreamUrl());
+            walkStructure(node.children(), depth + 1, count);
+        }
+    }
+
     public Map<String, Object> validateImport(RoutePackage pkg) {
         return validateImport(pkg, null);
     }
@@ -383,6 +457,8 @@ public class RouteTransferService {
      * 完全一致），每条为可读文案（含路由名）；非空 → is_valid=false。</p>
      */
     public Map<String, Object> validateImport(RoutePackage pkg, String targetEnvironment) {
+        // S18-B4：结构与字段口径校验（与正式导入同一入口）
+        checkPackageStructure(pkg);
         String targetEnv = RouteService.normalizeEnvironment(targetEnvironment);
         List<String> conflicts = new ArrayList<>();
         List<String> missingPlugins = new ArrayList<>();

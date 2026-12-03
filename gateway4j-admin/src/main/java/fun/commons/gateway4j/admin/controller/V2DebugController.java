@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
+import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.model.V2DebugReplayRequest;
@@ -37,6 +38,7 @@ public class V2DebugController {
      * 影子回放：真实触达网关数据面与上游（S11b 前端须配副作用警示文案），审计
      * action=debug_replay 留痕（targetIdSpel 与 RouteController 既有写法一致）。
      */
+    @RateLimit(limit = 10, window = "1m", scope = "ip")
     @PostMapping("/replay")
     @Auditable(action = "debug_replay", targetType = "ROUTE", targetIdSpel = "#routeId")
     public ApiResponse<Map<String, Object>> replay(@RequestParam("route_id") Long routeId,

@@ -7,6 +7,8 @@ import fun.commons.gateway4j.admin.mapper.RouteCanvasMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.ImportSnapshot;
@@ -172,8 +174,97 @@ public class ImportSnapshotService {
 
     // ==================== 回滚 ====================
 
+    /**
+     * S18-B5 dry-run 预览（read-only）：返回 快照信息 / 当前各表计数 / 将删（=回滚
+     * 将硬删的六表现状）/ 将恢复（快照路由数）/ 差异摘要（快照有当前无 = 将新增；
+     * 两侧都有 = 同名重建；当前有快照无 = 将删除）。<b>不写任何表、不发任何事件</b>
+     * ——回滚仍须走 {@link #rollback}（confirm + 2/min/IP）。
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> previewRollback(Long snapshotId) {
+        ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
+        if (snapshot == null) {
+            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "快照不存在: " + snapshotId);
+        }
+        SnapshotPackage pkg;
+        try {
+            pkg = JsonUtils.parseObject(snapshot.getSnapshotData(), SnapshotPackage.class);
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "快照数据损坏: " + e.getMessage());
+        }
+        List<SnapshotRoute> all = pkg != null && pkg.routes() != null ? pkg.routes() : List.of();
+        java.util.Set<String> snapshotNames = new java.util.TreeSet<>();
+        for (SnapshotRoute sr : all) {
+            snapshotNames.add(sr.routeName());
+        }
+
+        List<Route> current = routeService.listRoutes(null, null, null);
+        java.util.Set<String> currentNames = new java.util.TreeSet<>();
+        for (Route r : current) {
+            currentNames.add(r.getRouteName());
+        }
+
+        List<String> toAdd = snapshotNames.stream().filter(n -> !currentNames.contains(n)).toList();
+        List<String> toDelete = currentNames.stream().filter(n -> !snapshotNames.contains(n)).toList();
+        List<String> unchanged = snapshotNames.stream().filter(currentNames::contains).toList();
+        // 差异摘要名单上限（防大快照把预览响应撑爆；计数永远是全量）
+        final int NAME_CAP = 200;
+
+        long currentRoutes = current.size();
+        long currentConditions = nz(conditionMapper.selectCount(null));
+        long currentBindings = nz(bindingMapper.selectCount(null));
+        long currentCanvases = nz(canvasMapper.selectCount(null));
+        long currentScg = routeScgService.countDefinitions();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> snapshotInfo = new LinkedHashMap<>();
+        snapshotInfo.put("snapshot_id", String.valueOf(snapshotId));
+        snapshotInfo.put("route_count", all.size());
+        snapshotInfo.put("created_at", snapshot.getCreatedAt());
+        result.put("snapshot", snapshotInfo);
+
+        Map<String, Object> currentCounts = new LinkedHashMap<>();
+        currentCounts.put("routes", currentRoutes);
+        currentCounts.put("conditions", currentConditions);
+        currentCounts.put("bindings", currentBindings);
+        currentCounts.put("canvases", currentCanvases);
+        currentCounts.put("scg_definitions", currentScg);
+        result.put("current_counts", currentCounts);
+
+        // 将删 = 回滚会硬删清空的六张表现状
+        result.put("will_delete", currentCounts);
+        Map<String, Object> willRestore = new LinkedHashMap<>();
+        willRestore.put("routes", all.size());
+        result.put("will_restore", willRestore);
+
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("to_add_count", toAdd.size());
+        diff.put("to_add", toAdd.size() > NAME_CAP ? toAdd.subList(0, NAME_CAP) : toAdd);
+        diff.put("unchanged_count", unchanged.size());
+        diff.put("unchanged", unchanged.size() > NAME_CAP ? unchanged.subList(0, NAME_CAP) : unchanged);
+        diff.put("to_delete_count", toDelete.size());
+        diff.put("to_delete", toDelete.size() > NAME_CAP ? toDelete.subList(0, NAME_CAP) : toDelete);
+        result.put("diff", diff);
+        return result;
+    }
+
+    private static long nz(Long value) {
+        return value == null ? 0L : value;
+    }
+
+    /**
+     * S18-B5 回滚安全：真回滚必须显式确认——{@code confirmSnapshotId}（字符串形态）
+     * 必须等于 {@code snapshotId}，否则 10100「需确认快照 id」。配合端点 2/min/IP 限流
+     * 与审计带快照 id（targetIdSpel）。dry-run 预览走 {@link #previewRollback}。
+     */
     @Transactional
-    public Map<String, Object> rollback(Long snapshotId) {
+    public Map<String, Object> rollback(Long snapshotId, String confirmSnapshotId) {
+        if (snapshotId == null
+                || !String.valueOf(snapshotId).equals(confirmSnapshotId == null
+                        ? "" : confirmSnapshotId.trim())) {
+            throw new ApiException(ApiCode.PARAM_ERROR,
+                    "需确认快照 id（confirm_snapshot_id 必须等于 snapshot_id）");
+        }
         ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
         if (snapshot == null) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "快照不存在: " + snapshotId);

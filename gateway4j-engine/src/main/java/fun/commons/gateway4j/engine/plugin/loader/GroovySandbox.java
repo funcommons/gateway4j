@@ -208,9 +208,11 @@ public final class GroovySandbox {
     /**
      * Compiles {@code script} with the sandbox inside the given loader (all
      * classes of the source become reachable via {@code getLoadedClasses()}).
-     * Shared by the loader and the sandbox tests.
+     * Shared by the loader, the sandbox tests, and the admin-side
+     * {@code /v1/plugins/validate-groovy} precheck (same compiler, same
+     * violations — the editor can never bless a script the engine would refuse).
      */
-    static void compileSandboxed(groovy.lang.GroovyClassLoader loader,
+    public static void compileSandboxed(groovy.lang.GroovyClassLoader loader,
                                  String script, String sourceName)
             throws CompilationFailedException {
         groovy.lang.GroovyCodeSource codeSource =

@@ -5,7 +5,7 @@ import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.PluginJar;
-import groovy.lang.GroovyShell;
+import fun.commons.gateway4j.engine.plugin.loader.GroovySandbox;
 import org.codehaus.groovy.control.MultipleCompilationErrorsException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -98,21 +98,58 @@ public class PluginUploadService {
         }
     }
 
+    /**
+     * S18-B1补：语法+沙箱双重预检——用与引擎 {@link GroovySandbox} 完全同一套
+     * customizer <b>编译</b>（不执行，编译产物即弃）。此前是裸
+     * {@code new GroovyShell().parse}（纯语法），对反射逃逸样本误报 is_valid:true
+     * 亮绿灯、引擎侧加载时才拒绝。返回
+     * {@code is_valid / error_line / error_message / violations}——violations 为
+     * 沙箱/编译拒绝原因逐行列表（通过时为空列表）。
+     */
     public Map<String, Object> validateGroovy(String scriptContent) {
         if (scriptContent == null || scriptContent.isBlank()) {
-            return Map.of("is_valid", false, "error_line", 0, "error_message", "脚本内容不能为空");
+            return Map.of("is_valid", false, "error_line", 0, "error_message", "脚本内容不能为空",
+                    "violations", List.of("脚本内容不能为空"));
         }
-        try {
-            new GroovyShell().parse(scriptContent);
-            return Map.of("is_valid", true, "error_line", 0, "error_message", "");
+        try (groovy.lang.GroovyClassLoader loader = new groovy.lang.GroovyClassLoader(
+                PluginUploadService.class.getClassLoader(), GroovySandbox.secureCompilerConfiguration())) {
+            GroovySandbox.compileSandboxed(loader, scriptContent,
+                    GroovySandbox.SANDBOX_SOURCE_PREFIX + "_validate.groovy");
+            return Map.of("is_valid", true, "error_line", 0, "error_message", "",
+                    "violations", List.of());
         } catch (MultipleCompilationErrorsException e) {
             int line = extractErrorLine(e);
-            return Map.of("is_valid", false, "error_line", line,
-                    "error_message", e.getMessage() != null ? e.getMessage() : "编译失败");
+            return result(false, line, firstNonEmpty(e.getMessage(), "编译失败"),
+                    linesOf(e.getMessage()));
         } catch (Exception e) {
-            return Map.of("is_valid", false, "error_line", 0,
-                    "error_message", e.getMessage() != null ? e.getMessage() : "编译失败");
+            // 沙箱拒绝（AccessControlException 被编译器包成 CompilationFailedException）走这里
+            return result(false, 0, firstNonEmpty(e.getMessage(), "编译失败"), linesOf(e.getMessage()));
         }
+    }
+
+    private static String firstNonEmpty(String a, String b) {
+        return a != null && !a.isBlank() ? a : b;
+    }
+
+    /** 拒绝原因逐行列表（去空行，保留沙箱 violation 全文，前端 violations[] 直接展示）。 */
+    private static List<String> linesOf(String message) {
+        if (message == null || message.isBlank()) {
+            return List.of("编译失败");
+        }
+        return message.lines()
+                .map(String::trim)
+                .filter(l -> !l.isEmpty())
+                .limit(50)
+                .toList();
+    }
+
+    private static Map<String, Object> result(boolean valid, int line, String message, List<String> violations) {
+        Map<String, Object> map = new java.util.LinkedHashMap<>();
+        map.put("is_valid", valid);
+        map.put("error_line", line);
+        map.put("error_message", message);
+        map.put("violations", violations);
+        return map;
     }
 
     private String md5(byte[] bytes) {

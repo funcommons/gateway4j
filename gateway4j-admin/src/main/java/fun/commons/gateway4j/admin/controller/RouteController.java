@@ -17,6 +17,7 @@ import fun.commons.gateway4j.admin.service.RouteBindingService;
 import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
 import fun.commons.gateway4j.admin.service.RouteCanvasService;
+import fun.commons.gateway4j.admin.service.ImportPackageGuard;
 import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
@@ -72,6 +73,8 @@ public class RouteController {
     private final ShadowCheckService shadowCheckService;
     /** S15-B3：按需探测上游（upstream-probe 端点委托；与定时探测同源 probe 逻辑）。 */
     private final UpstreamHealthProbe upstreamHealthProbe;
+    /** S18-B4：导入包安全门（体积/严格解析/可选 HMAC 签名），@InjectMocks 桩容忍 null。 */
+    private final ImportPackageGuard importPackageGuard;
 
     /**
      * S13-B1：SCG 定义串共享结构校验器（无状态；与 RouteBatchService 同一实例化方式，
@@ -91,7 +94,8 @@ public class RouteController {
                            RouteBatchService routeBatchService,
                            ScgDiagnoseService scgDiagnoseService,
                            ShadowCheckService shadowCheckService,
-                           UpstreamHealthProbe upstreamHealthProbe) {
+                           UpstreamHealthProbe upstreamHealthProbe,
+                           ImportPackageGuard importPackageGuard) {
         this.routeService = routeService;
         this.routeCanvasService = routeCanvasService;
         this.routeCanvasApplyService = routeCanvasApplyService;
@@ -105,6 +109,8 @@ public class RouteController {
         this.scgDiagnoseService = scgDiagnoseService;
         this.shadowCheckService = shadowCheckService;
         this.upstreamHealthProbe = upstreamHealthProbe;
+        this.importPackageGuard = importPackageGuard == null
+                ? new ImportPackageGuard("") : importPackageGuard;
     }
 
     /** 旧 8 参构造（存量调用方兼容，同 ImportRequest/BulkIdsRequest 旧参构造风格）：
@@ -118,7 +124,7 @@ public class RouteController {
                            RouteVersionService routeVersionService) {
         this(routeService, routeCanvasService, routeCanvasApplyService, routeBindingService,
                 routeTransferService, importSnapshotService, routeEnvironmentDiffService,
-                routeVersionService, null, null, null, null, null);
+                routeVersionService, null, null, null, null, null, null);
     }
 
     @GetMapping
@@ -175,6 +181,7 @@ public class RouteController {
         return ApiResponse.success(data);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping
     @Auditable(action = "CREATE_ROUTE", targetType = "ROUTE")
     public Route createRoute(@Valid @RequestBody RouteCreateRequest request) {
@@ -206,6 +213,7 @@ public class RouteController {
      * 全量回滚；返回 {@code data.created[] = {route_id, route_name, uri, path,
      * predicates_count, filters_count}}。</p>
      */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/batch")
     @Auditable(action = "CREATE_ROUTES_BATCH", targetType = "ROUTE")
     public ApiResponse<BatchCreateResult> createRoutesBatch(
@@ -213,6 +221,7 @@ public class RouteController {
         return ApiResponse.success(routeBatchService.createBatch(request));
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PatchMapping("/{id}")
     @Auditable(action = "UPDATE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route updateRoute(@PathVariable Long id, @Valid @RequestBody RouteUpdateRequest request) {
@@ -340,12 +349,14 @@ public class RouteController {
         return null;
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @DeleteMapping("/{id}")
     @Auditable(action = "DELETE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public void deleteRoute(@PathVariable Long id) {
         routeService.deleteRoute(id);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/publish")
     @Auditable(action = "PUBLISH_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route publishRoute(@PathVariable Long id,
@@ -366,6 +377,7 @@ public class RouteController {
         return routeEnvironmentDiffService.diff(from, to);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/offline")
     @Auditable(action = "OFFLINE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route offlineRoute(@PathVariable Long id) {
@@ -434,6 +446,7 @@ public class RouteController {
      * 探测本身不可达不是错误——信封层照常成功，reachable=false + error 带原因。
      * 契约见 docs/API_CONTRACT.md §21.1。</p>
      */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/upstream-probe")
     public ApiResponse<Map<String, Object>> upstreamProbe(@PathVariable Long id) {
         Route route = routeService.getById(id);
@@ -509,6 +522,7 @@ public class RouteController {
         return routeCanvasService.getCanvas(id);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/{id}/canvas")
     @Auditable(action = "SAVE_CANVAS", targetType = "ROUTE", targetIdSpel = "#id")
     public void saveCanvas(@PathVariable Long id, @RequestBody CanvasRequest request) {
@@ -523,6 +537,7 @@ public class RouteController {
      * 从画布 nodes/edges 反推子路由与分发条件并落库。
      * dry_run=true 只返回 diff 报告；dry_run=false 事务执行并附执行结果。
      */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/canvas/apply")
     @Auditable(action = "APPLY_CANVAS", targetType = "ROUTE", targetIdSpel = "#id")
     public Map<String, Object> applyCanvas(@PathVariable Long id,
@@ -540,17 +555,26 @@ public class RouteController {
         return importSnapshotService.createSnapshot();
     }
 
-    /** 事务内清空当前路由数据并按快照恢复，返回 {restored:N}。 */
+    /**
+     * 事务内清空当前路由数据并按快照恢复（S18-B5：dry_run=true 只读预览不写；
+     * 真回滚必须 confirm_snapshot_id 等于快照 id）。2/min/IP——破坏性操作最低额度。
+     */
     @PostMapping("/import/rollback")
-    @Auditable(action = "ROLLBACK_IMPORT_SNAPSHOT", targetType = "ROUTE")
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
+    @Auditable(action = "ROLLBACK_IMPORT_SNAPSHOT", targetType = "ROUTE",
+            targetIdSpel = "#request.snapshotId()")
+    @RateLimit(limit = 2, window = "1m", scope = "ip")
     public Map<String, Object> rollbackImport(@RequestBody RollbackRequest request) {
-        return importSnapshotService.rollback(request.snapshotId());
+        // S18-B5：dry_run 只读预览；真回滚由服务层强制 confirm_snapshot_id 等于快照 id
+        if (Boolean.TRUE.equals(request.dryRun())) {
+            return importSnapshotService.previewRollback(request.snapshotId());
+        }
+        return importSnapshotService.rollback(request.snapshotId(), request.confirmSnapshotId());
     }
 
     // ==================== 阶段二 T3：路由复制与批量操作 ====================
 
     /** 深复制（含 conditions/bindings/tags，不含画布）为新 DRAFT 路由，返回新实体。 */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/duplicate")
     @Auditable(action = "DUPLICATE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route duplicateRoute(@PathVariable Long id) {
@@ -614,12 +638,14 @@ public class RouteController {
         return result;
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/conditions")
     @Auditable(action = "ADD_CONDITION", targetType = "ROUTE", targetIdSpel = "#id")
     public RouteCondition addCondition(@PathVariable Long id, @RequestBody RouteCondition condition) {
         return routeService.addCondition(id, condition);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/{id}/conditions/{condId}")
     @Auditable(action = "UPDATE_CONDITION", targetType = "ROUTE", targetIdSpel = "#id")
     public RouteCondition updateCondition(@PathVariable Long id, @PathVariable Long condId,
@@ -627,6 +653,7 @@ public class RouteController {
         return routeService.updateCondition(id, condId, patch);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @DeleteMapping("/{id}/conditions/{condId}")
     @Auditable(action = "DELETE_CONDITION", targetType = "ROUTE", targetIdSpel = "#id")
     public void deleteCondition(@PathVariable Long id, @PathVariable Long condId) {
@@ -638,6 +665,7 @@ public class RouteController {
         return routeService.listChildren(id);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/sort")
     @Auditable(action = "SORT_ROUTES", targetType = "ROUTE")
     public void sortRoutes(@RequestBody SortRoutesRequest request) {
@@ -649,12 +677,14 @@ public class RouteController {
         return routeBindingService.listBindings(id);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/plugins")
     @Auditable(action = "BIND_PLUGIN", targetType = "ROUTE", targetIdSpel = "#id")
     public RoutePluginBinding bindPlugin(@PathVariable Long id, @RequestBody BindPluginRequest request) {
         return routeBindingService.bindPlugin(id, request.pluginId(), request.bindingConfig());
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/{id}/plugins/{bindingId}")
     @Auditable(action = "UPDATE_BINDING", targetType = "ROUTE", targetIdSpel = "#id")
     public RoutePluginBinding updateBinding(@PathVariable Long id, @PathVariable Long bindingId,
@@ -662,12 +692,14 @@ public class RouteController {
         return routeBindingService.updateBinding(id, bindingId, request.bindingConfig(), request.sortOrder());
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @DeleteMapping("/{id}/plugins/{bindingId}")
     @Auditable(action = "UNBIND_PLUGIN", targetType = "ROUTE", targetIdSpel = "#id")
     public void unbindPlugin(@PathVariable Long id, @PathVariable Long bindingId) {
         routeBindingService.unbindPlugin(id, bindingId);
     }
 
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/{id}/plugins/sort")
     @Auditable(action = "SORT_ROUTE_PLUGINS", targetType = "ROUTE", targetIdSpel = "#id")
     public void sortRoutePlugins(@PathVariable Long id, @RequestBody SortBindingsRequest request) {
@@ -689,15 +721,27 @@ public class RouteController {
     @PostMapping("/import")
     @Auditable(action = "IMPORT_ROUTES", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> importRoutes(@RequestBody ImportRequest request) {
-        return routeTransferService.importRoutes(request.data(), request.strategy(), request.targetEnvironment());
+    public Map<String, Object> importRoutes(
+            @RequestBody String rawBody,
+            @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
+        // S18-B4：体积上限 → 可选验签（配置了就强制）→ 严格解析（未知字段拒收）
+        importPackageGuard.checkSize(rawBody);
+        importPackageGuard.verifySignature(rawBody, packageSignature);
+        ImportPackageGuard.ParsedImportRequest request = importPackageGuard.parseImportRequest(rawBody);
+        return routeTransferService.importRoutes(request.data(), request.strategy(),
+                request.targetEnvironment());
     }
 
     @PostMapping("/import/validate")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
-    public Map<String, Object> validateImport(@RequestBody RoutePackage data,
-                                              @RequestParam(required = false) String environment) {
-        return routeTransferService.validateImport(data, environment);
+    public Map<String, Object> validateImport(
+            @RequestBody String rawBody,
+            @RequestParam(required = false) String environment,
+            @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
+        // S18-B4：与正式导入同一道安全门（体积/验签/严格解析）
+        importPackageGuard.checkSize(rawBody);
+        importPackageGuard.verifySignature(rawBody, packageSignature);
+        return routeTransferService.validateImport(importPackageGuard.parsePackage(rawBody), environment);
     }
 
     @ValidBackendRouteCreate
@@ -889,7 +933,17 @@ public class RouteController {
     }
 
     /** 阶段二 T2：回滚请求。 */
-    public record RollbackRequest(Long snapshotId) {}
+    /**
+     * S18-B5 回滚安全：dry_run=true 只读预览（快照信息/当前计数/将删/将恢复/差异摘要，
+     * 不写任何表、不发事件）；真回滚必须 confirm_snapshot_id 等于 snapshot_id，
+     * 否则 10100「需确认快照 id」。端点限流 2/min/IP。
+     */
+    public record RollbackRequest(Long snapshotId, Boolean dryRun, String confirmSnapshotId) {
+        /** 旧单参构造（存量调用方兼容：真回滚口径，confirm 未带 → 服务层拒收）。 */
+        public RollbackRequest(Long snapshotId) {
+            this(snapshotId, null, null);
+        }
+    }
 
     /**
      * 阶段二 T3：批量操作请求（ids 为路由 id 数组）。

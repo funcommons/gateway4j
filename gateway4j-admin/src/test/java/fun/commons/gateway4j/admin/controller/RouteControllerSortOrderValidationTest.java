@@ -69,7 +69,8 @@ class RouteControllerSortOrderValidationTest {
                 mock(ImportSnapshotService.class), mock(RouteEnvironmentDiffService.class),
                 mock(RouteVersionService.class), mock(ConfigSyncStatusService.class),
                 mock(RouteBatchService.class), mock(ScgDiagnoseService.class),
-                mock(ShadowCheckService.class), mock(UpstreamHealthProbe.class));
+                mock(ShadowCheckService.class), mock(UpstreamHealthProbe.class),
+                null);
         ObjectMapper snakeCase = new ObjectMapper()
                 .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)

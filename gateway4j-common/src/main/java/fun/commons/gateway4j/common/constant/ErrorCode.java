@@ -88,7 +88,17 @@ public enum ErrorCode {
      * continue 到低优先级分支——流量落到操作者没有配置的分支会掩盖配置缺陷。
      * 加权（WEIGHT）通道按既有设计剔除不可解析候选（非本码触发路径）。
      */
-    DISPATCH_TARGET_NOT_REGISTERED(50202, "分支目标未注册");
+    DISPATCH_TARGET_NOT_REGISTERED(50202, "分支目标未注册"),
+    /**
+     * S18-B2 数据面出站守卫：解析出的<b>最终上游 URL</b>（含分发分支解析目标）命中
+     * CIDR 黑名单（link-local / 云元数据段）或非 http/https → 转发期在真实外连前
+     * 自答 HTTP 502 + 统一信封（code=50203、message=目标地址被安全策略禁止、body 带
+     * route_id/trace_id）。50203 镜像 HTTP 502（5xxxx 数据面镜像段，紧贴
+     * 50200/50202——三者同段不同归因：50200 = 转发期上游故障，50202 = 解析期分支
+     * 目标缺陷，50203 = 上游地址被安全策略禁止）。实现落点 engine
+     * {@code OutboundGuardFilter}（判定按 URL 字符串 Caffeine 缓存，避免每请求 DNS）。
+     */
+    UPSTREAM_BLOCKED_BY_POLICY(50203, "目标地址被安全策略禁止");
 
     private final int code;
     private final String message;

@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.web.ApiResponse;
@@ -31,6 +32,7 @@ public class UserController {
         return ApiResponse.success(userService.listUsers(page, pageSize, status, keyword));
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PostMapping
     @Auditable(action = "CREATE_USER", targetType = "USER")
     public User createUser(@RequestBody UserCreateRequest request) {
@@ -43,6 +45,7 @@ public class UserController {
         return userService.createUser(user, request.roleCodes());
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PatchMapping("/{id}")
     @Auditable(action = "UPDATE_USER", targetType = "USER", targetIdSpel = "#id")
     public User updateUser(@PathVariable Long id, @RequestBody UserUpdateRequest request) {
@@ -56,12 +59,14 @@ public class UserController {
         return userService.getById(id);
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @DeleteMapping("/{id}")
     @Auditable(action = "DELETE_USER", targetType = "USER", targetIdSpel = "#id")
     public void deleteUser(@PathVariable Long id) {
         userService.deleteUser(id);
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PostMapping("/{id}/reset-password")
     @Auditable(action = "RESET_PASSWORD", targetType = "USER", targetIdSpel = "#id")
     public void resetPassword(@PathVariable Long id, @RequestBody ResetPasswordRequest request) {

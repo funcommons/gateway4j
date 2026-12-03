@@ -69,6 +69,9 @@ public class AuthController {
         return result;
     }
 
+    // S18-B3 白名单：refresh 刻意不叠方法级限流（AuthControllerTest 钉的在先决策
+    // ——refresh token 侧有重放检测/家族吊销自保护；对 refresh 加 IP 限流会把
+    // 正常客户端的令牌轮换风暴误杀）
     @PostMapping("/refresh")
     public Map<String, Object> refresh(@RequestBody RefreshRequest request) {
         if (refreshTokenService == null) {

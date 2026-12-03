@@ -29,7 +29,7 @@ class OpenApiControllerParamBindingTest {
     @BeforeEach
     void setUp() {
         routeTransferService = mock(RouteTransferService.class);
-        OpenApiController controller = new OpenApiController(routeTransferService, mock(RouteService.class));
+        OpenApiController controller = new OpenApiController(routeTransferService, mock(RouteService.class), null);
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 

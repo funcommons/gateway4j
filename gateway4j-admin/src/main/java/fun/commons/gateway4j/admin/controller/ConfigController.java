@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
+import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.gateway4j.admin.service.ConfigService;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
@@ -41,6 +42,7 @@ public class ConfigController {
         return configService.getConfig(configType);
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PutMapping("/{configType}")
     @Auditable(action = "UPDATE_CONFIG", targetType = "CONFIG", targetIdSpel = "#configType")
     public Map<String, Object> saveConfig(@PathVariable String configType,

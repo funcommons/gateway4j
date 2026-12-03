@@ -351,6 +351,30 @@ class DebugReplayServiceTest {
         assertNotNull(result, "回环目标是内部网关常态，守卫必须放行");
     }
 
+    // ==================== S18-B2 补：目标路由 upstream 同口径拦截 ====================
+
+    /**
+     * 目标路由 upstream 是元数据地址 → 即使网关 base 是回环，回放经网关转发后真实
+     * 外连的就是它——10100 拦截，请求不发（网关侧不会替管理面碰 169.254.x）。
+     */
+    @Test
+    void replayToRouteWithMetadataUpstreamIsBlockedAsPolicyError() {
+        Route poisoned = Route.builder().id(11L).routeName("poisoned").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://169.254.169.254/latest/meta-data/")
+                .status("PUBLISHED").environment("prod").build();
+        when(routeService.getById(11L)).thenReturn(poisoned);
+        DebugReplayService guarded = new DebugReplayService(routeService, simulateService,
+                "http://127.0.0.1:" + server.getAddress().getPort(), SHADOW_TOKEN);
+
+        BusinessException thrown = assertThrows(BusinessException.class, () ->
+                guarded.replay(new V2DebugReplayRequest("/api/x", "GET", Map.of(), Map.of(), null), 11L));
+
+        assertEquals(10100, thrown.getCode());
+        assertTrue(thrown.getMessage().contains("目标地址被安全策略禁止"),
+                "文案应含「目标地址被安全策略禁止」，实际: " + thrown.getMessage());
+        assertNull(captured.get(), "阻断时不得有任何真实请求发出");
+    }
+
     // ==================== fixture 工具 ====================
 
     private V2DebugReplayRequest simpleGet() {

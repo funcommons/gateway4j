@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.service.BuiltinPluginTypeService;
 import fun.commons.gateway4j.admin.service.PluginService;
 import fun.commons.gateway4j.admin.service.PluginUploadService;
@@ -83,6 +84,21 @@ class PluginControllerTest {
         verify(pluginService).getPluginDetail(1L);
     }
 
+    /**
+     * S18-B7 打回：全空 PATCH（camelCase body 不绑全局 snake_case 契约时表现等价于
+     * 「一个字段都没带」）此前会一路打到 updateById，全 null 更新在库上崩出
+     * 500/10001「系统繁忙」。必须 10100 + 可读文案，且零写库。
+     */
+    @Test
+    void updatePluginWithNoFieldsIsRejected10100WithoutWrite() {
+        PluginController.PluginUpdateRequest request = new PluginController.PluginUpdateRequest(
+                null, null, null, null, null);
+        ApiException e = assertThrows(ApiException.class, () -> controller.updatePlugin(1L, request));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("至少提供一个字段"), e.getMessage());
+        verify(pluginService, never()).updatePlugin(any(Plugin.class), any());
+    }
+
     @Test
     void updatePlugin() {
         Plugin existing = Plugin.builder().id(1L).pluginName("old").build();
@@ -104,6 +120,37 @@ class PluginControllerTest {
                 null, null, null, null, "def y = 2");
         controller.updatePlugin(1L, request);
         verify(pluginService).updatePlugin(any(Plugin.class), eq("def y = 2"));
+    }
+
+    /**
+     * S18-B7 部分更新语义：PATCH 只带 remark 时，未带的字段一律不得写库——
+     * new Plugin() 会注入 Lombok @Builder.Default（status=DISABLED、scope=ROUTE、
+     * sort_order=0、config="{}"、config_version=0），MyBatis-Plus null-skip 挡不住
+     * 非 null 默认值 → 只改备注会把 ENABLED 插件静默翻成 DISABLED。未带字段必须为
+     * null 交给 updateById 跳过（与 RouteController PATCH 同款抵消手法）。
+     */
+    @Test
+    void updatePluginWithOnlyRemarkLeavesEveryOtherFieldUntouched() {
+        Plugin existing = Plugin.builder().id(1L).pluginName("g")
+                .scope("GLOBAL").status("ENABLED").sortOrder(3).config("{\"k\":1}")
+                .configVersion(7L).build();
+        when(pluginService.getById(1L)).thenReturn(existing);
+
+        PluginController.PluginUpdateRequest request = new PluginController.PluginUpdateRequest(
+                null, null, null, "只改备注", null);
+        controller.updatePlugin(1L, request);
+
+        org.mockito.ArgumentCaptor<Plugin> captor = org.mockito.ArgumentCaptor.forClass(Plugin.class);
+        verify(pluginService).updatePlugin(captor.capture(), eq(null));
+        Plugin patched = captor.getValue();
+        assertEquals(1L, patched.getId());
+        assertEquals("只改备注", patched.getRemark(), "携带的 remark 照常更新");
+        assertNull(patched.getStatus(), "未带 status 不得写库（不得被 @Builder.Default 翻成 DISABLED）");
+        assertNull(patched.getScope(), "未带 scope 不得写库");
+        assertNull(patched.getConfig(), "未带 config 不得写库");
+        assertNull(patched.getSortOrder(), "未带 sort_order 不得写库");
+        assertNull(patched.getConfigVersion(), "未带 config_version 不得写库");
+        assertNull(patched.getPluginName(), "未带 plugin_name 不得写库");
     }
 
     @Test

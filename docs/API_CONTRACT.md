@@ -1282,15 +1282,28 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 ### 15.1 签名算法
 
 ```
-signature = HMAC-SHA256(secret, accessKey + timestamp + nonce + bodyMd5)
+stringToSign = METHOD + "\n" + URI + "\n" + timestamp + "\n" + nonce + "\n" + bodyMd5
+signature    = Base64( HMAC-SHA256( secret, stringToSign ) )
+bodyMd5      = hex( MD5( 请求体原始字节 ) )；GET/空请求体 = hex( MD5("") )
 ```
+
+（实现即 framework4j-signature 的 `SignatureUtil.buildStringToSign(method, uri, ts, nonce, bodyMd5)`
++ `MacUtil.hmacSha256Base64`——以代码为准。历史版本此处误写为
+`accessKey + timestamp + nonce + bodyMd5` 且标注 hex，实际签名串**含 method 与 URI、
+不含 accessKey**，输出为 **Base64**。）
+
+> **S18-B9 body 绑定是明确契约**：`bodyMd5` 必须按真实请求体字节计算。
+> 服务端（admin 侧 `OpenApiBodyCacheConfiguration`）在签名校验前把 `/v1/open/*`
+> 请求体预读进可重复读缓存，签名拦截器算到的恒为完整 body 的 md5——
+> 篡改 body 沿用旧签名、或按空 body md5 计算签名，一律 401/10302。
+> 客户端参考实现见回归脚本 `b7_open.py` 的 `sign_headers`。
 
 | Header | 必填 | 说明 |
 |---|---|---|
 | X-Access-Key | 是 | 分配的 appKey |
 | X-Timestamp | 是 | 毫秒时间戳，±5min 内有效 |
 | X-Nonce | 是 | 随机字符串，10min 内不可重复 |
-| X-Signature | 是 | HMAC-SHA256 签名（hex） |
+| X-Signature | 是 | HMAC-SHA256 签名（**Base64**） |
 
 ### 15.2 GET /v1/open/routes/export
 

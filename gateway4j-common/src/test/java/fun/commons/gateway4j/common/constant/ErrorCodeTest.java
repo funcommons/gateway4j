@@ -28,6 +28,8 @@ class ErrorCodeTest {
         // S17-B2 分发错误语义（40401 镜像 HTTP 404；50202 镜像 HTTP 502）
         assertEquals(40401, ErrorCode.DISPATCH_NO_BRANCH_MATCHED.code());
         assertEquals(50202, ErrorCode.DISPATCH_TARGET_NOT_REGISTERED.code());
+        // S18-B2 数据面出站守卫：50203 镜像 HTTP 502（上游地址被安全策略禁止）
+        assertEquals(50203, ErrorCode.UPSTREAM_BLOCKED_BY_POLICY.code());
     }
 
     @Test
@@ -63,7 +65,8 @@ class ErrorCodeTest {
         var contractExceptions = java.util.Set.of(ErrorCode.ROUTE_VERSION_CONFLICT,
                 ErrorCode.UPSTREAM_UNREACHABLE, ErrorCode.UPSTREAM_TIMEOUT,
                 ErrorCode.ROUTE_NOT_MATCHED, ErrorCode.DISPATCH_NO_BRANCH_MATCHED,
-                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED, ErrorCode.OUTBOUND_BLOCKED);
+                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED, ErrorCode.OUTBOUND_BLOCKED,
+                ErrorCode.UPSTREAM_BLOCKED_BY_POLICY);
         for (ErrorCode value : ErrorCode.values()) {
             if (contractExceptions.contains(value)) {
                 continue;
@@ -77,6 +80,7 @@ class ErrorCodeTest {
         assertEquals(40400, ErrorCode.ROUTE_NOT_MATCHED.code());
         assertEquals(40401, ErrorCode.DISPATCH_NO_BRANCH_MATCHED.code());
         assertEquals(50202, ErrorCode.DISPATCH_TARGET_NOT_REGISTERED.code());
+        assertEquals(50203, ErrorCode.UPSTREAM_BLOCKED_BY_POLICY.code());
     }
 
     @Test

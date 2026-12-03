@@ -106,7 +106,7 @@ class RouteScgRollbackSnapshotSmokeTest {
         assertThat(drifted.getPredicates()).containsExactly("Host=changed.example.com");
 
         // ④ 回滚：六表硬删 + 按快照重建（路由 = 新雪花 id）
-        Map<String, Object> rollbackResult = importSnapshotService.rollback(snapshotId);
+        Map<String, Object> rollbackResult = importSnapshotService.rollback(snapshotId, String.valueOf(snapshotId));
         assertThat(((Number) rollbackResult.get("restored")).intValue()).isPositive();
 
         // 断言①：路由按快照恢复，且是新 id（旧行已物理删除）

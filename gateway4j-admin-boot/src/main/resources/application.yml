@@ -146,21 +146,32 @@ framework4j:
     redis-name: default
 
   # 登录接口自我保护限流（AuthController#login @RateLimit 10 次/分钟/IP）。
-  # 拦截路径收窄到写操作护栏端点（E1 坑：framework4j 的 path-patterns 同时是拦截器
-  # 注册范围 —— 注解 @RateLimit 只在列于 patterns 的路径上生效，patterns 为空则全部
-  # 注解失效），避免默认 100/min 波及其余管理面只读接口；
+  # E1 坑：framework4j 的 path-patterns 同时是拦截器注册范围 —— 注解 @RateLimit 只在
+  # 列于 patterns 的路径上生效，patterns 为空则全部注解失效。S18-B3 打回（实播
+  # PATCH /v1/plugins/{id} 连打 31 次零 429）：patterns 此前只收了 5 条写护栏路径，
+  # 控制器里 33 个注解端点（routes/plugins/users/roles/config/v2-debug/open-api 的
+  # 写操作）整颗注解空转。现按「控制器注解端点全覆盖」收口——钉测试
+  # WriteEndpointRateLimitCoverageTest#everyRateLimitAnnotatedEndpointMustBeCoveredByPathPatterns
+  # 遍历 RequestMappingHandlerMapping 断言每个 @RateLimit 端点都落在 patterns 内，
+  # 新增注解端点不补 pattern 会直接红。
+  # default-limit 600（framework4j 缺省 100）：patterns 内未注解的读接口（GET /v1/routes、
+  # GET /v1/plugins、GET /v1/roles/{id}/users 等）按缺省额度兜底限流——key 含
+  # {ip}:{path}，E2E 单 IP 15 分钟内对同一 GET 路径远超 100/min 会误伤回归；600/min
+  # 仍是防滥用刹车（人工浏览器点击/脚本重放都够不着）。
   # framework4j 默认白名单含 /v1/auth/login 与 127.0.0.1，会令限流失效，这里显式清空。
-  # P1-8：import/bulk/upload-jar/validate-groovy 四类写端点 30 次/分钟/IP
-  # （回归套件 15 分钟内约打 10~20 次，5/min 会误伤；30/min 保留防滥用价值）。
   rate-limit:
     enabled: true
     redis-name: default
+    default-limit: 600
     path-patterns:
       - /v1/auth/**
-      - /v1/routes/import/**
-      - /v1/routes/bulk-*
-      - /v1/plugins/upload-jar
-      - /v1/plugins/validate-groovy
+      - /v1/routes/**
+      - /v1/plugins/**
+      - /v1/users/**
+      - /v1/roles/**
+      - /v1/config/**
+      - /v1/v2/debug/**
+      - /v1/open/**
     whitelist-paths: []
     whitelist-ips: []
 
@@ -206,6 +217,11 @@ gateway4j:
     # 不可达/超时按 SERVICE_UNAVAILABLE=10607 报错）
     gateway-base-url: ${GATEWAY4J_GATEWAY_URL:http://127.0.0.1:9300}
 
+  import:
+    # S18-B4 可选 HMAC 验签：配置后 /v1/routes/import(/validate) 与 /v1/open/routes/import(/validate)
+    # 必须携带 X-Package-Signature: sha256=<hex>（HMAC-SHA256 over 原始 body 字节），
+    # 不匹配/缺失 → 10100「导入包签名无效」。未配置/空 = WARN 一次不强制（诚实降级）。
+    # signing-key: ""
   security:
     # S18-B2 出站地址守卫：上游探测与调试台真实回放在发请求前对目标 URL 做 CIDR
     # 黑名单检查。缺省（代码内置）：169.254.0.0/16、fe80::/10、100.100.100.200/32

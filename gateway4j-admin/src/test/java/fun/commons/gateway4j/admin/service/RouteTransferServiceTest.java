@@ -439,11 +439,11 @@ class RouteTransferServiceTest {
 
     @Test
     void validateDetectsCycle() {
-        RoutePackage.ConditionNode toB = new RoutePackage.ConditionNode("HEADER", "EQ", "X", "1", "b", 0);
-        RoutePackage.ConditionNode toA = new RoutePackage.ConditionNode("HEADER", "EQ", "X", "2", "a", 0);
-        RoutePackage.RouteNode a = new RoutePackage.RouteNode("a", "DISPATCH", null, null, 0, null,
+        RoutePackage.ConditionNode toB = new RoutePackage.ConditionNode("HEADER", "EQ", "X", "1", "rb", 0);
+        RoutePackage.ConditionNode toA = new RoutePackage.ConditionNode("HEADER", "EQ", "X", "2", "ra", 0);
+        RoutePackage.RouteNode a = new RoutePackage.RouteNode("ra", "DISPATCH", null, null, 0, null,
                 List.of(toB), List.of(), List.of());
-        RoutePackage.RouteNode b = new RoutePackage.RouteNode("b", "DISPATCH", null, null, 0, null,
+        RoutePackage.RouteNode b = new RoutePackage.RouteNode("rb", "DISPATCH", null, null, 0, null,
                 List.of(toA), List.of(), List.of());
         when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
 

@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.engine.config;
 
 import fun.commons.gateway4j.engine.filter.DispatchRoutingFilter;
+import fun.commons.gateway4j.engine.filter.OutboundGuardFilter;
 import fun.commons.gateway4j.engine.filter.PluginExecutionFilter;
 import fun.commons.gateway4j.engine.filter.PluginResponseDecorationBridgeFilter;
 import fun.commons.gateway4j.engine.filter.UpstreamErrorMappingFilter;
@@ -62,6 +63,19 @@ public class GatewayFilterBeansConfiguration {
     @Bean
     public UpstreamErrorMappingFilter upstreamErrorMappingFilter() {
         return new UpstreamErrorMappingFilter();
+    }
+
+    /**
+     * S18-B2 数据面出站守卫：order=10030（分发解析/插件链之后、Netty 转发之前），
+     * 对最终上游 URL（GATEWAY_REQUEST_URL_ATTR）做出站 CIDR 黑名单检查——命中在
+     * 真实外连前自答 502 + 统一信封（code=50203、route_id、trace_id）。守卫 bean 与
+     * admin 探测/回放同源（{@code SecurityGuardConfiguration}，同一
+     * {@code gateway4j.security.blocked-cidrs} 口径）；判定按 URL 字符串 Caffeine 缓存。
+     */
+    @Bean
+    public OutboundGuardFilter outboundGuardFilter(
+            fun.commons.gateway4j.common.security.OutboundAddressGuard guard) {
+        return new OutboundGuardFilter(guard);
     }
 
     /**

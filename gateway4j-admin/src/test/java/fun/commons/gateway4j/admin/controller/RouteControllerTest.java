@@ -586,19 +586,23 @@ class RouteControllerTest {
 
     @Test
     void importRoutes() {
+        // S18-B4：入参改为原始 body（安全门：体积/验签/严格解析后转交既有服务）
         RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
         when(routeTransferService.importRoutes(pkg, "SKIP", null)).thenReturn(Map.of("total", 0));
-        Map<String, Object> result = controller.importRoutes(
-                new RouteController.ImportRequest(pkg, "SKIP"));
+        // exportedAt:0 让严格解析出的 RoutePackage 与桩对象 record-equal
+        String raw = "{\"data\":{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]},\"strategy\":\"SKIP\"}";
+        Map<String, Object> result = controller.importRoutes(raw, null);
         assertEquals(0, result.get("total"));
         verify(routeTransferService).importRoutes(pkg, "SKIP", null);
     }
 
     @Test
     void validateImport() {
+        // S18-B4：入参改为原始 body（安全门后 parsePackage 再进预检）
         RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
         when(routeTransferService.validateImport(pkg, null)).thenReturn(Map.of("is_valid", true));
-        Map<String, Object> result = controller.validateImport(pkg, null);
+        Map<String, Object> result = controller.validateImport(
+                "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]}", null, null);
         assertEquals(true, result.get("is_valid"));
         verify(routeTransferService).validateImport(pkg, null);
     }
@@ -672,11 +676,23 @@ class RouteControllerTest {
 
     @Test
     void rollbackImport() {
-        // T2：按快照回滚
-        when(importSnapshotService.rollback(1L)).thenReturn(Map.of("restored", 3));
-        Map<String, Object> result = controller.rollbackImport(new RouteController.RollbackRequest(1L));
+        // T2 + S18-B5：真回滚须带 confirm_snapshot_id（服务层再强校验一次）
+        when(importSnapshotService.rollback(1L, "1")).thenReturn(Map.of("restored", 3));
+        Map<String, Object> result = controller.rollbackImport(
+                new RouteController.RollbackRequest(1L, null, "1"));
         assertEquals(3, result.get("restored"));
-        verify(importSnapshotService).rollback(1L);
+        verify(importSnapshotService).rollback(1L, "1");
+    }
+
+    @Test
+    void rollbackImportDryRunDelegatesToPreviewWithoutWriting() {
+        // S18-B5：dry_run=true → 只读预览，不进真回滚
+        when(importSnapshotService.previewRollback(7L)).thenReturn(Map.of("will_restore", Map.of("routes", 1)));
+        Map<String, Object> result = controller.rollbackImport(
+                new RouteController.RollbackRequest(7L, true, null));
+        assertEquals(1, ((Map<?, ?>) result.get("will_restore")).get("routes"));
+        verify(importSnapshotService).previewRollback(7L);
+        verify(importSnapshotService, never()).rollback(any(), any());
     }
 
     // ==================== S13-B1：详情可见 + PATCH 可改（SCG 谓词/过滤器/metadata） ====================

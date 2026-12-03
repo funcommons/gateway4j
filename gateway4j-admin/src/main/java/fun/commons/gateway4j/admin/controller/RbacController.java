@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.controller;
 
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
+import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.accesstoken.context.TokenContext;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.gateway4j.admin.service.RbacService;
@@ -45,18 +46,21 @@ public class RbacController {
 
     // ==================== 角色管理（修复 D16） ====================
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PostMapping("/roles")
     @Auditable(action = "CREATE_ROLE", targetType = "ROLE")
     public Role createRole(@Valid @RequestBody RoleCreateRequest request) {
         return rbacService.createRole(request.roleCode(), request.roleName(), request.remark());
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PutMapping("/roles/{id}")
     @Auditable(action = "UPDATE_ROLE", targetType = "ROLE", targetIdSpel = "#id")
     public Role updateRole(@PathVariable Long id, @Valid @RequestBody RoleUpdateRequest request) {
         return rbacService.updateRole(id, request.roleName(), request.remark());
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @DeleteMapping("/roles/{id}")
     @Auditable(action = "DELETE_ROLE", targetType = "ROLE", targetIdSpel = "#id")
     public void deleteRole(@PathVariable Long id) {
@@ -68,6 +72,7 @@ public class RbacController {
         return rbacService.listRolePermissions(id);
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PutMapping("/roles/{id}/permissions")
     @Auditable(action = "ASSIGN_ROLE_PERMISSIONS", targetType = "ROLE", targetIdSpel = "#id")
     public List<String> replaceRolePermissions(@PathVariable Long id,
@@ -82,6 +87,7 @@ public class RbacController {
         return rbacService.listRoleUsers(id);
     }
 
+    @RateLimit(limit = 20, window = "1m", scope = "ip")
     @PutMapping("/roles/{id}/users")
     @Auditable(action = "ASSIGN_ROLE_USERS", targetType = "ROLE", targetIdSpel = "#id")
     public Map<String, Object> replaceRoleUsers(@PathVariable Long id,

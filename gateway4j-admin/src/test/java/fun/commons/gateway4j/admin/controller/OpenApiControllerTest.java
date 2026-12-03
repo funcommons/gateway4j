@@ -33,19 +33,22 @@ class OpenApiControllerTest {
 
     @Test
     void importRoutes() {
+        // S18-B4：入参改为原始 body（安全门：体积/验签/严格解析后转交既有服务）
+        String raw = "{\"data\":{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]},\"strategy\":\"OVERWRITE\"}";
         RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
         when(routeTransferService.importRoutes(pkg, "OVERWRITE")).thenReturn(Map.of("total", 0, "created", 0));
-        Map<String, Object> result = controller.importRoutes(
-                new OpenApiController.ImportRequest(pkg, "OVERWRITE"));
+        Map<String, Object> result = controller.importRoutes(raw, null);
         assertEquals(0, result.get("total"));
         verify(routeTransferService).importRoutes(pkg, "OVERWRITE");
     }
 
     @Test
     void validateImport() {
+        // S18-B4：入参改为原始 body（安全门后 parsePackage 再进预检）
+        String raw = "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":[]}";
         RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
         when(routeTransferService.validateImport(pkg)).thenReturn(Map.of("is_valid", true));
-        Map<String, Object> result = controller.validateImport(pkg);
+        Map<String, Object> result = controller.validateImport(raw, null);
         assertEquals(true, result.get("is_valid"));
     }
 
