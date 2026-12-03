@@ -339,8 +339,15 @@ function onDeleteEdge() {
     border-color: color-mix(in srgb, var(--app-primary) 45%, transparent);
   }
   &:disabled {
+    /* S21-F5：整钮 opacity 0.6 会连 11.5px 文字一起压灰（secondary 对 muted 本 5.00 →
+       0.6 透明度混底后实算 ~2.35:1，WCAG AA 不达标）→ 去 opacity；只读态语义改由「墨色降档 tertiary +
+       底色贴平卡片 + 虚线边」承担（plugins/Chain.vue pg-card 的 S21-F3 同款语言）。
+       tertiary #6a6e76 对卡底 5.11 / dark #a3a7af 对卡底 ~7.0，全 AA 且与启用态
+       （secondary + muted 灰底）肉眼可分。 */
     cursor: not-allowed;
-    opacity: 0.6;
+    color: var(--app-text-tertiary);
+    background: var(--app-bg-card);
+    border-style: dashed;
   }
 }
 .v2-prop-number {

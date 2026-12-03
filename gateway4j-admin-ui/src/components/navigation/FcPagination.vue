@@ -14,12 +14,17 @@ defineOptions({ name: 'FcPagination', inheritAttrs: false })
  *     @change="onPage"
  *   />
  */
-import { computed, nextTick, onMounted, useAttrs } from 'vue'
+import { computed, nextTick, onMounted, useAttrs, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useResponsive } from '../utils/useResponsive'
 import { ElConfigProvider } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import en from 'element-plus/es/locale/lang/en'
 
-const paginationLocale = {
+/* S21-F5：EP locale 跟随 vue-i18n（zh-cn / en 双份），不再硬编码 zhCn ——
+ * UI 切 en 时分页器曾残留「跳至 / 共 N 条 / 条/页」。zh 侧「跳至 / 共 {total} 条」
+ * 覆写逐字保留（S21-F3 前约定）；en 用 EP 原生 en 包（Total {total} / Go to）。 */
+const zhPaginationLocale = {
   ...zhCn,
   el: {
     ...zhCn.el,
@@ -30,6 +35,12 @@ const paginationLocale = {
     },
   },
 }
+
+const { t, locale } = useI18n()
+
+const paginationLocale = computed(() =>
+  String(locale.value).toLowerCase().startsWith('zh') ? zhPaginationLocale : en
+)
 
 export interface FcPaginationProps {
   /** 当前页 (1-based). */
@@ -105,14 +116,20 @@ function onPageSize(s: number) {
 
 /* S21-F3 axe（label critical）：EP 的每页条数选择器内嵌 el-select 的 combobox input
  * 无 accessible name（业务 label 关联不到 EP 内部 input）。EP 也未暴露透传口 →
- * 挂载后补 aria-label；文档级查询 + 已有 label 跳过，幂等且不扰他处分页器。
- * 文案与本组件既有 zhCn 硬编码 locale（跳至/共 N 条）同一约定。 */
+ * 挂载后补 aria-label。S21-F5：文案改走 i18n key（common.paginationPageSize，
+ * zh「每页条数」逐字不变 / en「Items per page」）并随 locale 运行时切换重打；
+ * 查询域收窄到 .fc-pagination（本组件专属根类），不扰他处分页器；
+ * 值相同即跳过，幂等。 */
 function labelSizesSelect() {
-  document.querySelectorAll('.el-pagination__sizes .el-select__input').forEach((el) => {
-    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', '每页条数')
+  const next = t('common.paginationPageSize')
+  document.querySelectorAll('.fc-pagination .el-pagination__sizes .el-select__input').forEach((el) => {
+    if (el.getAttribute('aria-label') !== next) el.setAttribute('aria-label', next)
   })
 }
 onMounted(() => nextTick(labelSizesSelect))
+watch(locale, () => void nextTick(labelSizesSelect))
+/* 窄屏 ↔ 桌面翻转会新建/移除 sizes select，一并对齐 */
+watch(fullLayout, () => void nextTick(labelSizesSelect))
 </script>
 
 <template>

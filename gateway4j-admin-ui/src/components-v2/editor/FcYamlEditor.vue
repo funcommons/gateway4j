@@ -31,6 +31,8 @@ defineOptions({ name: 'FcYamlEditor', inheritAttrs: false })
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags as lezerTags } from '@lezer/highlight'
 import { Compartment, EditorState, StateField, type Text } from '@codemirror/state'
 import { dump, load } from 'js-yaml'
 
@@ -44,7 +46,7 @@ const props = withDefaults(
   { rows: 8 }
 )
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const hostEl = ref<HTMLElement | null>(null)
 const taEl = ref<HTMLTextAreaElement | null>(null)
@@ -53,6 +55,11 @@ const view = shallowRef<EditorView | null>(null)
 defineExpose({ view })
 /** readOnly 域走 Compartment：disabled prop 运行期翻转可重配（实例级） */
 const readOnlyCompartment = new Compartment()
+/** S21-F5：contenteditable 的 cm-content（role=textbox）需要 accessible name
+ *  （axe wcag2a aria-input-field-name）；EP 不透传 → Compartment 装载 contentAttributes，
+ *  locale 运行期切换随时重配（FcPagination S21-F5 同一约定，不在挂载期定死）。 */
+const contentAttrsCompartment = new Compartment()
+const editorAriaLabel = () => ({ 'aria-label': t('v2.yde.editorLabel') })
 /** 逻辑文本（ready=doc 全文、fallback/loading=textarea 值；解析与镜像都从它出发） */
 const text = ref(props.modelValue)
 
@@ -133,6 +140,17 @@ const cmTheme = EditorView.theme({
   }
 })
 
+/* S21-F5 axe（color-contrast serious）：basicSetup 的 defaultHighlightStyle 是浅色固定值
+ * （YAML 键为深蓝），dark 下对深底仅 ~1.5:1 → 语法高亮改走 token-only 的
+ * HighlightStyle（后置 syntaxHighlighting 覆盖浅色默认），令牌三级文字对比度
+ * 已由 themes 钉测试保证（light ≥4.69 / dark ≥6.20，均过正文 4.5 档）。 */
+const ydeHighlight = HighlightStyle.define([
+  { tag: [lezerTags.propertyName, lezerTags.heading], color: 'var(--app-text)' },
+  { tag: [lezerTags.string, lezerTags.special(lezerTags.string)], color: 'var(--app-text-secondary)' },
+  { tag: [lezerTags.number, lezerTags.bool, lezerTags.null, lezerTags.atom, lezerTags.keyword], color: 'var(--app-text)' },
+  { tag: [lezerTags.comment, lezerTags.meta], color: 'var(--app-text-tertiary)' },
+])
+
 function syncMirror(value: string) {
   const el = taEl.value
   if (el && el.value !== value) el.value = value
@@ -179,6 +197,11 @@ watch(
   }
 )
 
+// S21-F5：locale 运行期切换 → cm-content 的 aria-label 重配
+watch(locale, () => {
+  view.value?.dispatch({ effects: contentAttrsCompartment.reconfigure(EditorView.contentAttributes.of(editorAriaLabel())) })
+})
+
 function onTextareaInput(e: Event) {
   if (mode.value === 'ready') return // 镜像形态 input 不回灌（防环路）
   const next = (e.target as HTMLTextAreaElement).value
@@ -210,8 +233,10 @@ async function initEditor() {
           basicSetup,
           yaml(),
           cmTheme,
+          syntaxHighlighting(ydeHighlight),
           errorLineDeco,
           readOnlyCompartment.of(EditorState.readOnly.of(props.disabled)),
+          contentAttrsCompartment.of(EV.contentAttributes.of(editorAriaLabel())),
           EV.updateListener.of(onViewUpdate)
         ]
       }),

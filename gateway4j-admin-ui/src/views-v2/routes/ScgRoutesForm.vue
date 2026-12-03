@@ -1113,7 +1113,12 @@ const viewYamlLabel = computed(() => `${t('v2.scg.viewYaml')} — ${t('v2.scg.sw
 }
 
 .scg-success-retry:disabled {
-  opacity: 0.5;
+  /* S21-F5：opacity 0.5 会把 12px 文字连带压到实算 ~2.1:1（WCAG AA 不达标）→ 去 opacity；
+     「重试进行中」的禁用语义由「muted 填充 + 墨色降档 tertiary」承担
+     （PropertyPanel v2-prop-number:disabled 同款语言）。tertiary 对 muted
+     4.69（light）/ ~6（dark）全 AA，且与启用态（secondary + 卡底白）肉眼可分。 */
+  color: var(--app-text-tertiary);
+  background: var(--app-bg-muted);
   cursor: not-allowed;
 }
 

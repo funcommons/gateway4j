@@ -70,7 +70,9 @@ export default {
     globalSearchPlaceholder: '搜索路由 / 插件 / 用户（⌘K）',
     gsGroupRoutes: '路由',
     gsGroupPlugins: '插件',
-    gsGroupUsers: '用户'
+    gsGroupUsers: '用户',
+    // S21-F5：FcPagination 每页条数 select 的 aria-label（zh 逐字沿用 S21-F3 硬编码值）
+    paginationPageSize: '每页条数'
   },
   auth: {
     login: '登录',

@@ -681,7 +681,12 @@ const palette = computed(() => [
   outline-offset: 1px;
 }
 .cnv-canvas :deep(.vue-flow__node.cnv-node-dim) {
-  opacity: 0.35;
+  /* S21-F5：检索未命中整节点 opacity 0.35 会把节点标签墨色压到实算 ~2.1:1（AA 不达标，
+     且节点仍是可点击/可拖拽的交互元素）→ 降焦改由 grayscale 滤镜承担
+     （Overview is-draft 的 S21-F3 同款）：灰度变换不改变亮度比，标签对底色对比度
+     与命中节点一致（AA 保持）；「命中」与「未命中」的区分由命中 outline
+     （.cnv-node-hit 主色描边）对全去饱和的对比承担。 */
+  filter: grayscale(1);
 }
 
 /* —— 空态（nodes 空且非 loading 且无 loadError 才出现）—— */

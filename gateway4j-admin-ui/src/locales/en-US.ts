@@ -73,7 +73,9 @@ export default {
     globalSearchPlaceholder: 'Search routes / plugins / users (⌘K)',
     gsGroupRoutes: 'Routes',
     gsGroupPlugins: 'Plugins',
-    gsGroupUsers: 'Users'
+    gsGroupUsers: 'Users',
+    // S21-F5: FcPagination page-size select aria-label (zh keeps the verbatim legacy value)
+    paginationPageSize: 'Items per page'
   },
   auth: {
     login: 'Login',

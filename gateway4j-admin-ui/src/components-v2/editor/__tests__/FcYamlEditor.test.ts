@@ -255,3 +255,25 @@ describe('S12-4 — 源码契约（懒加载边界 / token 主题 / 零 CJK）',
     expect(src).not.toMatch(/<el-[a-z]/i)
   })
 })
+
+// ── S21-F5：CodeMirror 区可访问名称（axe aria-input-field-name）──────────
+// ready 形态下真正可交互的是 CM 的 contenteditable content（role=textbox），
+// 旧实现只给 aria-hidden 的镜像 textarea 配了 aria-label → cm-content 无名，
+// axe wcag2a 报 critical。要求：cm-content 带 v2.yde.editorLabel 且随 locale 翻转。
+describe('S21-F5 — cm-content accessible name', () => {
+  it('ready 形态：cm-content 带 aria-label（zh「路由 YAML」）并随 locale 切换（en「Route YAML」）', async () => {
+    const i18nLocal = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'en-US', messages: { 'zh-CN': zhCN, 'en-US': enUS } })
+    const FcYamlEditor = await loadEditor()
+    const w = mount(FcYamlEditor, { props: { modelValue: VALID_YAML }, global: { plugins: [ElementPlus, i18nLocal] } }) as VueWrapper<any>
+    await flushPromises()
+    await readyIn(w)
+    const content = w.find('.cm-content')
+    expect(content.exists(), 'ready 形态应渲染 cm-content').toBe(true)
+    expect(content.attributes('aria-label')).toBe('路由 YAML')
+    i18nLocal.global.locale.value = 'en-US'
+    await flushPromises()
+    await nextTick()
+    expect(w.find('.cm-content').attributes('aria-label')).toBe('Route YAML')
+    w.unmount()
+  })
+})

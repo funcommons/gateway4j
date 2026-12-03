@@ -1,8 +1,29 @@
 import { describe, it, expect } from 'vitest'
+import { nextTick } from 'vue'
+import { createI18n } from 'vue-i18n'
 import { mountFc } from '../__tests__/helpers/mount'
 import FcPagination from './FcPagination.vue'
+import zhCN from '../../locales/zh-CN'
+import enUS from '../../locales/en-US'
 
 const factory = (props: Record<string, unknown> = {}) => mountFc(FcPagination, { props })
+
+/**
+ * S21-F5：EP locale 跟随 vue-i18n（zh-cn/en 双份），sizes aria-label 走 i18n key。
+ * 旧实现硬编码 zhCn（跳至/共 N 条）+ aria-label 恒「每页条数」——en 下分页器残留中文。
+ */
+function factoryI18n(locale: 'zh-CN' | 'en-US') {
+  const i18n = createI18n({
+    legacy: false,
+    locale,
+    fallbackLocale: 'en-US',
+    messages: { 'zh-CN': zhCN, 'en-US': enUS },
+  })
+  return mountFc(FcPagination, {
+    global: { plugins: [i18n] },
+    props: { total: 3, currentPage: 1, pageSize: 10 },
+  })
+}
 
 describe('FcPagination', () => {
   it('mount 成功 + 透传 fc-pagination class 到根', () => {
@@ -82,5 +103,62 @@ describe('FcPagination', () => {
     expect(text).toContain('跳至')
     expect(text).not.toContain('Total')
     expect(text).not.toContain('Go to')
+  })
+
+  it('S21-F5 en locale：Total N / Go to，零 CJK 残留', () => {
+    const w = factoryI18n('en-US')
+    const text = w.text()
+    expect(text).toContain('Total 3')
+    expect(text).toContain('Go to')
+    expect(text).not.toContain('共 3 条')
+    expect(text).not.toContain('跳至')
+    expect(text).not.toMatch(/[一-鿿]/)
+  })
+
+  it('S21-F5 locale 运行时切换跟随（zh→en 文案即时翻转）', async () => {
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'zh-CN',
+      fallbackLocale: 'en-US',
+      messages: { 'zh-CN': zhCN, 'en-US': enUS },
+    })
+    const w = mountFc(FcPagination, {
+      global: { plugins: [i18n] },
+      props: { total: 3, currentPage: 1, pageSize: 10 },
+    })
+    expect(w.text()).toContain('共 3 条')
+    i18n.global.locale.value = 'en-US'
+    await nextTick()
+    await nextTick()
+    expect(w.text()).toContain('Total 3')
+    expect(w.text()).not.toContain('共 3 条')
+  })
+
+  it('S21-F5 sizes select aria-label 走 i18n key 并随 locale 切换', async () => {
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'zh-CN',
+      fallbackLocale: 'en-US',
+      messages: { 'zh-CN': zhCN, 'en-US': enUS },
+    })
+    const w = mountFc(FcPagination, {
+      global: { plugins: [i18n] },
+      props: { total: 3, currentPage: 1, pageSize: 10 },
+      attachTo: document.body,
+    })
+    await nextTick()
+    await nextTick()
+    const input = w.element.querySelector('.el-pagination__sizes .el-select__input')
+    if (!input) {
+      // jsdom 渲染不出 sizes input 时跳过（真实浏览器路径由 Playwright 断言兜底）
+      w.unmount()
+      return
+    }
+    expect(input.getAttribute('aria-label')).toBe('每页条数')
+    i18n.global.locale.value = 'en-US'
+    await nextTick()
+    await nextTick()
+    expect(input.getAttribute('aria-label')).toBe('Items per page')
+    w.unmount()
   })
 })

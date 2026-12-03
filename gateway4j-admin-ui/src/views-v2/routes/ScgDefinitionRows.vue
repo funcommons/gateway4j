@@ -680,7 +680,13 @@ function isMultiEnumArg(arg: ScgArgSpec): boolean {
 }
 
 .scg-icon-btn:disabled {
-  opacity: 0.4;
+  /* S21-F5：opacity 0.4 会把 14px 图标连带压到实算 ~1.73:1（WCAG 1.4.11 图形 3:1 不达标）
+     → 去 opacity；首/末行禁用语义由「muted 填充 + 边框降档 extra-light」承担
+     （PropertyPanel v2-prop-number:disabled 同款语言）。图标保持 tertiary：
+     对 muted 4.69（light）/ ~6（dark），超 3:1 图形档，且与启用态（透明底 +
+     border-light 描边）肉眼可分。 */
+  background: var(--app-bg-muted);
+  border-color: var(--app-border-extra-light);
   cursor: not-allowed;
 }
 
