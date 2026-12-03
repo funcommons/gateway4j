@@ -68,6 +68,9 @@
 - **S21-F6** `FcCodeEditor` 可访问名随 locale 重配 + 暗色语法高亮（抽共用 `components-v2/editor/tokenHighlight.ts`，FcYamlEditor 同工厂零退化）；F5 报的「dark 全站 1 serious」定性为扫描夹具伪态（axe 夹具未走应用真实 boot），产品零改动 + 三主题配对 ≥4.5:1 契约钉（契约 §16.4）
 - **S21-F7** 导入包签名拒绝按专用码 `10610` 分流（保留 10100 + 文案兼容分支，旧 jar 混跑期）；rollback 测试 +3 RED 先行（契约 §16.4）
 - **S21-F9** 固定等待清零：两套 E2E 的 `waitForTimeout` 90→7，仅保留截图冷却 / 429 限流退避 / 负向断言 / opt-in 视觉基线 / 轮询采样五类各带理由的等待；`networkidle` 仅 visual 保留；CI backend job 测试步骤接 `mvn -Pquality` 质量门禁命令（契约 §16.4）
+- **S20-B4** `GET /v1/users` 补契约字段 `role_codes`（新 VO `UserWithRoles`，本页一次 `IN` 联查 `gw_user_role_rel` 恒 2 条 SQL，`role_codes` 恒为数组）；第五轮巡检 R5-3（契约 §16.3 / §16.4）
+- **S20-B4** 遗留同码异义再清理 30 处（新码 10618 `CONDITION_NOT_FOUND` / 10619 `ROUTE_REFERENCED` / 10620 `SNAPSHOT_CORRUPTED` / 10621 `ROUTE_VERSION_NOT_FOUND` / 10622 `ENVIRONMENT_NOT_FOUND`）：登录失败 10605→10203、状态与操作冲突→10402、必填缺失→10101、取值非法→10100、业务规则→10106；**10605 只留「配置写失败」10 处**；错误码表生成块刷新，e2e 无按旧码断言（契约 §16.3，ADR-018）
+- **S20-B4** `RouteController` 963 行拆 4 类（`RouteController` 597 / `RouteBulkController` 220 / `RouteTransferController` 129 / `RouteDiagnosisController` 137），40 端点 URL 与 `@Auditable` / `@RateLimit` 注解零变化，方法体零重构；ArchUnit allowlist / spotbugs 逐类条目同步（契约 §16.3）
 
 ### Fixed
 
@@ -100,7 +103,4 @@
 - **S18-B9** open-api 签名绑定 body：`CachedBodyRequestWrapper` 预读缓解 framework4j-signature 1.10.1 空内容 md5 缺口（真实 body 签名 200 / 篡改 body 401 / 空 body md5 签名 401）（契约 §16.1，ADR-010）
 - **S18-E1** E2E 证据 token 脱敏：`redact.ts` 写入侧逐行脱敏 + teardown 兜底清扫（终局 113 个 txt/json 零 JWT）+ `.gitleaks.toml` 历史路径放行（契约 §16.1，ADR-013）
 - **S19-B1** 密钥外部化 + 启动 fail-fast：`StartupSecretGuard`（EnvironmentPostProcessor 级拒启、宽松环境集合、防漂移测试钉；实播 `GATEWAY4J_ENV=prod` 点名 6/4 键 exit 1 零端口监听）；独立三态开关 `gateway4j.security.startup-check` 与路由环境解耦（契约 §16.2，ADR-011）
-
-### S20-B4（进行中——占位标题，内容落地后由主 agent 回填）
-
-- **S20-B4** 用户列表 `role_codes` / 遗留同码异义错误码清理 / `RouteController` 拆分（契约 §16.3 B4 行、§16.4 R5-3）
+- **S20-B4** `GET /v1/users` 不再随列表透出 BCrypt 密码哈希（旧裸 `Page<User>` 实体无 `@JsonIgnore`；VO 按契约 §7.1 字段集收口，前端无消费方）（契约 §16.3）

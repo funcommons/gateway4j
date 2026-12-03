@@ -8,7 +8,7 @@
 
 - **后端**：Java 17、Spring Boot 3.5.16、Spring Cloud Gateway 4.3.2、framework4j v1.10.1、MyBatis-Plus、PostgreSQL 16+、Groovy 4.0
 - **基础框架**：framework4j v1.10.1（鉴权/签名/限流/缓存/审计/脱敏/幂等/ID/多Redis/多DataSource/ApiResponse）
-- **前端**：Vue 3、TypeScript、Element Plus、Vue Flow、Pinia、ECharts
+- **前端**：Vue 3、TypeScript、Element Plus、Vue Flow、Pinia、CodeMirror 6
 - **监控**：Micrometer + Prometheus
 - **构建**：Maven（后端）、Vite（前端）
 
@@ -26,8 +26,12 @@ gateway4j/                    根 POM
 ├── gateway4j-admin-ui/       Vue 3 前端（端口 9302，proxy → 9301）
 ├── docs/                     文档
 │   └── adr/                 架构决策记录
-└── sql/                      数据库脚本
+├── config/                   质量门禁豁免/规则集（spotbugs-exclude.xml、pmd-ruleset.xml）
+├── deploy/                   Dockerfile ×2 + docker-compose.yml（.env.example）
+└── scripts/                  deploy-smoke / soak / bench
 ```
+
+数据库迁移由 Flyway 承载：gateway4j-admin-boot/src/main/resources/db/migration/（无独立 sql/ 目录）。
 
 ## 构建命令
 
