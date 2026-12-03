@@ -1,17 +1,18 @@
 package fun.commons.gateway4j.gateway.config;
 
 import fun.commons.gateway4j.engine.config.event.ConfigLoadedEvent;
+import fun.commons.gateway4j.engine.config.sync.ConfigSyncService;
 import fun.commons.gateway4j.engine.metrics.InFlightRequestTracker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-import java.util.Collections;
 import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadPoolExecutor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * S19-B5 钉：① {@link ConfigPushSubscriber} 的 RedisMessageListenerContainer 不再用
@@ -92,12 +93,13 @@ class ObservabilityPinsTest {
     void gaugesAreRegisteredWithReasonableValues() {
         InFlightRequestTracker tracker = new InFlightRequestTracker();
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
-        GatewayObservabilityMetrics metrics = new GatewayObservabilityMetrics(registry, tracker);
+        ConfigSyncService neverChecked = new ConfigSyncService(() -> 1L);
+        GatewayObservabilityMetrics metrics = new GatewayObservabilityMetrics(registry, tracker, neverChecked);
 
         assertThat(registry.get(GatewayObservabilityMetrics.IN_FLIGHT_METRIC).gauge().value())
                 .as("初始在途 = 0").isEqualTo(0d);
         assertThat(registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value())
-                .as("未装载过配置 → -1（告警 >120 不触发；死进程由 GatewayInstanceDown 覆盖）")
+                .as("从未成功同步检查 → -1（告警 >120 不触发；死进程由 GatewayInstanceDown 覆盖）")
                 .isEqualTo(GatewayObservabilityMetrics.WATERMARK_NEVER_LOADED);
 
         tracker.increment("/api/**");
@@ -107,20 +109,64 @@ class ObservabilityPinsTest {
         assertThat(metrics.inFlight()).isEqualTo(2L);
     }
 
+    /**
+     * S19-B5 打回②：水位锚定「最近一次成功同步检查」而非「最近一次装载」——空闲网关
+     * 轮询无变化、永不 reload，若锚装载则水位单调增长、健康网关被常态误报（实播实测
+     * 112→472）。装载一次后不 reload、模拟两次轮询成功 → gauge 回落 &lt; 5。
+     */
     @Test
-    @DisplayName("ConfigLoadedEvent 刷新水位：装载后 0 ≤ 水位 < 5s")
-    void watermarkRefreshesOnConfigLoadedEvent() throws InterruptedException {
+    @DisplayName("空闲网关：装载一次后两次轮询成功（无 reload）→ 水位回落 < 5s，不再单调增长")
+    void idleGatewayWatermarkResetsOnSuccessfulPolls() throws InterruptedException {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        InFlightRequestTracker tracker = new InFlightRequestTracker();
+        java.util.concurrent.atomic.AtomicLong dbFingerprint =
+                new java.util.concurrent.atomic.AtomicLong(4242L);
+        ConfigSyncService syncService = new ConfigSyncService(dbFingerprint::get);
+        GatewayObservabilityMetrics metrics = new GatewayObservabilityMetrics(registry, tracker, syncService);
+
+        // 装载一次（启动种子检查 + load）
+        syncService.checkVersion();
+        metrics.onConfigLoaded(new ConfigLoadedEvent(this, java.util.Collections.emptyList(), 1L));
+        Thread.sleep(30);
+        double ageAfterLoad = registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value();
+        assertThat(ageAfterLoad).isGreaterThanOrEqualTo(0d).isLessThan(5d);
+
+        // 空闲 60ms（模拟到下一次轮询前）→ 两次轮询成功但指纹无变化（不 reload）
+        Thread.sleep(60);
+        assertThat(syncService.checkVersion()).as("指纹无变化 → 不 reload").isFalse();
+        assertThat(syncService.checkVersion()).as("第二次轮询同样无变化").isFalse();
+        double ageAfterPolls = registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value();
+
+        assertThat(ageAfterPolls)
+                .as("锚定同步检查后，空闲轮询成功即回落（修前单调增长 112→472 常态误报）")
+                .isLessThan(5d);
+        assertThat(ageAfterPolls).as("两次成功轮询把水位拉回 0 附近").isLessThan(ageAfterLoad + 1d);
+    }
+
+    /** S19-B5 打回②：轮询失败（DB 读抛异常）不刷新 → gauge 继续增长（告警要抓的形态）。 */
+    @Test
+    @DisplayName("轮询抛异常 → 水位继续增长（不被失败刷新）")
+    void failedPollDoesNotRefreshWatermark() throws InterruptedException {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        ConfigSyncService syncService = new ConfigSyncService(() -> {
+            throw new IllegalStateException("db down");
+        });
         GatewayObservabilityMetrics metrics =
-                new GatewayObservabilityMetrics(registry, new InFlightRequestTracker());
+                new GatewayObservabilityMetrics(registry, new InFlightRequestTracker(), syncService);
 
-        metrics.onConfigLoaded(new ConfigLoadedEvent(this, Collections.emptyList(), 1L));
-        double watermark = registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value();
+        org.assertj.core.api.Assertions.assertThatCode(syncService::checkVersion)
+                .as("DB 失败向上抛（调用方兜）").isInstanceOf(IllegalStateException.class);
+        Thread.sleep(30);
+        double ageBefore = registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value();
+        assertThat(ageBefore).as("从未成功检查 → -1").isEqualTo(GatewayObservabilityMetrics.WATERMARK_NEVER_LOADED);
 
-        assertThat(watermark).isGreaterThanOrEqualTo(0d).isLessThan(5d);
-        Thread.sleep(20);
-        assertThat(registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value())
-                .as("水位年龄单调增长").isGreaterThanOrEqualTo(watermark);
+        // 已有成功检查后遭遇失败轮询：时间戳不被覆盖，年龄继续增长
+        metrics.onConfigLoaded(new ConfigLoadedEvent(this, java.util.Collections.emptyList(), 1L));
+        double age0 = registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value();
+        Thread.sleep(60);
+        assertThrows(IllegalStateException.class, syncService::checkVersion);
+        double age1 = registry.get(GatewayObservabilityMetrics.WATERMARK_METRIC).gauge().value();
+        assertThat(age1).as("失败轮询不刷新时间戳").isGreaterThanOrEqualTo(age0);
     }
 
     @Test

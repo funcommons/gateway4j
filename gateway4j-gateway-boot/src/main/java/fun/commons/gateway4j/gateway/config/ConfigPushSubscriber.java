@@ -122,6 +122,14 @@ public class ConfigPushSubscriber implements SmartInitializingSingleton, Disposa
         RedisMessageListenerContainer c = this.container;
         if (c != null) {
             try {
+                // 先同步 stop（等待订阅任务退出）再 destroy——否则优雅停机时 Lettuce
+                // 共享资源先于订阅容器关闭，会打出 CommandExpiryWriter
+                // "cannot be started once stopped" WARN 栈（销毁顺序竞态，无实害但脏）
+                c.stop();
+            } catch (Exception e) {
+                log.warn("Error stopping config push subscriber: {}", e.getMessage());
+            }
+            try {
                 c.destroy();
             } catch (Exception e) {
                 log.warn("Error destroying config push subscriber: {}", e.getMessage());

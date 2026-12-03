@@ -135,6 +135,13 @@ services:
     ports:
       # 宿主缺省 19301（避开本机开发实例 9301）
       - "${BIND_HOST_IP:-127.0.0.1}:${ADMIN_HOST_PORT:-19301}:9301"
+    # S19-B5：logback 文件日志兜底落在 tmpfs（64m 上限），不写容器层；
+    # 主链路是 stdout（json-file 已轮转），文件日志只是容器内排障兜底。
+    # 注意：tmpfs 挂载会盖掉镜像里 mkdir+chown 预建的 /app/logs，属主必须在这里
+    # 显式给（uid/gid=10001 对齐 Dockerfile 的 useradd/groupadd），否则内核 tmpfs
+    # 默认 root:root 0755，非 root 的 gw4j 写入即 Permission denied → 容器重启循环。
+    tmpfs:
+      - /app/logs:size=64m,uid=10001,gid=10001,mode=0750
     logging: *default-logging
 
   # ---------------------------------------------------------------- 数据面 ----
@@ -173,6 +180,10 @@ services:
     ports:
       # 宿主缺省 19300（避开本机开发实例 9300）
       - "${BIND_HOST_IP:-127.0.0.1}:${GATEWAY_HOST_PORT:-19300}:9300"
+    # S19-B5：logback 文件日志兜底落在 tmpfs（64m 上限），不写容器层。
+    # 同 admin：tmpfs 盖掉镜像目录，uid/gid/mode 必须在这里显式给（10001 对齐 Dockerfile）。
+    tmpfs:
+      - /app/logs:size=64m,uid=10001,gid=10001,mode=0750
     logging: *default-logging
 
   # ---------------------------------------------------------------- 监控栈 ----

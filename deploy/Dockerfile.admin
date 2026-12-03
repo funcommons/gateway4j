@@ -41,6 +41,11 @@ COPY --from=layers /build/out/spring-boot-loader/ ./
 COPY --from=layers /build/out/snapshot-dependencies/ ./
 COPY --from=layers /build/out/application/ ./
 
+# S19-B5：非 dev profile 的 logback-spring.xml 会写文件日志（logs/gateway4j-admin.log，
+# compose 侧挂 tmpfs /app/logs）。预建目录并交给运行用户——否则非 root 下 logback
+# 建不了目录，Boot 把日志配置错误判致命，容器 exit 1 重启循环。
+RUN mkdir -p /app/logs && chown -R gw4j:gw4j /app/logs
+
 USER gw4j
 EXPOSE 9301
 

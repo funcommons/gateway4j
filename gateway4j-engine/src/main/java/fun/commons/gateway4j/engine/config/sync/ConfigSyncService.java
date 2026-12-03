@@ -30,6 +30,18 @@ public class ConfigSyncService {
     private final Supplier<Long> configFingerprintSupplier;
     private volatile long localFingerprint = 0;
 
+    /**
+     * S19-B5 打回②：最近一次成功<b>同步检查</b>的墙钟毫秒（0 = 从未检查）。「成功」=
+     * {@link #checkVersion()} 正常返回（指纹取到了，无论是否有变化/是否触发 reload）——
+     * DB 读失败（supplier 抛异常）不标记。刷新路径：60s 指纹轮询、配置推送处理
+     * （handler 先 checkVersion）、启动首载前的种子检查——三者都收敛到 checkVersion。
+     * {@code gateway4j_config_sync_watermark_seconds} gauge 读它：>120s = 连续两次
+     * 轮询未成功（写侧心跳 TTL 120s），空闲网关不再因「没有变化所以永不 reload」
+     * 而单调增长误报。
+     */
+    private final java.util.concurrent.atomic.AtomicLong lastSuccessfulSyncCheckAtMs =
+            new java.util.concurrent.atomic.AtomicLong(0L);
+
     public ConfigSyncService(Supplier<Long> configFingerprintSupplier) {
         this.configFingerprintSupplier = configFingerprintSupplier;
     }
@@ -39,6 +51,9 @@ public class ConfigSyncService {
         if (fingerprint == null) {
             return false;
         }
+        // 指纹取到 = 本次同步检查成功（无论是否有变化）→ 刷新水位年龄的时间戳。
+        // supplier 抛异常（DB 不可达）时走不到这里，gauge 继续增长。
+        lastSuccessfulSyncCheckAtMs.set(System.currentTimeMillis());
         if (fingerprint != localFingerprint) {
             log.info("Config fingerprint changed: local={}, db={}, triggering refresh",
                     localFingerprint, fingerprint);
@@ -58,5 +73,10 @@ public class ConfigSyncService {
 
     public void forceRefresh() {
         localFingerprint = 0;
+    }
+
+    /** 最近一次成功同步检查的墙钟毫秒（0 = 从未；gauge 侧据此报 -1）。 */
+    public long getLastSuccessfulSyncCheckAtMs() {
+        return lastSuccessfulSyncCheckAtMs.get();
     }
 }

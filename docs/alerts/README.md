@@ -13,7 +13,7 @@
 | `gateway4j_requests_errors_total{method,path,status}` | Counter | MetricsPlugin（POST 实例） | 转发失败（引擎映射 502/504）与 5xx 都计入；404 无路由【不】计入（未进过滤器链，fail-fast） |
 | `gateway4j_request_latency_seconds{method,path,status,quantile}` | Gauge | Timer `publishPercentiles(0.5/0.95/0.99)` | **只有 quantile 分位 gauge，没有 histogram `_bucket`**——告警里禁止 `histogram_quantile()`，直取 `{quantile="0.99"}` |
 | `gateway4j_in_flight` | Gauge | S19-B5：gateway-boot `GatewayObservabilityMetrics` | in-flight 全桶合计；**单实例口径**（每实例导出自己的序列），告警按 `max by (instance)` 判断 |
-| `gateway4j_config_sync_watermark_seconds` | Gauge | S19-B5：同上 | 配置水位年龄 = now − 最近一次成功装载（ConfigLoadedEvent）；**单实例口径**；`-1` = 尚未完成首次装载（告警不触发） |
+| `gateway4j_config_sync_watermark_seconds` | Gauge | S19-B5：同上 | 配置水位年龄 = now − 最近一次成功**同步检查**（60s 轮询成功 / 推送处理成功 / 装载均刷新；打回②修正：不锚「最近装载」——空闲网关无变化永不 reload，锚装载会对健康网关常态误报）；**单实例口径**；`-1` = 尚未完成任何同步检查（告警不触发） |
 | `up{job=...}` | 系列 | prometheus.yml 两个 job | gateway:9300 / admin:9301 的 `/actuator/prometheus`（admin 侧 S19-B5 已暴露，两 target 正常） |
 | `gateway4j_config_push_failures_total` | — | **尚未导出**（遗留 TODO） | 推送失败落 `gw_config_push_log` 表 + 60s 指纹轮询兜底，无 Prometheus 序列 |
 
@@ -42,18 +42,21 @@
   抑制期——原 README 的 Alertmanager 抑制建议随暴露落地一并撤销）。
 - **处置**：查容器状态 → Flyway 迁移日志（迁移失败会直接启动失败）→ DB 可达性。
 
-## 3. GatewayConfigWatermarkStale —— 配置水位断流（S19-B5 落地）
+## 3. GatewayConfigWatermarkStale —— 配置同步检查断流（S19-B5 落地，打回②修正锚点）
 
 - **表达式**：`gateway4j_config_sync_watermark_seconds > 120`，`for: 2m`，severity **warning**
-- **阈值依据**：写侧 Redis 心跳 TTL 120s、每 30s 续期一次；水位年龄 >120s 只可能是
-  心跳断流（进程假活 / Redis 失联 / 30s 指纹轮询与推送双双停摆）。`-1`（实例尚未完成
-  首次装载）不满足 `>120` 天然不触发；进程死亡由 `GatewayInstanceDown`（critical）
-  覆盖，本条专抓「活着但不工作」。
-- **含义**：该实例的配置水位持续 2 分钟未续期。多实例部署按 instance 点名掉队实例。
+- **水位锚点**：最近一次成功**同步检查**——60s 指纹轮询成功（无论是否触发 reload）、
+  配置推送处理成功、装载完成均刷新时间戳；DB 读失败（轮询抛异常）不刷新。
+  >120s = 连续两次轮询未成功（写侧 Redis 心跳 TTL 同为 120s）。`-1`（实例尚未完成
+  任何同步检查）不满足 `>120` 天然不触发；进程死亡由 `GatewayInstanceDown`（critical）
+  覆盖，本条专抓「活着但不工作」。打回②修正的原因：锚「最近装载」时，空闲网关
+  指纹无变化、永不 reload，水位单调增长、健康网关会被常态误报（实播实测 112→472）。
+- **含义**：该实例的配置同步链路持续 2 分钟未成功。多实例部署按 instance 点名掉队实例。
 - **处置**：
   1. 对照 admin `GET /v1/config/sync-status`：`instances_out_of_sync` 点名 +
      `in_sync` 全局判定；
-  2. 查该实例日志（Redis 写失败会 WARN「Failed to publish config sync status」）；
+  2. 查该实例日志（DB 失败 / Redis 写失败均有 WARN，后者形如
+     「Failed to publish config sync status」）；
   3. RUNBOOK §排障「水位」。
 
 ## 4. GatewayRouteErrorRateHigh —— 单路由错误率超阈值

@@ -25,8 +25,9 @@
 #           scripts/deploy-smoke.sh --mode=order-check; echo "exit=$?"   # 期望 exit=0
 #
 # 注意  : 本脚本会在 deploy/ 之外写临时 .env（mktemp）并执行 docker compose
-#         up/down；结束（含失败）自动 down -v 清理，不碰本机 9300/9301 开发实例
-#         （随机宿主端口 20000~39999）。
+#         up/down；结束（含失败）自动 down -v 清理（--keep 时保留栈与 env，但
+#         override 文件总是删——无密钥，且 BSD mktemp 模板 X 必须在结尾，否则二次
+#         运行 File exists），不碰本机 9300/9301 开发实例（随机宿主端口 20000~39999）。
 # =============================================================================
 set -euo pipefail
 
@@ -61,7 +62,9 @@ done
 ENV_FILE="$(mktemp /tmp/gw4j-smoke-env.XXXXXX)"
 # order-check 专用 override：关掉 gateway 的 restart 策略——compose 的
 # unless-stopped 会把「启动即崩」自动重启成 running，掩盖非零退出码。
-OVERRIDE_FILE="$(mktemp /tmp/gw4j-smoke-override.XXXXXX.yml)"
+# 模板 XXXXXX 必须放结尾：macOS BSD mktemp 对「X 不在结尾」的模板按字面名建文件，
+# 二次运行 File exists 直接 exit 1（compose -f 不看后缀，不写 .yml）。
+OVERRIDE_FILE="$(mktemp /tmp/gw4j-smoke-override.XXXXXX)"
 cat > "$OVERRIDE_FILE" <<'EOF'
 services:
   gateway:
@@ -120,6 +123,8 @@ cleanup() {
   if [[ "$KEEP" == "1" ]]; then
     warn "--keep：保留栈与临时 env（${ENV_FILE}）。清理命令："
     echo "  docker compose -p $PROJECT --env-file $ENV_FILE down -v --remove-orphans"
+    # override 无密钥（只有 gateway restart:"no"），--keep 也不留，防二次运行 File exists
+    rm -f "$OVERRIDE_FILE"
     return 0
   fi
   log "清理栈（docker compose -p $PROJECT down -v --remove-orphans）"

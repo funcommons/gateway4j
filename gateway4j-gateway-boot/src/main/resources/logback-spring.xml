@@ -17,7 +17,11 @@
     经 Boot LoggingSystem 覆盖生效。
 -->
 <configuration>
-  <property name="LOG_DIR" value="logs"/>
+  <!-- S19-B5 打回①：文件路径走 Spring 标准 logging.file.name（运维可覆盖——想关文件
+       日志就指到 tmpfs 或 /dev/null 语义路径），缺省 logs/gateway4j-gateway.log
+       （compose 侧 /app/logs 已预建 + tmpfs 挂载） -->
+  <springProperty scope="context" name="LOG_FILE" source="logging.file.name"
+                  defaultValue="logs/gateway4j-gateway.log"/>
   <property name="LOG_PATTERN"
             value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{36} - %msg%n%ex"/>
 
@@ -29,9 +33,9 @@
   </appender>
 
   <appender name="RollingFile" class="ch.qos.logback.core.rolling.RollingFileAppender">
-    <file>${LOG_DIR}/gateway4j-gateway.log</file>
+    <file>${LOG_FILE}</file>
     <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-      <fileNamePattern>${LOG_DIR}/gateway4j-gateway-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <fileNamePattern>${LOG_FILE}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
       <maxFileSize>50MB</maxFileSize>
       <maxHistory>30</maxHistory>
       <totalSizeCap>1GB</totalSizeCap>

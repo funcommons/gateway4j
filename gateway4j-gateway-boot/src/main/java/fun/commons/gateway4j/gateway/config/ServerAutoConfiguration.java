@@ -306,15 +306,16 @@ public class ServerAutoConfiguration {
     }
 
     /**
-     * S19-B5：数据面自观测 gauge（{@code gateway4j_in_flight} / 配置水位年龄
+     * S19-B5：数据面自观测 gauge（{@code gateway4j_in_flight} / 配置同步检查水位年龄
      * {@code gateway4j_config_sync_watermark_seconds}）注册到 MeterRegistry——
      * 此前二者只在内存 tracker / Redis 心跳里可见，告警规则无处落脚。
      */
     @Bean
     public GatewayObservabilityMetrics gatewayObservabilityMetrics(
             io.micrometer.core.instrument.MeterRegistry meterRegistry,
-            fun.commons.gateway4j.engine.metrics.InFlightRequestTracker inFlightRequestTracker) {
-        return new GatewayObservabilityMetrics(meterRegistry, inFlightRequestTracker);
+            fun.commons.gateway4j.engine.metrics.InFlightRequestTracker inFlightRequestTracker,
+            ConfigSyncService configSyncService) {
+        return new GatewayObservabilityMetrics(meterRegistry, inFlightRequestTracker, configSyncService);
     }
 
     /**

@@ -24,9 +24,10 @@
 #     gauge（gateway-boot GatewayObservabilityMetrics 注册）。【单实例口径】——每
 #     个数据面实例导出自己的序列，聚合告警必须按 instance 维度判断。
 #   * gateway4j_config_sync_watermark_seconds —— S19-B5 落地：now − 最近一次成功
-#     装载配置的秒数（ConfigLoadedEvent 驱动，30s 轮询/推送都会刷新）。单实例口径；
-#     取值 -1 = 该实例尚未完成首次装载（告警表达式 > 120 天然不触发，死进程由
-#     GatewayInstanceDown 覆盖）。
+#     同步检查的秒数（60s 指纹轮询成功 / 推送处理成功 / 装载均刷新；打回②修正：
+#     不锚「最近装载」——空闲网关无变化永不 reload，锚装载会对健康网关常态误报）。
+#     单实例口径；取值 -1 = 该实例尚未完成任何同步检查（告警表达式 > 120 天然不
+#     触发，死进程由 GatewayInstanceDown 覆盖）。
 #   * gateway4j_config_push_failures_total —— 推送失败目前落 gw_config_push_log
 #     表 + 60s 指纹轮询兜底，仍无 Prometheus 序列（TODO，暂不落地）。
 # =============================================================================
@@ -60,9 +61,10 @@ groups:
             端点，up=0 即真实故障）。处置：查容器状态 → Flyway 迁移日志（迁移失败会
             直接启动失败）→ DB 可达性。
 
-      # S19-B5 落地（水位年龄 gauge 单实例导出）：水位 > 120s = 该实例的配置心跳断流
-      # （写侧 Redis 心跳 TTL 120s、30s 一次续期；>120s 只可能是进程假活、Redis 失联
-      # 或装载停摆）。-1（从未装载）不触发；进程死亡由 GatewayInstanceDown 覆盖。
+      # S19-B5 落地（水位年龄 gauge 单实例导出；打回②修正锚点=最近一次成功同步检查）：
+      # 60s 轮询成功 / 推送处理成功 / 装载均刷新时间戳；>120s = 连续两次轮询未成功
+      # （写侧 Redis 心跳 TTL 同为 120s）——进程假活、Redis 失联或装载停摆。-1（从未
+      # 检查）不触发；进程死亡由 GatewayInstanceDown 覆盖。
       - alert: GatewayConfigWatermarkStale
         expr: gateway4j_config_sync_watermark_seconds > 120
         for: 2m
@@ -71,9 +73,9 @@ groups:
         annotations:
           summary: "网关配置水位超过 120s 未续期 (instance={{ $labels.instance }}，当前 {{ $value | humanizeDuration }})"
           description: >-
-            该数据面实例的配置水位年龄持续 >120s：进程假活、Redis 心跳失败，或推送
-            失败后 30s 指纹轮询也停了。多实例部署时本告警按 instance 点名掉队实例。
-            处置：docs/RUNBOOK.md §排障「水位」；对照 admin
+            该数据面实例的配置同步检查水位年龄持续 >120s（连续两次 60s 轮询未成功）：
+            进程假活、DB/Redis 失联，或轮询停摆。多实例部署时本告警按 instance 点名
+            掉队实例。处置：docs/RUNBOOK.md §排障「水位」；对照 admin
             GET /v1/config/sync-status 的 instances_out_of_sync。
 
   # ---------------------------------------------------------- 流量/错误 ----
