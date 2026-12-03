@@ -13,6 +13,8 @@
  *      POST /v1/routes/import/rollback，**没有快照 GET 列表与 DELETE 端点**，且
  *      rollback 是全表硬删重建、绝不许碰 —— 故 ② 只能走 SQL（票面已预案）。
  *   ③ 软删插件行物理清理（累计残留，非差集）。
+ *   ④ S18-E1 证据兜底脱敏：REPORT_ROOT 下所有 *.txt / *.json 就地过 redactSecrets
+ *     （writeEvidence 写入侧已逐行脱敏，此处兜住未来新增的写证据路径；见 redact.ts）。
  *
  * SQL 原句（docker exec -i pg-17 psql -U admin -d gateway4j -t -A -c；每次执行前必须
  * `docker ps --format '{{.Names}}'` 里恰有 pg-17，不在则跳过该步并 WARN）：
@@ -38,6 +40,7 @@ import * as child_process from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import { REPORT_ROOT, CREDENTIALS } from './helpers'
+import { redactSecrets } from './redact.ts'
 
 const ADMIN_BASE = 'http://localhost:9301'
 const PG_CONTAINER = 'pg-17'
@@ -283,6 +286,67 @@ function purgeSoftDeletedE2ePlugins(): number {
   return 0
 }
 
+// ── ④ S18-E1 证据兜底脱敏（REPORT_ROOT 下所有 *.txt / *.json 就地重写）──
+//
+// writeEvidence 已在写入侧逐行脱敏（redact.ts），这里对报告目录再整树扫一遍，
+// 防未来新增的写证据路径漏掉同一类泄漏（S18-B6 gitleaks 命中的根因是日志里的
+// SSE URL ?token=<JWT>）。覆盖 *.txt 与 *.json；PNG 等二进制不在范围。
+// redactSecrets 幂等（替换产物不含 eyJ），重复清扫不会再改写。
+// 时序注意：json reporter 的 results.json 在 teardown 之后的 reporter onEnd 才落盘，
+// 本轮 results.json 不在覆盖范围内（该文件由写入侧脱敏 + B6 的 gitleaks 路径
+// allowlist 兜住）。
+
+const REDACT_EXTS = new Set(['.txt', '.json'])
+
+function collectRedactTargets(root: string, out: string[]): void {
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true })
+  } catch (e) {
+    console.warn(`[gateway4j-e2e][teardown] 证据脱敏：目录不可读（跳过该子树）: ${root} ${e}`)
+    return
+  }
+  for (const ent of entries) {
+    const full = path.join(root, ent.name)
+    if (ent.isDirectory()) {
+      collectRedactTargets(full, out)
+    } else if (ent.isFile() && REDACT_EXTS.has(path.extname(ent.name).toLowerCase())) {
+      out.push(full)
+    }
+  }
+}
+
+/** 导出仅为便于脱敏清扫的直跑验证（S18-E1）；正常入口仍是下方 globalTeardown */
+export function redactReportTree(): { rewritten: number; unchanged: number } {
+  if (!fs.existsSync(REPORT_ROOT)) {
+    console.warn(`[gateway4j-e2e][teardown] 证据脱敏：报告目录不存在（跳过）: ${REPORT_ROOT}`)
+    return { rewritten: 0, unchanged: 0 }
+  }
+  const targets: string[] = []
+  collectRedactTargets(REPORT_ROOT, targets)
+  let rewritten = 0
+  let unchanged = 0
+  for (const f of targets) {
+    try {
+      const before = fs.readFileSync(f, 'utf8')
+      if (!before.includes('eyJ')) {
+        unchanged++
+        continue
+      }
+      const after = redactSecrets(before)
+      if (after !== before) {
+        fs.writeFileSync(f, after, 'utf8')
+        rewritten++
+      } else {
+        unchanged++
+      }
+    } catch (e) {
+      console.warn(`[gateway4j-e2e][teardown] 证据脱敏失败（不阻断）: ${f} ${e}`)
+    }
+  }
+  return { rewritten, unchanged }
+}
+
 // ── 入口：任何失败只 WARN，绝不让跑批变红 ──
 
 export default async function globalTeardown(): Promise<void> {
@@ -306,6 +370,12 @@ export default async function globalTeardown(): Promise<void> {
     counts.plugins = purgeSoftDeletedE2ePlugins()
   } catch (e) {
     console.warn(`[gateway4j-e2e][teardown] 软删插件行清理未完成（不影响跑批结果）: ${e}`)
+  }
+  try {
+    const { rewritten, unchanged } = redactReportTree()
+    console.log(`[gateway4j-e2e][teardown] 证据脱敏：重写 ${rewritten} 个 txt/json（${unchanged} 个无需改动）`)
+  } catch (e) {
+    console.warn(`[gateway4j-e2e][teardown] 证据脱敏未完成（不影响跑批结果）: ${e}`)
   }
 
   console.log(

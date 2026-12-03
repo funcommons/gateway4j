@@ -1,0 +1,40 @@
+# S18-B6：gitleaks 配置（CI security-secrets 与本地同口径验证共用，置于仓库根自动加载）
+# useDefault 保留官方全部规则，下方只做最小 allowlist，每条均附事实依据。
+[extend]
+useDefault = true
+
+# test-report/ 下 E2E 证据日志（results.json 与 txt 证据按仓库约定入库）内嵌
+# SSE 订阅 URL 的 ?token=<JWT>：均为本地 E2E 运行产生的 dev token（2 小时 TTL，
+# 最新一条 2026-12-02，已全部过期）；写入侧脱敏由 S18-E1 处理，历史不重写。
+[[allowlists]]
+description = "test-report E2E 证据日志中的 SSE ?token=<JWT>（dev token，2h TTL，已全部过期；写入侧脱敏走 S18-E1）"
+rules = ['jwt']
+paths = [
+  '''^test-report/.*/screenshots/.*\.log\.txt$''',
+  # 同源：一次性手工证据目录（Playwright 运行清单）里的同一批过期 dev token
+  '''^test-report/2026-11-23-plugin-evidence/screenshots/run\.json$''',
+]
+
+# generic-api-key 误报：前端 i18n / 快捷键注册表的属性名（labelKey / descKey / docKey /
+# key: 等），冒号后是 i18n key 或快捷键描述而非密钥；按文件精确放行（共 7 个文件、13 条命中）。
+[[allowlists]]
+description = "前端 i18n/快捷键注册表属性名（labelKey/descKey/docKey/key:）触发的 generic-api-key 误报"
+rules = ['generic-api-key']
+paths = [
+  '''gateway4j-admin-ui/src/components-v2/command/useCommandRegistry\.ts$''',
+  '''gateway4j-admin-ui/src/components-v2/shortcuts/shortcutRegistry\.ts$''',
+  '''gateway4j-admin-ui/src/layouts/LayoutV2\.vue$''',
+  '''gateway4j-admin-ui/src/views-v2/monitor/Monitor\.vue$''',
+  '''gateway4j-admin-ui/src/views-v2/plugins/Chain\.vue$''',
+  '''gateway4j-admin-ui/src/views-v2/routes/Detail\.vue$''',
+  '''gateway4j-admin-ui/src/views-v2/routes/scgTemplates\.ts$''',
+]
+
+# generic-api-key 误报：钉钉 SCG 认证单测夹具 —— signedState 第二参是测试自造的
+# 固定随机段；另有伪造签名用例故意写死的假攻击者密钥字面量。均为夹具，非真实凭据。
+[[allowlists]]
+description = "钉钉 SCG 认证单测夹具（合成 nonce 与故意的伪造攻击者密钥字面量，非真实凭据）"
+rules = ['generic-api-key']
+paths = [
+  '''gateway4j-plugin-builtins/src/test/java/fun/commons/gateway4j/plugin/builtins/dingtalk/DingTalkPluginScgAuthTest\.java$''',
+]

@@ -1,9 +1,11 @@
 # CI —— PR / main 推送门槛
 #
-# 三个独立 job，全部必须绿（无 continue-on-error 容忍）：
-#   frontend  前端 ESLint + type-check + Vitest 全量单测（1681 例）
-#   backend   后端 gateway4j-admin 及其依赖模块单元测试（96 例）
-#   guards    权限码差集 + 接口契约护栏（纯 Node 脚本，零依赖）
+# 五个独立 job，全部必须绿（无 continue-on-error 容忍）：
+#   frontend          前端 ESLint + type-check + Vitest 全量单测（1681 例）
+#   backend           后端 gateway4j-admin 及其依赖模块单元测试（96 例）
+#   guards            权限码差集 + 接口契约护栏（纯 Node 脚本，零依赖）
+#   security-secrets  gitleaks 全历史密钥扫描（S18-B6）
+#   security-vuln     trivy 仓库 fs 漏洞/密钥/错误配置扫描（S18-B6）
 #
 # TODO(P1-8/H2)：scripts/check-write-guardrails.mjs 落地后加入 guards job
 # （写操作护栏脚本校验，具体步骤等该脚本合入后由主 agent 决定接线方式）。
@@ -51,9 +53,9 @@ jobs:
       run:
         working-directory: gateway4j-admin-ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -81,9 +83,9 @@ jobs:
     name: backend (mvn test)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -96,9 +98,9 @@ jobs:
     name: guards (permissions + api contract)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -111,3 +113,57 @@ jobs:
 
       - name: Write endpoint guardrails guard
         run: node scripts/check-write-guardrails.mjs
+
+  # ── S18-B6：全历史 secret 扫描（gitleaks，阻塞）────────────────────────
+  # 注意：gitleaks-action v2 跑在 Node 20 上，GitHub 已于 2026-09-16 从托管
+  # runner 移除 Node 20 → 必须用 v3（输入/行为与 v2 完全一致，仅运行时升级）。
+  # checkout 同理统一 v7（Node 24）：v4 的 Node 20 运行时已废弃，本文件全量升级。
+  security-secrets:
+    name: security-secrets (gitleaks full history)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 扫全历史，浅克隆会漏掉历史泄漏
+
+      - name: Scan full git history for secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 个人账号留空即可；org 账号需到 gitleaks.io 免费申请并配 repo secret，否则本 job 失败
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_ENABLE_SUMMARY: 'true'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false' # 不上传 SARIF artifact，保持最小权限
+          GITLEAKS_ENABLE_COMMENTS: 'false' # contents:read 下无 PR 评论权限
+
+  # ── S18-B6：仓库 fs 漏洞/密钥/错误配置扫描（trivy，阻塞）──────────────
+  # table 输出，不上 SARIF / 不接 security-events。
+  security-vuln:
+    name: security-vuln (trivy fs)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # 仓库 fs：扫各模块 pom.xml 解析出的完整运行时依赖图（fat jar 内嵌依赖 = 运行时
+      # 类路径，与 pom 图等价）+ 密钥 + 基础设施错误配置（覆盖 deploy/Dockerfile.*）。
+      # 不扫独立 fat jar：trivy 0.70 的 fs 模式对独立 jar 静默空扫（S18-B6 本地 7 次
+      # 复现，v0.70/v0.77、Linux/macOS 均如此）；镜像层扫描待 S19 部署资产落地后另票。
+      # timeout 15m：pom 全量依赖图解析要逐仓拉 parent/BOM（framework4j 带 jitpack，
+      # 本地实测默认 5m 超时失败，15m 通过）。
+      # trivyignores：例外清单 .trivyignore.yaml —— trivy 0.70 只有 .yml/.yaml 扩展名才走
+      # 结构化解析，须显式指定；带 expired_at，到期自动复红。
+      - name: "Trivy scan (repo fs: vuln + secret + misconfig)"
+        uses: aquasec/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          timeout: 15m
+          trivyignores: .trivyignore.yaml

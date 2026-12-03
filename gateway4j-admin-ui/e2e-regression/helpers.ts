@@ -1,8 +1,9 @@
 import { execFileSync } from 'child_process'
-import { test as base, expect, Page } from '@playwright/test'
+import { test as base, expect, type Page } from '@playwright/test'
 import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'node:url'
+import { redactSecrets } from './redact.ts'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 报告目录解析（S8-4d：根治 REPORT_ROOT 硬编码的复发风险）
@@ -242,7 +243,11 @@ export function writeEvidence(line: LineKey, name: string, diag: Diagnostics, ex
     diag.apiCalls.length ? diag.apiCalls.join('\n') : '(无)',
     extra ? `\n--- Extra ---\n${extra}` : '',
   ].join('\n')
-  fs.writeFileSync(file, body, 'utf8')
+  // S18-E1 证据脱敏：console error / 失败请求里常带 SSE URL 的 ?token=<JWT>
+  // （S18-B6 gitleaks 全历史扫描 291 条命中的写入源头），落盘前逐行过 redactSecrets。
+  // 规则与幂等性见 redact.ts / redact.test.ts；extra 内嵌的多行文案一并覆盖。
+  const safe = body.split('\n').map((l) => redactSecrets(l)).join('\n')
+  fs.writeFileSync(file, safe, 'utf8')
   return file
 }
 
