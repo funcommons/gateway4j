@@ -118,7 +118,7 @@ EOF
 
 cleanup() {
   if [[ "$KEEP" == "1" ]]; then
-    warn "--keep：保留栈与临时 env（$ENV_FILE）。清理命令："
+    warn "--keep：保留栈与临时 env（${ENV_FILE}）。清理命令："
     echo "  docker compose -p $PROJECT --env-file $ENV_FILE down -v --remove-orphans"
     return 0
   fi
@@ -137,8 +137,10 @@ wait_healthy() {
   local svc="$1" timeout="$2" waited=0 state
   log "等待 ${svc} healthy（上限 ${timeout}s）..."
   while true; do
+    # compose v5 的 ps --format json 是 JSON lines（每容器一行对象）；
+    # 不能 jq -s 后 add（对象 add=合并，迭代出的全是字符串值）。
     state="$(cx ps --all --format json 2>/dev/null \
-      | jq -rs --arg s "$svc" 'add // [] | ([.[] | select(.Service == $s) | (.Health // "unknown")][0] // "unknown")')"
+      | jq -rs --arg s "$svc" '[.[]? | select(.Service == $s) | (.Health // "unknown")][0] // "unknown"')"
     if [[ "$state" == "healthy" ]]; then ok "$svc healthy"; return 0; fi
     if (( waited >= timeout )); then
       echo "超时：${svc} 未在 ${timeout}s 内 healthy（最后状态: ${state:-n/a}）" >&2
@@ -153,15 +155,19 @@ wait_healthy() {
 
 # order-check：gateway 无表启动 → 必须以非零退出，日志含表不存在/Flyway 类提示。
 order_check() {
-  log "order-check：只起 postgres + gateway（--no-deps 跳过 admin、restart 关闭），验证部署顺序雷"
-  cxo up -d --build --no-deps postgres
+  # redis 必须在场：它不是被测依赖（admin/Flyway 才是）——缺了它 gateway 会先死在
+  # Redis 连接失败上，「表不存在」的部署顺序雷根本轮不到触发（冒烟实测踩过）。
+  log "order-check：只起 postgres + redis + gateway（--no-deps 跳过 admin、restart 关闭），验证部署顺序雷"
+  cxo up -d --build --no-deps postgres redis
   wait_healthy postgres 60 || exit 3
+  wait_healthy redis 60 || exit 3
   cxo up -d --build --no-deps gateway
   local waited=0 exit_code="" deadline=120
   log "等待 gateway 容器退出（上限 ${deadline}s；预期启动期 loadAllConfig 撞「表不存在」快速失败）"
   while (( waited < deadline )); do
+    # 同 wait_healthy：JSON lines 直接迭代，不能 add 合并
     exit_code="$(cxo ps --all --format json 2>/dev/null \
-      | jq -rs --arg s gateway 'add // [] | ([.[] | select(.Service == $s) | if .State == "exited" then (.ExitCode // 0) else empty end][0] // "")')"
+      | jq -rs --arg s gateway '[.[]? | select(.Service == $s) | if .State == "exited" then (.ExitCode // 0) else empty end][0] // ""')"
     [[ -n "$exit_code" && "$exit_code" != "0" ]] && break
     sleep 5; waited=$((waited + 5))
   done
@@ -178,11 +184,11 @@ order_check() {
     return 1
   fi
   if ! grep -Eqi 'relation "[a-z_]+" does not exist|does not exist|Flyway|迁移|migrate|BadSqlGrammar|表不存在' <<<"$logs"; then
-    echo "断言失败：gateway 非零退出（exit=$exit_code）但日志缺少「表不存在 / Flyway / 迁移」类提示" >&2
+    echo "断言失败：gateway 非零退出（exit=${exit_code}）但日志缺少「表不存在 / Flyway / 迁移」类提示" >&2
     echo "----- gateway 日志尾部 -----" >&2; echo "$logs" | tail -40 >&2
     return 1
   fi
-  ok "gateway 非零退出（exit=$exit_code）且日志含表缺失类提示 —— 部署顺序雷成立"
+  ok "gateway 非零退出（exit=${exit_code}）且日志含表缺失类提示 —— 部署顺序雷成立"
   return 0
 }
 
@@ -208,14 +214,16 @@ ADMIN_URL="http://127.0.0.1:${ADMIN_HOST_PORT}"
 GW_URL="http://127.0.0.1:${GATEWAY_HOST_PORT}"
 
 # ---- 2. 登录 admin/admin123（password_stale 记录不视为失败）-----------------
+# AuthController#login 返回裸 Map（顶层即 access_token，无 ApiResponse 信封）；
+# 与 admin-boot 测试同口径双形态解析（有 code 键=信封取 .data，否则取顶层）。
 log "登录 ${ADMIN_URL}/v1/auth/login（admin/admin123）"
 LOGIN="$(curl -fsS -X POST "${ADMIN_URL}/v1/auth/login" \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin123"}' )" \
   || { echo "断言失败：登录请求失败（HTTP 非 200 或连接错误）"; exit 1; }
-TOKEN="$(jq -er '.data.access_token // empty' <<<"$LOGIN")" \
-  || { echo "断言失败：登录响应缺 data.access_token（body: $(jq -c '.code, .message' <<<"$LOGIN" 2>/dev/null)）"; exit 1; }
-if jq -e '.data.password_stale == true' <<<"$LOGIN" >/dev/null; then
+TOKEN="$(jq -er '(if has("code") then .data else . end).access_token // empty' <<<"$LOGIN")" \
+  || { echo "断言失败：登录响应缺 access_token（信封与裸形态都未命中，body 头部: $(head -c 300 <<<"$LOGIN")）"; exit 1; }
+if jq -e '(if has("code") then .data else . end).password_stale == true' <<<"$LOGIN" >/dev/null; then
   warn "password_stale=true：出厂弱口令提示（记录，不视为失败；生产应立即改密）"
 fi
 ok "登录成功（token 前 8 位: ${TOKEN:0:8}…）"

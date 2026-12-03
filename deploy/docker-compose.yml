@@ -110,6 +110,12 @@ services:
       GATEWAY4J_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填，见 deploy/.env.example}
       GATEWAY4J_REDIS_HOST: redis
       GATEWAY4J_REDIS_PORT: "6379"
+      # redisson-spring-boot-starter（framework4j-redis 传递引入）读 spring.data.redis.*，
+      # 不读 framework4j 多 Redis 的 GATEWAY4J_REDIS_HOST —— 不注入则容器内落回
+      # localhost:6379 崩溃循环（宿主开发 localhost 恰好通，故从未暴露）。
+      # 产品侧正解是 application.yml 补 spring.data.redis.host 占位（S19 报告项）。
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
       # ---- 凭证（S19-B1 启动 fail-fast 会拒绝默认/弱值，务必填强随机值）----
       GATEWAY4J_JWT_SECRET: ${GATEWAY4J_JWT_SECRET:?GATEWAY4J_JWT_SECRET 必填（≥32 字符），见 deploy/.env.example}
       GATEWAY4J_JWT_HASH_SALT: ${GATEWAY4J_JWT_HASH_SALT:?GATEWAY4J_JWT_HASH_SALT 必填，见 deploy/.env.example}
@@ -157,6 +163,9 @@ services:
       GATEWAY4J_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填，见 deploy/.env.example}
       GATEWAY4J_REDIS_HOST: redis
       GATEWAY4J_REDIS_PORT: "6379"
+      # 同 admin：redisson-spring-boot-starter 读 spring.data.redis.*（默认 localhost）
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
       GATEWAY4J_OPEN_API_APP_KEY: ${GATEWAY4J_OPEN_API_APP_KEY:-gateway4j-open}
       GATEWAY4J_OPEN_API_SECRET: ${GATEWAY4J_OPEN_API_SECRET:?GATEWAY4J_OPEN_API_SECRET 必填，见 deploy/.env.example}
       GATEWAY4J_SHADOW_TOKEN: ${GATEWAY4J_SHADOW_TOKEN:?GATEWAY4J_SHADOW_TOKEN 必填，见 deploy/.env.example}

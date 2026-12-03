@@ -28,7 +28,7 @@
 # `-Djarmode=layertools`：layertools 自 Boot 3.3 起被 tools 取代（4.0 计划移除），
 # `extract --layers --launcher` 产出与 layertools 完全相同的四层目录 + JarLauncher
 # 结构（已在 Boot 3.5.16 构建的 fat jar 上实测验证）。
-# 解包子目录名 = jar 文件名去 .jar（COPY 已改名为 app.jar → out/app/…，确定性路径）。
+# extract 把 layer 目录直接落在 --destination 根（out/dependencies 等，无子目录）。
 FROM eclipse-temurin:17-jre AS layers
 WORKDIR /build
 COPY gateway4j-gateway-boot/target/gateway4j-gateway-boot.jar /build/app.jar
@@ -56,11 +56,13 @@ ENV TZ=Asia/Shanghai \
     SERVER_PORT=9300
 
 WORKDIR /app
-# 分层顺序 = 缓存命中率（依赖层最先、应用层最后）
-COPY --from=layers /build/out/app/dependencies/ ./
-COPY --from=layers /build/out/app/spring-boot-loader/ ./
-COPY --from=layers /build/out/app/snapshot-dependencies/ ./
-COPY --from=layers /build/out/app/application/ ./
+# 分层顺序 = 缓存命中率（依赖层最先、应用层最后）。
+# tools jarmode 的 extract 把四个 layer 直接落在 --destination 根
+# （没有「jar 文件名」子目录层——头注旧说法已实测推翻）。
+COPY --from=layers /build/out/dependencies/ ./
+COPY --from=layers /build/out/spring-boot-loader/ ./
+COPY --from=layers /build/out/snapshot-dependencies/ ./
+COPY --from=layers /build/out/application/ ./
 
 USER gw4j
 EXPOSE 9300

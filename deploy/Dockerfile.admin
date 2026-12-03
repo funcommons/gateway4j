@@ -35,10 +35,11 @@ ENV TZ=Asia/Shanghai \
     SERVER_PORT=9301
 
 WORKDIR /app
-COPY --from=layers /build/out/app/dependencies/ ./
-COPY --from=layers /build/out/app/spring-boot-loader/ ./
-COPY --from=layers /build/out/app/snapshot-dependencies/ ./
-COPY --from=layers /build/out/app/application/ ./
+# tools jarmode 的 extract 把四个 layer 直接落在 --destination 根（无 jar 名子目录）
+COPY --from=layers /build/out/dependencies/ ./
+COPY --from=layers /build/out/spring-boot-loader/ ./
+COPY --from=layers /build/out/snapshot-dependencies/ ./
+COPY --from=layers /build/out/application/ ./
 
 USER gw4j
 EXPOSE 9301
