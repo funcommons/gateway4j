@@ -89,4 +89,17 @@ cd gateway4j-admin-ui && npm run build
 | ADR-001 SCG 选型 | docs/adr/ADR-001-spring-cloud-gateway-as-base.md |
 | ADR-002 配置同步推送（Redis pub/sub 主通道 + 60s 轮询兜底；WebSocket 方案归档未实现） | docs/adr/ADR-002-websocket-config-sync.md |
 | ADR-003 JAR ClassLoader | docs/adr/ADR-003-jar-plugin-classloader.md |
+| ADR-004 配置推送通道（Redis pub/sub 主通道 + 60s 指纹轮询 + Caffeine 兜底） | docs/adr/ADR-004-redis-pubsub-config-push.md |
+| ADR-005 写端点限流双钉（注解 + yml path-patterns） | docs/adr/ADR-005-write-endpoint-rate-limit-dual-pin.md |
+| ADR-006 导入包严格校验跟随全局 snake_case | docs/adr/ADR-006-import-package-strict-validation-snake-case.md |
+| ADR-007 回滚安全（dry-run + confirm_snapshot_id + 2/min） | docs/adr/ADR-007-rollback-safety-dry-run-confirm.md |
+| ADR-008 出站地址守卫三处（数据面 / 写路径 / 回放探测） | docs/adr/ADR-008-outbound-address-guard.md |
+| ADR-009 Groovy 沙箱边界（编译期双层裁判） | docs/adr/ADR-009-groovy-sandbox-boundary.md |
+| ADR-010 open-api 签名绑 body（CachedBodyRequestWrapper 预读缓解） | docs/adr/ADR-010-open-api-signature-body-binding.md |
+| ADR-011 启动密钥 fail-fast（EnvironmentPostProcessor 级拒启） | docs/adr/ADR-011-startup-secret-fail-fast.md |
+| ADR-012 部署顺序硬约束（admin 先起，Flyway 只在 admin-boot） | docs/adr/ADR-012-deploy-order-admin-first.md |
+| ADR-013 E2E 证据入库策略与脱敏 | docs/adr/ADR-013-e2e-evidence-policy-and-redaction.md |
+| ADR-014 插件链作用域隔离（全局只看只改全局、路由级只看只改绑定） | docs/adr/ADR-014-plugin-chain-scope-isolation.md |
+| ADR-015 失败请求进计量与错误出口统一信封 | docs/adr/ADR-015-failed-request-metrics-and-error-envelope.md |
+| ADR-016 CI 安全门禁（gitleaks 全历史 + trivy fs） | docs/adr/ADR-016-ci-security-gates.md |
 | Flyway 初始迁移 | gateway4j-admin-boot/src/main/resources/db/migration/V1.0.0__init_schema.sql |
