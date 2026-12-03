@@ -104,6 +104,9 @@ class GatewayBootApplicationSmokeTest {
     @Autowired
     ApplicationContext context;
 
+    @Autowired
+    org.springframework.core.env.ConfigurableEnvironment environment;
+
     private WebTestClient client;
 
     @BeforeEach
@@ -118,6 +121,32 @@ class GatewayBootApplicationSmokeTest {
     void contextLoads() {
         assertThat(context).isNotNull();
         assertThat(context.getBean(Gateway4jGatewayApplication.class)).isNotNull();
+    }
+
+    /**
+     * S20-B2 运维残留清理②：SCG 4.3 旧配置键零遗留运行时钉。
+     *
+     * <p>SCG 的 {@code GatewayServerWebfluxPropertiesMigrationListener} 在
+     * ApplicationPreparedEvent 时把环境里的旧前缀 {@code spring.cloud.gateway.routes} /
+     * {@code .default-filters} 键映射进新前缀，映射以名为
+     * {@code migrategatewayflux…} 的 property source 落地，并在 ready 时打
+     * 「The use of configuration keys that have been renamed…」告警（下次 SCG 升版
+     * 该映射即移除）。application.yml 的 {@code routes: []} 已搬进
+     * {@code spring.cloud.gateway.server.webflux.routes}——本断言钉住「启动环境中
+     * 不存在任何 migrategatewayflux 映射 property source」：有人再往配置/测试属性里
+     * 塞旧前缀键时这里立刻红。静态侧契约见 {@code ScgConfigKeyFreshnessPinTest}。</p>
+     */
+    @Test
+    void environmentCarriesNoLegacyScgMigrationPropertySource() {
+        List<String> legacySources = environment.getPropertySources().stream()
+                .map(org.springframework.core.env.PropertySource::getName)
+                .filter(name -> name.contains("migrategatewayflux"))
+                .toList();
+        assertThat(legacySources)
+                .as("启动环境里不得存在 SCG 旧前缀迁移 property source（存在即说明"
+                        + "配置仍用 spring.cloud.gateway.routes / .default-filters 旧键，"
+                        + "实际: %s）", legacySources)
+                .isEmpty();
     }
 
     @Test

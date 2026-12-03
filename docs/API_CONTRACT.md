@@ -157,7 +157,11 @@
 - **106xx 项目段**：10600–10698 按段内空位登记（`ErrorCodeTest` 钉唯一性与段位），
   10699 = 引擎内部错误。S20-B1 同码异义收口新增：10610 导入包签名、10611 出站阻断、
   10612 用户未找到、10613 用户名已存在、10614 绑定不存在、10615 快照不存在、
-  10616 已发布路由不可改、10617 插件标识已存在。
+  10616 已发布路由不可改、10617 插件标识已存在。S20-B2 同义异码收口：管理面
+  **写路径出站守卫**（`UpstreamPolicyGuard`——创建/批量/PATCH/导入/发布的
+  `upstream_url` 过 CIDR 黑名单，命中拒收）原借 `10100`（PARAM_ERROR）自造文案，
+  与回放侧 10611 同一语义两种码，统一为 `BusinessException(OUTBOUND_BLOCKED)` = **10611**，
+  detail 带被拒 upstream；10100 回归纯入参校验语义。
 
 **数据面默认上游超时（S14-B8）**：数据面 `application.yml` 在 SCG 4.3.1
 `HttpClientProperties` 绑定前缀 `spring.cloud.gateway.server.webflux.httpclient` 下配置全局默认，
@@ -169,7 +173,9 @@
 | `response-timeout` | Duration | `30s` | 上游响应等待超时 | HTTP **504** + code `50400` |
 
 按路由覆盖走 SCG 原生 route metadata（`NettyRoutingFilter` 读取；静态属性路由
-`spring.cloud.gateway.routes[N].metadata.*` 与数据库路由 `gw_route.metadata`（JSONB）透传等效）：
+`spring.cloud.gateway.server.webflux.routes[N].metadata.*`（S20-B2 起新前缀；与前端
+scgYaml.ts 解析的用户粘贴 SCG YAML 旧前缀写法无关——那是产品对外导入契约）与数据库路由
+`gw_route.metadata`（JSONB）透传等效）：
 
 ```yaml
 metadata:

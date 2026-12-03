@@ -88,10 +88,35 @@ class AdminBootApplicationSmokeTest {
     @Autowired
     Flyway flyway;
 
+    @Autowired
+    org.springframework.core.env.ConfigurableEnvironment environment;
+
     @Test
     void contextLoads() {
         assertThat(context).isNotNull();
         assertThat(context.getBean(Gateway4jAdminBootApplication.class)).isNotNull();
+    }
+
+    /**
+     * S20-B2 运维残留清理②：SCG 4.3 旧配置键零遗留运行时钉（与 gateway-boot
+     * {@code GatewayBootApplicationSmokeTest} 同款）。SCG 的
+     * {@code GatewayServerWebfluxPropertiesMigrationListener} 会把环境里的旧前缀
+     * {@code spring.cloud.gateway.routes} / {@code .default-filters} 键以名为
+     * {@code migrategatewayflux…} 的 property source 临时映射进新前缀——
+     * admin-boot 的 yml 与测试属性必须全程用新前缀（SCG 诊断段
+     * {@code spring.cloud.gateway.server.webflux.enabled}），本断言钉住零映射。
+     */
+    @Test
+    void environmentCarriesNoLegacyScgMigrationPropertySource() {
+        List<String> legacySources = environment.getPropertySources().stream()
+                .map(org.springframework.core.env.PropertySource::getName)
+                .filter(name -> name.contains("migrategatewayflux"))
+                .toList();
+        assertThat(legacySources)
+                .as("启动环境里不得存在 SCG 旧前缀迁移 property source（存在即说明"
+                        + "配置仍用 spring.cloud.gateway.routes / .default-filters 旧键，"
+                        + "实际: %s）", legacySources)
+                .isEmpty();
     }
 
     @Test

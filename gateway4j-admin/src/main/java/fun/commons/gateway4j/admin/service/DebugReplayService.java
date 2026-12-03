@@ -59,7 +59,7 @@ public class DebugReplayService {
     private final String shadowToken;
     /** S18-B2 出站地址守卫：回放目标（base+path）先过 CIDR 黑名单再发请求。 */
     private final OutboundAddressGuard guard;
-    /** S18-B2 写路径守卫：目标路由的 upstream_url 同口径（10100 文案统一）。 */
+    /** S18-B2 写路径守卫：目标路由的 upstream_url 同口径（10611/OUTBOUND_BLOCKED，S20-B2 与写路径统一）。 */
     private final UpstreamPolicyGuard upstreamPolicy;
     private final RestClient restClient;
 
@@ -106,8 +106,8 @@ public class DebugReplayService {
         Route route = validateRoute(routeId);
         // S18-B2：目标路由的 upstream_url 再查一道出站黑名单——回放经网关转发后
         // 真实外连的就是这个地址（网关 base 是回环，守卫放行；上游是元数据地址则
-        // 真实请求会打到 link-local）。命中 → 业务错 10100（与本服务 base 守卫同一
-        // BusinessException 形态），请求不发。
+        // 真实请求会打到 link-local）。命中 → 业务错 10611（OUTBOUND_BLOCKED，与本
+        // 服务 base 守卫同一 BusinessException 形态），请求不发。
         if (upstreamPolicy.blocked(route.getUpstreamUrl())) {
             log.warn("[调试回放] 目标路由上游被安全策略禁止，已拦截: route_id={} upstream={}",
                     routeId, route.getUpstreamUrl());
@@ -126,8 +126,9 @@ public class DebugReplayService {
         URI uri = buildUri(request.path(), query);
 
         // S18-B2：回放目标先过出站守卫再发任何请求——base+path 拼出的完整 URL 命中
-        // CIDR 黑名单（link-local/云元数据段）或非 http/https → 业务错 10100，
-        // 绝不发出真实请求（base 为空时 path 即完整目标，是典型 SSRF 注入面）。
+        // CIDR 黑名单（link-local/云元数据段）或非 http/https → 业务错 10611
+        // （OUTBOUND_BLOCKED），绝不发出真实请求（base 为空时 path 即完整目标，
+        // 是典型 SSRF 注入面）。
         if (guard.blocked(uri.toString())) {
             log.warn("[调试回放] 目标地址被安全策略禁止，已拦截: {}", uri);
             throw new BusinessException(ErrorCode.OUTBOUND_BLOCKED);

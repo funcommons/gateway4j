@@ -23,7 +23,7 @@ gateway4j/                                    # 根 POM（packaging=pom）
 │           ├── application.yml
 │           ├── application-dev.yml
 │           ├── application-prod.yml
-│           └── log4j2.xml
+│           └── logback-spring.xml
 │
 ├── gateway4j-engine/                         # 网关引擎核心（packaging=jar）
 │   ├── pom.xml

@@ -165,7 +165,7 @@ graph TB
 | 缓存 | framework4j-cache (Caffeine + Redis) | v1.10.1 | 多级缓存（路由/插件配置） |
 | 脚本引擎 | Groovy | 4.0.x | 脚本插件 + 脚本条件 |
 | 监控 | Micrometer + Prometheus | - | 指标采集与展示 |
-| 日志 | Log4j2 | - | 结构化 JSON 日志 |
+| 日志 | Logback | 1.5.x | 门面唯一 provider（S20-B2 摘除遗留 log4j2 starter）；两侧 boot `logback-spring.xml` 按天 + 50MB 滚动（30 天 / 1GB），pattern 带 traceId MDC |
 | 前端 | Vue 3 + Element Plus | - | 管理后台 UI |
 | 画布 | Vue Flow / AntV X6 | - | 路由编排画布 |
 
@@ -661,9 +661,10 @@ spring:
 ```
 
 **按路由覆盖**（SCG 原生 metadata，`RouteMetadataUtils.CONNECT_TIMEOUT_ATTR` /
-`RESPONSE_TIMEOUT_ATTR`；静态属性路由 `spring.cloud.gateway.routes[N].metadata.*` 与
-数据库路由 `gw_route.metadata` JSONB 透传等效——`DynamicRouteLocator` 已把 metadata
-装到 `Route.metadata`）：
+`RESPONSE_TIMEOUT_ATTR`；静态属性路由 `spring.cloud.gateway.server.webflux.routes[N].metadata.*`
+（S20-B2 起新前缀；与前端 scgYaml.ts 解析的用户粘贴 SCG YAML 旧前缀写法无关——那是
+产品对外导入契约）与数据库路由 `gw_route.metadata` JSONB 透传等效——
+`DynamicRouteLocator` 已把 metadata 装到 `Route.metadata`）：
 
 ```yaml
 metadata:

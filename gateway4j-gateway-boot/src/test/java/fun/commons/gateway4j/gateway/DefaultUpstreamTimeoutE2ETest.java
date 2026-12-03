@@ -124,17 +124,16 @@ class DefaultUpstreamTimeoutE2ETest {
 
         // S14-B8 被试路由：非数字 route id（DispatchRoutingFilter 透传）+ 真转发，
         // 【不带任何 metadata 超时】——超时全部来自测试覆盖的全局默认（本类第 3 例
-        // 用 HttpClientProperties 注入钉住绑定生效）。路由属性沿用 B7 的
-        // spring.cloud.gateway.routes[N] 旧前缀（4.3.1 靠 deprecated metadata 映射到
-        // spring.cloud.gateway.server.webflux.routes，UpstreamErrorHttpSemanticsE2ETest
-        // 已实证）；httpclient 超时则用核实过的新前缀。
-        registry.add("spring.cloud.gateway.routes[0].id", () -> "default-timeout-dead");
-        registry.add("spring.cloud.gateway.routes[0].uri", () -> "http://127.0.0.1:" + DEAD_PORT);
-        registry.add("spring.cloud.gateway.routes[0].predicates[0]", () -> "Path=/e2e/dead/**");
-        registry.add("spring.cloud.gateway.routes[1].id", () -> "default-timeout-slow");
-        registry.add("spring.cloud.gateway.routes[1].uri",
+        // 用 HttpClientProperties 注入钉住绑定生效）。路由属性与 httpclient 超时一律
+        // 新前缀 spring.cloud.gateway.server.webflux.*（S20-B2 起仓库内零旧前缀键，
+        // 旧前缀只剩 SCG 4.3 临时迁移映射 + 启动告警）。
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].id", () -> "default-timeout-dead");
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].uri", () -> "http://127.0.0.1:" + DEAD_PORT);
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].predicates[0]", () -> "Path=/e2e/dead/**");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].id", () -> "default-timeout-slow");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].uri",
                 () -> "http://127.0.0.1:" + SILENT_UPSTREAM.getLocalPort());
-        registry.add("spring.cloud.gateway.routes[1].predicates[0]", () -> "Path=/e2e/slow/**");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].predicates[0]", () -> "Path=/e2e/slow/**");
 
         // S14-B8 全局默认的测试级收紧（否则要等 30s）：不收紧反而能证明「属性名错 =
         // 覆盖不生效 = 等满 application.yml 的 30s → WebTestClient 10s 先红」。

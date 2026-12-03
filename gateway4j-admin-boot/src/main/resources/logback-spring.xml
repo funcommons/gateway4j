@@ -2,11 +2,12 @@
 <!--
   S19-B5：admin-boot 日志装配（logback-spring.xml）。
 
-  * 票面写 logback-spring.xml 是对的：admin-boot pom 里虽有 spring-boot-starter-log4j2
-    （且 starter-web 排除了 spring-boot-starter-logging），但 framework4j-redis 传递
-    引入 spring-boot-starter → spring-boot-starter-logging（compile，无排除）——Boot 的
-    LoggingSystem 解析顺序 logback 在前，实际生效的日志门面是 logback（log4j2 starter
-    双份并存但不生效，历史遗留不动）。
+  * 日志门面是 logback：S20-B2 起 admin-boot class path 上 SLF4J provider 恰好
+    1 个（框架链传递引入 spring-boot-starter → spring-boot-starter-logging，
+    starter-web 自身的 logging 排除不影响）。
+    历史：admin / admin-boot pom 曾并存 spring-boot-starter-log4j2（不生效，反而在
+    启动时打『Class path contains multiple SLF4J providers』告警）——S20-B2 已摘除，
+    由 Slf4jProviderContractPinTest 钉死单 provider 契约。
   * 滚动：按天 + 50MB 切片（SizeAndTimeBased），保留 30 天 / 单日总量 1GB 量级
     （maxHistory 30d + totalSizeCap 1GB，cleanHistoryOnStart 启动即清过期切片）。
   * pattern 带 %X{traceId:-}（framework4j traceIdMdcFilter 写入的 MDC key，

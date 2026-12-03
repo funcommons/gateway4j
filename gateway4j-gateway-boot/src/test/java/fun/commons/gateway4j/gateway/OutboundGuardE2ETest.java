@@ -72,13 +72,15 @@ class OutboundGuardE2ETest {
         SharedContainers.migrateSchema(OutboundGuardE2ETest.class);
         insertBlockedRoute(dbUrl);
 
-        // 静态属性路由（SCG PropertiesRouteDefinitionLocator，与 DB 动态路由并存）
-        registry.add("spring.cloud.gateway.routes[0].id", () -> "outbound-blocked");
-        registry.add("spring.cloud.gateway.routes[0].uri", () -> "http://169.254.169.254:9/");
-        registry.add("spring.cloud.gateway.routes[0].predicates[0]", () -> "Path=/e2e/blocked/**");
-        registry.add("spring.cloud.gateway.routes[1].id", () -> "loopback-dead");
-        registry.add("spring.cloud.gateway.routes[1].uri", () -> "http://127.0.0.1:" + DEAD_PORT);
-        registry.add("spring.cloud.gateway.routes[1].predicates[0]", () -> "Path=/e2e/loop/**");
+        // 静态属性路由（SCG PropertiesRouteDefinitionLocator，与 DB 动态路由并存）。
+        // S20-B2：一律新前缀 spring.cloud.gateway.server.webflux.*（旧前缀只剩 SCG
+        // 4.3 临时迁移映射 + 启动告警，冒烟侧有 migrategatewayflux 零遗留钉防回潮）。
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].id", () -> "outbound-blocked");
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].uri", () -> "http://169.254.169.254:9/");
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].predicates[0]", () -> "Path=/e2e/blocked/**");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].id", () -> "loopback-dead");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].uri", () -> "http://127.0.0.1:" + DEAD_PORT);
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].predicates[0]", () -> "Path=/e2e/loop/**");
     }
 
     private static void insertBlockedRoute(String dbUrl) {

@@ -45,9 +45,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * </ol>
  *
  * <p>容器/迁移/连接串覆盖与 {@link GatewayBootApplicationSmokeTest} 同构（Postgres
- * 17 + Redis 7 共享单例 + filesystem 迁移，S16-B3-2）。路由用 {@code spring.cloud.gateway.routes[N]}
- * 静态属性注入（SCG PropertiesRouteDefinitionLocator 进 Composite，与 DB 的
- * DynamicRouteLocator 并存），route id 故意取非数字（{@code upstream-dead}），
+ * 17 + Redis 7 共享单例 + filesystem 迁移，S16-B3-2）。路由用
+ * {@code spring.cloud.gateway.server.webflux.routes[N]}（S20-B2 起新前缀，旧前缀只剩
+ * SCG 4.3 临时迁移映射）静态属性注入（SCG PropertiesRouteDefinitionLocator 进 Composite，
+ * 与 DB 的 DynamicRouteLocator 并存），route id 故意取非数字（{@code upstream-dead}），
  * DispatchRoutingFilter 对其直接透传——转发语义与普通 BACKEND 路由一致。</p>
  *
  * <p>运行方式（需要本机 Docker）：
@@ -117,15 +118,17 @@ class UpstreamErrorHttpSemanticsE2ETest {
         // 死端口不用 1：用「临时开即关」拿到的确定空闲端口（本机实测 127.0.0.1:1 拒连为
         // 0ms，但 E2E 首次转发的 Netty 暖机可能 >300ms，会和路由级超时赛跑——故超时只挂
         // slow 路由的 metadata，dead 路由不配任何超时，纯拒连路径不被污染）。
-        registry.add("spring.cloud.gateway.routes[0].id", () -> "upstream-dead");
-        registry.add("spring.cloud.gateway.routes[0].uri", () -> "http://127.0.0.1:" + DEAD_PORT);
-        registry.add("spring.cloud.gateway.routes[0].predicates[0]", () -> "Path=/e2e/dead/**");
-        registry.add("spring.cloud.gateway.routes[1].id", () -> "upstream-slow");
-        registry.add("spring.cloud.gateway.routes[1].uri",
+        // S20-B2：路由属性一律新前缀（旧 spring.cloud.gateway.routes 只剩 SCG 4.3
+        // 临时迁移映射 + 启动告警，勿再新增）。
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].id", () -> "upstream-dead");
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].uri", () -> "http://127.0.0.1:" + DEAD_PORT);
+        registry.add("spring.cloud.gateway.server.webflux.routes[0].predicates[0]", () -> "Path=/e2e/dead/**");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].id", () -> "upstream-slow");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].uri",
                 () -> "http://127.0.0.1:" + SILENT_UPSTREAM.getLocalPort());
-        registry.add("spring.cloud.gateway.routes[1].predicates[0]", () -> "Path=/e2e/slow/**");
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].predicates[0]", () -> "Path=/e2e/slow/**");
         // SCG 路由级读超时（NettyRoutingFilter.getResponseTimeout 读 metadata response-timeout）
-        registry.add("spring.cloud.gateway.routes[1].metadata.response-timeout", () -> 300);
+        registry.add("spring.cloud.gateway.server.webflux.routes[1].metadata.response-timeout", () -> 300);
     }
 
 
