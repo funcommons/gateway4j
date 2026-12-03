@@ -31,10 +31,10 @@ defineOptions({ name: 'FcYamlEditor', inheritAttrs: false })
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { tags as lezerTags } from '@lezer/highlight'
+import { syntaxHighlighting } from '@codemirror/language'
 import { Compartment, EditorState, StateField, type Text } from '@codemirror/state'
 import { dump, load } from 'js-yaml'
+import { createTokenHighlightStyle } from './tokenHighlight'
 
 const props = withDefaults(
   defineProps<{
@@ -143,13 +143,10 @@ const cmTheme = EditorView.theme({
 /* S21-F5 axe（color-contrast serious）：basicSetup 的 defaultHighlightStyle 是浅色固定值
  * （YAML 键为深蓝），dark 下对深底仅 ~1.5:1 → 语法高亮改走 token-only 的
  * HighlightStyle（后置 syntaxHighlighting 覆盖浅色默认），令牌三级文字对比度
- * 已由 themes 钉测试保证（light ≥4.69 / dark ≥6.20，均过正文 4.5 档）。 */
-const ydeHighlight = HighlightStyle.define([
-  { tag: [lezerTags.propertyName, lezerTags.heading], color: 'var(--app-text)' },
-  { tag: [lezerTags.string, lezerTags.special(lezerTags.string)], color: 'var(--app-text-secondary)' },
-  { tag: [lezerTags.number, lezerTags.bool, lezerTags.null, lezerTags.atom, lezerTags.keyword], color: 'var(--app-text)' },
-  { tag: [lezerTags.comment, lezerTags.meta], color: 'var(--app-text-tertiary)' },
-])
+ * 已由 themes 钉测试保证（light ≥4.69 / dark ≥6.20，均过正文 4.5 档）。
+ * S21-F6：实现抽为共享 createTokenHighlightStyle()（tokenHighlight.ts，与 FcCodeEditor
+ * 同药），条目逐一保持不变（本组件 axe / 测试零退化）。 */
+const ydeHighlight = createTokenHighlightStyle()
 
 function syncMirror(value: string) {
   const el = taEl.value

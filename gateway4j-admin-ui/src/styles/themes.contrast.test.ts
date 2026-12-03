@@ -95,3 +95,43 @@ describe.each(THEMES)('S17-U3 D-10 — $label 深色主题次级文字对比度'
     expect(src).not.toMatch(/^:root\s*\{/)
   })
 })
+
+/**
+ * S21-F6：EP 输入计数徽章（.el-input__count / __count-inner）「应用令牌 fg × EP 调色板 bg」
+ * 配对钉测试。
+ *
+ * 背景：徽章 fg 由 EP 桥接层钉为 var(--app-text-secondary)（components/theme/theme.scss
+ * `.el-input__count`），bg 是 EP 自带的 var(--el-fill-color-blank)（.el-input__count-inner
+ * 与 .el-textarea .el-input__count）—— fg 随 data-theme 翻、bg 随 html.dark（EP dark
+ * css-vars）翻，两条通道由应用层同时切换（LayoutV2.applyThemeToRoot /
+ * FcThemeProvider.applyToRoot：data-theme 与 classList.toggle('dark') 同帧落）。
+ *
+ * S21-F5 曾报「dark 全站该徽章 2.03:1」——S21-F6 实测复钉为扫描夹具伪态：只 set
+ * data-theme 属性不落 html.dark（该状态应用 UI 无法到达）才会白底配深色令牌 2.03:1；
+ * 真实启动态实测 light #646a73/#ffffff = 5.45:1、dark #b3b6bd/#141414 = 9.07:1，全过。
+ * 本钉把这对配对锁住：任何一侧改动（EP 升级改 fill-color-blank / S17-U3 档回退 /
+ * 桥接层换色）导致配对跌破 4.5 即红。
+ */
+const EP_FILL_COLOR_BLANK: Record<string, string> = {
+  // EP 基础调色板（node_modules/element-plus/theme-chalk/base.css/css-vars :root）
+  light: '#ffffff',
+  // EP dark 调色板（theme-chalk/dark/css-vars.css html.dark）——orange-black 同样由
+  // 应用层挂 html.dark 走 EP dark 值
+  dark: '#141414',
+  'orange-black': '#141414'
+}
+
+const BADGE_THEMES = [
+  { name: 'light', label: 'light' },
+  { name: 'dark', label: 'dark' },
+  { name: 'orange-black', label: 'orange-black' }
+] as const
+
+describe.each(BADGE_THEMES)('S21-F6 — 输入计数徽章对比度（$label：app-text-secondary × EP fill-color-blank）', ({ name }) => {
+  it('徽章 fg（--app-text-secondary）对 EP 计数徽章底 ≥ 4.5:1（WCAG 正文档）', () => {
+    const fg = varOf(themeBlock(src, name), 'app-text-secondary')
+    const bg = EP_FILL_COLOR_BLANK[name]
+    const ratio = contrast(fg, bg)
+    expect(ratio, `${name}：${fg} vs EP ${bg} = ${ratio.toFixed(2)}:1，低于 4.5:1`).toBeGreaterThanOrEqual(4.5)
+  })
+})

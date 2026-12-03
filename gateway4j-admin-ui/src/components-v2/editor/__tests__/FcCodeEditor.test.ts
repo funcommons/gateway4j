@@ -400,3 +400,37 @@ describe('OPT-5 — fs 源码契约（token-only 主题 / SDK 铁律 / 懒加载
     expect(offenders, `静态 import 越界：${offenders.join(', ')}`).toEqual([])
   })
 })
+
+// ── S21-F6：语法高亮 token-only 覆盖 + cm-content aria-label 运行期跟随 ──
+// RED 证据（S21-F6，Playwright axe 实测插件编辑器真实 fc-theme-provider dark 启动态）：
+// ① basicSetup 的 defaultHighlightStyle 固定浅色（JSON 值 #aa1111 2.08:1 / #221199 1.19:1 /
+//    #770088 1.59:1）→ dark color-contrast serious ×5（zh/en 同，light 0）；
+// ② aria-label 经 prop 在挂载期静态 contentAttributes 装载 → 运行期切 locale 后
+//    cm-content 仍是旧语言（浏览器实测：镜像 textarea 已翻 en、cm-content 停留 zh）。
+describe('S21-F6 — 语法高亮 token-only 覆盖与 aria-label 运行期跟随', () => {
+  it('源码契约：语法高亮走共享 token-only HighlightStyle 且后置 syntaxHighlighting 覆盖浅色默认', () => {
+    const src = readCdeSource()
+    expect(src, '应引用共享 createTokenHighlightStyle()（tokenHighlight.ts）').toMatch(/createTokenHighlightStyle\(\)/)
+    expect(src, '应后置 syntaxHighlighting() 覆盖 basicSetup 的 defaultHighlightStyle').toMatch(/syntaxHighlighting\(/)
+    expect(src, 'aria-label 必须走 Compartment（运行期可重配），不得停留在挂载期静态装载').toMatch(/ariaLabelCompartment/)
+  })
+
+  it('ready 形态：运行期 ariaLabel prop 翻转 → cm-content aria-label 重配（locale 切换路径）', async () => {
+    const w = await cdeFactory({ modelValue: '{"a": 1}', ariaLabel: '插件配置 JSON 编辑器' })
+    await readyIn(w)
+    expect(w.find('.cm-content').attributes('aria-label')).toBe('插件配置 JSON 编辑器')
+    // Editor.vue 的 t() 绑定在 locale 翻转后重渲染出新 prop —— setProps 模拟该路径
+    await w.setProps({ ariaLabel: 'Plugin config JSON editor' })
+    await flushPromises()
+    await nextTick()
+    expect(w.find('.cm-content').attributes('aria-label')).toBe('Plugin config JSON editor')
+    w.unmount()
+  })
+
+  it('无 ariaLabel prop：cm-content 不挂 aria-label（可选契约维持）', async () => {
+    const w = await cdeFactory({ modelValue: '{"a": 1}' })
+    await readyIn(w)
+    expect(w.find('.cm-content').attributes('aria-label')).toBeUndefined()
+    w.unmount()
+  })
+})

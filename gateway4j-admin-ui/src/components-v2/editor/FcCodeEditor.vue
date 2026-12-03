@@ -34,7 +34,9 @@ defineOptions({ name: 'FcCodeEditor', inheritAttrs: false })
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { syntaxHighlighting } from '@codemirror/language'
 import { Compartment, EditorState, StateField, type Text } from '@codemirror/state'
+import { createTokenHighlightStyle } from './tokenHighlight'
 
 const props = withDefaults(
   defineProps<{
@@ -42,7 +44,8 @@ const props = withDefaults(
     disabled?: boolean
     maxlength?: number
     rows?: number
-    /** 无障碍名（S21-F3 axe：CodeMirror .cm-content 可编辑区需 accessible name） */
+    /** 无障碍名（S21-F3 axe：CodeMirror .cm-content 可编辑区需 accessible name；
+     *  S21-F6 起经 ariaLabelCompartment 装载，运行期翻转可重配） */
     ariaLabel?: string
   }>(),
   { rows: 6 }
@@ -57,6 +60,10 @@ const view = shallowRef<EditorView | null>(null)
 defineExpose({ view })
 /** readOnly 域走 Compartment：disabled prop 运行期翻转可重配（OPT-5 验票修复，实例级） */
 const readOnlyCompartment = new Compartment()
+/** S21-F6：aria-label 域走 Compartment —— ariaLabel prop（Editor.vue 的 t() 绑定随 locale
+ *  重渲染出新值）运行期翻转随时重配；挂载期静态装载会停留旧语言（浏览器实测：
+ *  切 en 后镜像 textarea 已跟随、cm-content 停留 zh）。 */
+const ariaLabelCompartment = new Compartment()
 /** 逻辑文本（ready=doc 全文、fallback/loading=textarea 值；解析与镜像都从它出发） */
 const text = ref(props.modelValue)
 
@@ -187,6 +194,17 @@ watch(
   }
 )
 
+// S21-F6：ariaLabel prop 运行期翻转（含 locale 切换）→ cm-content accessible name 重配
+// （FcYamlEditor contentAttrsCompartment 同一约定）
+watch(
+  () => props.ariaLabel,
+  (label) => {
+    view.value?.dispatch({
+      effects: ariaLabelCompartment.reconfigure(EditorView.contentAttributes.of(label ? { 'aria-label': label } : {}))
+    })
+  }
+)
+
 function onTextareaInput(e: Event) {
   if (mode.value === 'ready') return // 镜像形态 input 不回灌（防环路）
   const next = (e.target as HTMLTextAreaElement).value
@@ -218,11 +236,17 @@ async function initEditor() {
           basicSetup,
           json(),
           cmTheme,
+          /* S21-F6 axe（color-contrast serious）：basicSetup 的 defaultHighlightStyle 是浅色
+           * 固定色（JSON 值 #a11/#164/#708/#219，dark 实测 1.19~2.08:1）→ 共享 token-only
+           * HighlightStyle 后置覆盖（FcYamlEditor S21-F5 同款抽共用 tokenHighlight.ts），
+           * 令牌三级文字对比度由 themes.contrast.test.ts 钉测试把守。 */
+          syntaxHighlighting(createTokenHighlightStyle()),
           errorLineDeco,
           readOnlyCompartment.of(EditorState.readOnly.of(props.disabled)),
           // S21-F3 axe（aria-input-field-name serious）：.cm-content 可编辑区需要
-          // accessible name，业务侧经 ariaLabel prop 传入
-          ...(props.ariaLabel ? [EV.contentAttributes.of({ 'aria-label': props.ariaLabel })] : []),
+          // accessible name，业务侧经 ariaLabel prop 传入；S21-F6 起走 Compartment
+          // （运行期 locale / prop 翻转重配，见 ariaLabelCompartment watch）
+          ariaLabelCompartment.of(EV.contentAttributes.of(props.ariaLabel ? { 'aria-label': props.ariaLabel } : {})),
           EV.updateListener.of(onViewUpdate)
         ]
       }),
