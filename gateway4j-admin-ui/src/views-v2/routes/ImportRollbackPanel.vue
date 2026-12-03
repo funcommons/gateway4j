@@ -170,7 +170,7 @@
  *    {snapshot, current_counts, will_delete, will_restore, diff}，只读不写；
  *  - 真回滚 {snapshot_id, confirm_snapshot_id} → 事务内硬删清空六表后按快照重建，
  *    不可撤销；confirm 不等 → 10100；预览与执行共用 2/min/IP 额度（超额 10500）；
- *    快照不存在 → 10601。
+ *    快照不存在 → 10615。
  *
  * UX 口径（管理端体验标准：直观 / 方便 / 可视化 / 免文档）：
  *  - 计数用大数字（当前 N → 恢复为 M / 将删除 X），差异三栏着色（新增绿 / 不变灰 /

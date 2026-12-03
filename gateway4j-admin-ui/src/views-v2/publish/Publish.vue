@@ -908,6 +908,10 @@ async function onPublish() {
     // 失败分支不加（角标不渲染、零同步查询）。
     sync.start()
     desc.value = ''
+    // S21-F8 R5-4：发布成功后页头状态徽标（pub-head-status）仍「草稿」、刷新页面才翻——
+    // 旧实现只刷版本列表不刷路由元信息。复用 loadRouteMeta 重拉 getRoute（页头 404 /
+    // 失败降级口径不变）；内部成功后自动补跑一轮 precheck，与新状态一致。
+    void loadRouteMeta()
     await loadVersions()
   } catch {
     publishFailed.value = true

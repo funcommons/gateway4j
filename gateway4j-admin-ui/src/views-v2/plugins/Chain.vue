@@ -1615,7 +1615,12 @@ async function removeCustom(p: PluginItem) {
 .pg-top {
   display: flex;
   align-items: center;
+  /* S21-F8 R5-2: 路由级卡（199px）双钮（启用 + 解绑）并排放不下 → 溢出卡右缘
+     （.pg 无 overflow 裁剪），右侧后绘的 DIV.lane-b-forward 背景盖在其上，解绑钮
+     elementFromPoint 命中泳道、真实点击落空。放不下换行收进卡内；row-gap 压一层高度。 */
+  flex-wrap: wrap;
   gap: 6px;
+  row-gap: 4px;
 }
 
 .pg-grip {

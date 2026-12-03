@@ -18,7 +18,8 @@
  *   <FcThemeSwitcher v-model:brand="brand" v-model:theme="theme" variant="inline" />
  */
 defineOptions({ name: 'FcThemeSwitcher' })
-import { computed, inject, ref, type Component } from 'vue'
+import { computed, inject, ref, type Component, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import FcButton from '../form/FcButton.vue'
 import FcPopover from '../overlay/FcPopover.vue'
 import FcDrawer from '../overlay/FcDrawer.vue'
@@ -104,8 +105,21 @@ const messages: Record<string, Record<string, string>> = {
   },
 }
 
+// S21-F8 R5-1: 文案语言跟随 vue-i18n locale（computed，运行行切换即翻）。
+// 旧实现读 document.documentElement.lang，而 index.html 硬编码 lang="zh-CN"、全仓无
+// 写入点 → 切 en 后 trigger/弹层整板中文。vue-i18n 未注入（SDK 裸挂场景）时回落
+// html lang（boot 期由 src/i18n.ts 的 locale watcher 同步，见下）；文案映射本身不重写。
+const i18nLocale: Ref<string> | null = (() => {
+  try {
+    return useI18n().locale
+  } catch {
+    return null // vue-i18n 未安装
+  }
+})()
+
 const locale = computed(() => {
-  const lang = (typeof document !== 'undefined' && document.documentElement.lang) || 'zh-CN'
+  const lang = i18nLocale?.value
+    ?? ((typeof document !== 'undefined' && document.documentElement.lang) || 'zh-CN')
   return messages[lang] ?? messages['zh-CN']
 })
 

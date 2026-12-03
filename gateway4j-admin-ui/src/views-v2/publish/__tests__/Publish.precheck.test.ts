@@ -641,3 +641,34 @@ describe('S17-U1 D-3 — 生效条件竞态（runPrecheck 等影响面落定再�
       .not.toContain(t('v2.publish.precheckEffDispatchUnknown'))
   })
 })
+
+// ── S21-F8 R5-4：发布成功 → 重拉路由元信息，头部状态徽标即时翻「已发布」─────────
+// 旧实现 onPublish 成功后只 loadVersions()，routeMeta 不刷 → pub-head-status 仍「草稿」，
+// 手动刷新页面才对。修法契约：publishRoute 成功后重拉 getRoute（复用 loadRouteMeta，
+// 404/失败降级口径不变）；publish 失败分支不重拉。
+
+describe('S21-F8 R5-4 — 发布成功后头部状态徽标刷新', () => {
+  it('publish 成功 → getRoute 重拉（第二次调用），pub-head-status 草稿 → 已发布（不刷新页面）', async () => {
+    const { wrapper } = await factory()
+    expect(byTestid(wrapper, 'pub-head-status').text()).toBe(t('v2.routes.statusDraft'))
+    expect(mocks.getRoute).toHaveBeenCalledTimes(1)
+    mocks.getRoute.mockResolvedValueOnce(makeDetail({ status: 'PUBLISHED' }))
+    await fillDesc(wrapper)
+    await byTestid(wrapper, 'pub-publish-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.getRoute, '发布成功后应重拉路由元信息').toHaveBeenCalledTimes(2)
+    expect(byTestid(wrapper, 'pub-head-status').text()).toBe(t('v2.routes.statusPublished'))
+    wrapper.unmount()
+  })
+
+  it('publish 失败 → 不重拉元信息（getRoute 仍 1 次，徽标保持原状态）', async () => {
+    mocks.publishRoute.mockRejectedValueOnce(new Error('downstream 500'))
+    const { wrapper } = await factory()
+    await fillDesc(wrapper)
+    await byTestid(wrapper, 'pub-publish-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.getRoute).toHaveBeenCalledTimes(1)
+    expect(byTestid(wrapper, 'pub-head-status').text()).toBe(t('v2.routes.statusDraft'))
+    wrapper.unmount()
+  })
+})

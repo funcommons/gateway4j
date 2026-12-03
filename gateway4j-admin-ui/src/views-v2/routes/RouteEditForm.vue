@@ -769,7 +769,7 @@ async function loadChildren() {
 let newPathRowSeq = 0
 
 const canEditRoute = computed(() => canEdit('route'))
-/** 路由状态（applyRoute 回显）；PUBLISHED → 保存禁用 + 防御守卫（后端 10605 前置显式化，V 实播必修） */
+/** 路由状态（applyRoute 回显）；PUBLISHED → 保存禁用 + 防御守卫（后端 10616 前置显式化，V 实播必修） */
 const routeStatus = ref('')
 const isPublished = computed(() => routeStatus.value === 'PUBLISHED')
 const envReady = computed(() => env.available)
@@ -1140,7 +1140,7 @@ function mergedConditions(): ConditionRow[] {
 async function save() {
   if (!canEditRoute.value) return
   if (loading.value || saving.value) return
-  // V 实播必修：已发布路由不可改（后端 10605）——防御双保险（disabled 按钮 + 处理函数守卫），不发 PATCH
+  // V 实播必修：已发布路由不可改（后端 10616）——防御双保险（disabled 按钮 + 处理函数守卫），不发 PATCH
   if (isPublished.value) return
   saveError.value = ''
   if (!validateBasic()) return

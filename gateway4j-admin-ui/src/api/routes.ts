@@ -347,7 +347,7 @@ export function createImportSnapshot() {
  *  - rollbackImport：body { snapshot_id, confirm_snapshot_id }（confirm 必须等于快照 id，
  *    不等 → 10100「需确认快照 id」）→ 事务内硬删清空六表后按快照重建，不可撤销。
  * 两端点返回【裸对象】（无 ApiResponse 信封）——envelope() 对无信封载荷原样透传，
- * 与 createImportSnapshot 同款处理。快照不存在 → 10601（ErrorCode.ROUTE_NOT_FOUND）。
+ * 与 createImportSnapshot 同款处理。快照不存在 → 10615（ErrorCode.SNAPSHOT_NOT_FOUND，S20-B1 起不再借 10601）。
  * 数字字段多为字符串（framework4j Long→String 契约），展示层一律 Number() 归一。
  */
 

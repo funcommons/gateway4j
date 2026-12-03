@@ -82,7 +82,7 @@
               <FcIcon name="ri-upload-2-line" :size="13" />
               {{ t('v2.routes.actPublish') }}
             </FcButton>
-            <!-- Live-fix: published routes are immutable (backend 10605) — surface the gate
+            <!-- Live-fix: published routes are immutable (backend 10616) — surface the gate
                  upfront: keep the button in place (disabled + title hint) instead of hiding it,
                  so users know the feature exists but is unavailable right now -->
             <FcButton
@@ -609,7 +609,7 @@ function goTry() {
 // ── P4c-2 页内编辑态（dtl-action-edit 改开 RouteEditForm，画布保持结构编辑定位）──
 const editOpen = ref(false)
 
-/** 已发布路由不可改（后端 10605）；编辑入口前置显式禁用（按钮保留位置，V 实播必修） */
+/** 已发布路由不可改（后端 10616）；编辑入口前置显式禁用（按钮保留位置，V 实播必修） */
 const isPublished = computed(() => node.value?.status === 'PUBLISHED')
 
 function openEdit() {
