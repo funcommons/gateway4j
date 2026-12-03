@@ -2,6 +2,7 @@ package fun.commons.gateway4j.admin.service;
 
 import fun.commons.framework4j.redis.manager.MultiRedisManager;
 import fun.commons.gateway4j.common.model.Route;
+import fun.commons.gateway4j.common.security.OutboundAddressGuard;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -36,6 +37,11 @@ import java.util.Map;
  *
  * <p><b>容错</b>：调度级异常一律吞掉 + 限频日志（同因 60s 内只记一次），绝不影响
  * 管理面主流程；探测整体失败时 HASH 自然过期，前端读到 upstream=null。</p>
+ *
+ * <p><b>S18-B2 出站守卫</b>：探测目标先过 {@link OutboundAddressGuard}（CIDR 黑名单，
+ * 缺省 link-local + 云元数据段，私网/回环不拦）——按需 {@link #probe(String)} 与定时
+ * {@link #probeOne} 共用这一个入口，命中黑名单不发任何网络请求，判不可达并带
+ * 「安全策略」文案。</p>
  */
 @Slf4j
 @Service
@@ -56,13 +62,18 @@ public class UpstreamHealthProbe {
     private final RouteService routeService;
     private final ObjectProvider<MultiRedisManager> redisManagers;
     private final HttpClient httpClient;
+    /** S18-B2 出站地址守卫：探测目标先过 CIDR 黑名单（link-local/云元数据）再发请求。 */
+    private final OutboundAddressGuard guard;
     private volatile long lastErrorLogAt = 0L;
 
+    /** Spring 装配入口：守卫 bean 由 {@code SecurityGuardConfiguration} 提供。 */
     @org.springframework.beans.factory.annotation.Autowired
     public UpstreamHealthProbe(RouteService routeService,
-                               ObjectProvider<MultiRedisManager> redisManagers) {
+                               ObjectProvider<MultiRedisManager> redisManagers,
+                               OutboundAddressGuard guard) {
         this.routeService = routeService;
         this.redisManagers = redisManagers;
+        this.guard = guard == null ? new OutboundAddressGuard() : guard;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(TIMEOUT)
                 // 3xx 不跟随：既把重定向目标视为可达，也避免探测被引到外网
@@ -70,12 +81,19 @@ public class UpstreamHealthProbe {
                 .build();
     }
 
-    /** 测试注入点：给定预构建 HttpClient。 */
+    /** 便捷构造（既有测试/手工装配口径）：缺省黑名单守卫。 */
+    public UpstreamHealthProbe(RouteService routeService,
+                               ObjectProvider<MultiRedisManager> redisManagers) {
+        this(routeService, redisManagers, new OutboundAddressGuard());
+    }
+
+    /** 测试注入点：给定预构建 HttpClient（守卫用缺省黑名单）。 */
     UpstreamHealthProbe(RouteService routeService,
                         ObjectProvider<MultiRedisManager> redisManagers,
                         HttpClient httpClient) {
         this.routeService = routeService;
         this.redisManagers = redisManagers;
+        this.guard = new OutboundAddressGuard();
         this.httpClient = httpClient;
     }
 
@@ -129,6 +147,15 @@ public class UpstreamHealthProbe {
      * 底层原因（如 {@code Connection refused} / {@code Request timed out}）。</p>
      */
     public ProbeResult probe(String url) {
+        // S18-B2：先过出站守卫再发任何请求——link-local/云元数据地址按需探测与定时
+        // probeOne 都从这里拦截，reachable=false + error 带安全策略文案。
+        if (guard.blocked(url)) {
+            log.warn("[上游探测] 目标地址被安全策略禁止（link-local/元数据地址）: {}",
+                    url == null ? "" : url.trim());
+            return new ProbeResult(false, null, 1L, "NONE",
+                    System.currentTimeMillis(),
+                    "目标地址被安全策略禁止（link-local/元数据地址）");
+        }
         long startNanos = System.nanoTime();
         try {
             HttpRequest head = HttpRequest.newBuilder(URI.create(url.trim()))

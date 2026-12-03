@@ -321,6 +321,36 @@ class DebugReplayServiceTest {
         assertEquals("pong", headerOf(result, "X-Upstream-Reply"), "4xx headers 照常携带上游响应头");
     }
 
+    // ==================== S18-B2 出站地址守卫 ====================
+
+    /** gateway-base-url 缺失时 path 即完整目标：元数据地址必须在发请求前被业务错阻断。 */
+    @Test
+    void metadataTargetReplayIsBlockedAsPolicyErrorWithoutAnyRequest() {
+        when(routeService.getById(9L)).thenReturn(route(9L, "PUBLISHED"));
+        // 空 gateway-base-url（真实部署缺省）+ path 写成绝对 URL = 典型 SSRF 面
+        DebugReplayService guarded = new DebugReplayService(routeService, simulateService,
+                "", SHADOW_TOKEN);
+
+        BusinessException thrown = assertThrows(BusinessException.class, () ->
+                guarded.replay(new V2DebugReplayRequest(
+                        "http://169.254.169.254/latest/meta-data/", "GET", Map.of(), Map.of(), null), 9L));
+
+        assertEquals(10100, thrown.getCode(), "阻断必须回业务错 10100");
+        assertEquals(ErrorCode.OUTBOUND_BLOCKED, thrown.getErrorCode());
+        assertTrue(thrown.getMessage().contains("目标地址被安全策略禁止"),
+                "文案应含「目标地址被安全策略禁止」，实际: " + thrown.getMessage());
+        assertNull(captured.get(), "阻断时不得有任何真实请求发出");
+    }
+
+    /** 正常内网回放不受守卫影响（守卫不拦私网/回环）。 */
+    @Test
+    void loopbackReplayStillPassesTheGuard() {
+        when(routeService.getById(7L)).thenReturn(route(7L, "PUBLISHED"));
+        Map<String, Object> result = replayWith(7L, route(7L, "PUBLISHED"),
+                new V2DebugReplayRequest("/api/users", "GET", Map.of(), Map.of(), null));
+        assertNotNull(result, "回环目标是内部网关常态，守卫必须放行");
+    }
+
     // ==================== fixture 工具 ====================
 
     private V2DebugReplayRequest simpleGet() {

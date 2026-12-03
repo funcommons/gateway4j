@@ -336,4 +336,38 @@ class UpstreamHealthProbeTest {
             }
         }
     }
+
+    // ------------------------------------------------------------------
+    // S18-B2：出站地址守卫——link-local/元数据地址在发起任何网络请求前阻断
+    // ------------------------------------------------------------------
+
+    /** 计数 stub 证明「不发请求」：send 一次都不得发生（S18-B2 两个用例各自持有自己的 stub）。 */
+    @Test
+    void probeMetadataAddressIsBlockedByPolicyWithoutAnyRequest() throws Exception {
+        java.net.http.HttpClient client = org.mockito.Mockito.mock(java.net.http.HttpClient.class);
+        UpstreamHealthProbe guarded = new UpstreamHealthProbe(routeService, redisManagerProvider, client);
+
+        UpstreamHealthProbe.ProbeResult r =
+                guarded.probe("http://169.254.169.254/latest/meta-data/");
+
+        assertFalse(r.reachable(), "元数据地址必须判不可达");
+        assertTrue(r.error() != null && r.error().contains("安全策略"),
+                "error 应含「安全策略」，实际: " + r.error());
+        verify(client, never()).send(any(java.net.http.HttpRequest.class), any());
+        verify(hashOperations, never()).put(anyString(), any(), any());
+    }
+
+    @Test
+    void scheduledProbeOfMetadataUpstreamWritesUnreachableWithoutAnyRequest() throws Exception {
+        java.net.http.HttpClient client = org.mockito.Mockito.mock(java.net.http.HttpClient.class);
+        UpstreamHealthProbe guarded = new UpstreamHealthProbe(routeService, redisManagerProvider, client);
+        when(routeService.listRoutes("BACKEND", "PUBLISHED", null))
+                .thenReturn(List.of(route(21L, "http://169.254.169.254/latest/meta-data/")));
+
+        guarded.probeAll();
+
+        String json = capturedValue("21");
+        assertTrue(json.contains("\"reachable\":false"), "定时探测命中黑名单 → HASH 写不可达");
+        verify(client, never()).send(any(java.net.http.HttpRequest.class), any());
+    }
 }

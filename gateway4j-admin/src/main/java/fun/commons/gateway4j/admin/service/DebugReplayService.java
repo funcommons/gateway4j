@@ -5,6 +5,7 @@ import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Route;
+import fun.commons.gateway4j.common.security.OutboundAddressGuard;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
@@ -56,20 +57,37 @@ public class DebugReplayService {
     private final RouteSimulateService simulateService;
     private final String gatewayBaseUrl;
     private final String shadowToken;
+    /** S18-B2 出站地址守卫：回放目标（base+path）先过 CIDR 黑名单再发请求。 */
+    private final OutboundAddressGuard guard;
     private final RestClient restClient;
 
+    /**
+     * Spring 装配入口：守卫 bean 由 {@code SecurityGuardConfiguration} 提供
+     * （{@code gateway4j.security.blocked-cidrs} 可在 admin yml 覆盖）。
+     */
+    @org.springframework.beans.factory.annotation.Autowired
     public DebugReplayService(RouteService routeService,
                               RouteSimulateService simulateService,
                               @Value("${gateway4j.debug.gateway-base-url:}") String gatewayBaseUrl,
-                              @Value("${gateway4j.debug.shadow-token:}") String shadowToken) {
+                              @Value("${gateway4j.debug.shadow-token:}") String shadowToken,
+                              OutboundAddressGuard guard) {
         this.routeService = routeService;
         this.simulateService = simulateService;
         this.gatewayBaseUrl = gatewayBaseUrl;
         this.shadowToken = shadowToken;
+        this.guard = guard == null ? new OutboundAddressGuard() : guard;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
         factory.setReadTimeout(READ_TIMEOUT_MS);
         this.restClient = RestClient.builder().requestFactory(factory).build();
+    }
+
+    /** 便捷构造（既有测试/手工装配口径）：缺省黑名单守卫。 */
+    public DebugReplayService(RouteService routeService,
+                              RouteSimulateService simulateService,
+                              @Value("${gateway4j.debug.gateway-base-url:}") String gatewayBaseUrl,
+                              @Value("${gateway4j.debug.shadow-token:}") String shadowToken) {
+        this(routeService, simulateService, gatewayBaseUrl, shadowToken, new OutboundAddressGuard());
     }
 
     /**
@@ -92,6 +110,14 @@ public class DebugReplayService {
         String method = request.method() == null || request.method().isBlank()
                 ? "GET" : request.method().toUpperCase();
         URI uri = buildUri(request.path(), query);
+
+        // S18-B2：回放目标先过出站守卫再发任何请求——base+path 拼出的完整 URL 命中
+        // CIDR 黑名单（link-local/云元数据段）或非 http/https → 业务错 10100，
+        // 绝不发出真实请求（base 为空时 path 即完整目标，是典型 SSRF 注入面）。
+        if (guard.blocked(uri.toString())) {
+            log.warn("[调试回放] 目标地址被安全策略禁止，已拦截: {}", uri);
+            throw new BusinessException(ErrorCode.OUTBOUND_BLOCKED);
+        }
 
         long start = System.nanoTime();
         ResponseEntity<String> entity;

@@ -103,17 +103,41 @@ public final class GroovySandbox {
             "fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin",
             "fun.commons.gateway4j.plugin.api.PluginContext");
 
-    /** Method names rejected on ANY receiver (no legitimate gateway-script use). */
+    /**
+     * Method names rejected on ANY receiver (no legitimate gateway-script use).
+     * S18-B1 closes the reflection/script-engine escape routes the escape matrix
+     * proved: {@code getClass/getMethod(s)/getDeclaredMethod(s)/getField(s)/
+     * getDeclaredField(s)/getDeclaredConstructor} hand out java.lang.reflect /
+     * java.lang.Class handles that no receiver-type check can reliably see (the
+     * inferred receiver is {@code Object} at CANONICALIZATION), {@code invoke} /
+     * {@code setAccessible} drive them, {@code getBinding} leaks the script
+     * {@code Binding}, and {@code getSystemClassLoader/getContextClassLoader/
+     * setContextClassLoader} reach classloaders without touching the denied
+     * {@code classLoader} property.
+     */
     public static final Set<String> DENIED_METHODS = Set.of(
             "exit", "halt", "getRuntime", "forName", "newInstance", "newInstance0",
             "invokeMethod", "evaluate", "parse", "parseClass", "loadClass", "defineClass",
             "getMetaClass", "setMetaClass", "sleep", "getProperty", "setProperty",
-            "print", "println", "text", "start");
+            "print", "println", "text", "start",
+            // S18-B1: reflection + binding + classloader accessors
+            "getClass", "getMethod", "getDeclaredMethod", "getMethods", "getDeclaredMethods",
+            "getField", "getDeclaredField", "getFields", "getDeclaredFields",
+            "getConstructor", "getDeclaredConstructor", "getConstructors",
+            "setAccessible", "invoke",
+            "getBinding", "getSystemClassLoader", "getContextClassLoader",
+            "setContextClassLoader");
 
-    /** Property names rejected on ANY receiver (meta-programming / IO / env). */
+    /**
+     * Property names rejected on ANY receiver (meta-programming / IO / env).
+     * S18-B1 adds {@code binding} — on a Groovy script object it is the
+     * {@link groovy.lang.Script#getBinding()} shortcut and
+     * {@code binding.variables} exposes (and lets callers tamper with) the whole
+     * variable map without any method name to denylist.
+     */
     public static final Set<String> DENIED_PROPERTIES = Set.of(
             "metaClass", "out", "err", "in", "classLoader", "protectionDomain",
-            "runtime", "properties", "class");
+            "runtime", "properties", "class", "binding");
 
     private GroovySandbox() {
     }

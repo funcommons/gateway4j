@@ -17,6 +17,9 @@ class ErrorCodeTest {
         assertEquals(10606, ErrorCode.PLUGIN_LOAD_FAILED.code());
         assertEquals(10607, ErrorCode.SERVICE_UNAVAILABLE.code());
         assertEquals(10699, ErrorCode.ENGINE_INTERNAL_ERROR.code());
+        // S18-B2 出站地址守卫：回放目标命中 CIDR 黑名单 → 10100（framework4j
+        // FORMAT_INVALID 同段，message 覆写为安全策略文案）
+        assertEquals(10100, ErrorCode.OUTBOUND_BLOCKED.code());
         // S14-B7 数据面 5xxxx 段（HTTP 502/504 镜像）
         assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
         assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
@@ -54,10 +57,13 @@ class ErrorCodeTest {
         // 镜像段；DISPATCH_NO_BRANCH_MATCHED(40401) 同段（分发特化）。例外：
         // DISPATCH_TARGET_NOT_REGISTERED(50202) 落 5xxxx 镜像段（S17-B2，镜像 502）。
         // 同一数据面镜像段约定，API_CONTRACT §2.5 错误码表已含。
+        // 例外：OUTBOUND_BLOCKED（S18-B2 出站地址守卫）固定 10100 —— 与 framework4j
+        // ApiCode.FORMAT_INVALID 同码同段（目标 URL 是请求入参，归类请求校验失败），
+        // message 覆写为「目标地址被安全策略禁止」。
         var contractExceptions = java.util.Set.of(ErrorCode.ROUTE_VERSION_CONFLICT,
                 ErrorCode.UPSTREAM_UNREACHABLE, ErrorCode.UPSTREAM_TIMEOUT,
                 ErrorCode.ROUTE_NOT_MATCHED, ErrorCode.DISPATCH_NO_BRANCH_MATCHED,
-                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED);
+                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED, ErrorCode.OUTBOUND_BLOCKED);
         for (ErrorCode value : ErrorCode.values()) {
             if (contractExceptions.contains(value)) {
                 continue;

@@ -36,6 +36,11 @@ import java.security.AccessControlException;
  *   <li><b>Property denylist</b> for meta-programming/IO handles
  *       ({@code metaClass/out/err/classLoader/...}) and a class gate on constructor /
  *       cast / array targets.</li>
+ *   <li><b>Undeclared-variable gate</b> (S18-B1): a bare {@code binding} identifier
+ *       is resolved as a VariableExpression, not a PropertyExpression, so it slipped
+ *       past the property denylist — undeclared {@code binding} reads (the
+ *       {@code Script#getBinding} shortcut behind {@code binding.variables}) are now
+ *       denied at compile time too.</li>
  * </ul>
  *
  * <p>Every violation throws {@link AccessControlException} during compilation —
@@ -96,6 +101,20 @@ public class SandboxGuardCustomizer extends CompilationCustomizer {
 
         private void deny(String what, ASTNode node) {
             throw GroovySandbox.sandboxViolation(what + ": " + node.getText());
+        }
+
+        @Override
+        public void visitVariableExpression(org.codehaus.groovy.ast.expr.VariableExpression expression) {
+            // S18-B1: a bare `binding` identifier is NOT a PropertyExpression (so the
+            // property denylist never sees it) — Groovy resolves it as a variable that
+            // dynamically maps to Script#getBinding. Only undeclared references are
+            // denied (accessedVariable is a DynamicVariable): a script that declares
+            // its own local `def binding = ...` keeps working.
+            if (expression.getAccessedVariable() instanceof org.codehaus.groovy.ast.DynamicVariable
+                    && "binding".equals(expression.getName())) {
+                deny("Access to the script 'binding' is not allowed", expression);
+            }
+            super.visitVariableExpression(expression);
         }
 
         @Override

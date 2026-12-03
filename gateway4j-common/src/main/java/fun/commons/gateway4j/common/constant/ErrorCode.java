@@ -19,6 +19,16 @@ public enum ErrorCode {
     ROUTE_NAME_CONFLICT(10609, "路由名称已存在"),
     PLUGIN_NOT_FOUND(10608, "插件未找到"),
     PLUGIN_EXECUTION_FAILED(10602, "插件执行失败"),
+    /**
+     * S18-B2 出站地址守卫（docs/ui-v2/实施契约.md §16.1）：调试台真实回放的目标地址
+     * 命中 CIDR 黑名单（link-local / 云元数据段）或非 http/https → 发请求前阻断，
+     * 回业务错 {@code 10100「目标地址被安全策略禁止」}。码值落在 framework4j
+     * {@code FORMAT_INVALID(10100)} 同段——目标 URL 本就是请求入参，归类为请求校验
+     * 失败语义；message 覆写为安全策略文案（同码异义，前端凭 message 区分）。
+     * 触发点 {@code DebugReplayService#replay}（探测侧不走业务错，探测回
+     * reachable=false + error 文案）。
+     */
+    OUTBOUND_BLOCKED(10100, "目标地址被安全策略禁止"),
     CYCLIC_REFERENCE(10603, "检测到循环引用"),
     DEPTH_EXCEEDED(10604, "分发路由嵌套深度超限"),
     CONFIG_SYNC_FAILED(10605, "配置同步失败"),
