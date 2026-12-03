@@ -13,6 +13,13 @@
       <i class="ri-error-warning-line" aria-hidden="true"></i>
       <span>{{ actionError }}</span>
     </div>
+    <!-- S18-U1: import-signature denial guidance — rendered only after a 10100 whose
+         message mentions signature enforcement (server holds gateway4j.import.signing-key;
+         the browser never sees the key, so we point to the signed OpenAPI / server-side run) -->
+    <div v-if="signatureDenied" class="imp-hint" data-testid="imp-signature-hint">
+      <i class="ri-key-2-line" aria-hidden="true"></i>
+      <span>{{ t('v2.importExport.signatureHint') }}</span>
+    </div>
 
     <FcTabsPanel v-model="tab" :tabs="tabs" data-testid="imp-tabs">
       <!-- ══ Export tab ═══════════════════════════════════════════════ -->
@@ -311,6 +318,13 @@
           </template>
         </section>
       </template>
+      <!-- ══ Snapshot & rollback tab (S18-U1; tab itself is canEdit-gated in tabs computed,
+           so the whole entry — including the panel — is absent for readonly users) ══ -->
+      <template #tab-rollback>
+        <section class="imp-panel" data-testid="imp-rollback-panel">
+          <ImportRollbackPanel @rolled-back="loadRoutes" />
+        </section>
+      </template>
     </FcTabsPanel>
   </div>
 </template>
@@ -338,6 +352,7 @@ import {
   validateImport
 } from '@/api/routes'
 import type { ImportReport, ImportResult, RouteNode, RoutePackage } from '@/api/routes'
+import { BusinessError, ERR_VALIDATION } from '@/api/http'
 import { getEnvironmentDiff } from '@/api/environment'
 import type { EnvDiffChangedRoute, EnvDiffResult } from '@/api/environment'
 import { useEnvironmentStore } from '@/store/environment'
@@ -356,6 +371,7 @@ import {
   toast
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
+import ImportRollbackPanel from './ImportRollbackPanel.vue'
 
 const { t } = useI18n()
 const env = useEnvironmentStore()
@@ -366,13 +382,19 @@ const envReady = computed(() => env.available && env.environments.length > 0)
 const envOptions = computed(() => env.options)
 
 // ── Tabs ────────────────────────────────────────────────────────────────
-type TabValue = 'export' | 'import' | 'envdiff'
+type TabValue = 'export' | 'import' | 'envdiff' | 'rollback'
 const tab = ref<TabValue>('import')
-const tabs = computed(() => [
-  { value: 'export', label: t('v2.importExport.tabExport') },
-  { value: 'import', label: t('v2.importExport.tabImport') },
-  { value: 'envdiff', label: t('v2.importExport.tabEnvDiff') }
-])
+/** S18-U1：第 4 个 Tab「快照与回滚」放最后，canEdit('route') 门控（只读整 Tab 退场，
+ *  envdiff 只读可用的既有语义不受影响）；既有三 Tab 顺序与 testid 不变。 */
+const tabs = computed(() => {
+  const base: Array<{ value: TabValue; label: string }> = [
+    { value: 'export', label: t('v2.importExport.tabExport') },
+    { value: 'import', label: t('v2.importExport.tabImport') },
+    { value: 'envdiff', label: t('v2.importExport.tabEnvDiff') }
+  ]
+  if (canEdit.value) base.push({ value: 'rollback', label: t('v2.importExport.tabRollback') })
+  return base
+})
 
 // ── Export state ────────────────────────────────────────────────────────
 const routesLoading = ref(false)
@@ -429,6 +451,17 @@ const targetEnv = ref('default')
 const report = ref<ImportReport | null>(null)
 const result = ref<ImportResult | null>(null)
 const importing = ref(false)
+/** S18-U1（S18-B4 服务端签名强制）：导入/预检被 10100+「签名」拒绝时置真 →
+ *  imp-signature-hint 指路提示（平时不占位；每次动作开始时清除） */
+const signatureDenied = ref(false)
+
+/** 签名拒绝识别：10100 且服务端 message 含「签名」。浏览器端不可能也不应该持有
+ *  gateway4j.import.signing-key，UI 只负责讲清楚 + 指路，不做任何 HMAC 计算。 */
+function isSignatureDenied(e: unknown): boolean {
+  return e instanceof BusinessError
+    && e.code === ERR_VALIDATION
+    && (e.message ?? '').includes('签名')
+}
 
 const strategyOpts = [
   { value: 'SKIP', label: t('v2.importExport.skip') },
@@ -613,6 +646,7 @@ function parsePackageJson(): RoutePackage | null {
 async function onPrecheck() {
   if (!canEdit.value) return
   if (!jsonText.value.trim()) return // empty text: keep the hint empty state
+  signatureDenied.value = false // every action clears the guidance hint first
   let parsed: RoutePackage | null = null
   let reason = ''
   try {
@@ -631,6 +665,13 @@ async function onPrecheck() {
   try {
     report.value = await validateImport(parsed as RoutePackage)
   } catch (e) {
+    // S18-U1: signature denial is an action-level refusal, not a package problem —
+    // surface it on imp-action-error (server wording verbatim) + the guidance hint
+    if (isSignatureDenied(e)) {
+      actionError.value = (e as Error)?.message || t('v2.importExport.importFailed')
+      signatureDenied.value = true
+      return
+    }
     // Backend precheck failure also lands in the report region (not action-error)
     report.value = {
       is_valid: false,
@@ -653,6 +694,7 @@ async function tryAutoSnapshot(): Promise<string | null> {
 async function onImport() {
   if (!canEdit.value || importing.value) return
   actionError.value = ''
+  signatureDenied.value = false // every action clears the guidance hint first
   if (!jsonText.value.trim()) return // nothing to import: no snapshot, no import call
   let parsed: RoutePackage
   try {
@@ -675,6 +717,7 @@ async function onImport() {
     }
   } catch (e) {
     actionError.value = (e as Error)?.message || t('v2.importExport.importFailed')
+    signatureDenied.value = isSignatureDenied(e)
     result.value = null
   } finally {
     importing.value = false

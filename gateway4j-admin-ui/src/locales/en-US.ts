@@ -1346,7 +1346,40 @@ export default {
       diffNoChanges: 'Both environments are identical',
       diffColField: 'Field',
       diffColFrom: 'A value',
-      diffColTo: 'B value'
+      diffColTo: 'B value',
+      // S18-U1: snapshot & rollback tab + import-signature denial guidance (S18-B4/B5 backend;
+      // preview and execute share the rollback endpoint's 2/min/IP quota)
+      tabRollback: 'Snapshot & Rollback',
+      rollbackCreateSnapshot: 'Create snapshot',
+      rollbackSnapshotCreated: 'Snapshot created: #{id} ({count} routes)',
+      rollbackSnapshotIdLabel: 'Snapshot id',
+      rollbackSnapshotIdPlaceholder: 'Snapshot id to restore',
+      rollbackPreviewBtn: 'Preview rollback',
+      rollbackSnapshotMeta: 'Snapshot #{id} · {count} routes · {created}',
+      rollbackSummaryLine: 'Current {current} → restore to {restore}',
+      rollbackDeleteLine: 'Will delete {count}',
+      rollbackPurgeDetail: 'Rollback also clears: conditions {conditions} · plugin bindings {bindings} · canvases {canvases} · SCG definitions {scg}',
+      rollbackCurrentCap: 'Current routes',
+      rollbackRestoreCap: 'Restore to',
+      rollbackDeleteCap: 'Will delete',
+      rollbackColAdd: 'To add',
+      rollbackColUnchanged: 'Unchanged',
+      // U1 live-run fix: the diff column differs from the big-number tile —
+      // tile "will delete" = will_delete.routes (purge-and-reload total);
+      // this column "will lose" = diff.to_delete_count (exists now, absent from snapshot)
+      rollbackColLose: 'Will lose',
+      rollbackColLoseHint: 'exist now, absent from the snapshot',
+      rollbackMoreNames: '{n} more not listed',
+      rollbackExecBtn: 'Rollback now',
+      rollbackQuotaNote: 'Preview and execute share a quota of 2 requests per minute — avoid repeated previews',
+      rollbackRateLimitHint: 'Preview and execute share a quota of 2 requests per minute; retry in 60s',
+      rollbackConfirmTitle: 'Confirm rollback',
+      rollbackDangerNote: 'This deletes the current {current} routes and restores the {restore} routes from the snapshot. This cannot be undone.',
+      rollbackConfirmInputLabel: 'Type the snapshot id ({id}) to confirm',
+      rollbackCancel: 'Cancel',
+      rollbackSuccess: 'Rollback completed: restored to snapshot #{id} ({restored} routes); route list refreshed',
+      rollbackFailed: 'Operation failed; please retry later',
+      signatureHint: 'The server enforces import signature verification (gateway4j.import.signing-key): the browser never holds the signing key, so signed imports cannot be done here. Use the signed OpenAPI import instead, or ask an operator to run it server-side.'
     },
     // P4d-1: Users page (v2.users tree, 41 keys; no references into legacy user.* / common.* trees)
     users: {

@@ -398,12 +398,15 @@ describe('P4c-1 — 初始加载与三 Tab 骨架（ImportExport.test.ts 初始�
     expect(mocks.listEnvironments).toHaveBeenCalledTimes(1)
   })
 
-  it('默认激活导入 Tab（旧页随迁）；三 Tab 文案 = 导出/导入/环境对比', async () => {
+  it('默认激活导入 Tab（旧页随迁）；Tab 文案顺序 = 导出/导入/环境对比 + 快照与回滚（S18-U1 追加，canEdit 门控）', async () => {
     const wrapper = await factory()
     const tabs = one(wrapper, 'imp-tabs').findAll('.fc-tab')
-    expect(tabs.length, '三个 Tab').toBe(3)
+    // S18-U1 在末尾追加第 4 个 Tab「快照与回滚」（canEdit 门控，本套件默认 canEdit=true）；
+    // 既有三 Tab 的顺序语义保持不变，只延长期望数组
+    expect(tabs.length, 'S18-U1 后四个 Tab').toBe(4)
     expect(tabs.map((b) => b.text())).toEqual([
-      t('v2.importExport.tabExport'), t('v2.importExport.tabImport'), t('v2.importExport.tabEnvDiff')
+      t('v2.importExport.tabExport'), t('v2.importExport.tabImport'), t('v2.importExport.tabEnvDiff'),
+      t('v2.importExport.tabRollback')
     ])
     expect(one(wrapper, 'imp-tabs').find('.fc-tab.active').text()).toBe(t('v2.importExport.tabImport'))
     expect(one(wrapper, 'imp-import-panel').exists()).toBe(true)

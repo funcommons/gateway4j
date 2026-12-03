@@ -224,3 +224,65 @@ describe('routes api — import/export', () => {
     })
   })
 })
+
+// ── S18-U1：导入快照与回滚（RouteController :550-572，ImportSnapshotService）──
+// 后端事实：snapshot/rollback 两端点返回裸对象（无 ApiResponse 信封）；
+// dry_run=true = 只读预览（与真回滚共用端点与 2/min/IP 额度）；
+// 真回滚必须 confirm_snapshot_id 等于 snapshot_id（不等 → 10100）；
+// 快照不存在 → 10601；超额 → 10500「请求过于频繁，请 60 秒后重试」。
+describe('routes api — S18-U1 import snapshot & rollback', () => {
+  it('createImportSnapshot -> POST /v1/routes/import/snapshot with {} body', async () => {
+    await api.createImportSnapshot()
+    expect(mocks.post).toHaveBeenCalledWith('/v1/routes/import/snapshot', {})
+  })
+
+  it('rollbackPreview(id) -> POST /v1/routes/import/rollback body 恰为 { snapshot_id, dry_run: true }', async () => {
+    await api.rollbackPreview('42')
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(mocks.post).toHaveBeenCalledWith('/v1/routes/import/rollback', {
+      snapshot_id: '42',
+      dry_run: true
+    })
+  })
+
+  it('rollbackImport(id) -> POST body 恰为 { snapshot_id, confirm_snapshot_id } 且绝不携带 dry_run:true', async () => {
+    await api.rollbackImport('42')
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(mocks.post).toHaveBeenCalledWith('/v1/routes/import/rollback', {
+      snapshot_id: '42',
+      confirm_snapshot_id: '42'
+    })
+    const body = mocks.post.mock.calls[0][1] as Record<string, unknown>
+    expect(body['dry_run'], '真回滚不得携带 dry_run（否则后端只做只读预览）').toBeUndefined()
+  })
+
+  it('回滚端点返回裸对象（无信封）→ envelope() 原样透传不拆包、不改键', async () => {
+    const bare = {
+      snapshot: { snapshot_id: '42', route_count: 5, created_at: '2026-12-01T10:00:00Z' },
+      current_counts: { routes: '12', conditions: '30', bindings: '8', canvases: '4', scg_definitions: '9' },
+      will_delete: { routes: '12' },
+      will_restore: { routes: 5 },
+      diff: { to_add_count: 3, to_add: ['a'], unchanged_count: 2, unchanged: ['b'], to_delete_count: 10, to_delete: [] }
+    }
+    mocks.post.mockResolvedValueOnce(bare)
+    await expect(api.rollbackPreview('42')).resolves.toBe(bare)
+  })
+
+  it('失败信封 10601（快照不存在）-> reject 不假成功', async () => {
+    mocks.post.mockResolvedValueOnce({ code: 10601, message: '快照不存在: 42' })
+    await expect(api.rollbackPreview('42')).rejects.toThrow('快照不存在: 42')
+  })
+
+  it('失败信封 10500（预览/执行共用 2/min/IP 额度）-> reject', async () => {
+    mocks.post.mockResolvedValueOnce({ code: 10500, message: '请求过于频繁，请 60 秒后重试' })
+    await expect(api.rollbackImport('42')).rejects.toThrow('请求过于频繁')
+  })
+
+  it('rollbackImport 数字形态 snapshotId（Long 页面态恒字符串，防御性 String() 归一）', async () => {
+    await api.rollbackImport('7' as unknown as string)
+    expect(mocks.post).toHaveBeenCalledWith('/v1/routes/import/rollback', {
+      snapshot_id: '7',
+      confirm_snapshot_id: '7'
+    })
+  })
+})

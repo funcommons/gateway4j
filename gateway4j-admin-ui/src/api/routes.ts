@@ -341,6 +341,46 @@ export function createImportSnapshot() {
   return envelope<SnapshotResult>(http.post('/v1/routes/import/snapshot', {}))
 }
 
+/* ══ S18-U1：快照回滚（POST /v1/routes/import/rollback，S18-B5 后端）════════════
+ * 同一端点两种形态，共用 2/min/IP 限流额度（超额 → 10500「请求过于频繁，请 60 秒后重试」）：
+ *  - rollbackPreview：body { snapshot_id, dry_run: true } → 只读预览，不写任何表；
+ *  - rollbackImport：body { snapshot_id, confirm_snapshot_id }（confirm 必须等于快照 id，
+ *    不等 → 10100「需确认快照 id」）→ 事务内硬删清空六表后按快照重建，不可撤销。
+ * 两端点返回【裸对象】（无 ApiResponse 信封）——envelope() 对无信封载荷原样透传，
+ * 与 createImportSnapshot 同款处理。快照不存在 → 10601（ErrorCode.ROUTE_NOT_FOUND）。
+ * 数字字段多为字符串（framework4j Long→String 契约），展示层一律 Number() 归一。
+ */
+
+/** 回滚预览响应（裸对象；全部字段可选以防旧后端 404 / 形状漂移） */
+export interface RollbackPreview {
+  snapshot?: {
+    snapshot_id?: string | number
+    route_count?: number | string
+    created_at?: string | number | null
+  }
+  current_counts?: Partial<Record<'routes' | 'conditions' | 'bindings' | 'canvases' | 'scg_definitions', number | string>>
+  will_delete?: Partial<Record<'routes' | 'conditions' | 'bindings' | 'canvases' | 'scg_definitions', number | string>>
+  will_restore?: { routes?: number | string }
+  diff?: {
+    to_add_count?: number | string
+    to_add?: string[]
+    unchanged_count?: number | string
+    unchanged?: string[]
+    to_delete_count?: number | string
+    to_delete?: string[]
+  }
+}
+
+/** S18-U1：回滚 dry-run 预览（只读；消耗与真回滚共用的 2/min/IP 额度） */
+export function rollbackPreview(snapshotId: string) {
+  return envelope<RollbackPreview>(http.post('/v1/routes/import/rollback', { snapshot_id: snapshotId, dry_run: true }))
+}
+
+/** S18-U1：真回滚（硬删清空后按快照重建，不可撤销；confirm_snapshot_id 必须等于快照 id） */
+export function rollbackImport(snapshotId: string) {
+  return envelope<RollbackPreview>(http.post('/v1/routes/import/rollback', { snapshot_id: snapshotId, confirm_snapshot_id: String(snapshotId) }))
+}
+
 /** S5a：路由版本行（gw_route_version；接口按 config_version 倒序返回） */
 export interface RouteVersionDto {
   id?: string

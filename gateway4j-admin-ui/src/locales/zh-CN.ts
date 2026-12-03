@@ -1341,7 +1341,39 @@ export default {
       diffNoChanges: '两环境路由一致',
       diffColField: '字段',
       diffColFrom: 'A 值',
-      diffColTo: 'B 值'
+      diffColTo: 'B 值',
+      // S18-U1：快照与回滚 Tab + 导入签名强制指路（S18-B4/B5 后端已落地；
+      // 预览与执行共用 POST /v1/routes/import/rollback 的 2/min/IP 额度）
+      tabRollback: '快照与回滚',
+      rollbackCreateSnapshot: '创建快照',
+      rollbackSnapshotCreated: '快照已创建：#{id}（{count} 条路由）',
+      rollbackSnapshotIdLabel: '快照 id',
+      rollbackSnapshotIdPlaceholder: '输入要恢复的快照 id',
+      rollbackPreviewBtn: '预览回滚',
+      rollbackSnapshotMeta: '快照 #{id} · {count} 条路由 · {created}',
+      rollbackSummaryLine: '当前 {current} 条 → 恢复为 {restore} 条',
+      rollbackDeleteLine: '将删除 {count} 条',
+      rollbackPurgeDetail: '回滚将同时清空：条件 {conditions} · 插件绑定 {bindings} · 画布 {canvases} · SCG 定义 {scg}',
+      rollbackCurrentCap: '当前路由',
+      rollbackRestoreCap: '恢复为',
+      rollbackDeleteCap: '将删除',
+      rollbackColAdd: '将新增',
+      rollbackColUnchanged: '同名不变',
+      // U1 实播打回项：差异列与大数字语义拆分 —— 大数字「将删除」= will_delete.routes
+      // （清空重灌总数）；本列「将丢失」= diff.to_delete_count（当前有、快照没有）
+      rollbackColLose: '将丢失',
+      rollbackColLoseHint: '当前有、快照没有',
+      rollbackMoreNames: '还有 {n} 个未列出',
+      rollbackExecBtn: '执行回滚',
+      rollbackQuotaNote: '预览与执行共用每分钟 2 次额度，请勿连续预览',
+      rollbackRateLimitHint: '预览与执行共用每分钟 2 次额度，请 60 秒后再试',
+      rollbackConfirmTitle: '确认执行回滚',
+      rollbackDangerNote: '将删除当前 {current} 条路由并恢复为快照的 {restore} 条，不可撤销',
+      rollbackConfirmInputLabel: '输入快照 id（{id}）以确认',
+      rollbackCancel: '取消',
+      rollbackSuccess: '回滚完成：已恢复为快照 #{id}（{restored} 条路由），路由列表已刷新',
+      rollbackFailed: '操作失败，请稍后重试',
+      signatureHint: '服务端已开启导入签名校验（gateway4j.import.signing-key）：网页端不持有签名密钥、无法完成带签名的导入；请改用带签名的 OpenAPI 导入，或联系运维在服务端执行'
     },
     // P4d-1：用户管理页（v2.users 新树，41 key；不引用 user.* / common.* 旧树）
     users: {
