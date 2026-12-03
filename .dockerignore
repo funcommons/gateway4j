@@ -1,0 +1,33 @@
+# ============================================================================
+# .dockerignore — deploy/Dockerfile.gateway / deploy/Dockerfile.admin 的构建上下文白名单
+#
+# 用途：两个 Dockerfile 共用「仓库根」作为 build context（见 deploy/docker-compose.yml
+# 的 build.context: ..），本文件把上下文裁剪到只剩两个 fat jar，避免把
+# gateway4j-admin-ui/node_modules、.git、各模块 target 中间产物等数百 MB 送进
+# 构建上下文（显著加快 build 传输，也杜绝源码/前端产物泄漏进镜像层）。
+#
+# 语法：逐行 pattern，后行覆盖前行。本文件采用「全排除 → 逐级重新放行」的
+# 经典写法：父目录被 ** 排除后，必须先把目录本身重新放行，才能放行其中的文件。
+#
+# 用法：无需手工调用——docker build / docker compose build 自动读取 context
+# 根（仓库根）下的本文件。
+#
+# 维护约定：若新增模块镜像（如 Dockerfile.worker），在此追加对应 target/<jar> 行。
+# ============================================================================
+
+# 1. 先排除一切（任意深度）
+**
+
+# 2. gateway 模块：只放行 fat jar（finalName = gateway4j-gateway-boot，见该模块 pom.xml）
+!gateway4j-gateway-boot
+gateway4j-gateway-boot/**
+!gateway4j-gateway-boot/target
+gateway4j-gateway-boot/target/**
+!gateway4j-gateway-boot/target/gateway4j-gateway-boot.jar
+
+# 3. admin 模块：只放行 fat jar（finalName = gateway4j-admin-boot）
+!gateway4j-admin-boot
+gateway4j-admin-boot/**
+!gateway4j-admin-boot/target
+gateway4j-admin-boot/target/**
+!gateway4j-admin-boot/target/gateway4j-admin-boot.jar

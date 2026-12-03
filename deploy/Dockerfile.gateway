@@ -1,0 +1,76 @@
+# =============================================================================
+# Dockerfile.gateway — gateway4j 数据面（gateway4j-gateway-boot，9300，Reactive/Netty）镜像
+#
+# 用途  : 把 gateway4j-gateway-boot/target/gateway4j-gateway-boot.jar（Boot fat jar）
+#         打成生产镜像。分层 COPY（依赖层 / loader 层 / 应用层分离），非 root 运行，
+#         HEALTHCHECK 走 actuator health，JVM 参数与端口全部走 env。
+# 用法  : （fat jar 必须先构建好，本镜像不做 mvn 构建）
+#           mvn clean package -pl gateway4j-gateway-boot -am -DskipTests
+#           docker build -f deploy/Dockerfile.gateway -t gateway4j/gateway:local .
+#         （context 必须是仓库根，.dockerignore 已把上下文裁到只剩 fat jar；
+#           docker compose build 由 deploy/docker-compose.yml 按同口径调用。）
+# 退出码 : docker build 非 0 = 构建失败（多为 target/ 下没有 fat jar 或 jarmode
+#         解包失败）；容器内健康检查连续失败由 HEALTHCHECK 置 unhealthy。
+# 版本   : 基础镜像 eclipse-temurin:17-jre（Ubuntu，与 pom 的 Java 17 对齐）。
+# =============================================================================
+
+# ---- 阶段 1：jarmode 解包（分层拷贝的依据） --------------------------------
+# 为何分层拷贝：Spring Boot 3.5 的 tools jarmode 把 fat jar 拆成四层——
+#   dependencies/          第三方依赖（改动频率最低，重构建时几乎全命中缓存）
+#   spring-boot-loader/    Boot 启动器（基本不变）
+#   snapshot-dependencies/ SNAPSHOT 依赖（本项目无，空目录，保留口径）
+#   application/           应用自身 class（每次构建都变）
+# 依赖层在先、应用层在后：改一行业务代码重建镜像时，前两层直接命中构建缓存，
+# 只传输/落盘 application 层（几百 KB 级），CI 与本地重建都显著加速。
+# 不选「不分层直接 COPY fat jar」：单层镜像任何改动都全量重传 ~80MB。
+#
+# 为什么用 `-Djarmode=tools ... --layers --launcher` 而不是老的
+# `-Djarmode=layertools`：layertools 自 Boot 3.3 起被 tools 取代（4.0 计划移除），
+# `extract --layers --launcher` 产出与 layertools 完全相同的四层目录 + JarLauncher
+# 结构（已在 Boot 3.5.16 构建的 fat jar 上实测验证）。
+# 解包子目录名 = jar 文件名去 .jar（COPY 已改名为 app.jar → out/app/…，确定性路径）。
+FROM eclipse-temurin:17-jre AS layers
+WORKDIR /build
+COPY gateway4j-gateway-boot/target/gateway4j-gateway-boot.jar /build/app.jar
+RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination /build/out
+
+# ---- 阶段 2：运行镜像 -------------------------------------------------------
+FROM eclipse-temurin:17-jre
+
+# curl 仅为 HEALTHCHECK 服务（temurin 基础镜像不带 curl/wget）。
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/* \
+ # 非 root 运行（固定 uid/gid=10001，便于宿主侧权限规划）；nologin 禁交互登录。
+ && groupadd --gid 10001 gw4j \
+ && useradd --uid 10001 --gid gw4j --create-home --shell /usr/sbin/nologin gw4j
+
+# 时区：Asia/Shanghai 缺省，compose/run 时用 -e TZ=xxx 覆盖。
+# JVM 参数：JAVA_OPTS 缺省按容器内存 75% 上限 + G1GC；compose 侧可经
+# GATEWAY_JAVA_OPTS 覆盖（见 deploy/docker-compose.yml 与 deploy/.env.example）。
+# SERVER_PORT：与 application.yml 的 server.port 同值；改端口须同步覆盖
+# （application.yml 尚无 server.port 的 env 占位，端口要改请走 JAVA_OPTS 加
+#  -Dserver.port=xxx 并同步改 SERVER_PORT）。
+ENV TZ=Asia/Shanghai \
+    JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseG1GC" \
+    SERVER_PORT=9300
+
+WORKDIR /app
+# 分层顺序 = 缓存命中率（依赖层最先、应用层最后）
+COPY --from=layers /build/out/app/dependencies/ ./
+COPY --from=layers /build/out/app/spring-boot-loader/ ./
+COPY --from=layers /build/out/app/snapshot-dependencies/ ./
+COPY --from=layers /build/out/app/application/ ./
+
+USER gw4j
+EXPOSE 9300
+
+# HEALTHCHECK：actuator health（9300 暴露面只有 health,info,prometheus）。
+# start-period 90s：给 Netty 启动 + 首次配置装载留余量（表未建等硬错误会在
+# 启动期直接退出，不会拖着 unhealthy 状态假活）。
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
+  CMD curl -fsS "http://127.0.0.1:${SERVER_PORT}/actuator/health" || exit 1
+
+# exec 形态：sh -c 展开 JAVA_OPTS 后 exec 换成 java，PID 1 即 JVM，
+# SIGTERM（docker stop / compose down）直达 JVM 触发停机流程。
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

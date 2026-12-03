@@ -1,0 +1,192 @@
+# =============================================================================
+# docker-compose.yml — gateway4j 生产形态编排（PG17 / Redis7 / admin / gateway / 可选 prometheus）
+#
+# 用途  : 单机/单 compose 项目形态的完整技术栈。部署顺序硬约束【admin 先起】写在
+#         编排里：gateway depends_on admin 的 service_healthy——admin 的 Flyway 19
+#         个迁移跑完且 health UP 后，gateway 才允许启动（数据面启动期第一次
+#         loadAllConfig() 无 try/catch，表不存在会直接退出，见 RUNBOOK §部署顺序）。
+#
+# 用法  :
+#           cd deploy
+#           cp .env.example .env     # 先按 .env.example 填齐必填密钥（compose 缺密钥直接报错拒起）
+#           docker compose up -d --build
+#         可选监控栈：
+#           docker compose --profile observability up -d prometheus
+#         语法/变量校验（不启动任何容器，轻量）：
+#           docker compose --env-file <(grep -v '^#' .env.example; echo "POSTGRES_PASSWORD=x"; echo "GATEWAY4J_JWT_SECRET=x"; echo "GATEWAY4J_JWT_HASH_SALT=x"; echo "GATEWAY4J_OPEN_API_SECRET=x"; echo "GATEWAY4J_SHADOW_TOKEN=x") config -q
+#         冒烟：scripts/deploy-smoke.sh（自动建临时 .env、随机密钥与端口、跑完即清）。
+#
+# 环境变量 : 全部经 .env / --env-file 注入，见 deploy/.env.example；密钥类变量未设置时
+#         用 ${VAR:?msg} 硬失败（不落任何默认弱口令）。
+#
+# 已知边界（诚实声明）:
+#   * gateway-boot 的 GATEWAY4J_DB_* / GATEWAY4J_OPEN_API_* / shadow-token env 占位
+#     由 S19-B1 在 application.yml 落地——本文件按「将有占位」传递 env，命名与
+#     admin 侧完全一致。S19-B1 落地前，gateway 容器会按 yml 硬编码缺省连
+#     localhost:5432 起不来（冒烟脚本会给出该提示）。
+#   * admin 未暴露 prometheus（S19-B5 补），observability profile 下 admin target
+#     暂时 DOWN 属预期。
+#   * Redis 不发布端口到宿主（无认证，仅 compose 内网可达）；调试走
+#     `docker compose exec redis redis-cli`。
+# =============================================================================
+
+name: gateway4j
+
+# 公共日志轮转：单文件 50MB × 5 份（~250MB/容器上限），防长跑日志吃满宿主盘。
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+
+  # ---------------------------------------------------------------- 元数据 ----
+  postgres:
+    image: postgres:17
+    container_name: gw4j-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gateway4j}
+      POSTGRES_USER: ${POSTGRES_USER:-gateway4j}
+      # 密钥类变量不设默认：缺失/为空时 compose 直接报错拒绝起栈（防弱口令落库）
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填，见 deploy/.env.example}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - gw4j_pgdata:/var/lib/postgresql/data
+    ports:
+      # 仅绑回环，供宿主 psql / 备份；远程部署把 BIND_HOST_IP 改为 0.0.0.0（不推荐）
+      - "${BIND_HOST_IP:-127.0.0.1}:${POSTGRES_HOST_PORT:-19432}:5432"
+    healthcheck:
+      # start-period 短：PG 首次 initdb + 建库约 5~10s
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateway4j} -d ${POSTGRES_DB:-gateway4j}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    logging: *default-logging
+
+  redis:
+    image: redis:7
+    container_name: gw4j-redis
+    restart: unless-stopped
+    # appendonly：Redis 里存的是 accesstoken 会话元数据 / 配置推送通道 / 指标快照 /
+    # 分布式 ID 租约——AOF 让 Redis 重启不等于「全站登出 + ID 租约重置」。
+    command: ["redis-server", "--appendonly", "yes", "--loglevel", "notice"]
+    volumes:
+      - gw4j_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    logging: *default-logging
+
+  # ---------------------------------------------------------------- 管理面 ----
+  # 先于 gateway：Flyway 迁移只在本服务（application.yml spring.flyway 只配在
+  # admin-boot）。healthy 由 Dockerfile.admin 的 HEALTHCHECK 判定。
+  admin:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.admin
+    image: gateway4j/admin:${IMAGE_TAG:-local}
+    container_name: gw4j-admin
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${ADMIN_JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+UseG1GC}
+      # ---- 数据库 / Redis（与 application.yml 的 env 占位一一对应）----
+      GATEWAY4J_DB_HOST: postgres
+      GATEWAY4J_DB_PORT: "5432"
+      GATEWAY4J_DB_NAME: ${POSTGRES_DB:-gateway4j}
+      GATEWAY4J_DB_USERNAME: ${POSTGRES_USER:-gateway4j}
+      GATEWAY4J_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填，见 deploy/.env.example}
+      GATEWAY4J_REDIS_HOST: redis
+      GATEWAY4J_REDIS_PORT: "6379"
+      # ---- 凭证（S19-B1 启动 fail-fast 会拒绝默认/弱值，务必填强随机值）----
+      GATEWAY4J_JWT_SECRET: ${GATEWAY4J_JWT_SECRET:?GATEWAY4J_JWT_SECRET 必填（≥32 字符），见 deploy/.env.example}
+      GATEWAY4J_JWT_HASH_SALT: ${GATEWAY4J_JWT_HASH_SALT:?GATEWAY4J_JWT_HASH_SALT 必填，见 deploy/.env.example}
+      GATEWAY4J_OPEN_API_APP_KEY: ${GATEWAY4J_OPEN_API_APP_KEY:-gateway4j-open}
+      GATEWAY4J_OPEN_API_SECRET: ${GATEWAY4J_OPEN_API_SECRET:?GATEWAY4J_OPEN_API_SECRET 必填，见 deploy/.env.example}
+      # 影子回放口令：两侧必须一致（admin 与 gateway 同值，来自同一 env）
+      GATEWAY4J_SHADOW_TOKEN: ${GATEWAY4J_SHADOW_TOKEN:?GATEWAY4J_SHADOW_TOKEN 必填，见 deploy/.env.example}
+      # 调试台回放转发目标：compose 网络内服务名（不再是 127.0.0.1）
+      GATEWAY4J_GATEWAY_URL: http://gateway:9300
+      # 时序数据源：启用 observability profile 后在 .env 设为 http://prometheus:9090
+      GATEWAY4J_PROMETHEUS_URL: ${GATEWAY4J_PROMETHEUS_URL:-}
+      GATEWAY4J_API_DOCS_ENABLED: ${GATEWAY4J_API_DOCS_ENABLED:-true}
+      GATEWAY4J_SWAGGER_UI_ENABLED: ${GATEWAY4J_SWAGGER_UI_ENABLED:-false}
+    ports:
+      # 宿主缺省 19301（避开本机开发实例 9301）
+      - "${BIND_HOST_IP:-127.0.0.1}:${ADMIN_HOST_PORT:-19301}:9301"
+    logging: *default-logging
+
+  # ---------------------------------------------------------------- 数据面 ----
+  # 部署顺序硬约束的编排表达：admin healthy（= Flyway 19 迁移完成 + health UP）
+  # 之前 gateway 不启动。把 gateway 单独拉起（--no-deps）等顺序雷场景见
+  # scripts/deploy-smoke.sh --mode=order-check。
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    image: gateway4j/gateway:${IMAGE_TAG:-local}
+    container_name: gw4j-gateway
+    restart: unless-stopped
+    depends_on:
+      admin:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${GATEWAY_JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+UseG1GC}
+      # S19-B1 落地前 gateway 侧以下 env 不生效（yml 硬编码），落地后零改动生效
+      GATEWAY4J_DB_HOST: postgres
+      GATEWAY4J_DB_PORT: "5432"
+      GATEWAY4J_DB_NAME: ${POSTGRES_DB:-gateway4j}
+      GATEWAY4J_DB_USERNAME: ${POSTGRES_USER:-gateway4j}
+      GATEWAY4J_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填，见 deploy/.env.example}
+      GATEWAY4J_REDIS_HOST: redis
+      GATEWAY4J_REDIS_PORT: "6379"
+      GATEWAY4J_OPEN_API_APP_KEY: ${GATEWAY4J_OPEN_API_APP_KEY:-gateway4j-open}
+      GATEWAY4J_OPEN_API_SECRET: ${GATEWAY4J_OPEN_API_SECRET:?GATEWAY4J_OPEN_API_SECRET 必填，见 deploy/.env.example}
+      GATEWAY4J_SHADOW_TOKEN: ${GATEWAY4J_SHADOW_TOKEN:?GATEWAY4J_SHADOW_TOKEN 必填，见 deploy/.env.example}
+      GATEWAY4J_ENV: ${GATEWAY4J_ENV:-default}
+    ports:
+      # 宿主缺省 19300（避开本机开发实例 9300）
+      - "${BIND_HOST_IP:-127.0.0.1}:${GATEWAY_HOST_PORT:-19300}:9300"
+    logging: *default-logging
+
+  # ---------------------------------------------------------------- 监控栈 ----
+  # 显式 profile：docker compose --profile observability up -d prometheus
+  prometheus:
+    image: prom/prometheus:v2.55.1     # LTS pin；升级前先过 promtool check 规则文件
+    container_name: gw4j-prometheus
+    restart: unless-stopped
+    profiles: ["observability"]
+    depends_on:
+      - gateway
+      - admin
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../docs/alerts/gateway4j-alerts.yml:/etc/prometheus/gateway4j-alerts.yml:ro
+      - gw4j_promdata:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "${BIND_HOST_IP:-127.0.0.1}:${PROMETHEUS_HOST_PORT:-19090}:9090"
+    logging: *default-logging
+
+volumes:
+  # 命名卷带 gw4j 前缀（compose 项目名再包一层 → 实际卷名 gateway4j_gw4j_pgdata 等）
+  gw4j_pgdata:
+  gw4j_redisdata:
+  gw4j_promdata:

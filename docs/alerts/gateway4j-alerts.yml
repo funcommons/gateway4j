@@ -1,0 +1,143 @@
+# =============================================================================
+# gateway4j-alerts.yml — Prometheus 告警规则（S19-B5/D）
+#
+# 用途  : 网关平台的最小告警集。部署载体：deploy/docker-compose.yml 的
+#         observability profile 已把本文件挂进 prometheus 容器
+#         （/etc/prometheus/gateway4j-alerts.yml，deploy/prometheus.yml rule_files 引用）。
+# 用法  : 语法校验（轻量，可单独跑）：
+#           docker run --rm -v $PWD/docs/alerts:/a prom/prometheus promtool check rules /a/gateway4j-alerts.yml
+#         自检 + 评估测试（推荐补 alerts_test.yml 时）：
+#           docker run --rm -v $PWD/docs/alerts:/a prom/prometheus promtool test rules /a/gateway4j-alerts_test.yml
+# 退出码 : promtool check 非 0 = 规则文件不合法（表达式/标签/注解错误）。
+#
+# 指标事实源（读码核实，2026-12-03）：
+#   * gateway4j_requests_total{method,path}            Counter —— MetricsPlugin PRE 实例
+#   * gateway4j_requests_errors_total{method,path,status} Counter —— POST 实例，
+#     转发失败（引擎置 FORWARD_ERROR_ATTR→502/504）与 5xx 都计入
+#   * gateway4j_request_latency_seconds{method,path,status,quantile} Gauge ——
+#     Timer publishPercentiles(0.5,0.95,0.99)。注意：插件只发 quantile 分位 gauge，
+#     【没有 histogram _bucket 序列】——告警里禁用 histogram_quantile()，
+#     直取 {quantile="0.99"}。
+#   * admin 侧 /actuator/prometheus 由 S19-B5 暴露；落地前 up{job="gateway4j-admin"}
+#     恒 0 → AdminInstanceDown 会一直 firing（README 说明处置）。
+#
+# TODO(S19-B5)：以下三个指标【尚未从网关导出】，对应告警先以注释形式留位，指标
+# 落地后取消注释即可：
+#   * gateway4j_in_flight —— in-flight 计数目前只在内存 InFlightRequestTracker，
+#     经 Redis 快照 metrics:routes 的 active 字段暴露（单实例口径）。需要把
+#     tracker 注册成 Micrometer Gauge 才有本名序列。
+#   * gateway4j_config_sync_timestamp_ms —— 配置水位目前是 Redis key
+#     gateway4j:config:sync（JSON：version/fingerprint/updated_at/instance，
+#     TTL 120s，30s 心跳）。需要 gateway 侧导出成 Prometheus gauge。
+#   * gateway4j_config_push_failures_total —— 推送失败目前落 gw_config_push_log
+#     表 + 60s 指纹轮询兜底，无 Prometheus 序列。
+# =============================================================================
+
+groups:
+
+  # ---------------------------------------------------------- 可用性 ----
+  - name: gateway4j-availability
+    rules:
+      - alert: GatewayInstanceDown
+        expr: up{job="gateway4j-gateway"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "网关数据面实例不可抓取 (instance={{ $labels.instance }})"
+          description: >-
+            gateway:9300 的 /actuator/prometheus 连续 1 分钟抓不到（up=0）。
+            容器可能退出 / Netty 未监听 / 网络分区。处置见 docs/RUNBOOK.md §排障：
+            先看容器状态与 /actuator/health，再查启动日志（表不存在类错误 = 部署顺序违例）。
+
+      # 注意：S19-B5 给 admin 暴露 prometheus 端点之前，本告警会恒 firing。
+      # 若暂不升 admin 的告警通道，可在 Alertmanager 侧对 alertname=AdminInstanceDown
+      # 配接收器抑制；勿删本规则（B5 落地后即刻生效）。
+      - alert: AdminInstanceDown
+        expr: up{job="gateway4j-admin"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "管理面实例不可抓取 (instance={{ $labels.instance }})"
+          description: >-
+            admin:9301 的 /actuator/prometheus 连续 1 分钟抓不到。S19-B5 落地前该
+            target 恒 DOWN（端点未暴露），此告警不代表真实故障；落地后按下述处置：
+            查容器 / Flyway 迁移日志 / DB 可达性。
+
+      # 单实例部署的「进程活着但配置水位死了」探测哨兵：水位 key 由 gateway 每 30s
+      # 心跳、TTL 120s。本规则借 admin 大盘自答……实现上是 TODO(S19-B5)——水位指标
+      # 导出前无法在 Prometheus 侧判 stale，见文件头 TODO 块。
+      # - alert: GatewayConfigWatermarkStale
+      #   expr: (time() - gateway4j_config_sync_timestamp_ms) > 120000
+      #   for: 2m
+      #   labels:
+      #     severity: warning
+      #   annotations:
+      #     summary: "网关配置水位超过 120s 未续期 (instance={{ $labels.instance }})"
+      #     description: >-
+      #       gateway4j:config:sync 心跳断流：gateway 进程假活、Redis 心跳失败，
+      #       或推送失败后轮询也停了。处置：RUNBOOK §排障「水位」。
+
+  # ---------------------------------------------------------- 流量/错误 ----
+  - name: gateway4j-traffic
+    rules:
+      # 单路由错误率：5m 窗口错误占比 > 5%，且流量门槛 > 0.5 rps（防止低流量抖动）。
+      - alert: GatewayRouteErrorRateHigh
+        expr: |
+          (
+            sum by (path) (rate(gateway4j_requests_errors_total[5m]))
+            / clamp_min(sum by (path) (rate(gateway4j_requests_total[5m])), 1e-6)
+          ) > 0.05
+          and
+          sum by (path) (rate(gateway4j_requests_total[5m])) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "路由 {{ $labels.path }} 错误率超过 5%"
+          description: >-
+            持续 10 分钟错误率 >5%（流量 >0.5 rps）。多见上游半死（超时/拒连→50200）
+            或该路由插件异常。处置：admin 大盘 traffic-summary 看 degraded/reason，
+            RUNBOOK §排障。
+
+      # 全局错误突发：绝对值告警，补「低流量高错误率」与「多路由同时劣化」的盲区。
+      - alert: GatewayErrorBurst
+        expr: sum(rate(gateway4j_requests_errors_total[2m])) > 1
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关全局错误速率突发（>{{ $value | humanize }} err/s）"
+          description: >-
+            全网关 2m 窗口错误速率持续 >1/s。上游集体不可达 / Redis 故障 /
+            配置错误发布都会打出该形态。先看 gateway 日志与最近一次配置发布。
+
+      # TODO(S19-B5)：in-flight 指标导出后取消注释（阈值按压测基线 docs/PERF.md 校准）
+      # - alert: GatewayInFlightBacklog
+      #   expr: gateway4j_in_flight > 500
+      #   for: 5m
+      #   labels:
+      #     severity: warning
+      #   annotations:
+      #     summary: "在途请求堆积（{{ $value }}）"
+      #     description: >-
+      #       在途请求持续 >500：上游拖慢（response-timeout 30s 兜底前）或下游积压。
+      #       处置：看慢路由与上游健康，必要时摘路由。
+
+  # ---------------------------------------------------------- 延迟 ----
+  - name: gateway4j-latency
+    rules:
+      # 注意实现口径：插件只发布 quantile 分位 gauge（无 _bucket histogram），
+      # 因此这里直取 {quantile="0.99"}，不能写 histogram_quantile()。
+      # 阈值 1s 是初始水位——以 docs/PERF.md 压测基线校准后调整。
+      - alert: GatewayRouteLatencyP99High
+        expr: max by (path) (gateway4j_request_latency_seconds{quantile="0.99"}) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "路由 {{ $labels.path }} p99 延迟超过 1s（当前 {{ $value | humanizeDuration }}）"
+          description: >-
+            该路由 p99 持续 10 分钟 >1s。多见上游变慢或插件链新增重开销插件。
+            处置：RUNBOOK §排障 + 对比 docs/PERF.md 基线。

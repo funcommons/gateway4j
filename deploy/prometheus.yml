@@ -1,0 +1,37 @@
+# =============================================================================
+# prometheus.yml — deploy/docker-compose.yml observability profile 的抓取配置
+#
+# 用途  : Prometheus 抓 gateway（9300）与 admin（9301）的 /actuator/prometheus，
+#         并加载 docs/alerts/gateway4j-alerts.yml 告警规则（compose 已挂载）。
+# 用法  : 由 compose observability profile 自动挂载到 /etc/prometheus/prometheus.yml：
+#           docker compose --profile observability up -d prometheus
+#         本地校验配置语法（轻量，不起服务）：
+#           docker run --rm -v $PWD/deploy:/d prom/prometheus promtool check config /d/prometheus.yml
+# 事实源 : gateway 9300 已暴露 prometheus（application.yml management.endpoints...
+#         include: health,info,prometheus）。admin 9301 在 S19-B5 落地前【未】暴露
+#         prometheus 端点 → 下面 admin target 会持续 DOWN，属预期边界，见
+#         docs/alerts/README.md「admin 暴露前」一节；S19-B5 落地后自动恢复，无需改本文件。
+# =============================================================================
+
+global:
+  scrape_interval: 15s      # 与告警规则的 rate[5m] 窗口匹配，足够密
+  evaluation_interval: 15s
+  external_labels:
+    deployment: gw4j-compose
+
+scrape_configs:
+  # 数据面：路由级请求计数 / 错误 / 延迟分位（gateway4j_requests_* /
+  # gateway4j_request_latency_seconds*，MetricsPlugin 挂载）+ JVM 指标。
+  - job_name: gateway4j-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["gateway:9300"]
+
+  # 管理面：S19-B5 落地前该 target 恒 DOWN（端点未暴露），落地后自动转 UP。
+  - job_name: gateway4j-admin
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["admin:9301"]
+
+rule_files:
+  - /etc/prometheus/gateway4j-alerts.yml

@@ -1,0 +1,54 @@
+# =============================================================================
+# Dockerfile.admin — gateway4j 管理后台（gateway4j-admin-boot，9301，Servlet/Tomcat）镜像
+#
+# 用途  : 把 gateway4j-admin-boot/target/gateway4j-admin-boot.jar（Boot fat jar）
+#         打成生产镜像。与 deploy/Dockerfile.gateway 同构：分层 COPY、非 root、
+#         HEALTHCHECK 走 actuator health、JVM 参数/端口走 env。分层理由与
+#         jarmode 选型（tools 取代 layertools）的完整说明见 Dockerfile.gateway 头注。
+# 用法  : （fat jar 必须先构建好，本镜像不做 mvn 构建）
+#           mvn clean package -pl gateway4j-admin-boot -am -DskipTests
+#           docker build -f deploy/Dockerfile.admin -t gateway4j/admin:local .
+#         （context 必须是仓库根，.dockerignore 已裁上下文；compose 由
+#           deploy/docker-compose.yml 同口径调用。）
+# 退出码 : docker build 非 0 = 构建失败（多为 target/ 下没有 fat jar）；容器内
+#         健康检查连续失败由 HEALTHCHECK 置 unhealthy（Flyway 失败 → 启动失败退出）。
+# 版本   : 基础镜像 eclipse-temurin:17-jre。
+# =============================================================================
+
+FROM eclipse-temurin:17-jre AS layers
+WORKDIR /build
+COPY gateway4j-admin-boot/target/gateway4j-admin-boot.jar /build/app.jar
+RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination /build/out
+
+FROM eclipse-temurin:17-jre
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --gid 10001 gw4j \
+ && useradd --uid 10001 --gid gw4j --create-home --shell /usr/sbin/nologin gw4j
+
+# TZ / JAVA_OPTS 语义同 gateway 镜像；ADMIN_JAVA_OPTS 覆盖见 deploy/.env.example。
+# SERVER_PORT：与 application.yml 的 server.port 同值（该键亦无 env 占位）。
+ENV TZ=Asia/Shanghai \
+    JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseG1GC" \
+    SERVER_PORT=9301
+
+WORKDIR /app
+COPY --from=layers /build/out/app/dependencies/ ./
+COPY --from=layers /build/out/app/spring-boot-loader/ ./
+COPY --from=layers /build/out/app/snapshot-dependencies/ ./
+COPY --from=layers /build/out/app/application/ ./
+
+USER gw4j
+EXPOSE 9301
+
+# HEALTHCHECK：start-period 180s —— admin 首启要跑 Flyway 19 个迁移（V1.0.0 较重）
+# 再起 Tomcat，是四个服务里最慢的；期间健康检查失败不计入 retries。
+# 部署顺序硬约束（admin 必须先于 gateway 起，Flyway 只在 admin 侧）由
+# deploy/docker-compose.yml 的 depends_on: {admin: {condition: service_healthy}}
+# 保证——gateway 会等本镜像容器 healthy 才启动。
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=5 \
+  CMD curl -fsS "http://127.0.0.1:${SERVER_PORT}/actuator/health" || exit 1
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
