@@ -12,3 +12,7 @@ vulnerabilities:
     # spring-webflux 6.2.19：6.2.x 无 OSS 修复（fix 仅 7.0.9，Spring Framework 7）；评估 Spring Boot 4 升级
     statement: "6.2.x 无 OSS 修复（fix 仅 7.0.9）；评估 Spring Boot 4 升级，到期自动复红"
     expired_at: "2027-03-01T23:59:59Z" # RFC3339 必须带完整时间（裸日期解析失败）
+  - id: CVE-2026-47892
+    # S18-B8：spring-webflux 6.2.19，同 47890——6.2.x 无 OSS 修复（fix 仅 7.0.9，Spring Framework 7），Boot 3.5 无法钉
+    statement: "spring-webflux 6.2.x 无 OSS 修复（fix 仅 7.0.9，Spring Framework 7）；评估 Spring Boot 4 升级，到期自动复红"
+    expired_at: "2027-03-01T23:59:59Z" # RFC3339 必须带完整时间（裸日期解析失败）
