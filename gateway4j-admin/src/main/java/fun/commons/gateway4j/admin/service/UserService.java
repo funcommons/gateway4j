@@ -57,7 +57,7 @@ public class UserService extends ServiceImpl<UserMapper, User> {
     public void updateUser(Long userId, User user, List<String> roleCodes) {
         User existing = getById(userId);
         if (existing == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "用户未找到");
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         if (user.getUsername() != null && !user.getUsername().equals(existing.getUsername())) {
             validateUsernameUnique(user.getUsername(), userId);
@@ -85,7 +85,7 @@ public class UserService extends ServiceImpl<UserMapper, User> {
     public void deleteUser(Long userId) {
         User existing = getById(userId);
         if (existing == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "用户未找到");
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         getBaseMapper().deleteById(userId);
         userRoleRelMapper.delete(new LambdaQueryWrapper<UserRoleRel>()
@@ -96,7 +96,7 @@ public class UserService extends ServiceImpl<UserMapper, User> {
     public void resetPassword(Long userId, String newPassword) {
         User user = getById(userId);
         if (user == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "用户未找到");
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         updateById(user);
@@ -109,7 +109,8 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             wrapper.ne(User::getId, excludeId);
         }
         if (count(wrapper) > 0) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "用户名已存在: " + username);
+            // S20-B1 错误码卫生：USERNAME_CONFLICT(10613)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.USERNAME_CONFLICT, username);
         }
     }
 }

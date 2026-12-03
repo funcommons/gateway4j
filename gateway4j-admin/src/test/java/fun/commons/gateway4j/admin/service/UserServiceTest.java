@@ -61,12 +61,16 @@ class UserServiceTest {
         verify(userRoleRelMapper).insert(any(UserRoleRel.class));
     }
 
+    /** S20-B1 错误码卫生：用户名冲突 → USERNAME_CONFLICT(10613)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void createUserDuplicateUsernameThrows() {
         when(userMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
 
         User user = User.builder().username("duplicate").password("pass").build();
-        assertThrows(BusinessException.class, () -> userService.createUser(user, null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> userService.createUser(user, null));
+        assertEquals(10613, ex.getCode());
+        assertTrue(ex.getMessage().contains("用户名已存在"), ex.getMessage());
     }
 
     @Test
@@ -82,11 +86,32 @@ class UserServiceTest {
         verify(userMapper).updateById(any(User.class));
     }
 
+    /** S20-B1 错误码卫生：用户未找到 → USER_NOT_FOUND(10612)，不再借 ROUTE_NOT_FOUND(10601)。 */
     @Test
     void updateUserNotFound() {
         when(userMapper.selectById(999L)).thenReturn(null);
         User update = new User();
-        assertThrows(BusinessException.class, () -> userService.updateUser(999L, update, null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> userService.updateUser(999L, update, null));
+        assertEquals(10612, ex.getCode());
+        assertTrue(ex.getMessage().contains("用户未找到"), ex.getMessage());
+    }
+
+    /** S20-B1 错误码卫生：删除/重置密码同样落 USER_NOT_FOUND(10612)。 */
+    @Test
+    void deleteUserNotFound() {
+        when(userMapper.selectById(999L)).thenReturn(null);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> userService.deleteUser(999L));
+        assertEquals(10612, ex.getCode());
+    }
+
+    @Test
+    void resetPasswordNotFound() {
+        when(userMapper.selectById(999L)).thenReturn(null);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> userService.resetPassword(999L, "newpass"));
+        assertEquals(10612, ex.getCode());
     }
 
     @Test

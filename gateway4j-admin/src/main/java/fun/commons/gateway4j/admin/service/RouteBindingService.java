@@ -2,6 +2,8 @@ package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
@@ -67,8 +69,9 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         }
         // S14-B4 绑定到 GLOBAL 行双跑修复：全局插件对所有路由生效（引擎全局位已执行），
         // 再绑定到路由会对命中路由执行两次——绑定入口直接拒绝（既有绑定/解绑/排序零改动）。
+        // S20-B1 错误码卫生：业务规则拒绝落 BUSINESS_RULE_ERROR(10106)，不再借 10605。
         if ("GLOBAL".equals(plugin.getScope())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "全局插件对所有路由生效，无需绑定");
+            throw new ApiException(ApiCode.BUSINESS_RULE_ERROR, "全局插件对所有路由生效，无需绑定");
         }
         Integer maxOrder = getBaseMapper().selectList(new LambdaQueryWrapper<RoutePluginBinding>()
                         .eq(RoutePluginBinding::getRouteId, routeId)
@@ -89,7 +92,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     public RoutePluginBinding updateBinding(Long routeId, Long bindingId, String bindingConfig, Integer sortOrder) {
         RoutePluginBinding existing = getById(bindingId);
         if (existing == null || !existing.getRouteId().equals(routeId)) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "绑定不存在或不属于该路由");
+            // S20-B1 错误码卫生：BINDING_NOT_FOUND(10614)，不再借 ROUTE_NOT_FOUND(10601)
+            throw new BusinessException(ErrorCode.BINDING_NOT_FOUND);
         }
         if (bindingConfig != null) existing.setBindingConfig(bindingConfig);
         if (sortOrder != null) existing.setSortOrder(sortOrder);
@@ -101,7 +105,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     public void unbindPlugin(Long routeId, Long bindingId) {
         RoutePluginBinding existing = getById(bindingId);
         if (existing == null || !existing.getRouteId().equals(routeId)) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "绑定不存在或不属于该路由");
+            // S20-B1 错误码卫生：BINDING_NOT_FOUND(10614)，不再借 ROUTE_NOT_FOUND(10601)
+            throw new BusinessException(ErrorCode.BINDING_NOT_FOUND);
         }
         removeById(bindingId);
     }
@@ -109,7 +114,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     @Transactional
     public void sortBindings(Long routeId, String pluginPhase, List<Long> bindingIds) {
         if (bindingIds == null || bindingIds.isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "binding_ids 不能为空");
+            // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.PARAM_ERROR, "binding_ids 不能为空");
         }
         int order = 0;
         for (Long bindingId : bindingIds) {

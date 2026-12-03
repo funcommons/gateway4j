@@ -130,4 +130,43 @@ class PluginUploadServiceTest {
         assertTrue(result.get("violations") instanceof List<?> list && list.isEmpty(),
                 "通过时 violations 应为空列表，实际: " + result.get("violations"));
     }
+
+    // ------------------------------------------------------------------
+    // S20-B1 错误码卫生：上传三分项校验（空文件 / 超 50MB / 非 .jar）属纯入参
+    // 校验 → PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)「配置同步失败」。
+    // ------------------------------------------------------------------
+
+    @Test
+    void uploadJarEmptyFileIsRejectedAsParamError() {
+        var empty = new org.springframework.mock.web.MockMultipartFile(
+                "file", "plugin.jar", "application/java-archive", new byte[0]);
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> service.uploadJar(empty, "n", "p.id", "PRE", "ROUTE", "{}", null));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("JAR 文件不能为空"), e.getMessage());
+    }
+
+    @Test
+    void uploadJarOversizedFileIsRejectedAsParamError() {
+        var big = new org.springframework.mock.web.MockMultipartFile(
+                "file", "plugin.jar", "application/java-archive",
+                new byte[(int) (50L * 1024 * 1024 + 1)]);
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> service.uploadJar(big, "n", "p.id", "PRE", "ROUTE", "{}", null));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("50MB"), e.getMessage());
+    }
+
+    @Test
+    void uploadJarNonJarExtensionIsRejectedAsParamError() {
+        var txt = new org.springframework.mock.web.MockMultipartFile(
+                "file", "plugin.txt", "text/plain", new byte[]{1, 2, 3});
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> service.uploadJar(txt, "n", "p.id", "PRE", "ROUTE", "{}", null));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("仅支持 .jar"), e.getMessage());
+    }
 }

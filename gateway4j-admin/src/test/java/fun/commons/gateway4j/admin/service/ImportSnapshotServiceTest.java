@@ -121,12 +121,25 @@ class ImportSnapshotServiceTest {
         assertEquals("default", captor.getValue().getEnvironment(), "旧快照缺 environment → default");
     }
 
-    /** 快照不存在 → 业务异常。 */
+    /** 快照不存在 → 业务异常。S20-B1 错误码卫生：SNAPSHOT_NOT_FOUND(10615)，不再借 ROUTE_NOT_FOUND(10601)。 */
     @Test
     void rollbackMissingSnapshotThrows() {
         when(snapshotMapper.selectById(404L)).thenReturn(null);
-        assertThrows(fun.commons.gateway4j.common.exception.BusinessException.class,
-                () -> service.rollback(404L, "404"));
+        fun.commons.gateway4j.common.exception.BusinessException ex =
+                assertThrows(fun.commons.gateway4j.common.exception.BusinessException.class,
+                        () -> service.rollback(404L, "404"));
+        assertEquals(10615, ex.getCode());
+        assertTrue(ex.getMessage().contains("快照不存在"), ex.getMessage());
+    }
+
+    /** S20-B1 补钉：dry-run 预览同样落 SNAPSHOT_NOT_FOUND(10615)。 */
+    @Test
+    void previewRollbackMissingSnapshotThrows() {
+        when(snapshotMapper.selectById(404L)).thenReturn(null);
+        fun.commons.gateway4j.common.exception.BusinessException ex =
+                assertThrows(fun.commons.gateway4j.common.exception.BusinessException.class,
+                        () -> service.previewRollback(404L));
+        assertEquals(10615, ex.getCode());
     }
 
     // ==================== S13-B2：快照携带 SCG 谓词/过滤器/metadata ====================

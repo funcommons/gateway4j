@@ -88,11 +88,15 @@ class PluginServiceTest {
         verify(pluginMapper).insert(testPlugin);
     }
 
+    /** S20-B1 错误码卫生：插件标识冲突 → PLUGIN_IDENTITY_CONFLICT(10617)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void createPluginDuplicateIdThrows() {
         when(pluginMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
 
-        assertThrows(BusinessException.class, () -> pluginService.createPlugin(testPlugin, null, null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pluginService.createPlugin(testPlugin, null, null));
+        assertEquals(10617, ex.getCode());
+        assertTrue(ex.getMessage().contains("插件标识已存在"), ex.getMessage());
     }
 
     @Test

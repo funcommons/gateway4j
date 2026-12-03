@@ -17,9 +17,17 @@ class ErrorCodeTest {
         assertEquals(10606, ErrorCode.PLUGIN_LOAD_FAILED.code());
         assertEquals(10607, ErrorCode.SERVICE_UNAVAILABLE.code());
         assertEquals(10699, ErrorCode.ENGINE_INTERNAL_ERROR.code());
-        // S18-B2 出站地址守卫：回放目标命中 CIDR 黑名单 → 10100（framework4j
-        // FORMAT_INVALID 同段，message 覆写为安全策略文案）
-        assertEquals(10100, ErrorCode.OUTBOUND_BLOCKED.code());
+        // S20-B1 出站地址守卫迁段：OUTBOUND_BLOCKED 从 10100（framework4j PARAM_ERROR
+        // 同码异义）迁入 106xx 项目段，消灭「同码异义」——10100 回归纯请求校验语义
+        assertEquals(10611, ErrorCode.OUTBOUND_BLOCKED.code());
+        // S20-B1 错误码卫生（同码异义收口）：新码从 10610 起按段内空位分配
+        assertEquals(10610, ErrorCode.IMPORT_PACKAGE_SIGNATURE_DENIED.code());
+        assertEquals(10612, ErrorCode.USER_NOT_FOUND.code());
+        assertEquals(10613, ErrorCode.USERNAME_CONFLICT.code());
+        assertEquals(10614, ErrorCode.BINDING_NOT_FOUND.code());
+        assertEquals(10615, ErrorCode.SNAPSHOT_NOT_FOUND.code());
+        assertEquals(10616, ErrorCode.PUBLISHED_ROUTE_IMMUTABLE.code());
+        assertEquals(10617, ErrorCode.PLUGIN_IDENTITY_CONFLICT.code());
         // S14-B7 数据面 5xxxx 段（HTTP 502/504 镜像）
         assertEquals(50200, ErrorCode.UPSTREAM_UNREACHABLE.code());
         assertEquals(50400, ErrorCode.UPSTREAM_TIMEOUT.code());
@@ -37,6 +45,8 @@ class ErrorCodeTest {
         assertEquals("10601", ErrorCode.ROUTE_NOT_FOUND.codeStr());
         assertEquals("10699", ErrorCode.ENGINE_INTERNAL_ERROR.codeStr());
         assertEquals("10402", ErrorCode.ROUTE_VERSION_CONFLICT.codeStr());
+        assertEquals("10611", ErrorCode.OUTBOUND_BLOCKED.codeStr());
+        assertEquals("10610", ErrorCode.IMPORT_PACKAGE_SIGNATURE_DENIED.codeStr());
     }
 
     @Test
@@ -59,13 +69,13 @@ class ErrorCodeTest {
         // 镜像段；DISPATCH_NO_BRANCH_MATCHED(40401) 同段（分发特化）。例外：
         // DISPATCH_TARGET_NOT_REGISTERED(50202) 落 5xxxx 镜像段（S17-B2，镜像 502）。
         // 同一数据面镜像段约定，API_CONTRACT §2.5 错误码表已含。
-        // 例外：OUTBOUND_BLOCKED（S18-B2 出站地址守卫）固定 10100 —— 与 framework4j
-        // ApiCode.FORMAT_INVALID 同码同段（目标 URL 是请求入参，归类请求校验失败），
-        // message 覆写为「目标地址被安全策略禁止」。
+        // 例外：OUTBOUND_BLOCKED（S18-B2 出站地址守卫）S20-B1 起迁回 106xx 项目段
+        // （原 10100 与 framework4j PARAM_ERROR 同码异义，靠 message 区分——收口后
+        // 10100 回归纯请求校验语义），不再列入例外。
         var contractExceptions = java.util.Set.of(ErrorCode.ROUTE_VERSION_CONFLICT,
                 ErrorCode.UPSTREAM_UNREACHABLE, ErrorCode.UPSTREAM_TIMEOUT,
                 ErrorCode.ROUTE_NOT_MATCHED, ErrorCode.DISPATCH_NO_BRANCH_MATCHED,
-                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED, ErrorCode.OUTBOUND_BLOCKED,
+                ErrorCode.DISPATCH_TARGET_NOT_REGISTERED,
                 ErrorCode.UPSTREAM_BLOCKED_BY_POLICY);
         for (ErrorCode value : ErrorCode.values()) {
             if (contractExceptions.contains(value)) {

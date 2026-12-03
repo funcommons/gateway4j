@@ -1,5 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
+import fun.commons.framework4j.api.ApiCode;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.mapper.PluginJarMapper;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
@@ -44,14 +46,15 @@ public class PluginUploadService {
     public Plugin uploadJar(MultipartFile file, String pluginName, String pluginId,
                             String pluginPhase, String scope, String config, String remark) {
         if (file == null || file.isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "JAR 文件不能为空");
+            // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.PARAM_ERROR, "JAR 文件不能为空");
         }
         if (file.getSize() > MAX_JAR_SIZE) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "JAR 文件大小不可超过 50MB");
+            throw new ApiException(ApiCode.PARAM_ERROR, "JAR 文件大小不可超过 50MB");
         }
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "";
         if (!originalName.endsWith(".jar")) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "仅支持 .jar 文件");
+            throw new ApiException(ApiCode.PARAM_ERROR, "仅支持 .jar 文件");
         }
         String jarMd5;
         String mainClass;

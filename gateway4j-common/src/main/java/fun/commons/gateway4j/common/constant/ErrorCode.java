@@ -22,13 +22,59 @@ public enum ErrorCode {
     /**
      * S18-B2 出站地址守卫（docs/ui-v2/实施契约.md §16.1）：调试台真实回放的目标地址
      * 命中 CIDR 黑名单（link-local / 云元数据段）或非 http/https → 发请求前阻断，
-     * 回业务错 {@code 10100「目标地址被安全策略禁止」}。码值落在 framework4j
-     * {@code FORMAT_INVALID(10100)} 同段——目标 URL 本就是请求入参，归类为请求校验
-     * 失败语义；message 覆写为安全策略文案（同码异义，前端凭 message 区分）。
-     * 触发点 {@code DebugReplayService#replay}（探测侧不走业务错，探测回
-     * reachable=false + error 文案）。
+     * 回业务错「目标地址被安全策略禁止」。
+     * <p>S20-B1 错误码卫生：从 10100（framework4j {@code PARAM_ERROR} 同码异义，
+     * 前端只能凭 message 区分）迁入 106xx 项目段 10611——「出站阻断」自此有独立
+     * 码值，10100 回归纯请求校验语义。触发点 {@code DebugReplayService#replay}
+     * （探测侧不走业务错，探测回 reachable=false + error 文案；管理面写路径守卫
+     * {@code UpstreamPolicyGuard} 暂仍回 10100，统一进 10611 为后续票）。</p>
      */
-    OUTBOUND_BLOCKED(10100, "目标地址被安全策略禁止"),
+    OUTBOUND_BLOCKED(10611, "目标地址被安全策略禁止"),
+    /**
+     * S20-B1 错误码卫生（同码异义收口）：导入包 HMAC 签名拒绝。原与请求参数错误
+     * 同用 10100、前端只能凭 message 含「签名」分流
+     * （{@code ImportExport.vue#isSignatureDenied}）→ 独立码值。触发点
+     * {@code ImportPackageGuard#verifySignature}（缺头 / 不匹配 / 已篡改）。
+     * message 保持含「签名」关键字，前端换码前的 message 分支不破。
+     */
+    IMPORT_PACKAGE_SIGNATURE_DENIED(10610, "导入包签名校验失败"),
+    /**
+     * S20-B1 错误码卫生：管理台用户不存在。原借 ROUTE_NOT_FOUND(10601)
+     * 「路由未找到」+ message 覆写——同码异义收口。触发点 {@code UserService}
+     * 的 update / delete / resetPassword。
+     */
+    USER_NOT_FOUND(10612, "用户未找到"),
+    /**
+     * S20-B1 错误码卫生：用户名唯一冲突。原借 CONFIG_SYNC_FAILED(10605)
+     * 「配置同步失败」——同码异义收口。触发点 {@code UserService#validateUsernameUnique}。
+     */
+    USERNAME_CONFLICT(10613, "用户名已存在"),
+    /**
+     * S20-B1 错误码卫生：路由插件绑定不存在或不属于该路由。原借
+     * ROUTE_NOT_FOUND(10601) + message 覆写——同码异义收口。触发点
+     * {@code RouteBindingService#updateBinding / unbindPlugin}。
+     */
+    BINDING_NOT_FOUND(10614, "绑定不存在或不属于该路由"),
+    /**
+     * S20-B1 错误码卫生：导入快照不存在（回滚 / dry-run 预览）。原借
+     * ROUTE_NOT_FOUND(10601) + message 覆写——同码异义收口（契约原话
+     * 「S20 错误码表收口」）。触发点 {@code ImportSnapshotService#rollback /
+     * previewRollback}。
+     */
+    SNAPSHOT_NOT_FOUND(10615, "快照不存在"),
+    /**
+     * S20-B1 错误码卫生：已发布路由不可直接修改（须先下线）。原借
+     * CONFIG_SYNC_FAILED(10605)——同码异义收口。触发点
+     * {@code RouteService#updateRouteWithBindings}、
+     * {@code RouteCanvasApplyService#applyCanvas}（画布保存）。
+     */
+    PUBLISHED_ROUTE_IMMUTABLE(10616, "已发布路由不可直接修改，请先下线"),
+    /**
+     * S20-B1 错误码卫生：插件标识唯一冲突。原借 CONFIG_SYNC_FAILED(10605)——
+     * 同码异义收口。触发点 {@code PluginService#validatePluginIdUnique}
+     * （e2e data-plane-security 场景依赖「残留行 → 建同标识插件被拒」的语义）。
+     */
+    PLUGIN_IDENTITY_CONFLICT(10617, "插件标识已存在"),
     CYCLIC_REFERENCE(10603, "检测到循环引用"),
     DEPTH_EXCEEDED(10604, "分发路由嵌套深度超限"),
     CONFIG_SYNC_FAILED(10605, "配置同步失败"),

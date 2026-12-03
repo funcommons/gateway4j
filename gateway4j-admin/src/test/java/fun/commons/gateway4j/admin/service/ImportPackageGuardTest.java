@@ -3,6 +3,7 @@ package fun.commons.gateway4j.admin.service;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fun.commons.framework4j.web.ApiException;
+import fun.commons.gateway4j.common.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -120,35 +121,43 @@ class ImportPackageGuardTest {
                 "sha256=" + hmac(body, "unit-test-secret")));
     }
 
+    /**
+     * S20-B1 错误码卫生：签名拒绝不再借 PARAM_ERROR(10100)（与「前端按 message
+     * 分流」耦合，且与真参数错误同码异义）→ 项目码 IMPORT_PACKAGE_SIGNATURE_DENIED(10610)。
+     * message 仍含「签名」——前端 isSignatureDenied 的 message 分支在换码前继续命中。
+     */
     @Test
-    void wrongSignatureIsRejectedAs10100() {
+    void wrongSignatureIsRejectedAsSignatureDenied() {
         String body = "{\"version\":\"1.0\",\"routes\":[]}";
-        ApiException e = assertThrows(ApiException.class, () ->
+        BusinessException e = assertThrows(BusinessException.class, () ->
                 keyed.verifySignature(body, "sha256=" + hmac(body, "another-key")));
-        assertEquals(10100, e.getCode());
-        assertTrue(e.getMessage().contains("签名无效"), e.getMessage());
+        assertEquals(10610, e.getCode());
+        assertTrue(e.getMessage().contains("签名"), e.getMessage());
+        assertTrue(e.getMessage().contains("篡改"), e.getMessage());
     }
 
     @Test
     void tamperedBodyIsRejected() {
-        ApiException e = assertThrows(ApiException.class, () ->
+        BusinessException e = assertThrows(BusinessException.class, () ->
                 keyed.verifySignature("{\"version\":\"1.0\",\"routes\":[],\"injected\":true}",
                         "sha256=" + hmac("{\"version\":\"1.0\",\"routes\":[]}", "unit-test-secret")));
-        assertEquals(10100, e.getCode());
+        assertEquals(10610, e.getCode());
     }
 
     @Test
     void missingSignatureHeaderIsRejectedWhenKeyConfigured() {
-        ApiException e = assertThrows(ApiException.class,
+        BusinessException e = assertThrows(BusinessException.class,
                 () -> keyed.verifySignature("{\"version\":\"1.0\",\"routes\":[]}", null));
-        assertEquals(10100, e.getCode());
+        assertEquals(10610, e.getCode());
+        assertTrue(e.getMessage().contains("缺少 X-Package-Signature"), e.getMessage());
     }
 
     @Test
     void malformedSignatureHeaderIsRejected() {
-        assertThrows(ApiException.class, () ->
+        // S20-B1：格式错/缺前缀同样落 IMPORT_PACKAGE_SIGNATURE_DENIED(10610)
+        assertThrows(BusinessException.class, () ->
                 keyed.verifySignature("{\"v\":1}", "not-sha256-prefixed"));
-        assertThrows(ApiException.class, () ->
+        assertThrows(BusinessException.class, () ->
                 keyed.verifySignature("{\"v\":1}", "sha256=zzzz"));
     }
 

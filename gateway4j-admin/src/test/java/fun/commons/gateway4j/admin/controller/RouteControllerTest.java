@@ -652,8 +652,11 @@ class RouteControllerTest {
 
     @Test
     void bulkDeleteRequiresIds() {
-        assertThrows(BusinessException.class,
+        // S20-B1 错误码卫生：ids 缺失属纯入参校验 → PARAM_ERROR(10100)，不再借 10605
+        fun.commons.framework4j.web.ApiException e = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
                 () -> controller.bulkDelete(new RouteController.BulkIdsRequest(List.of())));
+        assertEquals(10100, e.getCode());
     }
 
     @Test

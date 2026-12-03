@@ -247,7 +247,8 @@ class RouteServiceTest {
         assertEquals("/api", saved.getPath());
     }
 
-    /** T1 回归：PUBLISHED 禁改保护不因重构松动（PATCH 仍拒绝、不落任何更新）。 */
+    /** T1 回归：PUBLISHED 禁改保护不因重构松动（PATCH 仍拒绝、不落任何更新）。
+     * S20-B1 错误码卫生：改落 PUBLISHED_ROUTE_IMMUTABLE(10616)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void updateRouteStillRejectsPublishedRoute() {
         Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
@@ -261,7 +262,10 @@ class RouteServiceTest {
         patch.setTags(null);
         patch.setEnvironment(null);
         patch.setRemark("x");
-        assertThrows(BusinessException.class, () -> routeService.updateRoute(patch, null, null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> routeService.updateRoute(patch, null, null));
+        assertEquals(10616, ex.getCode());
+        assertTrue(ex.getMessage().contains("请先下线"), ex.getMessage());
         verify(routeMapper, never()).updateById(any(Route.class));
     }
 

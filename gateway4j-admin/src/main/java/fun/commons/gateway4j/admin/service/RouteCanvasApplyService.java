@@ -75,8 +75,8 @@ public class RouteCanvasApplyService {
                     "父路由必须是分发路由（DISPATCH）");
         }
         if ("PUBLISHED".equals(parent.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "已发布路由不可直接修改，请先下线");
+            // S20-B1 错误码卫生：PUBLISHED_ROUTE_IMMUTABLE(10616)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.PUBLISHED_ROUTE_IMMUTABLE);
         }
         List<CanvasNodeDto> nodes = request.nodes() != null ? request.nodes() : List.of();
         List<CanvasEdgeDto> edges = request.edges() != null ? request.edges() : List.of();

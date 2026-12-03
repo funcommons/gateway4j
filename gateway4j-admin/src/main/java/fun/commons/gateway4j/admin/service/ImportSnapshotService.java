@@ -184,7 +184,7 @@ public class ImportSnapshotService {
     public Map<String, Object> previewRollback(Long snapshotId) {
         ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
         if (snapshot == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "快照不存在: " + snapshotId);
+            throw new BusinessException(ErrorCode.SNAPSHOT_NOT_FOUND, String.valueOf(snapshotId));
         }
         SnapshotPackage pkg;
         try {
@@ -267,7 +267,7 @@ public class ImportSnapshotService {
         }
         ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
         if (snapshot == null) {
-            throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND, "快照不存在: " + snapshotId);
+            throw new BusinessException(ErrorCode.SNAPSHOT_NOT_FOUND, String.valueOf(snapshotId));
         }
         SnapshotPackage pkg;
         try {

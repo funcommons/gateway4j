@@ -335,7 +335,7 @@ class DebugReplayServiceTest {
                 guarded.replay(new V2DebugReplayRequest(
                         "http://169.254.169.254/latest/meta-data/", "GET", Map.of(), Map.of(), null), 9L));
 
-        assertEquals(10100, thrown.getCode(), "阻断必须回业务错 10100");
+        assertEquals(10611, thrown.getCode(), "S20-B1 迁段后阻断必须回业务错 10611（原 10100 同码异义收口）");
         assertEquals(ErrorCode.OUTBOUND_BLOCKED, thrown.getErrorCode());
         assertTrue(thrown.getMessage().contains("目标地址被安全策略禁止"),
                 "文案应含「目标地址被安全策略禁止」，实际: " + thrown.getMessage());
@@ -355,7 +355,8 @@ class DebugReplayServiceTest {
 
     /**
      * 目标路由 upstream 是元数据地址 → 即使网关 base 是回环，回放经网关转发后真实
-     * 外连的就是它——10100 拦截，请求不发（网关侧不会替管理面碰 169.254.x）。
+     * 外连的就是它——出站阻断拦截，请求不发（网关侧不会替管理面碰 169.254.x）。
+     * S20-B1：码值随 OUTBOUND_BLOCKED 迁段（10100 → 10611）。
      */
     @Test
     void replayToRouteWithMetadataUpstreamIsBlockedAsPolicyError() {
@@ -369,7 +370,7 @@ class DebugReplayServiceTest {
         BusinessException thrown = assertThrows(BusinessException.class, () ->
                 guarded.replay(new V2DebugReplayRequest("/api/x", "GET", Map.of(), Map.of(), null), 11L));
 
-        assertEquals(10100, thrown.getCode());
+        assertEquals(10611, thrown.getCode());
         assertTrue(thrown.getMessage().contains("目标地址被安全策略禁止"),
                 "文案应含「目标地址被安全策略禁止」，实际: " + thrown.getMessage());
         assertNull(captured.get(), "阻断时不得有任何真实请求发出");

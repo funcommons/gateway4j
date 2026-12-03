@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Plugin;
@@ -104,7 +105,10 @@ class RouteBindingServiceTest {
 
     /**
      * S14-B4：GLOBAL 作用域插件对所有路由生效（引擎全局位已执行），再绑定到路由
-     * 会对命中路由双跑——bindPlugin 必须以 10605 拒绝。
+     * 会对命中路由双跑——bindPlugin 必须拒绝。
+     * <p>S20-B1 错误码卫生：不再借 CONFIG_SYNC_FAILED(10605)「配置同步失败」，
+     * 改落 framework4j {@link ApiCode#BUSINESS_RULE_ERROR}(10106) 业务规则段
+     * （「全局插件无需绑定」是业务规则拒绝，非同步失败）。</p>
      */
     @Test
     void bindPluginRejectsGlobalScopePlugin() {
@@ -112,10 +116,10 @@ class RouteBindingServiceTest {
         when(pluginService.getById(5L)).thenReturn(Plugin.builder().id(5L).pluginName("logging")
                 .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").build());
 
-        BusinessException ex = assertThrows(BusinessException.class,
+        ApiException ex = assertThrows(ApiException.class,
                 () -> bindingService.bindPlugin(1L, 5L, "{}"));
 
-        assertEquals(10605, ex.getCode(), "错误码 = CONFIG_SYNC_FAILED(10605)");
+        assertEquals(10106, ex.getCode(), "错误码 = BUSINESS_RULE_ERROR(10106)");
         assertTrue(ex.getMessage().contains("无需绑定"), "message 应含『无需绑定』，实际: " + ex.getMessage());
         verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
     }
@@ -135,17 +139,36 @@ class RouteBindingServiceTest {
         assertEquals(10L, result.getId());
     }
 
+    /** S20-B1 错误码卫生：绑定缺失/不属于该路由 → BINDING_NOT_FOUND(10614)，不再借 ROUTE_NOT_FOUND(10601)。 */
     @Test
     void updateBindingNotFound() {
         when(bindingMapper.selectById(9L)).thenReturn(null);
-        assertThrows(BusinessException.class, () -> bindingService.updateBinding(1L, 9L, "{}", null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bindingService.updateBinding(1L, 9L, "{}", null));
+        assertEquals(10614, ex.getCode());
+        assertTrue(ex.getMessage().contains("绑定不存在"), ex.getMessage());
     }
 
     @Test
     void updateBindingWrongRoute() {
         RoutePluginBinding b = RoutePluginBinding.builder().id(9L).routeId(2L).build();
         when(bindingMapper.selectById(9L)).thenReturn(b);
-        assertThrows(BusinessException.class, () -> bindingService.updateBinding(1L, 9L, "{}", null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bindingService.updateBinding(1L, 9L, "{}", null));
+        assertEquals(10614, ex.getCode());
+    }
+
+    /** S20-B1 错误码卫生：binding_ids 缺失属纯入参校验 → PARAM_ERROR(10100)，不再借 10605。 */
+    @Test
+    void sortBindingsRejectsEmptyBindingIds() {
+        ApiException ex = assertThrows(ApiException.class,
+                () -> bindingService.sortBindings(1L, "PRE", null));
+        assertEquals(10100, ex.getCode());
+        assertTrue(ex.getMessage().contains("binding_ids"), ex.getMessage());
+
+        ApiException empty = assertThrows(ApiException.class,
+                () -> bindingService.sortBindings(1L, "PRE", List.of()));
+        assertEquals(10100, empty.getCode());
     }
 
     @Test

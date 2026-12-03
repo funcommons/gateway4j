@@ -95,32 +95,69 @@
 
 ### 2.5 错误码
 
-| 错误码 | 说明 | error code |
-|---|---|---|
-| 0 | 成功 | - |
-| 10100 | 参数校验失败 | - |
-| 10101 | 必填字段缺失 | `REQUIRED_MISSING` |
-| 10102 | 格式不正确 | `FORMAT_INVALID` |
-| 10200 | 未登录 | - |
-| 10201 | Token 过期 | - |
-| 10300 | 权限不足 | - |
-| 10400 | 资源不存在 | `NOT_FOUND` |
-| 10401 | 唯一性冲突（名称重复） | `UNIQUE_CONFLICT` |
-| 10402 | 状态冲突（乐观锁版本冲突/如删除已发布路由） | `STATE_CONFLICT` |
-| 10500 | 请求限流 | - |
-| 10501 | 重复提交 | - |
-| 10600 | JAR 插件校验失败 | `PLUGIN_VALIDATION_FAILED` |
-| 10601 | Groovy 脚本编译失败 | `SCRIPT_COMPILE_FAILED` |
-| 10602 | 插件未实现 SDK 接口 | `PLUGIN_SDK_VIOLATION` |
-| 10603 | 路由循环引用 | `CYCLIC_REFERENCE` |
-| 10604 | 分发路由嵌套超限 | `DEPTH_EXCEEDED` |
-| 10609 | 路由名称已存在（S12 批量建路由同环境重名预检） | `ROUTE_NAME_CONFLICT` |
-| 10699 | 网关引擎内部错误 | `ENGINE_INTERNAL_ERROR` |
-| 50200 | 上游不可达（**S14-B7 数据面**：上游连接建立失败（连接拒绝/连接超时），网关回 HTTP 502 + 统一信封，body 另含 `route_id`/`trace_id`，与 `X-Trace-Id` 头同值）。**S15-B4-2 起触发条件加「上游提前关闭连接」**（Reactor Netty `PrematureCloseException`；上游接受了连接却提前断开不是「超时」，对齐 nginx `upstream_prematurely_closed` = 502）——仍回 HTTP 502 + 同形信封，message 覆写为「上游连接提前关闭」 | `UPSTREAM_UNREACHABLE` |
-| 50400 | 上游响应超时（**S14-B7 数据面**：上游读超时，网关回 HTTP 504 + 同形信封。**S15-B4-2 起不再含上游提前关闭连接**——该类已改归 502/50200） | `UPSTREAM_TIMEOUT` |
-| 40400 | 无匹配路由（**S17-B1 数据面**：SCG 没有任何路由命中，网关自答 HTTP 404 + 统一信封 `{code:40400,"message":"无匹配路由","data":null,"success":false,"fail":true,"trace_id":…}`，`trace_id` 与 `X-Trace-Id` 头同值，取代 Boot 兜底透出的 Spring 原文 `"Not Found: No static resource …"`）。只覆盖网关侧无匹配路由——上游真实回的 404 是上游响应，原样透传不经本码 | `ROUTE_NOT_MATCHED` |
-| 40401 | 分发路由无匹配分支（**S17-B2 数据面**：分发路由 path 命中（SCG 匹配）但所有条件都不匹配 / 加权通道无可解析候选，网关自答 HTTP 404 + 同形信封，body 另含 `route_id`（命中的分发路由 id）/`trace_id`。40400 的分发特化：40400 = 网关无任何路由命中，40401 = 命中了分发路由但无分支） | `DISPATCH_NO_BRANCH_MATCHED` |
-| 50202 | 分支目标未注册：{目标名}（**S17-B2 数据面**：分发条件命中但目标路由是草稿/未发布/不存在，或目标 upstream 无效（既有「invalid upstream」并入本码），网关自答 HTTP 502 + 统一信封，body 另含 `route_id`/`target_route`（目标名）/`trace_id`。条件命中后不再静默 fallback 到低优先级分支（会掩盖配置缺陷）；与 50200 的区别在归因——50200 = 转发期上游故障（查上游/网络），50202 = 解析期分支目标缺陷（下发布草稿/修目标）。加权 WEIGHT 通道按既有设计剔除不可解析候选，不经本码） | `DISPATCH_TARGET_NOT_REGISTERED` |
+全量清单由 `ErrorCodeTableTest` 从代码生成（项目 `ErrorCode` 枚举全部常量 + 仓内
+`src/main/java` 实际引用的 framework4j `ApiCode` 常量，按码值升序），**勿手改**——
+漂移会被 `ErrorCodeTableTest` 钉红，改码后以 `-Dgateway4j.docgen=true` 刷新：
+
+<!-- error-codes:begin -->
+<!-- 错误码表由 ErrorCodeTableTest 生成（项目 ErrorCode 枚举 + src/main/java 实际引用的 framework4j ApiCode），勿手改；
+     刷新：mvn -pl gateway4j-admin -am test -Dtest=ErrorCodeTableTest -Dgateway4j.docgen=true -->
+| 码 | 常量 | message | 来源/段 |
+|---|---|---|---|
+| 10001 | `SYSTEM_BUSY` | 系统繁忙，请稍后再试 | framework4j `ApiCode` |
+| 10100 | `PARAM_ERROR` | 请求参数错误 | framework4j `ApiCode` |
+| 10106 | `BUSINESS_RULE_ERROR` | 业务规则校验失败 | framework4j `ApiCode` |
+| 10200 | `UNAUTHORIZED` | 用户未登录 | framework4j `ApiCode` |
+| 10400 | `NOT_FOUND` | 请求资源不存在 | framework4j `ApiCode` |
+| 10401 | `UNIQUE_CONFLICT` | 数据已存在 | framework4j `ApiCode` |
+| 10402 | `ROUTE_VERSION_CONFLICT` | 路由已被他人修改，请刷新后重试 | 项目 `ErrorCode` |
+| 10601 | `ROUTE_NOT_FOUND` | 路由未找到 | 项目 `ErrorCode` |
+| 10602 | `PLUGIN_EXECUTION_FAILED` | 插件执行失败 | 项目 `ErrorCode` |
+| 10603 | `CYCLIC_REFERENCE` | 检测到循环引用 | 项目 `ErrorCode` |
+| 10604 | `DEPTH_EXCEEDED` | 分发路由嵌套深度超限 | 项目 `ErrorCode` |
+| 10605 | `CONFIG_SYNC_FAILED` | 配置同步失败 | 项目 `ErrorCode` |
+| 10606 | `PLUGIN_LOAD_FAILED` | 插件加载失败 | 项目 `ErrorCode` |
+| 10607 | `SERVICE_UNAVAILABLE` | 后端服务不可用 | 项目 `ErrorCode` |
+| 10608 | `PLUGIN_NOT_FOUND` | 插件未找到 | 项目 `ErrorCode` |
+| 10609 | `ROUTE_NAME_CONFLICT` | 路由名称已存在 | 项目 `ErrorCode` |
+| 10610 | `IMPORT_PACKAGE_SIGNATURE_DENIED` | 导入包签名校验失败 | 项目 `ErrorCode` |
+| 10611 | `OUTBOUND_BLOCKED` | 目标地址被安全策略禁止 | 项目 `ErrorCode` |
+| 10612 | `USER_NOT_FOUND` | 用户未找到 | 项目 `ErrorCode` |
+| 10613 | `USERNAME_CONFLICT` | 用户名已存在 | 项目 `ErrorCode` |
+| 10614 | `BINDING_NOT_FOUND` | 绑定不存在或不属于该路由 | 项目 `ErrorCode` |
+| 10615 | `SNAPSHOT_NOT_FOUND` | 快照不存在 | 项目 `ErrorCode` |
+| 10616 | `PUBLISHED_ROUTE_IMMUTABLE` | 已发布路由不可直接修改，请先下线 | 项目 `ErrorCode` |
+| 10617 | `PLUGIN_IDENTITY_CONFLICT` | 插件标识已存在 | 项目 `ErrorCode` |
+| 10699 | `ENGINE_INTERNAL_ERROR` | 网关引擎内部错误 | 项目 `ErrorCode` |
+| 40400 | `ROUTE_NOT_MATCHED` | 无匹配路由 | 项目 `ErrorCode`（数据面，镜像 HTTP 404） |
+| 40401 | `DISPATCH_NO_BRANCH_MATCHED` | 分发路由无匹配分支 | 项目 `ErrorCode`（数据面，镜像 HTTP 404） |
+| 50200 | `UPSTREAM_UNREACHABLE` | 上游不可达 | 项目 `ErrorCode`（数据面，镜像 HTTP 502） |
+| 50202 | `DISPATCH_TARGET_NOT_REGISTERED` | 分支目标未注册 | 项目 `ErrorCode`（数据面，镜像 HTTP 502） |
+| 50203 | `UPSTREAM_BLOCKED_BY_POLICY` | 目标地址被安全策略禁止 | 项目 `ErrorCode`（数据面，镜像 HTTP 502） |
+| 50400 | `UPSTREAM_TIMEOUT` | 上游响应超时 | 项目 `ErrorCode`（数据面，镜像 HTTP 504） |
+<!-- error-codes:end -->
+
+段位口径（生成块之外的补充，不改码值）：
+
+- **0 = 成功**（framework4j `ApiCode.SUCCESS`，不进错误码表）。管理面业务失败统一
+  HTTP 200 + 失败信封（`AdminGlobalExceptionHandler` 口径）；数据面按镜像段自答真实
+  HTTP 状态。
+- **10402（`ROUTE_VERSION_CONFLICT`）**：乐观锁版本冲突，与 framework4j
+  `ApiCode.STATE_CONFLICT` 同码同义——前端按此码弹「请刷新」的跨 agent 契约。
+- **数据面镜像段（段位即语义）**：40400/40401 → HTTP 404（网关无匹配路由 / 分发无匹配
+  分支）；50200/50202/50203 → HTTP 502（上游不可达 / 分支目标未注册 / 上游地址被安全
+  策略禁止）；50400 → HTTP 504（上游响应超时）。**S15-B4-2 起上游提前关闭连接
+  （PrematureCloseException）归 502/50200**，message 覆写为「上游连接提前关闭」（枚举
+  message 保持「上游不可达」）。数据面信封 body 另含 `route_id`/`trace_id`（与
+  `X-Trace-Id` 头同值；40400/40401/50202/50203 另含各自扩展键），上游真实回的
+  4xx/5xx 是上游响应，原样透传不经镜像段。
+- **10100 字段级细分**：校验失败信封的 `errors[].error_code` 取 `REQUIRED_MISSING` /
+  `FORMAT_INVALID` / `OUT_OF_RANGE` 子码（`AdminGlobalExceptionHandler` 钉死注解映射）——
+  是 10100 的明细维度，不是独立业务码。
+- **106xx 项目段**：10600–10698 按段内空位登记（`ErrorCodeTest` 钉唯一性与段位），
+  10699 = 引擎内部错误。S20-B1 同码异义收口新增：10610 导入包签名、10611 出站阻断、
+  10612 用户未找到、10613 用户名已存在、10614 绑定不存在、10615 快照不存在、
+  10616 已发布路由不可改、10617 插件标识已存在。
 
 **数据面默认上游超时（S14-B8）**：数据面 `application.yml` 在 SCG 4.3.1
 `HttpClientProperties` 绑定前缀 `spring.cloud.gateway.server.webflux.httpclient` 下配置全局默认，
@@ -589,6 +626,13 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：插件对象（含校验结果）
 
+**错误码**：
+
+| 错误码 | 触发条件 |
+|---|---|
+| `10100`（`PARAM_ERROR`） | 纯入参校验：文件为空（「JAR 文件不能为空」）/ 超过 50MB / 扩展名非 `.jar`（S20-B1 错误码卫生：不再借 `10605`） |
+| `10606`（`PLUGIN_LOAD_FAILED`） | 读取 / 解析 JAR 失败、未找到 `GatewayPlugin` 实现类、保存失败、MD5 计算失败 |
+
 ### 5.8 POST /v1/plugins/validate-groovy
 
 校验 Groovy 脚本。**无需 Idempotency-Key**
@@ -754,6 +798,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：创建的用户对象
 
+**错误码**：`10613`（`USERNAME_CONFLICT` 用户名已存在——S20-B1 起独立码值，原借 `10605`）
+
 ### 7.3 PATCH /v1/users/{id}
 
 修改用户。**需携带 Idempotency-Key**
@@ -762,11 +808,15 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：修改后的用户对象
 
+**错误码**：`10612`（`USER_NOT_FOUND` 用户未找到）、`10613`（`USERNAME_CONFLICT` 用户名已存在）——S20-B1 起独立码值，原借 `10601`/`10605`
+
 ### 7.4 DELETE /v1/users/{id}
 
 软删除用户。**需携带 Idempotency-Key**
 
 **响应 data**：null
+
+**错误码**：`10612`（`USER_NOT_FOUND` 用户未找到）
 
 ### 7.5 POST /v1/users/{id}/reset-password
 
@@ -779,6 +829,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | new_password | String | 是 | 新密码，8-20 位 |
 
 **响应 data**：null
+
+**错误码**：`10612`（`USER_NOT_FOUND` 用户未找到）
 
 ### 7.6 GET /v1/roles
 
@@ -946,6 +998,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：绑定对象
 
+**错误码**：`10106`（`BUSINESS_RULE_ERROR`，全局插件对所有路由生效，无需绑定——S14-B4 拒绝 GLOBAL 作用域绑定；S20-B1 起独立码值，原借 `10605`）
+
 ### 11.3 PUT /v1/routes/{id}/plugins/{bindingId}
 
 修改绑定配置。**需携带 Idempotency-Key**
@@ -959,11 +1013,15 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 **响应 data**：绑定对象
 
+**错误码**：`10614`（`BINDING_NOT_FOUND` 绑定不存在或不属于该路由——S20-B1 起独立码值，原借 `10601`）
+
 ### 11.4 DELETE /v1/routes/{id}/plugins/{bindingId}
 
 解绑插件。**需携带 Idempotency-Key**
 
 **响应 data**：null
+
+**错误码**：`10614`（`BINDING_NOT_FOUND` 绑定不存在或不属于该路由）
 
 ### 11.5 PUT /v1/routes/{id}/plugins/sort
 
@@ -977,6 +1035,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | binding_ids | Array<String> | 是 | 绑定 ID 有序列表 |
 
 **响应 data**：null
+
+**错误码**：`10100`（`PARAM_ERROR`，binding_ids 不能为空——纯入参校验；S20-B1 起不再借 `10605`）
 
 ### 11.6 GET /v1/routes/{id}/plugin-chain
 
@@ -1793,12 +1853,15 @@ BEARER 类型 + jti 撤销检查 + Redis nonce 强一致，与拦截器同源收
 
 | 错误码 | 触发条件 | 说明 |
 |---|---|---|
-| `10100`（`FORMAT_INVALID` / `REQUIRED_MISSING`） | 字段级校验失败 | 如 `name` 不合正则、`routes` 为空、`uri` 为空或不合 `^https?://\S+$`（文案点明「须为 http:// 或 https:// 开头的完整上游地址」）、`Path=` 值非法、`environment` 非法白名单、**多个 `Path=` 谓词** |
+| `10100`（`PARAM_ERROR`，明细子码 `REQUIRED_MISSING` / `FORMAT_INVALID` / `OUT_OF_RANGE`） | 字段级校验失败 | 如 `name` 不合正则、`routes` 为空、`uri` 为空或不合 `^https?://\S+$`（文案点明「须为 http:// 或 https:// 开头的完整上游地址」）、`Path=` 值非法、`environment` 非法白名单、**多个 `Path=` 谓词** |
 | `10609` `ROUTE_NAME_CONFLICT` | **同环境内**路由名已存在 | 预检式拒收，message 给出冲突的路由名；**整单不落库** |
 | `10605` `CONFIG_SYNC_FAILED` | 业务级校验失败（路由落库失败等） | message 带具体原因 |
 
 > **码值唯一性**：`10402` 已被 `ROUTE_VERSION_CONFLICT` 占用且跨模块契约，故新码取
 > `10609`（`ErrorCodeTest` 强制码值唯一）。
+>
+> **全量清单以 §2.5 生成块为准**（S20-B1 起由 `ErrorCodeTableTest` 从代码生成 +
+> 防漂移钉）；本表只记本端点的触发口径，不重复码值全表。
 
 #### 19.1.6 事务与副作用
 
@@ -2248,7 +2311,7 @@ K8s `pathType` → SCG `Path=` 谓词值的对照（**1:1 形态下由用户自�
 | `10100`（`PARAM_ERROR`） | 定义串超长（>500）、多个 `Path=`、`Path=/a,/b` 多 pattern、`Path=` 值非法（空/含空白/不以 `/` 开头）；同时携带 `path` 与 `Path=` 抽取结果不一致（「路径请只通过 Path= 谓词表达…」）；DISPATCH 去 `Path=` 护栏；`metadata` 非 JSON object |
 | `10402`（`ROUTE_VERSION_CONFLICT`） | 携带 `expected_version` 且 ≠ 当前 `config_version`（P1-5 乐观锁，既有） |
 | `10601`（`ROUTE_NOT_FOUND`） | 路由不存在 |
-| `10605`（`CONFIG_SYNC_FAILED`） | 已发布路由拒改（「已发布路由不可直接修改，请先下线」——携带 `predicates`/`filters`/`metadata` 的 PATCH 打在 PUBLISHED 上仍在任何写入前整单拒收） |
+| `10616`（`PUBLISHED_ROUTE_IMMUTABLE`） | 已发布路由拒改（「已发布路由不可直接修改，请先下线」——携带 `predicates`/`filters`/`metadata` 的 PATCH 打在 PUBLISHED 上仍在任何写入前整单拒收）。S20-B1 错误码卫生：不再借 `10605` |
 
 ```json
 {
@@ -2304,7 +2367,8 @@ gw_route_predicate / gw_route_filter   （各 mapper 的 deleteAllHard()）
   配置**；回滚把当前全部路由数据（含快照时点之后新建的一切路由）物理清空后重建，
   **绝不能对开发/生产库实跑**——请仅在隔离环境演练，生产容灾走数据库备份。
 - 响应 `{snapshot_id, route_count}` / `{restored:N}`；限流 30/min（ip）。错误码：
-  `10601`（快照不存在）、`10605`（快照数据损坏）。
+  `10615`（`SNAPSHOT_NOT_FOUND` 快照不存在——S20-B1 起独立码值，原借 `10601`）、
+  `10605`（快照数据损坏）。
 
 ### 20.8 路由模拟重写 POST /v1/monitor/route-simulate（S13-B4）
 

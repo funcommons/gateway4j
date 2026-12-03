@@ -325,8 +325,8 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
             wrapper.ne(Plugin::getId, excludeId);
         }
         if (count(wrapper) > 0) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "插件标识已存在: " + pluginId);
+            // S20-B1 错误码卫生：PLUGIN_IDENTITY_CONFLICT(10617)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.PLUGIN_IDENTITY_CONFLICT, pluginId);
         }
     }
 }

@@ -77,7 +77,7 @@
  *   - plugin_id 全局唯一（uk_plugin_id + 服务层校验，且逻辑删除行也计入校验），因此同一 plugin_id
  *     的用例间切换用 PATCH 配置 + 就绪轮询，不并行造多行；beforeAll 对 8 个内置插件行一律
  *     「存在即复用（PATCH 重置 config + 必要时 enable），不存在才创建」，防上次运行异常退出
- *     留下的行把本次 beforeAll 打成 10605「插件标识已存在」。
+ *     留下的行把本次 beforeAll 打成 10617「插件标识已存在」（S20-B1 原借 10605）。
  *
  * 运行：npx playwright test --config=playwright.gateway.config.ts data-plane-security.spec.ts
  */
@@ -288,7 +288,7 @@ async function publishRoute(routeId: string): Promise<void> {
  *
  * 为什么不能无条件创建：plugin_id 全局唯一且唯一性校验连软删行一起计数；BUILTIN 行的 API
  * DELETE 被「内置插件不可删除」拒绝 —— 上次运行若中途被杀（afterAll 兜底清理没跑成），
- * 残留行会让本次 beforeAll 全部场景 10605「插件标识已存在」。复用路径还把凭据/配置按本轮
+ * 残留行会让本次 beforeAll 全部场景 10617「插件标识已存在」（S20-B1 原借 10605）。复用路径还把凭据/配置按本轮
  * 随机值 PATCH 回去，语义与新建等价。
  */
 async function ensureEnabledPluginRow(builtinId: string, label: string, config: unknown): Promise<string> {

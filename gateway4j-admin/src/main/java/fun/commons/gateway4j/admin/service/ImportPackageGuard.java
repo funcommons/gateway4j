@@ -2,6 +2,8 @@ package fun.commons.gateway4j.admin.service;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import fun.commons.gateway4j.common.constant.ErrorCode;
+import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.web.ApiException;
 import lombok.extern.slf4j.Slf4j;
@@ -31,8 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       10100，不再静默丢弃；</li>
  *   <li><b>可选 HMAC 签名</b>：头 {@code X-Package-Signature: sha256=<hex>}，
  *       HMAC-SHA256 over 原始 body 字节，密钥 {@code gateway4j.import.signing-key}。
- *       <b>配置了就强制</b>（缺失/格式错/不匹配一律 10100「导入包签名无效」，常数时间
- *       比对）；未配置则 WARN 一次不强制（诚实降级：记日志，不假装校验过）。</li>
+ *       <b>配置了就强制</b>（缺失/格式错/不匹配一律
+ *       {@link ErrorCode#IMPORT_PACKAGE_SIGNATURE_DENIED}「导入包签名校验失败」——
+ *       S20-B1 起独立码值，不再与 PARAM_ERROR(10100) 同码异义；常数时间比对，message
+ *       保持含「签名」关键字）；未配置则 WARN 一次不强制（诚实降级：记日志，不假装校验过）。</li>
  * </ol>
  *
  * <p>签名校验在解析之前（先验完整性再碰内容）；结构校验（名称/路径/深度/数量）
@@ -129,14 +133,18 @@ public class ImportPackageGuard {
         }
         if (signatureHeader == null || !signatureHeader.startsWith("sha256=")
                 || signatureHeader.length() <= 7) {
-            throw new ApiException(ApiCode.PARAM_ERROR, "导入包签名无效（缺少 X-Package-Signature 头）");
+            // S20-B1 错误码卫生：签名拒绝落 IMPORT_PACKAGE_SIGNATURE_DENIED(10610)，
+            // 不再借 PARAM_ERROR(10100)「同码异义 + 前端按 message 分流」；message 保持含「签名」
+            throw new BusinessException(ErrorCode.IMPORT_PACKAGE_SIGNATURE_DENIED,
+                    "缺少 X-Package-Signature 头");
         }
         String given = signatureHeader.substring(7).trim().toLowerCase();
         String expected = hmacSha256Hex(rawBody);
         if (given.length() != expected.length()
                 || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                         given.getBytes(StandardCharsets.UTF_8))) {
-            throw new ApiException(ApiCode.PARAM_ERROR, "导入包签名无效（body 与签名不匹配或已被篡改）");
+            throw new BusinessException(ErrorCode.IMPORT_PACKAGE_SIGNATURE_DENIED,
+                    "body 与签名不匹配或已被篡改");
         }
     }
 

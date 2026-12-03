@@ -305,8 +305,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
         }
         if ("PUBLISHED".equals(existing.getStatus())) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "已发布路由不可直接修改，请先下线");
+            // S20-B1 错误码卫生：PUBLISHED_ROUTE_IMMUTABLE(10616)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new BusinessException(ErrorCode.PUBLISHED_ROUTE_IMMUTABLE);
         }
         // T1（H7a 发现的既有隐蔽缺陷）修复：load-modify-save + 显式字段白名单。
         // 入参 route 多由 `new Route()` 构造，Lombok @Builder.Default 字段在无参构造时

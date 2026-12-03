@@ -39,7 +39,7 @@ import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2 }
  *     列表页 route-create-dispatch 按钮、⌘K create-dispatch-route、新建页 scg-go-wizard 都指向它。
  *   - **03-06b 新增**：钉「次级入口 → 向导」链路（向导第 3 步首分支表单的端到端建路由
  *     由 V 实播覆盖：/tmp/s13/u10-live.mjs；本用例不落库，不污染基线）。
- *   - **S13-U7 契约同步**：已发布路由「编辑」禁用（title 提示先下线，后端 10605）→
+ *   - **S13-U7 契约同步**：已发布路由「编辑」禁用（title 提示先下线，后端 10616 PUBLISHED_ROUTE_IMMUTABLE——S20-B1 原借 10605）→
  *     **03-11 / 03-12 / 03-18 改了**：编辑靶从已发布种子 -100 改为草稿种子 -104 payment_service
  *     （-100 仍被 03-12 用来钉「禁用 + 原因」）；03-18 第 3 步改断言首分支表单（U10）。
  *     其余用例零改动（03-13/03-14 自建草稿路由，不受影响）。
@@ -316,7 +316,7 @@ test.describe('BL-03 路由管理', () => {
   })
 
   test('03-12 编辑已有路由：已发布路由编辑禁用（S13-U7）+ 草稿路由能加载出基本信息表单（D3 已修复）', async ({ page, shot, diag }) => {
-    // S13-U7 实播裁决：已发布路由不可改（后端 10605），按钮禁用并说明原因——先钉这条
+    // S13-U7 实播裁决：已发布路由不可改（后端 10616 PUBLISHED_ROUTE_IMMUTABLE——S20-B1 原借 10605），按钮禁用并说明原因——先钉这条
     await page.goto('/v2/routes/-100/detail')
     await expect(page.getByTestId('dtl-name')).toHaveText('api_gateway')
     await expect(page.getByTestId('dtl-status')).toHaveText('PUBLISHED')

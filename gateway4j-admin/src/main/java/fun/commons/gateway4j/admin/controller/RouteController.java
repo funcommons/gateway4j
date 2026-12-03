@@ -610,7 +610,8 @@ public class RouteController {
     /** 逐个执行既有单条逻辑，单条失败不影响其余（部分成功语义）。 */
     private Map<String, Object> bulkExecute(List<Long> ids, Consumer<Long> action) {
         if (ids == null || ids.isEmpty()) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "ids 不能为空");
+            // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
+            throw new ApiException(ApiCode.PARAM_ERROR, "ids 不能为空");
         }
         List<Map<String, Object>> succeeded = new ArrayList<>();
         List<Map<String, Object>> failed = new ArrayList<>();
