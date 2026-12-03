@@ -136,8 +136,13 @@ public class RouteDispatcher {
         List<Long> dispatchPath = new ArrayList<>();
         dispatchPath.add(entryRoute.getId());
 
+        // S20-B3 真缺陷修复（覆盖率补测暴露）：dispatchRecursive 必须延迟到 body 缓存
+        // 完成之后再组装——裸 then(dispatchRecursive(…)) 会在 ensureBodyCachedIfNeeded
+        // 订阅前就把条件求值链装配好（BODY/GROOVY 条件读到的缓存体恒为空）。
+        // 生产流量被 DispatchRoutingFilter 的预缓存掩盖；直连 dispatcher（本类单测）
+        // 即暴露。Mono.defer 保证装配发生在 body 缓存订阅完成之后。
         return ensureBodyCachedIfNeeded(exchange)
-                .then(dispatchRecursive(exchange, entryRoute, visited, dispatchPath, 1));
+                .then(Mono.defer(() -> dispatchRecursive(exchange, entryRoute, visited, dispatchPath, 1)));
     }
 
     private Mono<Void> ensureBodyCachedIfNeeded(ServerWebExchange exchange) {
@@ -147,18 +152,22 @@ public class RouteDispatcher {
         if (!hasBodyDependentConditions()) {
             return Mono.empty();
         }
+        // S20-B3 真缺陷修复（覆盖率补测暴露）：原实现 `map(dataBuffer -> { …;
+        // return (Void) null; })` —— Reactor 的 map 不允许 mapper 返回 null，带请求体的
+        // 命中 BODY/GROOVY 条件的分发入口一律以 NullPointerException 失败，BODY 条件
+        // 形同虚设。改为 doOnNext 缓存 + then()，空体走 switchIfEmpty 置空串。
         return org.springframework.core.io.buffer.DataBufferUtils.join(
                         exchange.getRequest().getBody(), 1024 * 1024)
-                .map(dataBuffer -> {
+                .doOnNext(dataBuffer -> {
                     byte[] bytes = new byte[dataBuffer.readableByteCount()];
                     dataBuffer.read(bytes);
                     org.springframework.core.io.buffer.DataBufferUtils.release(dataBuffer);
                     exchange.getAttributes().put(GatewayConstants.CACHED_REQUEST_BODY_KEY,
                             new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
-                    return (Void) null;
                 })
                 .switchIfEmpty(Mono.fromRunnable(() ->
-                        exchange.getAttributes().put(GatewayConstants.CACHED_REQUEST_BODY_KEY, "")));
+                        exchange.getAttributes().put(GatewayConstants.CACHED_REQUEST_BODY_KEY, "")))
+                .then();
     }
 
     private boolean hasBodyDependentConditions() {

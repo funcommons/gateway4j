@@ -5,12 +5,12 @@ import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -75,8 +75,8 @@ public abstract class AbstractExternalLoggingPlugin extends AbstractGatewayPlugi
         data.put("clientIp", resolveClientIp(exchange));
         data.put("userAgent", exchange.getRequest().getHeaders().getFirst("User-Agent"));
         data.put("host", exchange.getRequest().getHeaders().getFirst("Host"));
-        data.put("status", exchange.getResponse().getStatusCode() != null
-                ? exchange.getResponse().getStatusCode().value() : null);
+        org.springframework.http.HttpStatusCode responseStatus = exchange.getResponse().getStatusCode();
+        data.put("status", responseStatus != null ? responseStatus.value() : null);
         data.put("durationMs", durationMs);
         data.put("traceId", exchange.getAttribute(GatewayConstants.TRACE_ID_KEY));
         data.put("routeId", exchange.getAttribute(GatewayConstants.ROUTE_ID_KEY));
@@ -84,15 +84,7 @@ public abstract class AbstractExternalLoggingPlugin extends AbstractGatewayPlugi
     }
 
     private String resolveClientIp(ServerWebExchange exchange) {
-        String ip = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
-        if (ip != null && !ip.isEmpty()) {
-            return ip.split(",")[0].trim();
-        }
-        ip = exchange.getRequest().getHeaders().getFirst("X-Real-IP");
-        if (ip != null && !ip.isEmpty()) {
-            return ip.trim();
-        }
-        InetSocketAddress remoteAddress = exchange.getRequest().getRemoteAddress();
-        return remoteAddress != null ? remoteAddress.getAddress().getHostAddress() : "unknown";
+        // S20-B3 CPD 提取：与 SecurityPlugin 共用实现（PluginBodySupport）
+        return PluginBodySupport.resolveClientIp(exchange);
     }
 }

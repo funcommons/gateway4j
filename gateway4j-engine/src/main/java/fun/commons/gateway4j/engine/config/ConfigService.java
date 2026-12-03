@@ -328,7 +328,9 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         switch (event.getConfigType()) {
             case "ROUTE" -> handleRouteChange(event);
             case "PLUGIN" -> handlePluginChange(event);
-            case "GLOBAL_PLUGIN" -> handleGlobalPluginChange(event);
+            case "GLOBAL_PLUGIN" -> handleGlobalPluginChange();
+            // 未知类型（新增 config_type 未接线）忽略，避免误触发全量重载
+            default -> { }
         }
     }
 
@@ -342,7 +344,7 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         loadAllConfig();
     }
 
-    private void handleGlobalPluginChange(ConfigChangeEvent event) {
+    private void handleGlobalPluginChange() {
         loadAllConfig();
     }
 }

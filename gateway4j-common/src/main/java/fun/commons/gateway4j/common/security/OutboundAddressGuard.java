@@ -44,6 +44,7 @@ public class OutboundAddressGuard {
             "fd00:ec2::254/128"); // AWS EC2 IPv6 元数据
 
     /** 主机名 → InetAddress[] 的解析口（缺省走系统 DNS；测试注入桩避免真 DNS）。 */
+    @FunctionalInterface
     public interface Resolver {
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
@@ -95,7 +96,7 @@ public class OutboundAddressGuard {
         } catch (IllegalArgumentException e) {
             return true;
         }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
         if (!"http".equals(scheme) && !"https".equals(scheme)) {
             return true;
         }

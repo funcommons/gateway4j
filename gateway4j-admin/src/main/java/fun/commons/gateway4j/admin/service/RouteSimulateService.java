@@ -175,7 +175,7 @@ public class RouteSimulateService {
         EntryPlan matchedPlan = null;
         List<Map<String, Object>> evaluated = new ArrayList<>();
         for (Route route : entries) {
-            EntryPlan plan = planOf(route, definitions, candidateRoute == route);
+            EntryPlan plan = planOf(route, definitions, candidateRoute == route); // NOPMD CompareObjectsWithEquals 候选对象同一性判断（equals 会误合不同实例）
             TruthTable truth = predicateTruth(plan, exchange);
             boolean canWin = plan.registered() && truth.allValidMatched();
             boolean winner = canWin && matched == null;
@@ -188,11 +188,11 @@ public class RouteSimulateService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("matched", matched != null);
-        result.put("route", matched != null ? routeSummary(matched, candidateRoute == matched) : null);
+        result.put("route", matched != null ? routeSummary(matched, candidateRoute == matched) : null); // NOPMD CompareObjectsWithEquals 同上：同一性判断
         result.put("evaluated", evaluated);
         Route resolvedDispatchTarget = null;
         if (matched != null && TYPE_DISPATCH.equals(matched.getRouteType())) {
-            if (candidateRoute == matched) {
+            if (candidateRoute == matched) { // NOPMD CompareObjectsWithEquals 候选同一性判断 // NOPMD CompareObjectsWithEquals 同上
                 result.put("dispatch", emptyDispatch());
             } else {
                 DispatchResolution resolution = resolveDispatch(matched, exchange, remoteAddress);
@@ -200,7 +200,7 @@ public class RouteSimulateService {
                 resolvedDispatchTarget = resolution.targetRoute();
             }
         }
-        result.put("plugins", collectPlugins(matched, candidateRoute == matched, resolvedDispatchTarget));
+        result.put("plugins", collectPlugins(matched, candidateRoute == matched, resolvedDispatchTarget)); // NOPMD CompareObjectsWithEquals 候选同一性判断
         Map<String, Object> forwardPreview = null;
         List<String> skippedFilters = List.of();
         if (matched != null && matchedPlan != null && TYPE_BACKEND.equals(matched.getRouteType())
@@ -528,7 +528,7 @@ public class RouteSimulateService {
 
     private static String rootMessage(Throwable throwable) {
         Throwable current = throwable;
-        while (current.getCause() != null && current.getCause() != current) {
+        while (current.getCause() != null && current.getCause() != current) { // NOPMD CompareObjectsWithEquals cause 链防环 guard（引用同一性）
             current = current.getCause();
         }
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
@@ -770,7 +770,7 @@ public class RouteSimulateService {
                 .path(isBlank(candidate.path()) ? null : candidate.path())
                 .upstreamUrl(isBlank(candidate.upstreamUrl()) ? null : candidate.upstreamUrl())
                 .status("PUBLISHED")
-                .sortOrder(candidate.order() == null ? 0 : candidate.order());
+                .sortOrder(candidate.order() == null ? Integer.valueOf(0) : candidate.order());
         if (!isBlank(candidate.parentRouteId())) {
             try {
                 builder.parentRouteId(Long.valueOf(candidate.parentRouteId().trim()));

@@ -182,16 +182,8 @@ public class ImportSnapshotService {
      */
     @Transactional(readOnly = true)
     public Map<String, Object> previewRollback(Long snapshotId) {
-        ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
-        if (snapshot == null) {
-            throw new BusinessException(ErrorCode.SNAPSHOT_NOT_FOUND, String.valueOf(snapshotId));
-        }
-        SnapshotPackage pkg;
-        try {
-            pkg = JsonUtils.parseObject(snapshot.getSnapshotData(), SnapshotPackage.class);
-        } catch (Exception e) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "快照数据损坏: " + e.getMessage());
-        }
+        var loaded = loadSnapshotPackage(snapshotId);
+        SnapshotPackage pkg = loaded.pkg();
         List<SnapshotRoute> all = pkg != null && pkg.routes() != null ? pkg.routes() : List.of();
         java.util.Set<String> snapshotNames = new java.util.TreeSet<>();
         for (SnapshotRoute sr : all) {
@@ -220,7 +212,7 @@ public class ImportSnapshotService {
         Map<String, Object> snapshotInfo = new LinkedHashMap<>();
         snapshotInfo.put("snapshot_id", String.valueOf(snapshotId));
         snapshotInfo.put("route_count", all.size());
-        snapshotInfo.put("created_at", snapshot.getCreatedAt());
+        snapshotInfo.put("created_at", loaded.snapshot().getCreatedAt());
         result.put("snapshot", snapshotInfo);
 
         Map<String, Object> currentCounts = new LinkedHashMap<>();
@@ -265,16 +257,7 @@ public class ImportSnapshotService {
             throw new ApiException(ApiCode.PARAM_ERROR,
                     "需确认快照 id（confirm_snapshot_id 必须等于 snapshot_id）");
         }
-        ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
-        if (snapshot == null) {
-            throw new BusinessException(ErrorCode.SNAPSHOT_NOT_FOUND, String.valueOf(snapshotId));
-        }
-        SnapshotPackage pkg;
-        try {
-            pkg = JsonUtils.parseObject(snapshot.getSnapshotData(), SnapshotPackage.class);
-        } catch (Exception e) {
-            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "快照数据损坏: " + e.getMessage());
-        }
+        SnapshotPackage pkg = loadSnapshotPackage(snapshotId).pkg();
         List<SnapshotRoute> all = pkg != null && pkg.routes() != null ? pkg.routes() : List.of();
 
         // 级联清空当前路由数据（物理删除：逻辑删除会让 route_name 唯一索引外的
@@ -405,4 +388,23 @@ public class ImportSnapshotService {
                 route.getConfigVersion(), "CREATE"));
         return route.getId();
     }
+
+    /** 装载结果：快照行（元信息）+ 解析后的包体。 */
+    private record LoadedSnapshot(ImportSnapshot snapshot, SnapshotPackage pkg) {
+    }
+
+    /** S20-B3 CPD 提取：取快照行 + 解析包体（不存在/损坏的统一出口，带因上抛）。 */
+    private LoadedSnapshot loadSnapshotPackage(Long snapshotId) {
+        ImportSnapshot snapshot = snapshotMapper.selectById(snapshotId);
+        if (snapshot == null) {
+            throw new BusinessException(ErrorCode.SNAPSHOT_NOT_FOUND, String.valueOf(snapshotId));
+        }
+        try {
+            return new LoadedSnapshot(snapshot,
+                    JsonUtils.parseObject(snapshot.getSnapshotData(), SnapshotPackage.class));
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "快照数据损坏: " + e.getMessage(), e);
+        }
+    }
+
 }

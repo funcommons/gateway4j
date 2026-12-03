@@ -83,7 +83,7 @@ public class JarPluginLoader {
                 new URL[]{uncheckedToUrl(jarPath)},
                 new SandboxedParentClassLoader(JarPluginLoader.class.getClassLoader(), extraParentPackages));
         boolean success = false;
-        try {
+        try { // NOPMD UseTryWithResources 同 GroovyPluginLoader：成功后 loader 由 handle 持有，仅失败关闭
             String className = resolvePluginClassName(classLoader, jarPath, row);
             if (className == null) {
                 throw new PluginLoadException("No GatewayPlugin implementation found in " + jarPath
@@ -158,7 +158,7 @@ public class JarPluginLoader {
                             && !Modifier.isAbstract(clazz.getModifiers())) {
                         return className;
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable ignored) { // NOPMD AvoidCatchingThrowable 扫描插件类时 NoDefFound/LinkageError 属预期，逐类跳过
                     // not a plugin class — keep scanning
                 }
             }
@@ -174,7 +174,7 @@ public class JarPluginLoader {
         Class<?> clazz;
         try {
             clazz = Class.forName(className, false, classLoader);
-        } catch (Throwable e) {
+        } catch (Throwable e) { // NOPMD AvoidCatchingThrowable 沙箱父加载器拒载抛 LinkageError，需包进 PluginLoadException 带因上抛
             throw new PluginLoadException("Plugin class '" + className + "' cannot be loaded "
                     + "(sandboxed parent refuses engine-internal dependencies?): " + e.toString(), e);
         }

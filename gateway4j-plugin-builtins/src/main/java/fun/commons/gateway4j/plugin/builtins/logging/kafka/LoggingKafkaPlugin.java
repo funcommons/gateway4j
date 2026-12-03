@@ -41,7 +41,7 @@ public class LoggingKafkaPlugin extends AbstractExternalLoggingPlugin {
 
     @Override
     protected void collectLog(Map<String, Object> logData) {
-        KafkaProducer<String, String> producer = producerRef.get();
+        KafkaProducer<String, String> producer = producerRef.get(); // NOPMD CloseResource producer 生命周期由 AtomicReference 管理（替换时 close 旧实例、onDestroy 关闭）
         if (producer == null) {
             return;
         }
@@ -63,7 +63,7 @@ public class LoggingKafkaPlugin extends AbstractExternalLoggingPlugin {
 
     @Override
     public void onDestroy() {
-        KafkaProducer<String, String> old = producerRef.getAndSet(null);
+        KafkaProducer<String, String> old = producerRef.getAndSet(null); // NOPMD CloseResource 同上：引用式生命周期
         if (old != null) {
             old.close();
         }
@@ -82,9 +82,9 @@ public class LoggingKafkaPlugin extends AbstractExternalLoggingPlugin {
             if (config.getCompressAlg() != null && !config.getCompressAlg().isEmpty()) {
                 props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, config.getCompressAlg());
             }
-            KafkaProducer<String, String> newProducer = new KafkaProducer<>(props);
+            KafkaProducer<String, String> newProducer = new KafkaProducer<>(props); // NOPMD CloseResource producer 进 AtomicReference 统一管理（onDestroy/替换时关闭）
 
-            KafkaProducer<String, String> old = producerRef.getAndSet(newProducer);
+            KafkaProducer<String, String> old = producerRef.getAndSet(newProducer); // NOPMD CloseResource 旧实例立即关闭，新实例进 AtomicReference 统一管理
             if (old != null) {
                 old.close();
             }
@@ -95,7 +95,7 @@ public class LoggingKafkaPlugin extends AbstractExternalLoggingPlugin {
     }
 
     private void closeProducer() {
-        KafkaProducer<String, String> old = producerRef.getAndSet(null);
+        KafkaProducer<String, String> old = producerRef.getAndSet(null); // NOPMD CloseResource 同上：引用式生命周期
         if (old != null) {
             old.close();
         }

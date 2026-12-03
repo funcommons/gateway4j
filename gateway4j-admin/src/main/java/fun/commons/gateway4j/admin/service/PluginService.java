@@ -50,7 +50,8 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
                                      String pluginPhase, String scope, String status, String keyword) {
         // P3-j 分页口径统一：尊重请求 pageSize，钳 [1,100]（下限防 0/负数，上限与
         // AuditLogService.MAX_PAGE_SIZE 同源；此前仅 Controller 钳上限，0/负数直达 MP 分页）。
-        pageSize = Math.max(1, Math.min(pageSize, AuditLogService.MAX_PAGE_SIZE));
+        // S20-B3 AvoidReassigningParameters：钳制走局部变量
+        int safePageSize = Math.max(1, Math.min(pageSize, AuditLogService.MAX_PAGE_SIZE));
         LambdaQueryWrapper<Plugin> wrapper = new LambdaQueryWrapper<>();
         if (pluginType != null) {
             wrapper.eq(Plugin::getPluginType, pluginType);
@@ -70,7 +71,7 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
                     .or().like(Plugin::getPluginId, keyword));
         }
         wrapper.orderByAsc(Plugin::getSortOrder);
-        return page(new Page<>(page, pageSize), wrapper);
+        return page(new Page<>(page, safePageSize), wrapper);
     }
 
     public List<Plugin> listGlobalPlugins(String pluginPhase) {
@@ -144,8 +145,9 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
                 PluginGroupItem item = PluginGroupItem.builder()
                         .groupPluginId(plugin.getId())
                         .memberPluginId(memberId)
-                        .sortOrder(order++)
+                        .sortOrder(order)
                         .build();
+                order++;
                 groupItemMapper.insert(item);
             }
         }
@@ -247,7 +249,8 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         for (Long id : pluginIds) {
             Plugin plugin = getById(id);
             if (plugin != null && "GLOBAL".equals(plugin.getScope())) {
-                plugin.setSortOrder(order++);
+                plugin.setSortOrder(order);
+                order++;
                 updateById(plugin);
             }
         }

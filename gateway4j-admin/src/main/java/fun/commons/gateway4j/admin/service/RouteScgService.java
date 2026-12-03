@@ -184,8 +184,9 @@ public class RouteScgService {
             RoutePredicate predicate = RoutePredicate.builder()
                     .routeId(routeId)
                     .definition(definition)
-                    .sortOrder(order++)
+                    .sortOrder(order)
                     .build();
+            order++;
             if (predicateMapper.insert(predicate) <= 0) {
                 throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "谓词落库失败：" + definition);
             }
@@ -201,8 +202,9 @@ public class RouteScgService {
             RouteFilter filter = RouteFilter.builder()
                     .routeId(routeId)
                     .definition(definition)
-                    .sortOrder(order++)
+                    .sortOrder(order)
                     .build();
+            order++;
             if (filterMapper.insert(filter) <= 0) {
                 throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "filter 落库失败：" + definition);
             }

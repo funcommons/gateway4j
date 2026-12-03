@@ -562,4 +562,48 @@ class PluginExecutionFilterTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exchange.getResponse().getStatusCode());
         assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":503"));
     }
+
+    // ---------------- S20-B3 覆盖率补齐：重写透传 / 非数值 SCG route id ----------------
+
+    @Test
+    void s20b3RewriteUriAttrReplacesForwardPathKeepingAuthority() {
+        seed();
+        MockServerWebExchange exchange = exchange();
+        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
+                java.net.URI.create("http://127.0.0.1:1/orig/path?keep=1"));
+        // 模拟上游 PRE 插件（变量段分发改写）置入的重写目标
+        exchange.getAttributes().put(PluginExecutionFilter.REWRITE_URI_ATTR, "/rewritten/target");
+
+        java.util.concurrent.atomic.AtomicReference<java.net.URI> forwarded = new java.util.concurrent.atomic.AtomicReference<>();
+        filter.filter(exchange, ex -> {
+            forwarded.set((java.net.URI) ex.getAttributes().get(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR));
+            return reactor.core.publisher.Mono.empty();
+        }).block();
+
+        assertNotNull(forwarded.get());
+        assertEquals("/rewritten/target", forwarded.get().getRawPath());
+        assertEquals("keep=1", forwarded.get().getRawQuery(), "query 保留");
+        assertEquals("127.0.0.1", forwarded.get().getHost(), "authority 保留");
+    }
+
+    @Test
+    void s20b3NonNumericScgRouteIdFallsBackToNullWithoutFailure() {
+        seed();
+        MockServerWebExchange exchange = exchange();
+        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
+                org.springframework.cloud.gateway.route.Route.async().id("not-a-number")
+                        .uri(URI.create("http://127.0.0.1:1"))
+                        .asyncPredicate(e -> reactor.core.publisher.Mono.just(true)).build());
+        GatewayFilterChain chain = ex -> reactor.core.publisher.Mono.empty();
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> filter.filter(exchange, chain).block());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                exchange.getAttributes().containsKey(GatewayConstants.REQUEST_START_TIME_KEY));
+    }
+
+    @Test
+    void s20b3FilterOrderContract() {
+        org.junit.jupiter.api.Assertions.assertEquals(10020, filter.getOrder(),
+                "插件链 filter order 合同（晚于 SCG 路由转发、早于响应写回）");
+    }
 }

@@ -7,16 +7,13 @@ import com.jayway.jsonpath.Option;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
-import fun.commons.gateway4j.common.constant.GatewayConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
-import org.springframework.core.io.buffer.DataBufferUtils;
-import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.server.ServerWebExchange;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import javax.crypto.Cipher;
@@ -47,29 +44,8 @@ public class CryptorRequestPlugin extends AbstractGatewayPlugin {
             return chain.execute(exchange);
         }
 
-        return DataBufferUtils.join(exchange.getRequest().getBody(), MAX_BODY_SIZE)
-                .flatMap(dataBuffer -> {
-                    byte[] bytes = new byte[dataBuffer.readableByteCount()];
-                    dataBuffer.read(bytes);
-                    DataBufferUtils.release(dataBuffer);
-                    String body = new String(bytes, StandardCharsets.UTF_8);
-
-                    String modified = decryptFields(body);
-                    if (modified.equals(body)) {
-                        return chain.execute(exchange);
-                    }
-
-                    byte[] modifiedBytes = modified.getBytes(StandardCharsets.UTF_8);
-                    DataBuffer outBuffer = new DefaultDataBufferFactory().wrap(modifiedBytes);
-
-                    ServerWebExchange mutated = exchange.mutate().request(builder -> {
-                        builder.headers(headers -> headers.setContentLength(modifiedBytes.length));
-                    }).build();
-
-                    mutated.getAttributes().put(GatewayConstants.PLUGIN_CONTEXT_PREFIX + "mapped_body", Flux.just(outBuffer));
-                    return chain.execute(mutated);
-                })
-                .switchIfEmpty(chain.execute(exchange));
+        // S20-B3 CPD 提取：请求体改写骨架入 PluginBodySupport
+        return PluginBodySupport.rewriteRequestBody(exchange, chain, this::decryptFields, MAX_BODY_SIZE);
     }
 
     @Override

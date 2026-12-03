@@ -189,9 +189,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
      * 兜底过滤 matches 的 toLowerCase 口径一致——服务端先行过滤后，大小写差异不再由客户端消化）。
      */
     private boolean matchesKeyword(Route route, String keyword) {
-        String kw = keyword.toLowerCase();
-        return (route.getRouteName() != null && route.getRouteName().toLowerCase().contains(kw))
-                || (route.getPath() != null && route.getPath().toLowerCase().contains(kw));
+        String kw = keyword.toLowerCase(java.util.Locale.ROOT);
+        return (route.getRouteName() != null && route.getRouteName().toLowerCase(java.util.Locale.ROOT).contains(kw))
+                || (route.getPath() != null && route.getPath().toLowerCase(java.util.Locale.ROOT).contains(kw));
     }
 
     private Map<String, Object> toTreeNode(Route route, Map<Long, List<Route>> childrenMap,
@@ -279,9 +279,10 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 RoutePluginBinding binding = RoutePluginBinding.builder()
                         .routeId(route.getId())
                         .pluginId(bi.pluginId())
-                        .sortOrder(order++)
+                        .sortOrder(order)
                         .bindingConfig(bi.bindingConfig() != null ? bi.bindingConfig() : "{}")
                         .build();
+                order++;
                 bindingMapper.insert(binding);
             }
         }
@@ -352,9 +353,10 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 RoutePluginBinding binding = RoutePluginBinding.builder()
                         .routeId(route.getId())
                         .pluginId(bi.pluginId())
-                        .sortOrder(order++)
+                        .sortOrder(order)
                         .bindingConfig(bi.bindingConfig() != null ? bi.bindingConfig() : "{}")
                         .build();
+                order++;
                 bindingMapper.insert(binding);
             }
         }
@@ -600,7 +602,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         for (Long id : routeIds) {
             Route route = getById(id);
             if (route != null) {
-                route.setSortOrder(order++);
+                route.setSortOrder(order);
+                order++;
                 updateById(route);
             }
         }
@@ -674,10 +677,15 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         int order = 0;
         for (RoutePluginBinding binding : bindingMapper.selectList(new LambdaQueryWrapper<RoutePluginBinding>()
                 .eq(RoutePluginBinding::getRouteId, routeId))) {
+            // S20-B3 AssignmentInOperand：自增移出三元表达式（仅缺省 sort_order 时消费序号）
+            Integer sortOrder = binding.getSortOrder() != null ? binding.getSortOrder() : order;
+            if (binding.getSortOrder() == null) {
+                order++;
+            }
             bindingMapper.insert(RoutePluginBinding.builder()
                     .routeId(copy.getId())
                     .pluginId(binding.getPluginId())
-                    .sortOrder(binding.getSortOrder() != null ? binding.getSortOrder() : order++)
+                    .sortOrder(sortOrder)
                     .bindingConfig(binding.getBindingConfig() != null ? binding.getBindingConfig() : "{}")
                     .build());
         }

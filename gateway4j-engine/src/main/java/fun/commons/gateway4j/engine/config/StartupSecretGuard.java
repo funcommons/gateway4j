@@ -144,22 +144,17 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-        String env = environment.getProperty(ENV_KEY, "");
-        env = env == null ? "" : env.trim();
+        String env = environment.getProperty(ENV_KEY, "").trim();
         String effective = env.isEmpty() ? "default" : env.toLowerCase(Locale.ROOT);
         String mode = resolveMode(environment);
-        boolean strict;
-        switch (mode) {
-            case MODE_OFF -> {
-                info("[启动密钥守卫] " + STARTUP_CHECK_PROPERTY + "=off，启动密钥校验已显式"
-                        + "关闭（逃生口，仅建议临时排障使用；生产常态不建议）");
-                return;
-            }
-            // strict：无条件严格——gateway4j.env 只是路由环境标识，不再影响校验与否
-            case MODE_STRICT -> strict = true;
-            // auto（含无法识别取值回退）：env ∉ 宽松集合才严格（原 B1 行为）
-            default -> strict = !LENIENT_ENVS.contains(effective);
+        if (MODE_OFF.equals(mode)) {
+            info("[启动密钥守卫] " + STARTUP_CHECK_PROPERTY + "=off，启动密钥校验已显式"
+                    + "关闭（逃生口，仅建议临时排障使用；生产常态不建议）");
+            return;
         }
+        // strict：无条件严格——gateway4j.env 只是路由环境标识，不再影响校验与否；
+        // auto（含无法识别取值回退）：env ∉ 宽松集合才严格（原 B1 行为）
+        boolean strict = MODE_STRICT.equals(mode) || !LENIENT_ENVS.contains(effective);
         if (!strict) {
             info("[启动密钥守卫] gateway4j.env=" + effective + "（开发/默认形态），跳过启动密钥"
                     + "校验；生产部署设置 GATEWAY4J_ENV=prod 启用 fail-fast。注意 gateway4j.env"
@@ -214,7 +209,7 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
                     + "JWT openssl rand -hex 32，其余 openssl rand -hex 16）";
             // 此刻 slf4j 尚无 appender（见 info/warn 的说明），必须 System.err 直打才
             // 保证运维看到键名清单——消息本身不含任何密钥值，打印是安全的。
-            System.err.println(message);
+            System.err.println(message); // NOPMD SystemPrintln slf4j 尚无 appender，必须直打（见上注释）
             log.error("启动密钥守卫拒绝启动：{} 个未合规密钥（{}）", violations.size(),
                     String.join(", ", envNames));
             throw new IllegalStateException(message);
@@ -238,8 +233,9 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
      * 一行（不因拼写错误意外改变行为）。
      */
     private static String resolveMode(ConfigurableEnvironment environment) {
+        // getProperty(key, default) 恒非 null（缺省返回 ""），无需判空（SpotBugs RCN）
         String raw = environment.getProperty(STARTUP_CHECK_PROPERTY, "");
-        String mode = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        String mode = raw.trim().toLowerCase(Locale.ROOT);
         if (mode.isEmpty()) {
             return MODE_AUTO;
         }
@@ -260,12 +256,12 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
      * 形态下都能看到守卫结论；slf4j 侧照发（单元测试经 ListAppender 钉住级别与文案）。
      */
     private static void info(String message) {
-        System.out.println(message);
+        System.out.println(message); // NOPMD SystemPrintln slf4j 无 appender 阶段的兜底通道（类注释载明）
         log.info(message);
     }
 
     private static void warn(String message) {
-        System.err.println(message);
+        System.err.println(message); // NOPMD SystemPrintln 同 info：启动早期兜底通道
         log.warn(message);
     }
 

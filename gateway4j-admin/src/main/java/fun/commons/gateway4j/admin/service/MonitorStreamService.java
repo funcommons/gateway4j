@@ -150,7 +150,7 @@ public class MonitorStreamService {
 
     /** ROUTE→route，PLUGIN→plugin，GLOBAL_PLUGIN→global-plugin（与 Redis 广播口径一致）。 */
     private String toType(String configType) {
-        return configType == null ? "route" : configType.toLowerCase().replace('_', '-');
+        return configType == null ? "route" : configType.toLowerCase(java.util.Locale.ROOT).replace('_', '-');
     }
 
     /** 单发 + 异常踢除（客户端断开/写失败），绝不向上抛。 */

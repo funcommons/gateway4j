@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -147,7 +148,7 @@ public class DynamicPluginLoader {
             }
             String fingerprint = "groovy:" + (blank(ext.getScriptMd5())
                     ? GroovyPluginLoader.md5Hex(ext.getScriptContent() == null ? "" : ext.getScriptContent())
-                    : ext.getScriptMd5().trim().toLowerCase());
+                    : ext.getScriptMd5().trim().toLowerCase(Locale.ROOT));
             LoadedHandle current = active.get(pluginId);
             if (current != null && current.fingerprint().equals(fingerprint)) {
                 stillActive.add(pluginId);
@@ -158,7 +159,7 @@ public class DynamicPluginLoader {
                 evict(pluginId, current, "script changed");
             }
             try {
-                GroovyPluginHandle handle = groovyLoader.load(ext);
+                GroovyPluginHandle handle = groovyLoader.load(ext); // NOPMD CloseResource handle 进 active 表统一管理（变更/卸载时 evict 关闭）
                 register(pluginId, row, handle.instance(), handle, fingerprint);
                 stillActive.add(pluginId);
             } catch (PluginLoadException e) {
@@ -179,7 +180,7 @@ public class DynamicPluginLoader {
                         row.getId(), pluginId);
                 continue;
             }
-            String fingerprint = "jar:" + (blank(ext.getJarMd5()) ? "" : ext.getJarMd5().trim().toLowerCase())
+            String fingerprint = "jar:" + (blank(ext.getJarMd5()) ? "" : ext.getJarMd5().trim().toLowerCase(Locale.ROOT))
                     + ":" + (ext.getMainClass() == null ? "" : ext.getMainClass().trim());
             LoadedHandle current = active.get(pluginId);
             if (current != null && current.fingerprint().equals(fingerprint)) {
@@ -190,7 +191,7 @@ public class DynamicPluginLoader {
                 evict(pluginId, current, "jar changed");
             }
             try {
-                JarPluginHandle handle = jarLoader.load(ext);
+                JarPluginHandle handle = jarLoader.load(ext); // NOPMD CloseResource 同上：handle 由 active 表持有
                 register(pluginId, row, handle.instance(), handle, fingerprint);
                 stillActive.add(pluginId);
             } catch (PluginLoadException e) {

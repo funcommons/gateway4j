@@ -25,7 +25,7 @@ public class LogDesensitizer {
 
     private String applyRule(String text, LoggingPluginConfig.DesensitizeRule rule) {
         String field = rule.getField();
-        String strategy = rule.getStrategy().toUpperCase();
+        String strategy = rule.getStrategy().toUpperCase(java.util.Locale.ROOT);
 
         Pattern pattern = Pattern.compile(
                 "(\"\\Q" + field + "\\E\"\\s*:\\s*\")([^\"]*)(\")",

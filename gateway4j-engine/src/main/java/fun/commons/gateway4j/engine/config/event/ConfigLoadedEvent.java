@@ -18,6 +18,9 @@ import java.util.List;
  * the {@code gateway4j:config:sync} Redis key.</p>
  */
 public class ConfigLoadedEvent extends ApplicationEvent {
+    @java.io.Serial
+    private static final long serialVersionUID = 1L;
+
 
     private final List<Plugin> pluginRows;
     private final long maxConfigVersion;

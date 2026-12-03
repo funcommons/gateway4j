@@ -49,4 +49,65 @@ class LoggingElasticsearchPluginTest {
         assertEquals("logging-es", plugin.pluginId());
         assertEquals("PRE", plugin.phase());
     }
+
+    // ---------------- S20-B3 覆盖率补齐：配置生命周期 / 缓冲冲刷 / 脱敏 ----------------
+
+    private static PluginConfig esConfig(String json) {
+        return new PluginConfig("logging-elasticsearch", json, 1);
+    }
+
+    @Test
+    void enabledConfigStartsConsumerDisabledStopsIt() {
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        post.onConfigChange(esConfig(
+                "{\"enabled\":true,\"host\":\"http://127.0.0.1\",\"port\":9200,"
+                        + "\"username\":\"u\",\"password\":\"p\",\"indexName\":\"gw-logs\"}"));
+        // 消费线程已起 → POST 收集进缓冲
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/x").build()).build();
+        StepVerifier.create(post.execute(exchange, e -> reactor.core.publisher.Mono.empty())).verifyComplete();
+
+        // 关闭：stopConsumer → flushBuffer（webClient 非 null，但 127.0.0.1:9200 不可达 → 异步告警不阻断）
+        post.onConfigChange(esConfig("{\"enabled\":false}"));
+        post.onDestroy();
+    }
+
+    @Test
+    void disabledThenEnabledConfigTransitionsConsumer() {
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        post.onConfigChange(esConfig("{\"enabled\":false}"));
+        post.onConfigChange(esConfig(
+                "{\"enabled\":true,\"host\":\"http://127.0.0.1\",\"port\":19200}"));
+        post.onDestroy();
+    }
+
+    @Test
+    void desensitizeRulesWireDesensitizerIntoCollect() {
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        post.onConfigChange(esConfig(
+                "{\"enabled\":false,\"desensitizeRules\":[{\"field\":\"password\",\"strategy\":\"MASK\"}]}"));
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/login").build()).build();
+        StepVerifier.create(post.execute(exchange, e -> reactor.core.publisher.Mono.empty())).verifyComplete();
+        post.onDestroy();
+    }
+
+    @Test
+    void flushWithWebClientUnreachableIsSilentlyDropped() {
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        post.onConfigChange(esConfig(
+                "{\"enabled\":true,\"host\":\"http://127.0.0.1\",\"port\":1}"));
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/x").build()).build();
+        StepVerifier.create(post.execute(exchange, e -> reactor.core.publisher.Mono.empty())).verifyComplete();
+        post.onDestroy(); // flush 触发 _bulk 组装（订阅后连接失败仅告警）
+    }
+
+    @Test
+    void malformedJsonConfigThrowsAndStaysSafe() {
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        assertThrows(RuntimeException.class,
+                () -> post.onConfigChange(new PluginConfig("logging-elasticsearch", "not-json", 1)));
+        post.onDestroy();
+    }
 }

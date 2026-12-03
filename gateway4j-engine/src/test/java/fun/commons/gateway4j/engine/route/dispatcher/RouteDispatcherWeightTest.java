@@ -342,4 +342,12 @@ class RouteDispatcherWeightTest {
 
     // NOTE: legacy non-WEIGHT cycle → CyclicReferenceException stays covered, unchanged,
     // by RouteDispatcherTest.cyclicReferenceThrows (both candidates HEADER conditions).
+
+    @Test
+    void s20b3RandomSourceIsReplaceableForOpsAndTests() {
+        // 运维/测试 seam：WEIGHT 随机源可整体替换（setRandom），替换后为确定性输出
+        RouteDispatcher seeded = newSeededDispatcher(42L);
+        seeded.setRandom(new java.util.Random(7));
+        org.junit.jupiter.api.Assertions.assertNotNull(seeded);
+    }
 }

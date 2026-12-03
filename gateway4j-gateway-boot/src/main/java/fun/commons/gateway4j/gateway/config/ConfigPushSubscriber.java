@@ -88,9 +88,8 @@ public class ConfigPushSubscriber implements SmartInitializingSingleton, Disposa
             c.addMessageListener(new org.springframework.data.redis.connection.MessageListener() {
                 @Override
                 public void onMessage(org.springframework.data.redis.connection.Message message, byte[] pattern) {
-                    String payload = message.getBody() == null
-                            ? ""
-                            : new String(message.getBody(), StandardCharsets.UTF_8);
+                    // getBody() 合同恒非 null（SpotBugs RCN 钉住），直接解码
+                    String payload = new String(message.getBody(), StandardCharsets.UTF_8);
                     pushHandler.onMessage(CONFIG_CHANGED_CHANNEL, payload);
                 }
             }, new ChannelTopic(CONFIG_CHANGED_CHANNEL));

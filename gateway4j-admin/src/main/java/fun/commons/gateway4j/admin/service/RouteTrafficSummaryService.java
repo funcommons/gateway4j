@@ -245,7 +245,7 @@ public class RouteTrafficSummaryService {
      */
     private boolean sumDescendants(Long routeId, Map<Long, List<Long>> childrenByParent,
                                    Map<String, Map<String, Object>> rowById,
-                                   Set<Long> visited, long[] totals) {
+                                   Set<Long> visited, long... totals) {
         if (!visited.add(routeId)) {
             return false;
         }
@@ -472,14 +472,18 @@ public class RouteTrafficSummaryService {
                 .encode()
                 .toUri();
         ResponseEntity<String> entity = prometheusClient.get().uri(uri).retrieve().toEntity(String.class);
-        if (!entity.getStatusCode().is2xxSuccessful() || entity.getBody() == null
-                || entity.getBody().isBlank()) {
+        String body = entity.getBody(); // S20-B3：@Nullable 双调用收敛为单次取值
+        if (!entity.getStatusCode().is2xxSuccessful() || body == null || body.isBlank()) {
             throw new IllegalStateException("Prometheus 响应异常: HTTP " + entity.getStatusCode());
         }
-        JsonNode root = objectMapper.readTree(entity.getBody());
+        JsonNode root = objectMapper.readTree(body);
         // body 是 "null"/空对象（空响应）→ 视为该查询无数据，返回 NullNode（下游循环零次），
         // 不抛：个别序列缺失不应拖垮整表
-        if (root == null || root.isNull() || root.isMissingNode()) {
+        if (root == null) {
+            // Jackson readTree(String) 对空入参的 @Nullable 口径：视为无数据
+            return com.fasterxml.jackson.databind.node.NullNode.getInstance();
+        }
+        if (root.isNull() || root.isMissingNode()) {
             return root;
         }
         if (!"success".equals(root.path("status").asText())) {

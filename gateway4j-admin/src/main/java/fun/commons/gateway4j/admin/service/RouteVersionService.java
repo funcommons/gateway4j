@@ -91,7 +91,7 @@ public class RouteVersionService {
         } catch (JsonProcessingException e) {
             // 序列化失败先于任何 DB 操作，insert 不会被调用（阻断发布语义）
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "路由版本快照序列化失败: " + e.getMessage());
+                    "路由版本快照序列化失败: " + e.getMessage(), e);
         }
 
         Long version = route.getConfigVersion() != null ? route.getConfigVersion() : 0L;
@@ -107,7 +107,7 @@ public class RouteVersionService {
                         .eq(RouteVersion::getChangeType, CHANGE_TYPE_UPDATE));
             } catch (RuntimeException e) {
                 throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                        "路由版本快照替换失败: " + e.getMessage());
+                        "路由版本快照替换失败: " + e.getMessage(), e);
             }
         }
 
@@ -128,7 +128,7 @@ public class RouteVersionService {
             rows = routeVersionMapper.insert(record);
         } catch (RuntimeException e) {
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "路由版本快照写入失败: " + e.getMessage());
+                    "路由版本快照写入失败: " + e.getMessage(), e);
         }
         if (rows <= 0) {
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED, "路由版本快照写入失败（affected 0）");
@@ -228,7 +228,7 @@ public class RouteVersionService {
             return snapshot != null ? snapshot : Map.of();
         } catch (JsonProcessingException e) {
             throw new BusinessException(ErrorCode.CONFIG_SYNC_FAILED,
-                    "版本快照数据损坏: " + e.getMessage());
+                    "版本快照数据损坏: " + e.getMessage(), e);
         }
     }
 

@@ -282,7 +282,7 @@ public class ShadowCheckService {
                 .toList());
         ordered.sort(Comparator.comparingLong(ShadowCheckService::engineOrder)
                 .thenComparing(Route::getId, Comparator.nullsLast(Comparator.naturalOrder())));
-        long subjectEngineOrder = subject.routeType().equals(TYPE_DISPATCH)
+        long subjectEngineOrder = TYPE_DISPATCH.equals(subject.routeType())
                 ? DISPATCH_ORDER_BASE + subject.order() : subject.order();
         List<Map<String, Object>> warnings = new ArrayList<>();
         for (Route participant : ordered) {

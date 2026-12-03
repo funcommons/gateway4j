@@ -400,7 +400,7 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         private String injectScript(String html) {
             String scriptTag = buildScriptTag();
             String trimmed = html.trim();
-            int index = trimmed.toLowerCase().lastIndexOf("</body>");
+            int index = trimmed.toLowerCase(java.util.Locale.ROOT).lastIndexOf("</body>");
             if (index > 0) {
                 return trimmed.substring(0, index) + scriptTag + "\n" + trimmed.substring(index);
             }

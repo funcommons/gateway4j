@@ -52,7 +52,8 @@ public class PluginUploadService {
         if (file.getSize() > MAX_JAR_SIZE) {
             throw new ApiException(ApiCode.PARAM_ERROR, "JAR 文件大小不可超过 50MB");
         }
-        String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "";
+        String original = file.getOriginalFilename();
+        String originalName = original != null ? original : "";
         if (!originalName.endsWith(".jar")) {
             throw new ApiException(ApiCode.PARAM_ERROR, "仅支持 .jar 文件");
         }
@@ -63,7 +64,7 @@ public class PluginUploadService {
             jarMd5 = md5(bytes);
             mainClass = detectMainClass(bytes);
         } catch (IOException e) {
-            throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED, "读取 JAR 失败: " + e.getMessage());
+            throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED, "读取 JAR 失败: " + e.getMessage(), e);
         }
         if (mainClass == null) {
             throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED,
@@ -97,7 +98,7 @@ public class PluginUploadService {
             pluginJarMapper.insert(jar);
             return plugin;
         } catch (IOException e) {
-            throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED, "保存 JAR 失败: " + e.getMessage());
+            throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED, "保存 JAR 失败: " + e.getMessage(), e);
         }
     }
 
@@ -160,7 +161,7 @@ public class PluginUploadService {
             MessageDigest digest = MessageDigest.getInstance("MD5");
             return HexFormat.of().formatHex(digest.digest(bytes));
         } catch (Exception e) {
-            throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED, "MD5 计算失败");
+            throw new BusinessException(ErrorCode.PLUGIN_LOAD_FAILED, "MD5 计算失败", e);
         }
     }
 
@@ -208,7 +209,7 @@ public class PluginUploadService {
             Class<?> clazz = Class.forName(className, false, loader);
             return fun.commons.gateway4j.plugin.api.GatewayPlugin.class.isAssignableFrom(clazz)
                     && !clazz.isInterface() && !java.lang.reflect.Modifier.isAbstract(clazz.getModifiers());
-        } catch (Throwable e) {
+        } catch (Throwable e) { // NOPMD AvoidCatchingThrowable 上传 JAR 类探测：依赖不齐的类抛 NoDefFound/LinkageError → 视为非插件类
             return false;
         }
     }

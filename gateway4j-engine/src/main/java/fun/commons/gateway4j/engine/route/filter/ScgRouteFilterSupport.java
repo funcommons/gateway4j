@@ -218,7 +218,7 @@ public class ScgRouteFilterSupport {
         try {
             Configuration<?> configuration = Validation.byDefaultProvider().configure();
             return configuration.buildValidatorFactory().getValidator();
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable provider 初始化可抛 ExceptionInInitializerError，降级跳过校验
             log.warn("Jakarta Validation provider unavailable, SCG filter configs will not be "
                     + "bean-validated (missing-arg detection falls back to bind failures): {}", t.toString());
             return null;
@@ -328,7 +328,7 @@ public class ScgRouteFilterSupport {
         Object config;
         try {
             config = bind(factory, normalized, parsed);
-            validateConfig(config, text);
+            validateConfig(config);
         } catch (Exception e) {
             // 缺必填参数（@NotEmpty 违约）/ 参数值非法 → SCG 侧同样是路由加载失败 → 不注册
             return new Diagnosis(Kind.INVALID, Reason.BIND,
@@ -487,7 +487,7 @@ public class ScgRouteFilterSupport {
      * 内置绑定器无 validator → 这里统一兜底校验，保证两条路径语义一致。
      * provider 缺席（validator == null）时跳过（见 {@link #lazyValidator()}）。
      */
-    private void validateConfig(Object config, String definition) {
+    private void validateConfig(Object config) {
         if (validator == null || config == null) {
             return;
         }

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  S20-B3 质量门禁 PMD 规则集：errorprone + bestpractices 双集，按票面「修到 0」执行。
+  被关掉的每条 rule（条数为 2026-12-03 基线值）与理由：
+  1. GuardLogStatement（Best Practices，158 条）：日志拼接改参数化属纯可维护性改造，
+     158 处散布数据面/管理面，逐处人改的回归风险 > 收益；留独立票（清单已交 B4）。
+  2. AvoidLiteralsInIfCondition（Error Prone，59 条）：魔法数字风格规则，本仓条件里
+     比较端口/状态码/上限属自文档写法，强制提常量零缺陷收益。
+  3. AvoidDuplicateLiterals（Error Prone，47 条）：重复字面量提常量属重构 churn，
+     非缺陷类；错误码/header 名等已由常量类承载大部分场景。
+  4. AvoidFieldNameMatchingMethodName（Error Prone，26 条）：插件 SDK 的
+     「字段 + 同名访问器」是既定接口契约（pluginId()/phase()/order()），重命名字段
+     反而破坏 SDK 语义。
+  5. LooseCoupling（Best Practices，26 条）：26/26 处为局部变量或私有字段声明
+     （HttpHeaders / ConcurrentHashMap / TreeMap 等），不影响任何外部契约；
+     唯一公开返回类型（PluginInstanceRegistry.instances() 返回 LinkedHashMap）仍建议
+     后续票改接口——规则整体关闭后此条不在门禁内。
+  6. NullAssignment（Error Prone，9 条）：9/9 处为「可选值 / 字段复位 / 链路游标」
+     的有意置 null（如 scheduler 释放、cause 链游标、可选注入），强改 Optional 反而
+     改语义或增包装开销。
+  7. ReturnEmptyCollectionRatherThanNull（Error Prone，11 条）：这些返回值的 null 是
+     「校验失败 / 条目缺失 / 目标不存在」的既有契约（如 DingTalk verifyJwt、JWT claims、
+     导入包条件目标解析），改空集合会改变鉴权与导入语义，涉及前端/调用方契约。
+  8. UseProperClassLoader（Error Prone，5 条）：5/5 处都在插件类装载器
+     （JarPluginLoader / GroovyPluginLoader / PluginUploadService）——按类加载器装载
+     用户插件正是本系统功能（ADR-003），规则的 J2EE 场景不适用。
+-->
+<ruleset name="gateway4j-quality"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 http://pmd.sourceforge.net/ruleset_2_0_0.xsd">
+    <description>gateway4j S20-B3 质量门禁（errorprone + bestpractices，去噪理由见文件头注释）</description>
+
+    <rule ref="category/java/errorprone.xml">
+        <exclude name="AvoidLiteralsInIfCondition"/>
+        <exclude name="AvoidDuplicateLiterals"/>
+        <exclude name="AvoidFieldNameMatchingMethodName"/>
+        <exclude name="NullAssignment"/>
+        <exclude name="ReturnEmptyCollectionRatherThanNull"/>
+        <exclude name="UseProperClassLoader"/>
+    </rule>
+
+    <rule ref="category/java/bestpractices.xml">
+        <exclude name="GuardLogStatement"/>
+        <exclude name="LooseCoupling"/>
+    </rule>
+
+    <!-- 空 catch 块：本仓 3 处全带理由注释（探测兜底/回显容错/指纹 fail-open），
+         开 allowCommentedBlocks（PMD 7 属性名）而非整条关规则 -->
+    <rule ref="category/java/errorprone.xml/EmptyCatchBlock">
+        <properties>
+            <property name="allowCommentedBlocks" value="true"/>
+        </properties>
+    </rule>
+</ruleset>

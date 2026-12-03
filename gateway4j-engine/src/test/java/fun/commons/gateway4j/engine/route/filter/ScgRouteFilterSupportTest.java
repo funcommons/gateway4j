@@ -17,6 +17,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -374,5 +375,76 @@ class ScgRouteFilterSupportTest {
         };
         return new org.springframework.cloud.gateway.support.ConfigurationService(
                 beanFactory, () -> conversionService, () -> validator);
+    }
+
+    // ---------------- S20-B3 覆盖率补齐：diagnose 失败分支（桩工厂精确制导） ----------------
+
+    /** apply 期抛异常的桩工厂（DEFAULT shortcut，归一化恒等不抛）。 */
+    private static org.springframework.cloud.gateway.filter.factory.GatewayFilterFactory<Object> applyThrowsStub() {
+        return new org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory<>() {
+            @Override
+            public org.springframework.cloud.gateway.filter.GatewayFilter apply(Object config) {
+                throw new IllegalStateException("boom-on-apply");
+            }
+        };
+    }
+
+    /** apply 返回 null 的桩工厂。 */
+    private static org.springframework.cloud.gateway.filter.factory.GatewayFilterFactory<Object> applyNullStub() {
+        return new org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory<>() {
+            @Override
+            public org.springframework.cloud.gateway.filter.GatewayFilter apply(Object config) {
+                return null;
+            }
+        };
+    }
+
+    @Test
+    void unparsableDefinitionWithUnknownRecoveredNameIsUnknown() {
+        ScgRouteFilterSupport support = new ScgRouteFilterSupport();
+        ScgDefinitionCheck check = support.check("=not-a-name", "1");
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, check.status());
+    }
+
+    @Test
+    void applyThrowingFactoryYieldsInvalidWithApplyReason() {
+        ScgRouteFilterSupport support = new ScgRouteFilterSupport(null,
+                Map.of("BoomStub", applyThrowsStub()));
+        ScgDefinitionCheck check = support.check("BoomStub=x", "1");
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertTrue(check.message().contains("无法应用") || check.message().contains("applied"),
+                "apply 期失败 → INVALID(APPLY)：" + check.message());
+    }
+
+    @Test
+    void applyNullFactoryYieldsInvalidNoFilter() {
+        ScgRouteFilterSupport support = new ScgRouteFilterSupport(null,
+                Map.of("NullStub", applyNullStub()));
+        ScgDefinitionCheck check = support.check("NullStub=x", "1");
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+        assertTrue(check.message().contains("未产出") || check.message().contains("filter"),
+                "工厂未产出 filter → INVALID(NO_FILTER)：" + check.message());
+    }
+
+    @Test
+    void customFactoryMapConstructorDrivesDiagnose() {
+        ScgRouteFilterSupport support = new ScgRouteFilterSupport(null, Map.of("StubOnly", applyNullStub()));
+        // 桩工厂不在默认名单里 → 默认构造器下 unknown；自定义 Map 下 known
+        assertEquals(ScgDefinitionCheck.Status.UNKNOWN, new ScgRouteFilterSupport().check("StubOnly=x", "1").status());
+        assertEquals(ScgDefinitionCheck.Status.INVALID, support.check("StubOnly=x", "1").status());
+    }
+
+    @Test
+    void s20b3ConfigurationServiceBindingFailureFallsBackToBuiltin() {
+        ScgRouteFilterSupport withScg = new ScgRouteFilterSupport(newScgConfigurationService());
+        // CS 路径绑定失败（已知 filter 缺必填参）→ catch → 退回内置绑定器 → 恒不放行语义不变
+        ScgDefinitionCheck check = withScg.check("AddRequestHeader=X-Name", "1");
+        assertEquals(ScgDefinitionCheck.Status.INVALID, check.status());
+    }
+
+    @Test
+    void s20b3BuildFiltersNullAndEmpty() {
+        assertTrue(support.buildFilters(null, "1").isEmpty());
+        assertTrue(support.buildFilters(List.of(), "1").isEmpty());
     }
 }

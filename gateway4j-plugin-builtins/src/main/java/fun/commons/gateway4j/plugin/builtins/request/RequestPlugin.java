@@ -5,8 +5,6 @@ import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -15,7 +13,6 @@ import java.util.Map;
 
 public class RequestPlugin extends AbstractGatewayPlugin {
 
-    private static final Logger log = LoggerFactory.getLogger(RequestPlugin.class);
 
     private volatile RequestPluginConfig config;
 

@@ -111,8 +111,7 @@ public class UpstreamErrorMappingFilter implements GlobalFilter, Ordered {
         /** cause 链逐层分类；命中连接类立即返回（连接超时异常也是 ConnectException 子类）。 */
         static UpstreamFailure classify(Throwable error) {
             Throwable current = error;
-            int depth = 0;
-            while (current != null && depth++ < MAX_CAUSE_DEPTH) {
+            for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
                 if (current instanceof ConnectException || current instanceof HttpConnectTimeoutException) {
                     return UNREACHABLE;
                 }

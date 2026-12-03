@@ -133,7 +133,7 @@ public class FailSafePluginChainRunner {
                 step = plugin.execute(exchange, new RemainingChain(index + 1, continuation))
                         .doOnSuccess(v -> record(plugin, PluginExecutionStats.Result.OK));
             }
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 插件隔离边界：Error 也必须拦下，fail-open 既有语义
             record(plugin, PluginExecutionStats.Result.ERROR);
             log.warn("Plugin {} threw synchronously, fail-open continue: {}",
                     plugin.pluginId(), t.toString());

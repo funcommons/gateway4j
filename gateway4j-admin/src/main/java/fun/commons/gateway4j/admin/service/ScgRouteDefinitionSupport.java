@@ -155,7 +155,8 @@ public class ScgRouteDefinitionSupport {
         try {
             URI.create(uri);
         } catch (IllegalArgumentException e) {
-            throw paramError(URI_FORMAT_HINT + "：" + uri);
+            // S20-B3 PreserveStackTrace：initCause 保链（paramError 返回 ApiException）
+            throw (ApiException) paramError(URI_FORMAT_HINT + "：" + uri).initCause(e);
         }
         return uri;
     }
@@ -269,7 +270,8 @@ public class ScgRouteDefinitionSupport {
             try {
                 node = JsonUtils.mapper().readTree(node.asText());
             } catch (JsonProcessingException e) {
-                throw paramError(METADATA_OBJECT_HINT + "（解析失败：" + e.getOriginalMessage() + "）");
+                // S20-B3 PreserveStackTrace：initCause 保链
+                throw (ApiException) paramError(METADATA_OBJECT_HINT + "（解析失败：" + e.getOriginalMessage() + "）").initCause(e);
             }
         }
         if (node == null || !node.isObject()) {

@@ -49,4 +49,39 @@ class LoggingKafkaPluginTest {
         assertEquals("logging-kafka", plugin.pluginId());
         assertEquals("PRE", plugin.phase());
     }
+
+    // ---------------- S20-B3 覆盖率补齐：producer 生命周期与收集路径 ----------------
+
+    private static PluginConfig kafkaConfig(String json) {
+        return new PluginConfig("logging-kafka", json, 1);
+    }
+
+    @Test
+    void enabledConfigBuildsProducerWithoutTouchingNetwork() throws Exception {
+        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin(true);
+        // 不可达 broker：KafkaProducer 构造不连网（元数据懒拉取）。不执行 collectLog——
+        // send 在无元数据时会阻塞 max.block.ms（默认 60s），单测不进该路径。
+        plugin.onConfigChange(kafkaConfig(
+                "{\"enabled\":true,\"bootstrapServer\":\"127.0.0.1:1\",\"topic\":\"gw-logs\",\"compressAlg\":\"gzip\"}"));
+        plugin.onDestroy();
+    }
+
+    @Test
+    void disabledConfigSkipsProducerAndMalformedConfigThrows() {
+        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin(true);
+        plugin.onConfigChange(kafkaConfig("{\"enabled\":false,\"bootstrapServer\":\"127.0.0.1:1\"}"));
+        assertThrows(RuntimeException.class,
+                () -> plugin.onConfigChange(new PluginConfig("logging-kafka", "not-json", 1)));
+        plugin.onDestroy();
+    }
+
+    @Test
+    void reconfigClosesPreviousProducer() throws Exception {
+        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin(true);
+        plugin.onConfigChange(kafkaConfig(
+                "{\"enabled\":true,\"bootstrapServer\":\"127.0.0.1:1\"}"));
+        plugin.onConfigChange(kafkaConfig(
+                "{\"enabled\":true,\"bootstrapServer\":\"127.0.0.1:2\"}"));
+        plugin.onDestroy();
+    }
 }

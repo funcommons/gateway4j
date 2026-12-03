@@ -28,8 +28,8 @@ public class UserController {
                                              @RequestParam(name = "page_size", defaultValue = "20") int pageSize,
                                              @RequestParam(required = false) String status,
                                              @RequestParam(required = false) String keyword) {
-        if (pageSize > 100) pageSize = 100;
-        return ApiResponse.success(userService.listUsers(page, pageSize, status, keyword));
+        int safePageSize = Math.min(pageSize, 100); // S20-B3 AvoidReassigningParameters
+        return ApiResponse.success(userService.listUsers(page, safePageSize, status, keyword));
     }
 
     @RateLimit(limit = 20, window = "1m", scope = "ip")

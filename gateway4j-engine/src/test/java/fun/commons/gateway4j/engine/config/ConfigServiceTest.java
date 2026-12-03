@@ -262,4 +262,97 @@ class ConfigServiceTest {
         assertTrue(withBindings.getRouteBoundPluginRows(7L).isEmpty(), "别的路由的绑定不串");
         assertEquals(1, withBindings.getRouteBoundPluginRows(8L).size());
     }
+
+    // ---------------- S20-B3 覆盖率补齐：SCG 行装载 fail-safe / 事件分发全分支 ----------------
+
+    private fun.commons.gateway4j.common.model.RoutePredicate predicateRow(Long id, Long routeId, String def, int order) {
+        fun.commons.gateway4j.common.model.RoutePredicate p = new fun.commons.gateway4j.common.model.RoutePredicate();
+        p.setId(id);
+        p.setRouteId(routeId);
+        p.setDefinition(def);
+        p.setSortOrder(order);
+        return p;
+    }
+
+    private fun.commons.gateway4j.common.model.RouteFilter filterRow(Long id, Long routeId, String def, int order) {
+        fun.commons.gateway4j.common.model.RouteFilter f = new fun.commons.gateway4j.common.model.RouteFilter();
+        f.setId(id);
+        f.setRouteId(routeId);
+        f.setDefinition(def);
+        f.setSortOrder(order);
+        return f;
+    }
+
+    @Test
+    void scgPredicateAndFilterRowsLoadIntoDefinitionQueries() {
+        RouteConfigCache routeCache = new RouteConfigCache();
+        PluginConfigCache pluginCache = new PluginConfigCache();
+        RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
+        var predicateCache = new fun.commons.gateway4j.engine.config.cache.RoutePredicateCache();
+        var filterCache = new fun.commons.gateway4j.engine.config.cache.RouteFilterCache();
+        List<fun.commons.gateway4j.common.model.RoutePredicate> predicates = new ArrayList<>();
+        List<fun.commons.gateway4j.common.model.RouteFilter> filters = new ArrayList<>();
+        var cacheNullService = new ConfigService(routeCache, pluginCache, predicateCache, filterCache, dispatcher,
+                event -> { },
+                () -> routes, () -> conditions, () -> plugins,
+                () -> List.of(), () -> predicates, () -> filters,
+                new PluginInstanceRegistry());
+
+        routes.add(Route.builder().id(7L).routeType("BACKEND").path("/scg").build());
+        predicates.add(predicateRow(1L, 7L, "Host=api.example.com", 0));
+        filters.add(filterRow(1L, 7L, "AddRequestHeader=X-Trace,1", 0));
+        cacheNullService.loadAllConfig();
+
+        assertEquals(List.of("Host=api.example.com"), cacheNullService.getRoutePredicateDefinitions(7L));
+        assertEquals(List.of("AddRequestHeader=X-Trace,1"), cacheNullService.getRouteFilterDefinitions(7L));
+    }
+
+    @Test
+    void scgRowLoaderFailureDegradesToEmptyWithoutBreakingLoad() {
+        RouteConfigCache routeCache = new RouteConfigCache();
+        PluginConfigCache pluginCache = new PluginConfigCache();
+        RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
+        var cacheService = new ConfigService(routeCache, pluginCache, null, null, dispatcher,
+                event -> { },
+                () -> routes, () -> conditions, () -> plugins,
+                () -> List.of(),
+                () -> { throw new IllegalStateException("gw_route_predicate missing"); },
+                () -> { throw new IllegalStateException("gw_route_filter missing"); },
+                new PluginInstanceRegistry());
+        routes.add(Route.builder().id(8L).routeType("BACKEND").path("/degrade").build());
+
+        assertDoesNotThrow(cacheService::loadAllConfig);
+        assertTrue(cacheService.getRoutePredicateDefinitions(8L).isEmpty());
+        assertTrue(cacheService.getRouteFilterDefinitions(8L).isEmpty());
+    }
+
+    @Test
+    void configChangeEventsDispatchPerTypeAndUnknownTypeIsIgnored() {
+        routes.add(Route.builder().id(1L).routeType("BACKEND").path("/api/users").build());
+        configService.loadAllConfig();
+
+        // PLUGIN / GLOBAL_PLUGIN / 未知类型 → 各分支执行且不抛（全量重载路径）
+        assertDoesNotThrow(() -> configService.onConfigChange(
+                new ConfigChangeEvent(this, "PLUGIN", 1L, 2L, "UPDATE")));
+        assertDoesNotThrow(() -> configService.onConfigChange(
+                new ConfigChangeEvent(this, "GLOBAL_PLUGIN", null, 3L, "CREATE")));
+        assertDoesNotThrow(() -> configService.onConfigChange(
+                new ConfigChangeEvent(this, "SOMETHING_NEW", 9L, 4L, "UPDATE")));
+        assertNotNull(configService.getRoute(1L), "重载后路由仍在");
+    }
+
+    @Test
+    void nullCachesFallBackToDefaults() {
+        RouteConfigCache routeCache = new RouteConfigCache();
+        PluginConfigCache pluginCache = new PluginConfigCache();
+        RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
+        // predicate/filter 缓存传 null → 构造器自建（缺省形态向后兼容）
+        var fallback = new ConfigService(routeCache, pluginCache, null, null, dispatcher,
+                event -> { },
+                () -> routes, () -> conditions, () -> plugins,
+                () -> List.of(), () -> List.of(), () -> List.of(),
+                new PluginInstanceRegistry());
+        routes.add(Route.builder().id(9L).routeType("BACKEND").path("/null-cache").build());
+        assertDoesNotThrow(fallback::loadAllConfig);
+    }
 }

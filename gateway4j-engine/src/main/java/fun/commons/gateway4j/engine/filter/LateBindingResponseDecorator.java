@@ -53,10 +53,10 @@ class LateBindingResponseDecorator extends ServerHttpResponseDecorator {
             return super.writeWith(body);
         }
         ServerHttpResponse decorated = resolveDecorated();
-        if (decorated == null || decorated == this) {
+        if (decorated == null || decorated == this) { // NOPMD CompareObjectsWithEquals 引用同一性判断（防自装饰递归），equals 语义错误
             return super.writeWith(body);
         }
-        delegating = true;
+        delegating = true; // NOPMD UnusedAssignment PMD 看不到 finally 复位被下一轮并发调用读回：时间窗守卫标志
         try {
             return decorated.writeWith(body);
         } finally {
@@ -70,10 +70,10 @@ class LateBindingResponseDecorator extends ServerHttpResponseDecorator {
             return super.writeAndFlushWith(body);
         }
         ServerHttpResponse decorated = resolveDecorated();
-        if (decorated == null || decorated == this) {
+        if (decorated == null || decorated == this) { // NOPMD CompareObjectsWithEquals 引用同一性判断（防自装饰递归），equals 语义错误
             return super.writeAndFlushWith(body);
         }
-        delegating = true;
+        delegating = true; // NOPMD UnusedAssignment 同上：时间窗守卫标志，finally 复位是生命周期语义
         try {
             return decorated.writeAndFlushWith(body);
         } finally {

@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -166,8 +167,11 @@ public class UpstreamHealthProbe {
             if (status >= 200 && status < 400) {
                 return result(startNanos, true, status, "HEAD", null);
             }
-        } catch (Exception headFailed) {
+        } catch (IOException | RuntimeException headFailed) {
             // IO/断连类失败也值得 GET 兜底一次（既有语义）
+        } catch (InterruptedException interrupted) {
+            // 恢复中断标志后仍走 GET 兜底；GET 侧 send 会立即再中断 → 不可达（与原吞中断同果）
+            Thread.currentThread().interrupt();
         }
         return probeByGet(url, startNanos);
     }
@@ -274,9 +278,6 @@ public class UpstreamHealthProbe {
             Map<Object, Object> entries = redis.getStringRedisTemplate("default")
                     .opsForHash().entries(HEALTH_KEY);
             Map<String, Map<String, Object>> result = new LinkedHashMap<>();
-            if (entries == null) {
-                return new HealthSnapshot(result, false, null);
-            }
             for (Map.Entry<Object, Object> entry : entries.entrySet()) {
                 if (!(entry.getValue() instanceof String json) || json.isBlank()) {
                     continue;

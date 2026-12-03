@@ -38,13 +38,10 @@ public class AuditLogController {
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
-        if (page < 1) {
-            page = 1;
-        }
-        if (pageSize < 1) {
-            pageSize = 20;
-        }
-        return ApiResponse.success(auditLogService.listLogs(page, pageSize, action, actor,
+        // S20-B3 AvoidReassigningParameters：钳制走局部变量
+        int safePage = Math.max(page, 1);
+        int safePageSize = pageSize < 1 ? 20 : pageSize;
+        return ApiResponse.success(auditLogService.listLogs(safePage, safePageSize, action, actor,
                 target,
                 AuditLogService.parseTimeBound(from, false),
                 AuditLogService.parseTimeBound(to, true)));

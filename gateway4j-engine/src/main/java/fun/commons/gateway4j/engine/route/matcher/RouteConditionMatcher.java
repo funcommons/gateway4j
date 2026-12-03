@@ -50,7 +50,7 @@ public class RouteConditionMatcher {
 
         return switch (type) {
             case "HEADER" -> matchHeader(exchange, operator, key, value);
-            case "PATH" -> matchPath(exchange, operator, key, value);
+            case "PATH" -> matchPath(exchange, operator, value);
             case "QUERY" -> matchQuery(exchange, operator, key, value);
             case "BODY" -> matchBody(exchange, operator, key, value);
             case "GROOVY" -> matchGroovy(exchange, value);
@@ -75,7 +75,7 @@ public class RouteConditionMatcher {
         return matchOperator(operator, headerValue, value);
     }
 
-    private boolean matchPath(ServerWebExchange exchange, String operator, String key, String value) {
+    private boolean matchPath(ServerWebExchange exchange, String operator, String value) {
         String requestPath = exchange.getRequest().getPath().value();
         return matchOperator(operator, requestPath, value);
     }

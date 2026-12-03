@@ -104,3 +104,45 @@ npx playwright test --config=playwright.regression.config.ts --reporter=list
   即认为 Spring 启动完成（Flyway 迁移在启动期执行）；上限 240s。
 - 回归配置 `playwright.regression.config.ts` 的 `webServer.reuseExistingServer:
   true` 会复用步骤里预先拉起的 vite dev（9302）。
+
+## 质量门禁（S20-B3）
+
+`pom.xml` 的 **quality profile**（默认不激活，普通构建零影响）承载静态分析 +
+覆盖率门禁。门禁命令（生命周期只走到 `test`，check 类目标显式调用）：
+
+```bash
+mvn -q -Pquality test jacoco:report jacoco:check spotbugs:check pmd:check pmd:cpd-check
+```
+
+四道门槛（票面 S20）：
+
+| 工具 | 门槛 | 说明 |
+|---|---|---|
+| JaCoCo | 引擎 `gateway4j-engine` LINE ≥ 90%，其余模块 LINE ≥ 80% | `jacoco:check` 逐模块 BUNDLE 规则（引擎 90% 由 engine pom 的同名 profile 覆盖根默认 80%）；BRANCH 仅计量进报告；两个 boot 模块的 `*Application` main 类豁免（标准做法） |
+| SpotBugs | threshold=Medium、effort=Max，零违规 | 豁免清单 `config/spotbugs-exclude.xml`：EI_EXPOSE_REP2/MS_EXPOSE_REP 两族全局豁免（Spring DI/DTO 天然形态），其余全部「精确到类 + bug pattern」，基线冻结——新类新形态照卡 |
+| PMD 7 | `config/pmd-ruleset.xml`（errorprone + bestpractices），零违规 | 被关掉的 rule 与逐条理由在规则集文件头注释；EmptyCatchBlock 开 allowCommentedBlocks（3 处全带理由注释） |
+| CPD | minimumTokens=100，零重复块 | 「≤1%」口径 = 重复 token / 总 token（PMD 7 per-file `totalNumberOfTokens`），当前聚合 ≈0.3% |
+
+豁免纪律（两份清单文件头都有说明）：**禁止整模块 exclude**；每条豁免必须能指认
+「类 + pattern」与一句误报定性；基线冻结意味着修复后留下的豁免条目应在后续票清理。
+
+已知的不可达分支（不再单测追赶，理由进豁免/注释）：
+
+- `SandboxGuardCustomizer$GuardVisitor` 的「非白名单类型」拒绝分支——同一编译配置
+  先注册的 stock `SecureASTCustomizer` 在更早阶段拦下同样的脚本（防御纵深），
+  白名单类型上的拒绝分支已由 `GroovySandboxTest` 矩阵覆盖。
+- SCG 谓词/过滤器 `check` 的 NO_ARG 恢复分支——SCG `FilterDefinition`/
+  `PredicateDefinition` 构造器对现有语法不抛（探针核实），实为死分支。
+- `ScgRouteFilterSupport/ScgRoutePredicateSupport#lazyValidator` 的 provider 降级
+  catch——engine 测试与运行时都无 Validation provider（恒 null），有 provider 一侧
+  由 admin-boot 运行时承载。
+
+S20-B3 顺带修复的两处真缺陷（覆盖率补测暴露，见 `RouteDispatcher` 注释）：
+
+1. `ensureBodyCachedIfNeeded` 用 `Mono.map` 返回 null → 带 body 请求命中
+   BODY/GROOVY 条件的分发入口一律 NPE（改 `doOnNext` + `then()`）。
+2. `dispatchRecursive` 在 body 缓存订阅前被急切组装 → BODY 条件读到的缓存体恒空
+   （改 `Mono.defer` 推迟装配）。生产流量被 `DispatchRoutingFilter` 预缓存掩盖。
+
+CI 接入（S22）：在 `ci.yml` 的 backend job 里，测试步骤后追加上面的门禁命令即可
+（全模块约 5 分钟；插件已在 Central 正常拉取）。

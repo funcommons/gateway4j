@@ -115,7 +115,6 @@ public class RouteTransferService {
 
         Set<Long> includeIds = collectWithDescendants(routes);
         List<Route> all = routeService.listByIds(includeIds);
-        Map<Long, Route> byId = all.stream().collect(Collectors.toMap(Route::getId, r -> r));
         Map<Long, String> nameById = all.stream()
                 .collect(Collectors.toMap(Route::getId, Route::getRouteName));
 
@@ -262,7 +261,7 @@ public class RouteTransferService {
         String targetEnv = RouteService.normalizeEnvironment(targetEnvironment);
 
         List<RoutePackage.RouteNode> flat = new ArrayList<>();
-        flatten(pkg.routes(), null, flat);
+        flatten(pkg.routes(), flat);
 
         // S13-B2：写库前解析全部节点的 SCG 定义（结构坏 → 10100 整单拒收，不留半成品）
         Map<RoutePackage.RouteNode, NodeScg> scgByNode = new LinkedHashMap<>();
@@ -270,7 +269,9 @@ public class RouteTransferService {
             scgByNode.put(node, resolveNodeScg(node));
         }
 
-        int created = 0, updated = 0, skipped = 0;
+        int created = 0;
+        int updated = 0;
+        int skipped = 0;
         List<Map<String, Object>> errors = new ArrayList<>();
         Map<String, Long> idByName = new HashMap<>();
 
@@ -377,10 +378,15 @@ public class RouteTransferService {
                         "message", "插件不存在: " + p.pluginId()));
                 continue;
             }
+            // S20-B3 AssignmentInOperand：序号自增移出构建器链表达式（原 order++ 在三元内）
+            Integer sortOrder = p.sortOrder() != null ? p.sortOrder() : order;
+            if (p.sortOrder() == null) {
+                order++;
+            }
             RoutePluginBinding binding = RoutePluginBinding.builder()
                     .routeId(routeId)
                     .pluginId(plugin.getId())
-                    .sortOrder(p.sortOrder() != null ? p.sortOrder() : order++)
+                    .sortOrder(sortOrder)
                     .bindingConfig(p.bindingConfig() != null ? p.bindingConfig() : "{}")
                     .build();
             bindingMapper.insert(binding);
@@ -407,7 +413,7 @@ public class RouteTransferService {
         walkStructure(pkg.routes(), 1, count);
     }
 
-    private void walkStructure(List<RoutePackage.RouteNode> nodes, int depth, int[] count) {
+    private void walkStructure(List<RoutePackage.RouteNode> nodes, int depth, int... count) {
         if (nodes == null || nodes.isEmpty()) {
             return;
         }
@@ -477,7 +483,7 @@ public class RouteTransferService {
         }
 
         List<RoutePackage.RouteNode> flat = new ArrayList<>();
-        flatten(pkg.routes(), null, flat);
+        flatten(pkg.routes(), flat);
         Set<String> namesInPkg = flat.stream().map(RoutePackage.RouteNode::routeName)
                 .collect(Collectors.toSet());
 
@@ -522,7 +528,8 @@ public class RouteTransferService {
         Map<String, Long> virtualIds = new HashMap<>();
         long vid = 1;
         for (RoutePackage.RouteNode node : flat) {
-            virtualIds.put(node.routeName(), vid++);
+            virtualIds.put(node.routeName(), vid);
+            vid++;
         }
         Map<Long, List<RouteCondition>> condMap = new HashMap<>();
         for (RoutePackage.RouteNode node : flat) {
@@ -578,12 +585,12 @@ public class RouteTransferService {
         return pkg.environment();
     }
 
-    private void flatten(List<RoutePackage.RouteNode> nodes, String parentName,
+    private void flatten(List<RoutePackage.RouteNode> nodes,
                          List<RoutePackage.RouteNode> out) {
         if (nodes == null) return;
         for (RoutePackage.RouteNode node : nodes) {
             out.add(node);
-            flatten(node.children(), node.routeName(), out);
+            flatten(node.children(), out);
         }
     }
 

@@ -178,12 +178,10 @@ public class CachePlugin extends AbstractGatewayPlugin {
 
     private class CacheCaptureDecorator extends ServerHttpResponseDecorator {
 
-        private final ServerWebExchange exchange;
         private final String cacheKey;
 
         CacheCaptureDecorator(ServerWebExchange exchange, String cacheKey) {
             super(exchange.getResponse());
-            this.exchange = exchange;
             this.cacheKey = cacheKey;
         }
 
@@ -203,7 +201,7 @@ public class CachePlugin extends AbstractGatewayPlugin {
                                 HttpStatus status = getStatusCode() instanceof HttpStatus hs ? hs : HttpStatus.OK;
                                 HttpHeaders headers = new HttpHeaders();
                                 getHeaders().forEach((name, values) -> {
-                                    if (!name.equalsIgnoreCase("content-length") && !name.equalsIgnoreCase("transfer-encoding")) {
+                                    if (!"content-length".equalsIgnoreCase(name) && !"transfer-encoding".equalsIgnoreCase(name)) {
                                         headers.addAll(name, values);
                                     }
                                 });

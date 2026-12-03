@@ -7,6 +7,9 @@ package fun.commons.gateway4j.engine.plugin.loader;
  * data plane counts it as {@code skipped} per request.
  */
 public class PluginLoadException extends Exception {
+    @java.io.Serial
+    private static final long serialVersionUID = 1L;
+
 
     public PluginLoadException(String message) {
         super(message);

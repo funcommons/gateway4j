@@ -22,7 +22,8 @@ class GroupPluginChain implements PluginChain {
     @Override
     public Mono<Void> execute(ServerWebExchange exchange) {
         if (index < members.size()) {
-            GatewayPlugin plugin = members.get(index++);
+            GatewayPlugin plugin = members.get(index);
+            index = index + 1;
             if (plugin.skip(exchange)) {
                 return execute(exchange);
             }

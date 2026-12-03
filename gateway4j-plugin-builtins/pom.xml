@@ -112,6 +112,20 @@
             <artifactId>reactor-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- S20-B3：缓存/外部日志插件的 Redis / 交互路径单测需要 mock（版本由 Boot BOM 受管） -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- S20-B3：WebSocketPlugin 构造 ReactorNettyWebSocketClient 需要的运行时由
+             gateway-boot 的 SCG classpath 提供；单测实例化插件必须自带（test scope，
+             版本由 Boot BOM 受管，与数据面同源）。 -->
+        <dependency>
+            <groupId>io.projectreactor.netty</groupId>
+            <artifactId>reactor-netty-http</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-test</artifactId>

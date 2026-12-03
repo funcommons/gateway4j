@@ -12,7 +12,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.socket.WebSocketHandler;
 import org.springframework.web.reactive.socket.WebSocketMessage;
-import org.springframework.web.reactive.socket.WebSocketSession;
 import org.springframework.web.reactive.socket.client.ReactorNettyWebSocketClient;
 import org.springframework.web.reactive.socket.client.WebSocketClient;
 import org.springframework.web.server.ServerWebExchange;
@@ -41,7 +40,7 @@ public class WebSocketPlugin extends AbstractGatewayPlugin {
         }
 
         String upgrade = exchange.getRequest().getHeaders().getFirst("Upgrade");
-        if (upgrade == null || !upgrade.equalsIgnoreCase("websocket")) {
+        if (upgrade == null || !"websocket".equalsIgnoreCase(upgrade)) {
             return chain.execute(exchange);
         }
 
@@ -58,16 +57,16 @@ public class WebSocketPlugin extends AbstractGatewayPlugin {
         HttpHeaders proxyHeaders = new HttpHeaders();
         if (config.isProxyHeaders()) {
             exchange.getRequest().getHeaders().forEach((name, values) -> {
-                if (!name.equalsIgnoreCase("upgrade") && !name.equalsIgnoreCase("connection")
-                        && !name.equalsIgnoreCase("sec-websocket-key") && !name.equalsIgnoreCase("sec-websocket-version")
-                        && !name.equalsIgnoreCase("sec-websocket-extensions") && !name.equalsIgnoreCase("sec-websocket-protocol")
-                        && !name.equalsIgnoreCase("host")) {
+                if (!"upgrade".equalsIgnoreCase(name) && !"connection".equalsIgnoreCase(name)
+                        && !"sec-websocket-key".equalsIgnoreCase(name) && !"sec-websocket-version".equalsIgnoreCase(name)
+                        && !"sec-websocket-extensions".equalsIgnoreCase(name) && !"sec-websocket-protocol".equalsIgnoreCase(name)
+                        && !"host".equalsIgnoreCase(name)) {
                     proxyHeaders.addAll(name, values);
                 }
             });
         }
 
-        return wsClient.execute(uri, proxyHeaders, upstreamSession -> proxySessions(exchange, upstreamSession));
+        return wsClient.execute(uri, proxyHeaders, upstreamSession -> proxySessions(exchange));
     }
 
     @Override
@@ -84,13 +83,13 @@ public class WebSocketPlugin extends AbstractGatewayPlugin {
             return upstream + (query != null ? "?" + query : "");
         }
 
-        String scheme = exchange.getRequest().getURI().getScheme().equals("https") ? "wss" : "ws";
+        String scheme = "https".equals(exchange.getRequest().getURI().getScheme()) ? "wss" : "ws";
         String path = exchange.getRequest().getPath().value();
         String query = exchange.getRequest().getURI().getRawQuery();
         return scheme + "://" + upstream + path + (query != null ? "?" + query : "");
     }
 
-    private Mono<Void> proxySessions(ServerWebExchange exchange, WebSocketSession upstreamSession) {
+    private Mono<Void> proxySessions(ServerWebExchange exchange) {
         return exchange.getResponse().writeWith(
                 Flux.error(new UnsupportedOperationException(
                         "WebSocket proxy requires WebSocketHandler integration, not standard HTTP response")));

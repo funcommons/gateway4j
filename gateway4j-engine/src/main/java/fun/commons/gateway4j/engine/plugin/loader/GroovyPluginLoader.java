@@ -68,7 +68,7 @@ public class GroovyPluginLoader {
         GroovyClassLoader classLoader = new GroovyClassLoader(
                 GroovyPluginLoader.class.getClassLoader(), GroovySandbox.secureCompilerConfiguration());
         boolean success = false;
-        try {
+        try { // NOPMD UseTryWithResources 装载成功后 loader 由 handle 持有（ADR-003），仅失败关闭，无法无条件 try-with-resources
             String sourceName = GroovySandbox.SANDBOX_SOURCE_PREFIX + "_" + Integer.toHexString(
                     content.hashCode()) + ".groovy";
             List<Class<?>> classes;

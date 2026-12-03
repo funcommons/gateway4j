@@ -250,4 +250,95 @@ class RouteDispatcherTest {
                 .assertNext(resolved -> assertEquals(1L, resolved.routeId()))
                 .verifyComplete();
     }
+
+    // ---------------- S20-B3 覆盖率补齐：权重解析容错 / 目标缺失 / 后端入口 / body 依赖 ----------------
+
+
+    @Test
+    void weightCandidateWithInvalidKeysAreTreatedAsZero() {
+        Route dispatch = Route.builder().id(1L).routeType("DISPATCH").path("/w").build();
+        // 候选目标本身有效（id=2 草稿不存在 → 候选被剔除），只验证非法权重不抛：
+        // blank / 非数字 / 非正 / 小数
+        var conds = List.of(
+                cond(1L, "WEIGHT", "EXISTS", null, "", 0),
+                cond(1L, "WEIGHT", "EXISTS", null, "abc", 1),
+                cond(1L, "WEIGHT", "EXISTS", null, "-5", 2),
+                cond(1L, "WEIGHT", "EXISTS", null, "20.5", 3));
+        dispatcher.updateRoutes(List.of(dispatch, Route.builder().id(2L).routeType("BACKEND")
+                .path("/w/a").upstreamUrl("http://a").build()), conds);
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/w").build()).build();
+        StepVerifier.create(dispatcher.dispatch(exchange)).verifyComplete();
+    }
+
+    @Test
+    void weightCandidateTargetingUnpublishedRouteIsIgnoredWithoutFailure() {
+        Route dispatch = Route.builder().id(1L).routeType("DISPATCH").path("/wdraft").build();
+        var conds = List.of(cond(1L, "WEIGHT", "EXISTS", null, "50", 0));
+        // 目标 id=99 未发布（不在路由表）→ 候选剔除 → 无分支 → empty（WEIGHT 通道既有语义）
+        dispatcher.updateRoutes(List.of(dispatch), conds);
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/wdraft").build()).build();
+        StepVerifier.create(dispatcher.dispatch(exchange)).verifyComplete();
+    }
+
+
+
+    private static RouteCondition cond(Long id, String type, String op, String key, String value, int order) {
+        return RouteCondition.builder()
+                .id(id).routeId(1L).conditionType(type).operator(op)
+                .conditionKey(key).conditionValue(value).priority(order)
+                .build();
+    }
+
+    // ---------------- S20-B3：真缺陷修复回归（BODY 条件分发入口的 body 缓存 NPE） ----------------
+
+    private static RouteCondition bodyCond(Long id, String op, String key, String value, int priority) {
+        return RouteCondition.builder()
+                .id(id).routeId(1L).targetRouteId(2L).conditionType("BODY").operator(op)
+                .conditionKey(key).conditionValue(value).priority(priority)
+                .build();
+    }
+
+    @Test
+    void s20b3BodyCarryingRequestDispatchesThroughBodyConditionWithoutNpe() {
+        // 回归钉：修复前 map 返回 null → 带体请求在 BODY 条件分发入口一律 NPE
+        Route dispatch = Route.builder().id(1L).routeType("DISPATCH").path("/wbody").build();
+        Route backend = Route.builder().id(2L).routeType("BACKEND")
+                .path("/wbody/a").upstreamUrl("http://a").build();
+        dispatcher.updateRoutes(List.of(dispatch, backend),
+                List.of(bodyCond(1L, "EQ", "$.action", "create", 0)));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.post("/wbody")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .body("{\"action\":\"create\"}")).build();
+
+        StepVerifier.create(dispatcher.dispatch(exchange))
+                .assertNext(resolved -> assertEquals(2L, resolved.routeId()))
+                .verifyComplete();
+        assertEquals("{\"action\":\"create\"}",
+                exchange.getAttributes().get(fun.commons.gateway4j.common.constant.GatewayConstants.CACHED_REQUEST_BODY_KEY),
+                "body 已缓存供 BODY 条件匹配");
+    }
+
+    @Test
+    void s20b3EmptyBodyOnBodyDependentEntryCachesEmptyStringAndDispatches() {
+        Route dispatch = Route.builder().id(1L).routeType("DISPATCH").path("/wbody2").build();
+        Route backend = Route.builder().id(2L).routeType("BACKEND")
+                .path("/wbody2/a").upstreamUrl("http://a").build();
+        dispatcher.updateRoutes(List.of(dispatch, backend),
+                List.of(bodyCond(1L, "NE", "$.action", "delete", 0)));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.post("/wbody2").build()).build();
+
+        // 空体 → matchBody 对空缓存串恒 false → 无命中分支 → empty（既有语义）
+        StepVerifier.create(dispatcher.dispatch(exchange)).verifyComplete();
+        assertEquals("", exchange.getAttributes()
+                .get(fun.commons.gateway4j.common.constant.GatewayConstants.CACHED_REQUEST_BODY_KEY),
+                "空体 → 缓存空串（switchIfEmpty 分支）");
+    }
 }

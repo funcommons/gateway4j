@@ -428,4 +428,101 @@
         </dependencies>
     </dependencyManagement>
 
+    <!-- S20-B3 质量门禁 profile：默认不激活，普通构建零影响。
+         门禁命令（生命周期只走到 test，check 类目标显式调用，详见 README「质量门禁」）：
+         mvn -q -Pquality test jacoco:report jacoco:check spotbugs:check pmd:check pmd:cpd-check
+         门槛：gateway4j-engine LINE ≥ 90%（模块内覆盖，见 gateway4j-engine/pom.xml），
+               其它模块 LINE ≥ 80%；SpotBugs threshold=Medium / effort=Max 零违规；
+               PMD errorprone+bestpractices 零违规；CPD minimumTokens=100 零重复块。 -->
+    <profiles>
+        <profile>
+            <id>quality</id>
+            <activation>
+                <activeByDefault>false</activeByDefault>
+            </activation>
+            <properties>
+                <cpd.minimumTokens>100</cpd.minimumTokens>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.jacoco</groupId>
+                            <artifactId>jacoco-maven-plugin</artifactId>
+                            <version>0.8.12</version>
+                            <configuration>
+                                <excludes>
+                                    <!-- S20-B3：两个 boot 模块的 Spring Boot main 类（标准做法，
+                                         main() 两行由 spring-boot 启动器覆盖，单测无意义） -->
+                                    <exclude>**/gateway4j/gateway/Gateway4jGatewayApplication.class</exclude>
+                                    <exclude>**/gateway4j/adminboot/Gateway4jAdminBootApplication.class</exclude>
+                                </excludes>
+                                <!-- 逐模块 LINE 80%（引擎 90% 由 gateway4j-engine/pom.xml 同名 profile 覆盖，
+                                     combine.self=override 防止两份 rules 叠加取严）；
+                                     BRANCH 仅计量进报告，票面未定门槛故不在此处卡死 -->
+                                <rules>
+                                    <rule>
+                                        <element>BUNDLE</element>
+                                        <limits>
+                                            <limit>
+                                                <counter>LINE</counter>
+                                                <value>COVEREDRATIO</value>
+                                                <minimum>0.80</minimum>
+                                            </limit>
+                                        </limits>
+                                    </rule>
+                                </rules>
+                            </configuration>
+                        </plugin>
+                        <plugin>
+                            <groupId>com.github.spotbugs</groupId>
+                            <artifactId>spotbugs-maven-plugin</artifactId>
+                            <version>4.9.8.5</version>
+                            <configuration>
+                                <threshold>Medium</threshold>
+                                <effort>Max</effort>
+                                <xmlOutput>true</xmlOutput>
+                                <excludeFilterFile>${maven.multiModuleProjectDirectory}/config/spotbugs-exclude.xml</excludeFilterFile>
+                            </configuration>
+                        </plugin>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-pmd-plugin</artifactId>
+                            <version>3.28.0</version>
+                            <configuration>
+                                <rulesets>
+                                    <!-- S20-B3：errorprone + bestpractices 双集 + 逐条去噪，
+                                         被关掉的 rule 与理由见 config/pmd-ruleset.xml 文件头 -->
+                                    <ruleset>${maven.multiModuleProjectDirectory}/config/pmd-ruleset.xml</ruleset>
+                                </rulesets>
+                                <minimumTokens>${cpd.minimumTokens}</minimumTokens>
+                                <!-- S20-B3：注解不参与 CPD 计数——校验注解（@NotBlank/@Pattern 等）
+                                     是声明式元数据，DTO 记录头的注解列表复制不构成可提取重复 -->
+                                <ignoreAnnotations>true</ignoreAnnotations>
+                                <failOnViolation>true</failOnViolation>
+                                <printFailingErrors>true</printFailingErrors>
+                                <linkXRef>false</linkXRef>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>jacoco-prepare-agent</id>
+                                <phase>initialize</phase>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

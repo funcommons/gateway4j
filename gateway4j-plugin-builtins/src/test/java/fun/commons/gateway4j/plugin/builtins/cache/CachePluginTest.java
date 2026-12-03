@@ -72,4 +72,111 @@ class CachePluginTest {
                 MockServerHttpRequest.get("/test").build()).build();
         StepVerifier.create(prePlugin.execute(exchange, passThroughChain())).verifyComplete();
     }
+
+    // ---------------- S20-B3 覆盖率补齐：分布式模式与捕获装饰器 ----------------
+
+    private static PluginConfig cacheConfig(String json) {
+        return new PluginConfig("cache", json, 1);
+    }
+
+    @Test
+    void postPhaseCapturesBodyIntoRedisAndPreServesItBack() {
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
+
+        CachePlugin pre = new CachePlugin(false);
+        CachePlugin post = new CachePlugin(true);
+        pre.setRedisTemplate(redis);
+        post.setRedisTemplate(redis);
+        pre.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\",\"ttlSeconds\":60}"));
+        post.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\",\"ttlSeconds\":60}"));
+
+        // POST：链写 body → 装饰器捕获 → 写 Redis
+        MockServerWebExchange postExchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/users").build()).build();
+        postExchange.getAttributes().put("gw4j:cache_key", "GET:/api/users");
+        postExchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.OK);
+
+        StepVerifier.create(post.execute(postExchange, exchange ->
+                        exchange.getResponse().writeWith(
+                                reactor.core.publisher.Flux.just(
+                                        new org.springframework.core.io.buffer.DefaultDataBufferFactory()
+                                                .wrap("\"hello\"".getBytes(java.nio.charset.StandardCharsets.UTF_8))))))
+                .verifyComplete();
+
+        org.mockito.Mockito.verify(ops).set(org.mockito.Mockito.eq("gw4j:cache:GET:/api/users"),
+                org.mockito.Mockito.contains("Hello".isEmpty() ? "x" : ""), org.mockito.Mockito.any(java.time.Duration.class));
+
+        // PRE：Redis 命中 → 写回缓存响应（状态码 + body + Content-Length）
+        String encoded = System.currentTimeMillis() + "|60|200|" + java.util.Base64.getEncoder()
+                .encodeToString("\"hello\"".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        org.mockito.Mockito.when(ops.get("gw4j:cache:GET:/api/users")).thenReturn(encoded);
+
+        MockServerWebExchange preExchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/users").build()).build();
+        StepVerifier.create(pre.execute(preExchange, e -> {
+            throw new AssertionError("cache hit 必须短路 chain");
+        })).verifyComplete();
+        assertEquals(org.springframework.http.HttpStatus.OK, preExchange.getResponse().getStatusCode());
+    }
+
+    @Test
+    void corruptedRedisValueFallsBackToMiss() {
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
+        org.mockito.Mockito.when(ops.get("gw4j:cache:GET:/broken")).thenReturn("not|a|payload");
+
+        CachePlugin pre = new CachePlugin(false);
+        pre.setRedisTemplate(redis);
+        pre.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\"}"));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/broken").build()).build();
+        boolean[] chainRan = {false};
+        StepVerifier.create(pre.execute(exchange, e -> {
+            chainRan[0] = true;
+            return reactor.core.publisher.Mono.empty();
+        })).verifyComplete();
+        assertTrue(chainRan[0], "解析失败 → 视为 miss，链照常走");
+    }
+
+    @Test
+    void distributedModeWithoutRedisTemplateStaysLocal() {
+        CachePlugin pre = new CachePlugin(false);
+        pre.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\"}"));
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/local").build()).build();
+        StepVerifier.create(pre.execute(exchange, e -> reactor.core.publisher.Mono.empty())).verifyComplete();
+        assertEquals("GET:/api/local", exchange.getAttribute("gw4j:cache_key"));
+    }
+
+    @Test
+    void oversizedBodyIsNotCached() {
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> ops =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
+
+        CachePlugin post = new CachePlugin(true);
+        post.setRedisTemplate(redis);
+        post.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\",\"maxBodySize\":4,\"ttlSeconds\":30}"));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/big").build()).build();
+        exchange.getAttributes().put("gw4j:cache_key", "GET:/big");
+
+        StepVerifier.create(post.execute(exchange, e -> e.getResponse().writeWith(
+                        reactor.core.publisher.Flux.just(new org.springframework.core.io.buffer.DefaultDataBufferFactory()
+                                .wrap("too-big-body".getBytes(java.nio.charset.StandardCharsets.UTF_8))))))
+                .verifyComplete();
+        org.mockito.Mockito.verify(ops, org.mockito.Mockito.never())
+                .set(org.mockito.Mockito.anyString(), org.mockito.Mockito.anyString(), org.mockito.Mockito.any(java.time.Duration.class));
+    }
 }

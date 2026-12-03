@@ -32,7 +32,7 @@ public class RetryPlugin extends AbstractGatewayPlugin {
             return chain.execute(exchange);
         }
 
-        String strategy = config.getStrategy() != null ? config.getStrategy().toUpperCase() : "FIXED";
+        String strategy = config.getStrategy() != null ? config.getStrategy().toUpperCase(java.util.Locale.ROOT) : "FIXED";
 
         return switch (strategy) {
             case "EXPONENTIAL" -> executeWithExponentialBackoff(exchange, chain);

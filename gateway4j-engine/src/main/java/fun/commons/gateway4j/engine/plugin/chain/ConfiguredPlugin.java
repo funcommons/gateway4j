@@ -69,7 +69,7 @@ public class ConfiguredPlugin implements GatewayPlugin {
             com.fasterxml.jackson.databind.JsonNode node = JsonUtils.mapper().readTree(configJson);
             String value = node.path("on_error").asText(null);
             return ON_ERROR_CLOSE.equalsIgnoreCase(value) ? ON_ERROR_CLOSE : ON_ERROR_OPEN;
-        } catch (Exception e) {
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             return ON_ERROR_OPEN;
         }
     }

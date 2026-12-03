@@ -46,7 +46,7 @@ public class JwtPlugin extends AbstractGatewayPlugin {
             return chain.execute(exchange);
         }
 
-        String algo = config.getAlgorithm() != null ? config.getAlgorithm().toUpperCase() : "HS256";
+        String algo = config.getAlgorithm() != null ? config.getAlgorithm().toUpperCase(java.util.Locale.ROOT) : "HS256";
         boolean isHmac = algo.startsWith("HS");
         boolean isAsymmetric = algo.startsWith("RS") || algo.startsWith("ES");
         if (isHmac && (config.getSecretKey() == null || config.getSecretKey().isEmpty())) {
@@ -131,7 +131,7 @@ public class JwtPlugin extends AbstractGatewayPlugin {
     }
 
     private Algorithm resolveAlgorithm() {
-        String algo = config.getAlgorithm() != null ? config.getAlgorithm().toUpperCase() : "HS256";
+        String algo = config.getAlgorithm() != null ? config.getAlgorithm().toUpperCase(java.util.Locale.ROOT) : "HS256";
         try {
             return switch (algo) {
                 case "HS256" -> {

@@ -304,4 +304,140 @@ class DynamicPluginLoaderTest {
                         || (cause != null && cause.getCause() instanceof TimeoutException),
                 "timeout cause expected, got " + timeout);
     }
+
+    // ---------------- S20-B3 覆盖率补齐：sync 边缘分支（未知类型 / mismatch / 推送失败 / 关闭失败） ----------------
+
+    @Test
+    void unknownPluginTypeRowsAreIgnored() {
+        PluginInstanceRegistry registry = new PluginInstanceRegistry();
+        DynamicPluginLoader loader = new DynamicPluginLoader(registry,
+                new GroovyPluginLoader(), new JarPluginLoader(),
+                List::of, List::of, Duration.ofMillis(1000));
+
+        Plugin webhook = Plugin.builder().id(5L).pluginId("webhook.x").pluginName("w")
+                .pluginType("WEBHOOK").pluginPhase("PRE").scope("GLOBAL")
+                .status("ENABLED").sortOrder(0).config("{}").build();
+        loader.onConfigLoaded(new ConfigLoadedEvent(this, List.of(webhook), 0L));
+        assertEquals(0, loader.activeCount(), "非 GROOVY/JAR 类型不装载");
+
+        loader.onConfigLoaded(new ConfigLoadedEvent(this, null, 0L));
+        assertEquals(0, loader.activeCount(), "null rows → 清空（fail-open 语义）");
+    }
+
+    @Test
+    void mismatchedJarPluginIdWarnsButRowIdWins() throws Exception {
+        PluginInstanceRegistry registry = new PluginInstanceRegistry();
+        Path jar = materializeFixture("demo-gateway-plugin.jar");
+        String jarMd5 = JarPluginLoader.md5Hex(Files.readAllBytes(jar));
+        List<PluginJar> jarRows = List.of(jarRow(9L, jar, jarMd5));
+        DynamicPluginLoader loader = new DynamicPluginLoader(registry,
+                new GroovyPluginLoader(), new JarPluginLoader(),
+                List::of, () -> jarRows, Duration.ofMillis(1000));
+
+        // fixture jar 内声明的 plugin_id 与 gw_plugin 行不一致 → 警告分支 + 行 id 胜出
+        loader.onConfigLoaded(new ConfigLoadedEvent(this,
+                List.of(jarPluginRow(9L, "row.wins")), 1L));
+        assertNotNull(registry.find("row.wins"), "row id 注册生效");
+    }
+
+    // ---------------- S20-B3 补：配置推送失败 fail-open / 同指纹不重装 / 关闭失败容忍 ----------------
+
+    @Test
+    void configPushFailureIsFailOpen() {
+        PluginInstanceRegistry registry = new PluginInstanceRegistry();
+        String throwingScript = """
+                import fun.commons.gateway4j.plugin.api.*
+                import org.springframework.web.server.ServerWebExchange
+                import reactor.core.publisher.Mono
+
+                class ThrowOnConfigPlugin implements GatewayPlugin {
+                    String pluginId() { return 'throw.cfg' }
+                    String pluginName() { return 't' }
+                    String phase() { return 'PRE' }
+                    int order() { return 1 }
+                    Mono<Void> execute(ServerWebExchange e, PluginChain c) { return Mono.empty() }
+                    @Override void onConfigChange(PluginConfig c) { throw new IllegalStateException('boom') }
+                }
+                """;
+        DynamicPluginLoader loader = new DynamicPluginLoader(registry,
+                new GroovyPluginLoader(), new JarPluginLoader(),
+                () -> List.of(scriptRow(11L, throwingScript, GroovyPluginLoader.md5Hex(throwingScript))),
+                List::of, Duration.ofMillis(1000));
+
+        assertDoesNotThrow(() -> loader.onConfigLoaded(new ConfigLoadedEvent(this,
+                List.of(groovyRow(11L, "throw.cfg", "ENABLED")), 1L)));
+        assertNotNull(registry.find("throw.cfg"), "配置推送失败不阻断注册（fail-open）");
+    }
+
+    @Test
+    void jarFingerprintUnchangedSkipsReload() throws Exception {
+        PluginInstanceRegistry registry = new PluginInstanceRegistry();
+        AtomicInteger jarLoads = new AtomicInteger();
+        JarPluginLoader counting = new JarPluginLoader() {
+            @Override
+            public JarPluginHandle load(PluginJar row) throws PluginLoadException {
+                jarLoads.incrementAndGet();
+                return super.load(row);
+            }
+        };
+        Path jar = materializeFixture("demo-gateway-plugin.jar");
+        String jarMd5 = JarPluginLoader.md5Hex(Files.readAllBytes(jar));
+        List<PluginJar> jarRows = List.of(jarRow(12L, jar, jarMd5));
+        DynamicPluginLoader loader = new DynamicPluginLoader(registry,
+                new GroovyPluginLoader(), counting,
+                List::of, () -> jarRows, Duration.ofMillis(1000));
+
+        ConfigLoadedEvent event = new ConfigLoadedEvent(this,
+                List.of(jarPluginRow(12L, "demo.jar")), 1L);
+        loader.onConfigLoaded(event);
+        loader.onConfigLoaded(event);
+        assertEquals(1, jarLoads.get(), "同指纹不重装");
+    }
+
+    @Test
+    void evictSurvivesHandleCloseFailure() {
+        PluginInstanceRegistry registry = new PluginInstanceRegistry();
+        GroovyPluginLoader badClose = new GroovyPluginLoader() {
+            @Override
+            public GroovyPluginHandle load(PluginGroovy row) throws PluginLoadException {
+                GroovyPluginHandle real = super.load(row);
+                return new GroovyPluginHandle(new GroovyClassLoader() {
+                    @Override
+                    public void close() { throw new IllegalStateException("close boom"); }
+                }, real.instance(), real.scriptMd5());
+            }
+        };
+        DynamicPluginLoader loader = new DynamicPluginLoader(registry,
+                badClose, new JarPluginLoader(),
+                () -> List.of(scriptRow(13L, LoaderTestFixtures.LEGIT_SCRIPT,
+                        LoaderTestFixtures.LEGIT_SCRIPT_MD5)),
+                List::of, Duration.ofMillis(1000));
+
+        loader.onConfigLoaded(new ConfigLoadedEvent(this,
+                List.of(groovyRow(13L, "groovy.echo", "ENABLED")), 1L));
+        // 行消失 → evict → close 抛异常仅告警，注销照常
+        loader.onConfigLoaded(new ConfigLoadedEvent(this, List.of(), 1L));
+        assertEquals(0, loader.activeCount());
+        assertNull(registry.find("groovy.echo"));
+    }
+
+    @Test
+    void onConfigLoadedSwallowsSyncFailure() {
+        PluginInstanceRegistry registry = new PluginInstanceRegistry();
+        GroovyPluginLoader exploding = new GroovyPluginLoader() {
+            @Override
+            public GroovyPluginHandle load(PluginGroovy row) {
+                throw new IllegalStateException("unexpected explosion");
+            }
+        };
+        DynamicPluginLoader loader = new DynamicPluginLoader(registry,
+                exploding, new JarPluginLoader(),
+                () -> List.of(scriptRow(14L, LoaderTestFixtures.LEGIT_SCRIPT,
+                        LoaderTestFixtures.LEGIT_SCRIPT_MD5)),
+                List::of, Duration.ofMillis(1000));
+
+        // sync 抛非 PluginLoadException → onConfigLoaded fail-open 吞掉
+        assertDoesNotThrow(() -> loader.onConfigLoaded(new ConfigLoadedEvent(this,
+                List.of(groovyRow(14L, "groovy.echo", "ENABLED")), 1L)));
+    }
 }

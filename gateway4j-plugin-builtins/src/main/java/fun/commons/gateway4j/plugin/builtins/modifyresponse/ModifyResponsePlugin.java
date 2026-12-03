@@ -7,12 +7,12 @@ import com.jayway.jsonpath.Option;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
-import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
@@ -133,29 +133,14 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
 
     private class BodyModifyingDecorator extends ServerHttpResponseDecorator {
 
-        private final ServerWebExchange exchange;
-
         BodyModifyingDecorator(ServerWebExchange exchange) {
             super(exchange.getResponse());
-            this.exchange = exchange;
         }
 
         @Override
         public Mono<Void> writeWith(org.reactivestreams.Publisher<? extends DataBuffer> body) {
-            if (body instanceof Flux) {
-                Flux<? extends DataBuffer> flux = (Flux<? extends DataBuffer>) body;
-                return super.writeWith(flux.reduce(new StringBuilder(),
-                                (sb, buf) -> sb.append(buf.toString(StandardCharsets.UTF_8)))
-                        .map(StringBuilder::toString)
-                        .flatMap(bodyStr -> {
-                            String modified = applyBodyMappings(bodyStr);
-                            byte[] bytes = modified.getBytes(StandardCharsets.UTF_8);
-                            getHeaders().setContentLength(bytes.length);
-                            DataBuffer buffer = new DefaultDataBufferFactory().wrap(bytes);
-                            return Mono.just(buffer);
-                        }));
-            }
-            return super.writeWith(body);
+            // S20-B3 CPD 提取：响应体装饰骨架入 PluginBodySupport
+            return super.writeWith(PluginBodySupport.transformedBodyOrSame(body, ModifyResponsePlugin.this::applyBodyMappings, getHeaders()));
         }
     }
 }

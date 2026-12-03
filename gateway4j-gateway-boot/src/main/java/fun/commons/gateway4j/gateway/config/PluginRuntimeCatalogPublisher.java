@@ -13,7 +13,6 @@ import org.springframework.context.event.EventListener;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -113,7 +112,6 @@ public class PluginRuntimeCatalogPublisher {
             }
         }
         if (pluginRows != null) {
-            Set<String> instanceIds = instances == null ? Set.of() : new HashSet<>(instances.keySet());
             for (Plugin row : pluginRows) {
                 if (row == null || row.getPluginId() == null
                         || !"ENABLED".equals(row.getStatus())

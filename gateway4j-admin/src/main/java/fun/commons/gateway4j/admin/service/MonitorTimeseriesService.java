@@ -299,43 +299,13 @@ public class MonitorTimeseriesService {
     private double[] latencyPercentilesByPath(String normalized, double totalTime, long count) {
         // Redis 快照只有总耗时/次数分量，没有分位数 → 本地注册表无分位数据时
         // p50/p95/p99 降级为 avg（可接受的降级）
-        double p50 = 0, p95 = 0, p99 = 0;
+        double p50 = 0;
+        double p95 = 0;
+        double p99 = 0;
         for (Meter meter : meterRegistry.getMeters()) {
             if (meter.getId().getName().endsWith(METER_LATENCY_SUFFIX)
                     && normalized.equals(meter.getId().getTag("path"))
                     && meter instanceof Timer timer) {
-                try {
-                    var snapshot = timer.takeSnapshot();
-                    var values = snapshot.percentileValues();
-                    if (values.length >= 3) {
-                        p50 += values[0].value(java.util.concurrent.TimeUnit.MILLISECONDS);
-                        p95 += values[1].value(java.util.concurrent.TimeUnit.MILLISECONDS);
-                        p99 += values[2].value(java.util.concurrent.TimeUnit.MILLISECONDS);
-                    }
-                } catch (Exception ignored) {
-                    // percentiles not published for this timer
-                }
-            }
-        }
-        if (p50 == 0 && p95 == 0 && p99 == 0) {
-            double avg = count > 0 ? totalTime / count : 0;
-            return new double[]{avg, avg, avg};
-        }
-        return new double[]{p50, p95, p99};
-    }
-
-    private double[] latencyPercentilesByPath(String normalized) {
-        // Redis 快照只有总耗时/次数分量，没有分位数 → 本地注册表无数据时
-        // p50/p95/p99 只能降级为 avg（可接受的降级）
-        double p50 = 0, p95 = 0, p99 = 0;
-        double totalTime = 0;
-        long count = 0;
-        for (Meter meter : meterRegistry.getMeters()) {
-            if (meter.getId().getName().endsWith(METER_LATENCY_SUFFIX)
-                    && normalized.equals(meter.getId().getTag("path"))
-                    && meter instanceof Timer timer) {
-                totalTime += timer.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS);
-                count += timer.count();
                 try {
                     var snapshot = timer.takeSnapshot();
                     var values = snapshot.percentileValues();
@@ -383,18 +353,18 @@ public class MonitorTimeseriesService {
         TreeMap<Long, Point> grid = new TreeMap<>();
         mergeRange(grid, rangeQuery("sum by (path) (gateway4j_requests_total"
                 + labelFilter(normalized) + ")", startSec, endSec, stepSec),
-                (p, v) -> p.total = Math.round(v));
+                (p, v) -> { p.total = Math.round(v); });
         mergeRange(grid, rangeQuery("sum by (path) (gateway4j_requests_errors"
                 + labelFilter(normalized) + ")", startSec, endSec, stepSec),
-                (p, v) -> p.errors = Math.round(v));
+                (p, v) -> { p.errors = Math.round(v); });
         mergeRange(grid, rangeQuery(avgLatencyQuery(normalized, Math.max(2 * stepMs / 1000, 120)),
-                startSec, endSec, stepSec), (p, v) -> p.avg = v * 1000d);
+                startSec, endSec, stepSec), (p, v) -> { p.avg = v * 1000d; });
         mergeRange(grid, rangeQuery(quantileQuery(normalized, "0.5"), startSec, endSec, stepSec),
-                (p, v) -> p.p50 = v * 1000d);
+                (p, v) -> { p.p50 = v * 1000d; });
         mergeRange(grid, rangeQuery(quantileQuery(normalized, "0.95"), startSec, endSec, stepSec),
-                (p, v) -> p.p95 = v * 1000d);
+                (p, v) -> { p.p95 = v * 1000d; });
         mergeRange(grid, rangeQuery(quantileQuery(normalized, "0.99"), startSec, endSec, stepSec),
-                (p, v) -> p.p99 = v * 1000d);
+                (p, v) -> { p.p99 = v * 1000d; });
         var built = gridToDataPoints(grid);
         if (built.getValue().isEmpty()) {
             // Prometheus 可达但区间无任何序列 → 补齐 step 网格零点，保持返回形状稳定
@@ -423,17 +393,17 @@ public class MonitorTimeseriesService {
 
         TreeMap<Long, Point> grid = new TreeMap<>();
         mergeRange(grid, rangeQuery("sum(gateway4j_requests_total)", startSec, endSec, stepSec),
-                (p, v) -> p.total = Math.round(v));
+                (p, v) -> { p.total = Math.round(v); });
         mergeRange(grid, rangeQuery("sum(gateway4j_requests_errors)", startSec, endSec, stepSec),
-                (p, v) -> p.errors = Math.round(v));
+                (p, v) -> { p.errors = Math.round(v); });
         mergeRange(grid, rangeQuery(gatewayAvgLatencyQuery(Math.max(2 * stepMs / 1000, 120)),
-                startSec, endSec, stepSec), (p, v) -> p.avg = v * 1000d);
+                startSec, endSec, stepSec), (p, v) -> { p.avg = v * 1000d; });
         mergeRange(grid, rangeQuery(gatewayQuantileQuery("0.5"), startSec, endSec, stepSec),
-                (p, v) -> p.p50 = v * 1000d);
+                (p, v) -> { p.p50 = v * 1000d; });
         mergeRange(grid, rangeQuery(gatewayQuantileQuery("0.95"), startSec, endSec, stepSec),
-                (p, v) -> p.p95 = v * 1000d);
+                (p, v) -> { p.p95 = v * 1000d; });
         mergeRange(grid, rangeQuery(gatewayQuantileQuery("0.99"), startSec, endSec, stepSec),
-                (p, v) -> p.p99 = v * 1000d);
+                (p, v) -> { p.p99 = v * 1000d; });
 
         var built = gridToDataPoints(grid);
         if (built.getValue().isEmpty()) {

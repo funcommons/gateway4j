@@ -38,7 +38,7 @@ public class SentinelPlugin extends AbstractGatewayPlugin {
         }
 
         String resourceName = resolveResource(exchange);
-        Entry entry = null;
+        Entry entry = null; // NOPMD CloseResource Entry 在 finally 中 exit()，规则无法识别该释放路径
         try {
             entry = SphU.entry(resourceName);
             return chain.execute(exchange);

@@ -43,9 +43,9 @@ public class PluginController {
                                                  @RequestParam(required = false) String scope,
                                                  @RequestParam(required = false) String status,
                                                  @RequestParam(required = false) String keyword) {
-        if (pageSize > 100) pageSize = 100;
+        int safePageSize = Math.min(pageSize, 100); // S20-B3 AvoidReassigningParameters
         return ApiResponse.success(
-                pluginService.listPlugins(page, pageSize, pluginType, pluginPhase, scope, status, keyword));
+                pluginService.listPlugins(page, safePageSize, pluginType, pluginPhase, scope, status, keyword));
     }
 
     /** 插件详情（契约缺口修复：前端 plugins.ts getPlugin(id)，编辑页 Editor.vue 生产调用）。 */

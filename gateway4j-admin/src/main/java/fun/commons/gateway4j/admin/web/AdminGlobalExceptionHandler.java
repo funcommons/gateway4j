@@ -22,6 +22,7 @@ import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
+import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -164,7 +165,7 @@ public class AdminGlobalExceptionHandler extends GlobalExceptionHandler {
                     return t;
                 }
             }
-            t = (t.getCause() == t) ? null : t.getCause();
+            t = (t.getCause() == t) ? null : t.getCause(); // NOPMD CompareObjectsWithEquals,AvoidReassigningParameters cause 链防环游标（引用同一性判断 + 有意复写入参）
         }
         return null;
     }
@@ -189,9 +190,16 @@ public class AdminGlobalExceptionHandler extends GlobalExceptionHandler {
     @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class})
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<?> handleValidationException(Exception e) {
-        var bindingResult = e instanceof MethodArgumentNotValidException manve
-                ? manve.getBindingResult()
-                : ((BindException) e).getBindingResult();
+        // S20-B3 BC_UNCONFIRMED_CAST：instanceof 链确认类型（MANVE 是 BindException 子类，
+        // Spring 按 @ExceptionHandler 声明路由，二者必居其一；兜底防御）
+        BindingResult bindingResult;
+        if (e instanceof MethodArgumentNotValidException manve) {
+            bindingResult = manve.getBindingResult();
+        } else if (e instanceof BindException be) {
+            bindingResult = be.getBindingResult();
+        } else {
+            throw new IllegalStateException("Unexpected validation exception: " + e.getClass().getName());
+        }
 
         List<ApiError> errors = new ArrayList<>();
         for (ObjectError oe : bindingResult.getAllErrors()) {
@@ -251,6 +259,6 @@ public class AdminGlobalExceptionHandler extends GlobalExceptionHandler {
     }
 
     private static String toSnakeCase(String property) {
-        return property.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
+        return property.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT);
     }
 }

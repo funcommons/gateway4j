@@ -107,8 +107,9 @@ public class ImportPackageGuard {
         try {
             return strictMapper.readValue(rawBody, ParsedImportRequest.class);
         } catch (Exception e) {
-            throw new ApiException(ApiCode.PARAM_ERROR, "导入包解析失败（未知字段或格式非法）: "
-                    + firstLine(e.getMessage()));
+            // S20-B3 PreserveStackTrace：ApiException 无 cause 构造器，initCause 保链
+            throw (ApiException) new ApiException(ApiCode.PARAM_ERROR, "导入包解析失败（未知字段或格式非法）: "
+                    + firstLine(e.getMessage())).initCause(e);
         }
     }
 
@@ -117,8 +118,9 @@ public class ImportPackageGuard {
         try {
             return strictMapper.readValue(rawBody, RoutePackage.class);
         } catch (Exception e) {
-            throw new ApiException(ApiCode.PARAM_ERROR, "导入包解析失败（未知字段或格式非法）: "
-                    + firstLine(e.getMessage()));
+            // S20-B3 PreserveStackTrace：initCause 保链（ApiException 无 cause 构造器）
+            throw (ApiException) new ApiException(ApiCode.PARAM_ERROR, "导入包解析失败（未知字段或格式非法）: "
+                    + firstLine(e.getMessage())).initCause(e);
         }
     }
 
@@ -138,7 +140,7 @@ public class ImportPackageGuard {
             throw new BusinessException(ErrorCode.IMPORT_PACKAGE_SIGNATURE_DENIED,
                     "缺少 X-Package-Signature 头");
         }
-        String given = signatureHeader.substring(7).trim().toLowerCase();
+        String given = signatureHeader.substring(7).trim().toLowerCase(java.util.Locale.ROOT);
         String expected = hmacSha256Hex(rawBody);
         if (given.length() != expected.length()
                 || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),

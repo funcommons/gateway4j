@@ -17,13 +17,15 @@ public final class RoutePathUtils {
         if (path == null || path.isEmpty()) {
             return "/";
         }
-        if (!path.startsWith("/")) {
-            path = "/" + path;
+        // S20-B3 AvoidReassigningParameters：整形走局部变量，入参不再复写
+        String normalized = path;
+        if (!normalized.startsWith("/")) {
+            normalized = "/" + normalized;
         }
-        while (path.length() > 1 && path.endsWith("/")) {
-            path = path.substring(0, path.length() - 1);
+        while (normalized.length() > 1 && normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
         }
-        return path;
+        return normalized;
     }
 
     /**

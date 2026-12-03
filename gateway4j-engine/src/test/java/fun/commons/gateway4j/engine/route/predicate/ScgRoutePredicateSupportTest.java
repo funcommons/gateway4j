@@ -402,4 +402,64 @@ class ScgRoutePredicateSupportTest {
         return new org.springframework.cloud.gateway.support.ConfigurationService(
                 beanFactory, () -> conversionService, () -> validator);
     }
+
+    // ---------------- S20-B3 覆盖率补齐：diagnose 失败分支矩阵 ----------------
+
+    @Test
+    void spelAndMissingArgAndBindFailMatrix() {
+        // SpEL 拒绝（fail-closed：定义串来自数据库，不接受 #{...} 求值）
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.INVALID,
+                support.check("Header=X-User,#{T(java.lang.Runtime)}").status());
+        // 已知名 + 空参 → MISSING_ARG（必填参数缺失）
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.INVALID,
+                support.check("After=").status());
+        // 已知名 + 非法值 → BIND（绑定/校验失败）
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.INVALID,
+                support.check("After=not-a-date").status());
+        // 语法坏（'=' 打头，名字不可恢复）→ UNKNOWN(UNPARSABLE)
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.UNKNOWN,
+                support.check("=Path").status());
+        // 成功路径回包谓词名
+        fun.commons.gateway4j.engine.route.ScgDefinitionCheck ok = support.check("Host=**.example.com");
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.OK, ok.status());
+        org.junit.jupiter.api.Assertions.assertEquals("Host", ok.name());
+    }
+
+    @Test
+    void s20b3ConfigurationServiceBindingFailureFallsBackToBuiltin() {
+        ScgRoutePredicateSupport withScg = new ScgRoutePredicateSupport(newScgConfigurationService());
+        // CS 路径绑定失败（缺 regexp 必参）→ catch → 退回内置绑定器 → 同样 MISSING → INVALID
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.INVALID,
+                withScg.check("Cookie=session").status());
+    }
+
+    @Test
+    void s20b3BuildPredicatesNullAndEmptyAndBareNameRecovery() {
+        assertTrue(support.buildPredicates(null).isEmpty());
+        assertTrue(support.buildPredicates(List.of()).isEmpty());
+        // 无 '=' 的裸名 → recoverName 走 eq<0 分支（原样返回），unknown 名单查无 → UNKNOWN
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.UNKNOWN,
+                support.check("JustBareName").status());
+    }
+
+    @Test
+    void s20b3ValidationProviderAbsentDegradesToBindLevelDetection() {
+        // 数据面（engine 运行时）无 jakarta Validation provider → validateConfig 走
+        // 「validator == null → 跳过」降级分支，缺参/非法值由 missing-arg 探测与
+        // bind 失败兜底（与「无 ValidationProvider 的 SCG」一致）。本用例钉住降级
+        // 路径的判定结果不变。
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.INVALID,
+                support.check("Cookie=session").status());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                fun.commons.gateway4j.engine.route.ScgDefinitionCheck.Status.OK,
+                support.check("Host=**.example.com").status());
+    }
 }

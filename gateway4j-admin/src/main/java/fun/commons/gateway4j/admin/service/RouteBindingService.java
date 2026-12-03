@@ -121,7 +121,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         for (Long bindingId : bindingIds) {
             RoutePluginBinding binding = getById(bindingId);
             if (binding != null && binding.getRouteId().equals(routeId)) {
-                binding.setSortOrder(order++);
+                binding.setSortOrder(order);
+                order++;
                 updateById(binding);
             }
         }

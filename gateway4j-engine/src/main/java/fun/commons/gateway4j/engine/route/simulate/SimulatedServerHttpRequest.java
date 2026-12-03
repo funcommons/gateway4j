@@ -88,14 +88,16 @@ public final class SimulatedServerHttpRequest implements ServerHttpRequest {
         // path 里误带的 query 串拆回 query（path 字段语义 = 纯路径；防御合并，不丢弃）
         String normalizedPath;
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
-        if (path != null) {
-            int q = path.indexOf('?');
+        String pathOnly = path;
+        if (pathOnly != null) {
+            int q = pathOnly.indexOf('?');
             if (q >= 0) {
-                parseRawQuery(path.substring(q + 1), queryParams);
-                path = path.substring(0, q);
+                parseRawQuery(pathOnly.substring(q + 1), queryParams);
+                // S20-B3 AvoidReassigningParameters：拆 query 走局部变量，入参不复写
+                pathOnly = pathOnly.substring(0, q);
             }
         }
-        normalizedPath = RoutePathUtils.normalizeRequestPath(path);
+        normalizedPath = RoutePathUtils.normalizeRequestPath(pathOnly);
         String normalizedMethod = method == null || method.isBlank()
                 ? "GET" : method.toUpperCase(Locale.ROOT);
 

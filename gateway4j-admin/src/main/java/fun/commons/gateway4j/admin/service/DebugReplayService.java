@@ -122,7 +122,7 @@ public class DebugReplayService {
         result.put("simulate", simulateService.simulate(request.path(), request.method(), headers, query));
 
         String method = request.method() == null || request.method().isBlank()
-                ? "GET" : request.method().toUpperCase();
+                ? "GET" : request.method().toUpperCase(java.util.Locale.ROOT);
         URI uri = buildUri(request.path(), query);
 
         // S18-B2：回放目标先过出站守卫再发任何请求——base+path 拼出的完整 URL 命中
@@ -157,13 +157,17 @@ public class DebugReplayService {
                     .toEntity(String.class);
         } catch (BusinessException e) {
             throw e;
-        } catch (RestClientException e) {
+        } catch (ResourceAccessException e) {
             // 仅传输级失败才映射 10607：ResourceAccessException（connect 1s / read 3s 超时、
-            // 连接拒绝、DNS）或底层 IO 中断（响应体读取时断连/超时，DefaultRestClient 包装为
+            // 连接拒绝、DNS）。S20-B3：拆 catch 替代 instanceof 判定（AvoidInstanceofChecksInCatchClause）。
+            log.warn("[调试回放] 网关不可达/超时（{}{}）: {}", gatewayBaseUrl, request.path(), e.toString());
+            throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, e.getClass().getSimpleName(), e);
+        } catch (RestClientException e) {
+            // 底层 IO 中断（响应体读取时断连/超时，DefaultRestClient 包装为
             // cause=IOException 的 RestClientException）。其余异常原样上抛，不得误标「网关不可达」。
-            if (e instanceof ResourceAccessException || e.getCause() instanceof IOException) {
+            if (e.getCause() instanceof IOException) {
                 log.warn("[调试回放] 网关不可达/超时（{}{}）: {}", gatewayBaseUrl, request.path(), e.toString());
-                throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, e.getClass().getSimpleName());
+                throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE, e.getClass().getSimpleName(), e);
             }
             throw e;
         }

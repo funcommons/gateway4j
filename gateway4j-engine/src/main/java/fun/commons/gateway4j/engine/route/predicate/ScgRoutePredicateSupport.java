@@ -496,7 +496,7 @@ public class ScgRoutePredicateSupport {
             jakarta.validation.Configuration<?> configuration =
                     Validation.byDefaultProvider().configure();
             return configuration.buildValidatorFactory().getValidator();
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 同 ScgRouteFilterSupport：provider 初始化降级
             log.warn("Jakarta Validation provider unavailable, SCG predicate configs will not be "
                     + "bean-validated (missing-arg detection falls back to bind failures): {}", t.toString());
             return null;

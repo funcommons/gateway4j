@@ -3,6 +3,7 @@ package fun.commons.gateway4j.engine.route.simulate;
 import fun.commons.gateway4j.engine.route.filter.ScgRouteFilterSupport;
 import fun.commons.gateway4j.engine.route.predicate.ScgRoutePredicateSupport;
 import org.junit.jupiter.api.Test;
+import reactor.test.StepVerifier;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.handler.AsyncPredicate;
@@ -15,6 +16,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -84,7 +87,7 @@ class SimulatedServerWebExchangeTest {
     @Test
     void hostnameRemoteAddressStaysUnresolved() {
         SimulatedServerHttpRequest request = SimulatedServerHttpRequest.of("/x", "GET",
-                Map.of(), Map.of(), "some-host.internal");
+                Map.of(), Map.of(), "some-host.invalid"); // RFC 2606：恒 NXDOMAIN，不随网络漂
         assertTrue(request.getRemoteAddress().isUnresolved());
         assertNull(request.getRemoteAddress().getAddress());
     }
@@ -302,5 +305,59 @@ class SimulatedServerWebExchangeTest {
         assertEquals("/old", exchange.getRequest().getPath().value(), "原 exchange 不被改写");
         assertEquals("/new", mutated.getRequest().getPath().value());
         assertEquals("yes", mutated.getAttributes().get("shared"), "装饰器共享 attributes");
+    }
+
+    // ---------------- S20-B3 覆盖率补齐：stub 契约与 URL 变换 ----------------
+
+    @Test
+    void checkNotModifiedStubsAlwaysFalseAndLocaleContextIsSystemDefault() {
+        SimulatedServerWebExchange exchange = SimulatedServerWebExchange.create("/p", "GET", Map.of(), Map.of(), null);
+
+        assertFalse(exchange.checkNotModified(java.time.Instant.now()));
+        assertFalse(exchange.checkNotModified("\"etag\""));
+        assertFalse(exchange.checkNotModified("\"etag\"", java.time.Instant.now()));
+        assertFalse(exchange.isNotModified());
+        // LocaleContext 恒可用（不抛即为契约）
+        assertNotNull(exchange.getLocaleContext());
+    }
+
+    @Test
+    void urlTransformersApplyInOrderAndLogPrefixMarksSimulated() {
+        SimulatedServerWebExchange exchange = SimulatedServerWebExchange.create("/p", "GET", Map.of(), Map.of(), null);
+
+        assertEquals("plain", exchange.transformUrl("plain"), "无变换器时原样返回");
+        exchange.addUrlTransformer(url -> url + "?a=1");
+        exchange.addUrlTransformer(url -> url.toUpperCase(java.util.Locale.ROOT) + "!");
+        assertEquals("/X?A=1!", exchange.transformUrl("/x"), "变换器按加入顺序串行");
+        assertTrue(exchange.getLogPrefix().contains("simulated"));
+        assertSame(exchange.getRequest(), exchange.simulatedRequest());
+        assertSame(exchange.getResponse(), exchange.simulatedResponse());
+    }
+
+    @Test
+    void s20b3SimulatedResponseLifecycle() {
+        SimulatedServerWebExchange exchange = SimulatedServerWebExchange.create("/p", "GET", Map.of(), Map.of(), null);
+        var response = exchange.getResponse();
+
+        assertTrue(response.setStatusCode(org.springframework.http.HttpStatus.OK));
+        assertEquals(org.springframework.http.HttpStatus.OK, response.getStatusCode());
+
+        response.beforeCommit(() -> reactor.core.publisher.Mono.empty());
+        assertFalse(response.isCommitted());
+
+        org.springframework.http.ResponseCookie cookie = org.springframework.http.ResponseCookie.from("k", "v").build();
+        response.addCookie(cookie);
+        assertEquals("v", response.getCookies().getFirst("k").getValue());
+        response.addCookie(null); // null cookie 容错
+
+        // 未提交时 writeWith 置 committed；setComplete 置 completed
+        StepVerifier.create(response.writeWith(reactor.core.publisher.Flux.empty())).verifyComplete();
+        assertTrue(response.isCommitted());
+        assertFalse(response.setStatusCode(org.springframework.http.HttpStatus.ACCEPTED), "已提交后改状态码被拒");
+        StepVerifier.create(response.setComplete()).verifyComplete();
+        assertTrue(response.isCompleted());
+        StepVerifier.create(response.writeAndFlushWith(reactor.core.publisher.Flux.empty())).verifyComplete();
+        assertNotNull(response.bufferFactory());
+        assertTrue(response.getHeaders().isEmpty());
     }
 }

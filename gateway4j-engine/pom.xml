@@ -66,4 +66,38 @@
         </dependency>
     </dependencies>
 
+    <!-- S20-B3：引擎模块 LINE 覆盖率门槛 90%（票面），覆盖根 POM quality profile 的 80% 默认值。
+         combine.self=override 防止与根 profile 的 rules 合并成两份（合并会取严导致 80% 也生效）。
+         profile 仅在 -Pquality 时激活，普通构建零影响。 -->
+    <profiles>
+        <profile>
+            <id>quality</id>
+            <activation>
+                <activeByDefault>false</activeByDefault>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <configuration>
+                            <rules combine.self="override">
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.90</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

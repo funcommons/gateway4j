@@ -264,4 +264,40 @@ class DispatchRoutingFilterTest {
 
         assertTrue(chained[0]);
     }
+
+    // ---------------- S20-B3 覆盖率补齐：filter 合同 / 非数值路由 id / 已提交响应防御 ----------------
+
+    @Test
+    void s20b3FilterOrderContractAndNonNumericScgRouteId() {
+        assertEquals(DispatchRoutingFilter.DISPATCH_FILTER_ORDER, filter.getOrder(), "order 合同钉住");
+
+        // SCG route id 非数值 → parseRouteId → null → 无 DISPATCH 语义 → 透传 chain
+        MockServerWebExchange exchange = exchange("/e2e/dispatch/ping", "not-a-number", "v1");
+        boolean[] chained = {false};
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                () -> filter.filter(exchange, chain(chained)).block());
+        assertTrue(chained[0], "非数值 route id → 非 dispatch 语义 → 放行");
+    }
+
+    @Test
+    void s20b3CommittedResponseShortCircuitsErrorEnvelope() {
+        // 目标草稿 → 本应 502/50202；响应已提交 → respond 走防御分支（不再渲染信封）
+        Route draft = Route.builder().id(3L).routeName("draft").routeType("BACKEND")
+                .path("/e2e/draft/**").upstreamUrl("http://draft").status("DRAFT").sortOrder(1).build();
+        Route dispatch = Route.builder().id(1L).routeName("disp").routeType("DISPATCH")
+                .path("/e2e/dispatch/**").status("PUBLISHED").sortOrder(1).build();
+        RouteCondition toDraft = RouteCondition.builder()
+                .routeId(1L).targetRouteId(3L).conditionType("HEADER").operator("EQ")
+                .conditionKey("x-ver").conditionValue("draft").priority(1).build();
+        routes.add(draft);
+        routes.add(dispatch);
+        conditions.add(toDraft);
+        configService.loadAllConfig();
+
+        MockServerWebExchange exchange = exchange("/e2e/dispatch/x", "1", "draft");
+        exchange.getResponse().setComplete().block(); // 预提交
+        boolean[] chained = {false};
+        filter.filter(exchange, chain(chained)).block();
+        assertFalse(chained[0]);
+    }
 }

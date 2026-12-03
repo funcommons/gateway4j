@@ -67,7 +67,7 @@ public class ConfigChangeNotifier {
 
     /** ROUTE→route，PLUGIN→plugin，GLOBAL_PLUGIN→global-plugin（未知类型同规则兜底）。 */
     private String toChangedType(String configType) {
-        return configType == null ? "route" : configType.toLowerCase().replace('_', '-');
+        return configType == null ? "route" : configType.toLowerCase(java.util.Locale.ROOT).replace('_', '-');
     }
 
     private long resolveGlobalVersion() {

@@ -55,22 +55,27 @@ public class AuditLogService extends ServiceImpl<AuditLogMapper, AuditLog> {
             return null;
         }
         String trimmed = raw.trim();
+        // S20-B3 PreserveStackTrace：三种格式顺序尝试，失败链最后一环带因上抛
+        DateTimeParseException last = null; // NOPMD UnusedAssignment 顺序尝试累积器：最后一次赋值被方法尾 throw 读取（PMD 数据流不跨 try 边界）
         try {
             LocalDate date = LocalDate.parse(trimmed);
             return endOfDay
                     ? date.atTime(23, 59, 59, 999_999_999).atZone(ZoneId.systemDefault()).toOffsetDateTime()
                     : date.atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime();
-        } catch (DateTimeParseException notDateOnly) {
-            try {
-                return OffsetDateTime.parse(trimmed);
-            } catch (DateTimeParseException notOffset) {
-                try {
-                    return java.time.LocalDateTime.parse(trimmed)
-                            .atZone(ZoneId.systemDefault()).toOffsetDateTime();
-                } catch (DateTimeParseException notLocal) {
-                    throw new IllegalArgumentException("时间格式非法（须 yyyy-MM-dd 或 ISO-8601）: " + raw);
-                }
-            }
+        } catch (DateTimeParseException e) {
+            last = e; // NOPMD UnusedAssignment 同上：累积器
         }
+        try {
+            return OffsetDateTime.parse(trimmed);
+        } catch (DateTimeParseException e) {
+            last = e; // NOPMD UnusedAssignment 累积器
+        }
+        try {
+            return java.time.LocalDateTime.parse(trimmed)
+                    .atZone(ZoneId.systemDefault()).toOffsetDateTime();
+        } catch (DateTimeParseException e) {
+            last = e;
+        }
+        throw new IllegalArgumentException("时间格式非法（须 yyyy-MM-dd 或 ISO-8601）: " + raw, last);
     }
 }

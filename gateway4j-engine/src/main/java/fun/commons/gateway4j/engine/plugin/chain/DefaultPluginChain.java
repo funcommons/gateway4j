@@ -20,7 +20,8 @@ public class DefaultPluginChain implements PluginChain {
     @Override
     public Mono<Void> execute(ServerWebExchange exchange) {
         if (index < plugins.size()) {
-            GatewayPlugin plugin = plugins.get(index++);
+            GatewayPlugin plugin = plugins.get(index);
+            index = index + 1;
             if (plugin.skip(exchange)) {
                 return execute(exchange);
             }

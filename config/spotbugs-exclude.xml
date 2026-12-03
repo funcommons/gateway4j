@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  S20-B3 SpotBugs 豁免清单（基线冻结：2026-12-03 全量基线；新类/新模式不在清单内 = 继续被门禁卡）
+  纪律：pattern 级全局豁免仅 EI_EXPOSE_REP2 / MS_EXPOSE_REP 两族（Spring DI / DTO / 配置持有时写，见下）；
+  其余全部「精确到类 + bug pattern」，禁止整模块 exclude。
+
+  豁免理由：
+  A. EI_EXPOSE_REP2（204 条，全局）：构造器/setter 存外部可变引用 —— Spring DI 注入、
+     @ConfigurationProperties 绑定、实体/DTO 装配天然如此；防御拷贝会破坏框架绑定语义
+     （List.copyOf 拒 null）并在热路径增拷贝。副作用已知：新代码真正的内部状态
+     暴露不再被本规则卡，依赖评审把关（报告已注明）。
+  B. MS_EXPOSE_REP（1 条，全局）：静态字段暴露可变引用，同类性质。
+  C. EI_EXPOSE_REP（103 条，逐类）：getter 返回内部可变集合。经逐类核查，52 个类全部是
+     DTO / 请求-响应体 / 插件配置类 / SDK 契约类（DefaultPluginContext 暴露 exchange 是
+     CLAUDE.md 载明的插件契约），无「tracker / cache / registry」内部状态类，
+     防御拷贝无适配对象（协调者裁决的修复分支空集）。
+  D. 其余单条豁免（真缺陷候选已修，见 git diff；这里只留确证的设计性豁免）。
+-->
+<FindBugsFilter>
+
+    <!-- A/B. 暴露族全局豁免（EI_EXPOSE_REP2 + MS_EXPOSE_REP，理由见文件头） -->
+    <Match><Bug pattern="EI_EXPOSE_REP2"/></Match>
+    <Match><Bug pattern="MS_EXPOSE_REP"/></Match>
+
+    <!-- C. EI_EXPOSE_REP 逐类豁免（DTO/配置/SDK 契约类，52 类） -->
+    <Match><Class name="fun.commons.gateway4j.admin.controller.MonitorController$RouteSimulateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.MonitorController$RouteSimulateRequest$CandidateDto"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.PluginController$GlobalSortRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.PluginController$PluginCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RbacController$RolePermissionsRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RbacController$RoleUsersRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$BatchCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$BatchCreateResult"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$BatchRouteRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$BulkIdsRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$RouteCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$RouteUpdateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$RouteValidateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$ScgValidateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$SortBindingsRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$SortRoutesRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.UserController$UserCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.controller.UserController$UserUpdateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.model.V2DebugReplayRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.ImportSnapshotService$SnapshotPackage"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.ImportSnapshotService$SnapshotRoute"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.RouteCanvasApplyService$CanvasApplyRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.RoutePackage"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.RoutePackage$RouteNode"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.RouteScgService$ScgDefinitions"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.RouteSimulateService$Candidate"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.ScgDiagnoseService$ValidateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport$NodeDefinitionReport"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport$PathExtraction"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.TopologyChainService$ChainData"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.admin.service.UpstreamHealthProbe$HealthSnapshot"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.engine.plugin.loader.PluginLoaderProperties"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.engine.route.dispatcher.ResolvedRoute"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.engine.route.simulate.SimulatedServerHttpRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.engine.route.simulate.SimulatedServerHttpResponse"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.engine.route.simulate.SimulatedServerWebExchange"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.gateway.config.ConfigPushSubscriber"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.api.DefaultPluginContext"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.basicauth.BasicAuthPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.cache.CachedResponse"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.cryptor.CryptorPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.dingtalk.DingTalkPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.jwt.JwtPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.logging.LoggingPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.logging.elasticsearch.ElasticsearchLogConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.mock.MockPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.modifyresponse.ModifyResponsePluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.parammapping.ParamMappingPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.request.RequestPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.retry.RetryPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.security.SecurityPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+    <Match><Class name="fun.commons.gateway4j.plugin.builtins.sentinel.SentinelPluginConfig"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+
+    <!-- D. 单条设计性豁免 -->
+    <!-- 验签失败/过期/格式错/Redis 异常一律拒绝且不泄露原因差异（fail-closed 安全设计，注释载明） -->
+    <Match><Class name="fun.commons.gateway4j.admin.service.SseTokenValidator"/><Bug pattern="REC_CATCH_EXCEPTION"/></Match>
+    <!-- Spring ApplicationEvent 仅进程内传播，不做序列化；Plugin 为 MyBatis 实体（故意不实现 Serializable） -->
+    <Match><Class name="fun.commons.gateway4j.engine.config.event.ConfigLoadedEvent"/><Bug pattern="SE_BAD_FIELD"/></Match>
+</FindBugsFilter>

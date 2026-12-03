@@ -13,6 +13,9 @@ package fun.commons.gateway4j.engine.route.dispatcher;
  * 不可解析候选（canary 指向草稿不应拖垮其余权重分支），不走本异常。</p>
  */
 public class TargetNotRegisteredException extends RuntimeException {
+    @java.io.Serial
+    private static final long serialVersionUID = 1L;
+
 
     private final Long targetRouteId;
 

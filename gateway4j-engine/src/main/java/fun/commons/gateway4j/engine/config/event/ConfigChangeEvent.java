@@ -3,6 +3,9 @@ package fun.commons.gateway4j.engine.config.event;
 import org.springframework.context.ApplicationEvent;
 
 public class ConfigChangeEvent extends ApplicationEvent {
+    @java.io.Serial
+    private static final long serialVersionUID = 1L;
+
 
     private final String configType;
     private final Long configId;

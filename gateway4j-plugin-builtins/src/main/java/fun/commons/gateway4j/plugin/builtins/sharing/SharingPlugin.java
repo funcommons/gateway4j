@@ -3,14 +3,11 @@ package fun.commons.gateway4j.plugin.builtins.sharing;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 public class SharingPlugin extends AbstractGatewayPlugin {
 
-    private static final Logger log = LoggerFactory.getLogger(SharingPlugin.class);
     private static final String SHARED_DATA_PREFIX = "gw4j:shared:";
 
     private final boolean isPostPhase;
