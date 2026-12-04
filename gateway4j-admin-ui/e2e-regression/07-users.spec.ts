@@ -1,4 +1,4 @@
-import { test, expect, loginV2, v2Row, v2RowAction, v2Toast, v2Confirm, writeEvidence, uniq, apiCall } from './helpers'
+import { test, expect, loginV2, v2Row, v2RowAction, v2Toast, v2Confirm, writeEvidence, uniq, apiCall, submitWithRateLimitBackoff } from './helpers'
 
 /**
  * BL-07 用户管理（v2 迁移版，P4e 步 1）
@@ -126,8 +126,14 @@ test.describe('BL-07 用户管理', () => {
     await page.getByTestId('usr-input-password').fill('E2ePass!123')
     await page.getByTestId('usr-input-realname').fill('UI闭环用户')
     await shot('users', '07-09-create-dialog')
-    await page.getByTestId('usr-submit').click()
-    await expect(v2Toast(page, 'success', 'usr-'), '新建成功应有 success toast').toBeVisible({ timeout: 15_000 })
+    // S21-F10：usr-submit（POST /v1/users 20/min/IP）限流感知退避——429 时按服务端告知
+    // 秒数退避后重试（条件驱动，非固定等待）；成功条件 = success toast（a11y 常驻镜像）。
+    // usr-action-error = 提交失败错误条（弹窗不关、字段错误走 usr-field-error-* 通道）。
+    await submitWithRateLimitBackoff(page, {
+      submit: page.getByTestId('usr-submit'),
+      onSuccess: () => expect(v2Toast(page, 'success', 'usr-'), '新建成功应有 success toast').toBeVisible({ timeout: 20_000 }),
+      errorLocator: page.getByTestId('usr-action-error'),
+    })
 
     const row = v2Row(page, 'usr', uname)
     await expect(row, '新建用户应出现在列表中').toBeVisible({ timeout: 15_000 })

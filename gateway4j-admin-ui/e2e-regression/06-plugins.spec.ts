@@ -324,6 +324,8 @@ test.describe('BL-06 插件管理', () => {
     await page.goto('/v2/plugins/chain')
     // 条件等待：市场区渲染（同 06-14 口径），替代固定 2500ms
     await expect(page.getByTestId('chn-market')).toBeVisible({ timeout: 20_000 })
+    // 容器先于卡片可见（实播：容器 75ms、首卡 +42ms，数据来自 /v1/plugins/builtin-types）
+    await expect(page.locator('[data-testid^="chn-mkt-"]').first()).toBeVisible({ timeout: 20_000 })
     const cards = await page.locator('[data-testid^="chn-mkt-"]').count()
     await shot('plugins', '06-13-builtin-market', true)
     expect(cards, '市场区应渲染内置插件卡片').toBeGreaterThan(0)
@@ -356,6 +358,8 @@ test.describe('BL-06 插件管理', () => {
     const market = page.getByTestId('chn-market')
     // 市场区可见断言自带 10s 重试（覆盖页面装载），固定等待已删
     await expect(market).toBeVisible({ timeout: 10_000 })
+    // 容器先于卡片可见（实播：容器 75ms、首卡 +42ms）——等首卡再计数
+    await expect(page.locator('[data-testid^="chn-mkt-"]').first()).toBeVisible({ timeout: 20_000 })
     const cats = await page.locator('[data-testid^="chn-market-cat-"]').count()
     const cards = await page.locator('[data-testid^="chn-mkt-"]').count()
     const installs = await page.locator('[data-testid^="chn-mkt-install-"]').count()

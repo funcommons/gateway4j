@@ -142,23 +142,43 @@ const routeIds = new Map<string, string>()
 const pluginRowIds = new Map<string, string>()
 
 // ---------- HTTP 工具 ----------
+/**
+ * 管理面 API 调用。S21-F10：命中写限流（HTTP 429 / 信封 code 10500，@RateLimit 30/min/IP）
+ * 时按服务端告知秒数（Retry-After 头 → 信封 message「请 N 秒后重试」→ 兜底 5s）退避后重试，
+ * 最多 3 次——服务端告知的条件驱动退避，不是固定等待；耗尽仍 429 带说明抛出。
+ */
 async function api(
   method: string,
   urlPath: string,
   data?: unknown,
 ): Promise<{ status: number; body: any }> {
-  const res = await admin.fetch(`${ADMIN}${urlPath}`, {
-    method: method as any,
-    data: data === undefined ? undefined : JSON.stringify(data),
-    headers: { 'content-type': 'application/json' },
-  })
-  let body: any = null
-  try {
-    body = await res.json()
-  } catch {
-    body = null
+  for (let attempt = 0; ; attempt++) {
+    const res = await admin.fetch(`${ADMIN}${urlPath}`, {
+      method: method as any,
+      data: data === undefined ? undefined : JSON.stringify(data),
+      headers: { 'content-type': 'application/json' },
+    })
+    let body: any = null
+    try {
+      body = await res.json()
+    } catch {
+      body = null
+    }
+    const rateLimited = res.status() === 429 || (body && typeof body === 'object' && Number(body.code) === 10500)
+    if (!rateLimited) return { status: res.status(), body }
+    // Playwright 1.61 的 APIResponse 无 headerValue()：headers() 返回全小写键的映射
+    const headerSec = Number(res.headers()['retry-after'])
+    const msgSec = /请\s*(\d+)\s*秒后重试/.exec(String(body?.message ?? ''))?.[1]
+    const seconds =
+      Number.isFinite(headerSec) && headerSec > 0 ? Math.ceil(headerSec) : msgSec ? Number(msgSec) : 5
+    if (attempt >= 3) {
+      throw new Error(
+        `[api] 限流未释放：${method} ${urlPath} 按服务端告知的 ${seconds}s 退避重试 3 次仍 429/10500 — ` +
+          JSON.stringify(body).slice(0, 200)
+      )
+    }
+    await new Promise((r) => setTimeout(r, seconds * 1000 + 500))
   }
-  return { status: res.status(), body }
 }
 
 /** 数据面请求（匿名）。返回 status/headers/body（JSON 优先，非 JSON 回退文本）。 */

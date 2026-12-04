@@ -1,4 +1,4 @@
-import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2 } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2, submitWithRateLimitBackoff } from './helpers'
 
 /**
  * BL-03 路由管理（列表 + 向导 + 详情/编辑，v2 迁移版，P4e 步 3）
@@ -71,8 +71,14 @@ async function wizardCreateRoute(page: import('@playwright/test').Page, name: st
   await expect(page.getByTestId('wizard-step-4')).toBeVisible({ timeout: 10_000 })
   await page.getByTestId('wizard-next').click()
   await expect(page.getByTestId('wizard-step-5')).toBeVisible({ timeout: 10_000 })
-  await page.getByTestId('wizard-submit').click()
-  await expect(page).toHaveURL(/\/v2\/routes$/, { timeout: 15_000 })
+  // S21-F10：提交改走限流感知退避（POST /v1/routes 30/min/IP，S21-F9 提速后 03-17 曾在此
+  // 吃 429「请 47 秒后重试」直接挂）——429 时按服务端告知秒数退避后重试（条件驱动，非固定
+  // 等待）；成功条件仍是 BACKEND 模板回列表 URL。wizard-error = 创建失败错误条（role=alert）。
+  await submitWithRateLimitBackoff(page, {
+    submit: page.getByTestId('wizard-submit'),
+    onSuccess: () => expect(page).toHaveURL(/\/v2\/routes$/, { timeout: 20_000 }),
+    errorLocator: page.getByTestId('wizard-error'),
+  })
   return name
 }
 

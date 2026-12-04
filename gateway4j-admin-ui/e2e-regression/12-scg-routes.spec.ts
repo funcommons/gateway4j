@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2 } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2, submitWithRateLimitBackoff } from './helpers'
 
 /**
  * BL-12 路由 SCG 批量创建主链路（S12-8a，2026-11-23）
@@ -164,8 +164,14 @@ test.describe('BL-12 路由 SCG 批量创建（S12-8a）', () => {
     await expect(page.getByTestId('scg-tags')).toHaveValue('e2e')
 
     // ── 提交：POST /v1/routes/batch 真实发出 → DRAFT 引导条 + 不自动跳转 ──
-    await page.getByTestId('scg-submit').click()
-    await expect(page.getByTestId('scg-success'), '提交成功应出现 DRAFT 引导条').toBeVisible({ timeout: 15_000 })
+    // S21-F10：scg-submit（POST /v1/routes/batch 30/min/IP）限流感知退避——429 时按服务端
+    // 告知秒数退避后重试（条件驱动，非固定等待）；成功条件 = scg-success DRAFT 引导条。
+    // scg-submit-error = 提交失败错误条（submit 起点清空、失败重现，重试成功后回到 count 0）。
+    await submitWithRateLimitBackoff(page, {
+      submit: page.getByTestId('scg-submit'),
+      onSuccess: () => expect(page.getByTestId('scg-success'), '提交成功应出现 DRAFT 引导条').toBeVisible({ timeout: 20_000 }),
+      errorLocator: page.getByTestId('scg-submit-error'),
+    })
     await expect(page.getByTestId('scg-success')).toContainText('DRAFT')
     await expect(page.getByTestId('scg-goto-list'), '引导条应带「前往路由列表发布」按钮').toBeVisible()
     await expect(page.getByTestId('scg-error'), '不应出现前端校验错误条').toHaveCount(0)
