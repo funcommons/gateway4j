@@ -68,9 +68,11 @@
 - **S21-F6** `FcCodeEditor` 可访问名随 locale 重配 + 暗色语法高亮（抽共用 `components-v2/editor/tokenHighlight.ts`，FcYamlEditor 同工厂零退化）；F5 报的「dark 全站 1 serious」定性为扫描夹具伪态（axe 夹具未走应用真实 boot），产品零改动 + 三主题配对 ≥4.5:1 契约钉（契约 §16.4）
 - **S21-F7** 导入包签名拒绝按专用码 `10610` 分流（保留 10100 + 文案兼容分支，旧 jar 混跑期）；rollback 测试 +3 RED 先行（契约 §16.4）
 - **S21-F9** 固定等待清零：两套 E2E 的 `waitForTimeout` 90→7，仅保留截图冷却 / 429 限流退避 / 负向断言 / opt-in 视觉基线 / 轮询采样五类各带理由的等待；`networkidle` 仅 visual 保留；CI backend job 测试步骤接 `mvn -Pquality` 质量门禁命令（契约 §16.4）
+- **S21-F10** E2E 对管理 API 写限流的感知退避：`apiCall` 遇 429/10500 按 `Retry-After` 重试 ≤3 次，向导 / 用户 / SCG 表单提交走 `submitWithRateLimitBackoff`（套件跑快后撞 30/min 写限流的必然碰撞；服务端告知的条件退避，非固定等待）（契约 §16.4）
 - **S20-B4** `GET /v1/users` 补契约字段 `role_codes`（新 VO `UserWithRoles`，本页一次 `IN` 联查 `gw_user_role_rel` 恒 2 条 SQL，`role_codes` 恒为数组）；第五轮巡检 R5-3（契约 §16.3 / §16.4）
 - **S20-B4** 遗留同码异义再清理 30 处（新码 10618 `CONDITION_NOT_FOUND` / 10619 `ROUTE_REFERENCED` / 10620 `SNAPSHOT_CORRUPTED` / 10621 `ROUTE_VERSION_NOT_FOUND` / 10622 `ENVIRONMENT_NOT_FOUND`）：登录失败 10605→10203、状态与操作冲突→10402、必填缺失→10101、取值非法→10100、业务规则→10106；**10605 只留「配置写失败」10 处**；错误码表生成块刷新，e2e 无按旧码断言（契约 §16.3，ADR-018）
 - **S20-B4** `RouteController` 963 行拆 4 类（`RouteController` 597 / `RouteBulkController` 220 / `RouteTransferController` 129 / `RouteDiagnosisController` 137），40 端点 URL 与 `@Auditable` / `@RateLimit` 注解零变化，方法体零重构；ArchUnit allowlist / spotbugs 逐类条目同步（契约 §16.3）
+- **S20-B5** 配置缓存一致性巡检：`ConfigService.patrolConsistency()` 5min 比对四缓存与来源计数，漂移 WARN + 全量 reload 自愈（`gateway4j.config.consistency-patrol.*`）；四个配置缓存去掉 `expireAfterWrite(5min)`（ADR-021）（契约 §16.3）
 
 ### Fixed
 
@@ -90,6 +92,7 @@
 - **S18** 插件 PATCH 静默重置 status / config（`@Builder.Default` 缺省值绕过 MP null-skip）→ 部分更新语义，全空 PATCH 明确 10100（契约 §16.1）
 - **S18-E2** 网关数据面 E2E 套件自身缺陷：`publishAboveBaseline` 的 config_version 时代假设致 publish/offline 乒乓、`key-auth` 等 fixture 跨会话泄漏（契约 §16.1）
 - **S20-B3** `RouteDispatcher` 两处真缺陷（**补覆盖率暴露的生产缺陷**，`RouteDispatcherTest.s20b3*` 钉住）：①`ensureBodyCachedIfNeeded` 以 `Mono.map` 返回 null（Reactor 禁止）——带请求体命中 BODY/GROOVY 条件的分发入口一律 NPE，BODY 条件形同虚设 → 改 `doOnNext` 缓存 + `then()`；②`dispatchRecursive` 在 body 缓存订阅前被急切装配，BODY 条件读到的缓存体恒空（生产被 `DispatchRoutingFilter` 预缓存掩盖）→ `Mono.defer` 延迟装配（契约 §16.3）
+- **S20-B5** **空闲网关 5 分钟后全局 / 路由级插件与分发条件静默消失**（实播实锤：最后一次 reload +6m21s 请求仍被转发但 LoggingPlugin 零日志、metrics 不增）：四个配置缓存 `expireAfterWrite(5min)` 而 60s 轮询只在指纹变化时 reload，SCG 自己的路由表掩护了症状 → 去 TTL、刷新只由装载显式驱动（契约 §16.3，ADR-021）
 - **S21-F8** 第五轮 v2 全页巡检三缺陷（P2×2 + P3×1）：主题弹层 / `html lang` 不随 locale（`index.html` 硬编码 zh-CN 且全仓无写入点）；`/v2/plugins/chain` 路由级新绑定卡「解绑」钮溢出卡缘被转发泳道背景盖住（`flex-wrap` 折行修）；发布成功后徽标仍「草稿」（`onPublish` 补 `loadRouteMeta()`）；顺带 6 处陈旧错误码注释改准（快照 10615 / 已发布 10616）（契约 §16.4）
 
 ### Security
