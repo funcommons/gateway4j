@@ -17,7 +17,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
@@ -51,6 +53,12 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
     private final Supplier<List<RouteFilter>> routeFilterLoader;
     private final PluginInstanceRegistry pluginRegistry;
     private volatile List<RoutePluginBinding> bindings = List.of();
+
+    /** 一致性巡检开关配置项（{@code gateway4j.config.consistency-patrol.enabled}，默认开）。 */
+    public static final String PATROL_ENABLED_PROPERTY = "gateway4j.config.consistency-patrol.enabled";
+
+    /** S20-B5：Spring Environment 存根（仅容器实例会注入；巡检读开关用）。 */
+    private volatile org.springframework.core.env.Environment patrolEnvironment;
 
     public ConfigService(RouteConfigCache routeCache, PluginConfigCache pluginCache,
                          RouteDispatcher routeDispatcher, ApplicationEventPublisher eventPublisher,
@@ -229,6 +237,9 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
      */
     @Override
     public void setEnvironment(org.springframework.core.env.Environment springEnvironment) {
+        // S20-B5：暂存 Environment 供一致性巡检读开关（@ConfigurationProperties 不适用于
+        // 本类的多构造器直接 new 形态）；巡检开关为 null 安全——直接 new 的实例视为开启。
+        this.patrolEnvironment = springEnvironment;
         String configured = springEnvironment.getProperty(ENV_PROPERTY, Route.DEFAULT_ENVIRONMENT);
         applyEnvironment(configured);
     }
@@ -345,6 +356,61 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
     }
 
     private void handleGlobalPluginChange() {
+        loadAllConfig();
+    }
+
+    // ==================== S20-B5 / ADR-021：一致性巡检（默认开，可关） ====================
+
+    /**
+     * 一致性巡检：四个配置缓存（路由 / 插件 / 路由级谓词 / 路由级 filter）的条目数
+     * 与来源查询计数比对，漂移 → {@code log.warn} + 全量 {@link #loadAllConfig()}
+     * 自愈。生产态由 {@code @Scheduled} 每 5 分钟触发一次（gateway-boot / admin-boot
+     * 均已 {@code @EnableScheduling}；{@code gateway4j.config.consistency-patrol.*}
+     * 可调间隔或关闭）。这是继 Redis 推送、60s 指纹轮询之后的最后一条一致性防线：
+     * 缓存无 TTL 后（S20-B5），任何静默失同步（推送丢失、轮询缺口、手动误清缓存）
+     * 在此被拉回。fail-open：来源读失败只告警不 reload，避免把 DB 抖动放大成配置清空。
+     */
+    @Scheduled(fixedDelayString = "${gateway4j.config.consistency-patrol.interval-ms:300000}",
+            initialDelayString = "${gateway4j.config.consistency-patrol.interval-ms:300000}")
+    public void patrolConsistency() {
+        if (patrolEnvironment != null && !patrolEnvironment.getProperty(
+                PATROL_ENABLED_PROPERTY, Boolean.class, Boolean.TRUE)) {
+            return;
+        }
+        int expectedRoutes;
+        int expectedPlugins;
+        int expectedPredicates;
+        int expectedFilters;
+        try {
+            expectedRoutes = filterByEnvironment(routeLoader.get()).size();
+            expectedPlugins = pluginLoader.get().size();
+            expectedPredicates = loadRoutePredicates().size();
+            expectedFilters = loadRouteFilters().size();
+        } catch (Exception e) {
+            log.warn("Config consistency patrol skipped (config source read failed): {}", e.getMessage());
+            return;
+        }
+        List<String> drift = new ArrayList<>(4);
+        int cachedRoutes = routeCache.getAllRoutes().size();
+        if (cachedRoutes != expectedRoutes) {
+            drift.add("routes(cache=" + cachedRoutes + ",source=" + expectedRoutes + ")");
+        }
+        int cachedPlugins = pluginCache.getAllPlugins().size();
+        if (cachedPlugins != expectedPlugins) {
+            drift.add("plugins(cache=" + cachedPlugins + ",source=" + expectedPlugins + ")");
+        }
+        int cachedPredicates = routePredicateCache.size();
+        if (cachedPredicates != expectedPredicates) {
+            drift.add("routePredicates(cache=" + cachedPredicates + ",source=" + expectedPredicates + ")");
+        }
+        int cachedFilters = routeFilterCache.size();
+        if (cachedFilters != expectedFilters) {
+            drift.add("routeFilters(cache=" + cachedFilters + ",source=" + expectedFilters + ")");
+        }
+        if (drift.isEmpty()) {
+            return;
+        }
+        log.warn("Config cache drift detected ({}), forcing full reload", String.join("; ", drift));
         loadAllConfig();
     }
 }

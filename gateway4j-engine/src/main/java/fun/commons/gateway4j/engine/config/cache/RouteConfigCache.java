@@ -4,7 +4,6 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import fun.commons.gateway4j.common.model.Route;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,11 +14,22 @@ public class RouteConfigCache {
     private final Cache<Long, Route> cache;
     private volatile Map<String, Route> pathIndex = Map.of();
 
+    /**
+     * S20-B5 / ADR-021：配置缓存无 TTL。本缓存是数据面路由/分发条件的只读事实源
+     * 快照，刷新只由 {@code ConfigService.loadAllConfig → refreshAll} 显式驱动
+     * （变更事件 + 60s 指纹轮询 + 一致性巡检）；此前 5 分钟 expireAfterWrite 会让
+     * 空闲网关静默丢光路由（SCG 侧路由表还在转发，极隐蔽）。{@code maximumSize}
+     * 仅作内存上限，非过期策略。
+     */
     public RouteConfigCache() {
         this.cache = Caffeine.newBuilder()
-                .expireAfterWrite(Duration.ofMinutes(5))
                 .maximumSize(10_000)
                 .build();
+    }
+
+    /** 测试专用（S20-B5）：暴露内部 Caffeine 实例，供缓存策略断言（无 TTL 钉子，ADR-021）。 */
+    Cache<Long, Route> caffeineCache() {
+        return cache;
     }
 
     public Route getRoute(Long id) {

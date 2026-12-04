@@ -4,7 +4,6 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import fun.commons.gateway4j.common.model.RouteFilter;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -25,11 +24,16 @@ public class RouteFilterCache {
 
     private final Cache<Long, List<RouteFilter>> cache;
 
+    /** S20-B5 / ADR-021：配置缓存无 TTL（刷新由 ConfigService 显式 reload 驱动）；maximumSize 仅作内存上限。 */
     public RouteFilterCache() {
         this.cache = Caffeine.newBuilder()
-                .expireAfterWrite(Duration.ofMinutes(5))
                 .maximumSize(10_000)
                 .build();
+    }
+
+    /** 测试专用（S20-B5）：暴露内部 Caffeine 实例，供缓存策略断言（无 TTL 钉子，ADR-021）。 */
+    Cache<Long, List<RouteFilter>> caffeineCache() {
+        return cache;
     }
 
     /** 全量刷新：按 route_id 分组，组内按 sort_order → id 排序。 */

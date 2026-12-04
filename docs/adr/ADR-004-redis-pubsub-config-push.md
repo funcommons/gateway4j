@@ -1,4 +1,4 @@
-# ADR-004：配置推送通道——Redis pub/sub 主通道 + 60s 指纹轮询兜底 + Caffeine 末道
+# ADR-004：配置推送通道——Redis pub/sub 主通道 + 60s 指纹轮询兜底 + 一致性巡检末道
 
 ## 状态
 
@@ -19,7 +19,7 @@
 
 - **主通道**：admin `ConfigChangeNotifier` 在事务提交后向频道 `gateway4j:config:changed` 发布 `{"version":N,"operator":…,"changedType":route|plugin|global-plugin,"at":<epoch ms>}`；gateway 侧 `ConfigPushSubscriber`（`RedisMessageListenerContainer`）订阅同频道触发 reload。handler 以指纹防抖保证幂等；推送风暴时退化为「订阅线程内串行化」的天然反压而非丢消息
 - **兜底**：`ConfigPollingScheduler` 按 `poll-interval-ms=60000`（60s）调 `ConfigSyncService.checkVersion()`——比对的是**全量配置内容指纹**（对每行 gw_route / gw_plugin 的 id/status/config_version/updated_at 做稳定折叠），而非 `max(config_version)`
-- **末道**：路由/插件配置读取走 Caffeine 本地缓存（`RouteConfigCache`，expireAfterWrite 5min）——推送与轮询双双漏掉的变更最迟 5 分钟被一致性兜底
+- **末道**：路由/插件配置读取走 Caffeine 本地缓存，**无 TTL**（S20-B5 / ADR-021：配置缓存是事实源快照，5min expireAfterWrite 曾把空闲网关的插件链静默清空）；一致性由 5min 一致性巡检兜底——`ConfigService.patrolConsistency()` 比对缓存条目数与来源计数，漂移即告警 + 全量 reload 自愈，推送与轮询双双漏掉的变更最迟一个巡检周期被拉回
 - **可观测**：engine 每次 reload 完成写 Redis 水位 `gateway4j:config:sync`（version/fingerprint/updated_at/instance，TTL 120s，30s 心跳）；admin `GET /v1/config/sync-status` 比对水位与 DB，支撑「发布生效确认」与告警
 
 ## 理由
@@ -31,7 +31,7 @@
 
 ## 后果
 
-- **正面**：零新增中间件；广播即达亚秒级；两端均无连接状态机；三层兜底使最终一致性有界（最迟 5min）
+- **正面**：零新增中间件；广播即达亚秒级；两端均无连接状态机；三层兜底使最终一致性有界（最迟一个巡检周期，S20-B5 起为 5min 一致性巡检而非 Caffeine TTL，见 ADR-021）
 - **负面**：Redis pub/sub 非持久化；Redis 成为同步链路单点（与缓存/限流同域，可接受）；`RedisMessageListenerContainer` 缺省线程模型每消息一线程（S19-B5 已改有界 executor）
 - **风险**：集群规模 > 50 实例时广播扇出与每实例 reload 风暴需迁移 MQ
 - **被否决**：方案 1（WebSocket——两端状态机成本、从未实现，ADR-002 归档）；方案 2（MQ——V1.0 规模 ≤10 实例不值新中间件）；方案 3 单独使用（60s 最坏延迟 + max(config_version) 漏报）

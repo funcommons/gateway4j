@@ -355,4 +355,139 @@ class ConfigServiceTest {
         routes.add(Route.builder().id(9L).routeType("BACKEND").path("/null-cache").build());
         assertDoesNotThrow(fallback::loadAllConfig);
     }
+
+    // ==================== S20-B5 / ADR-021：配置缓存无 TTL（行为钉 + 一致性巡检） ====================
+
+    @Test
+    void globalPluginsKeepServingAfterExplicitReloadWithoutTimeAdvancement() {
+        // 行为钉：刷新语义只由 loadAllConfig → refreshAll 显式驱动，不依赖任何
+        // TTL 过期/时间推进（结构钉「无 expireAfterWrite」见 ConfigCacheNoTtlPinTest；
+        // Caffeine Ticker 注入需给缓存类加构造参数，未做，说明见 ADR-021）。
+        plugins.add(Plugin.builder().id(1L).pluginId("logging").pluginPhase("PRE")
+                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        configService.loadAllConfig();
+
+        // 无任何时间推进，重复读持续返回全局插件链（修复前语义依赖 5 分钟 TTL 窗口）
+        for (int i = 1; i <= 3; i++) {
+            assertEquals(1, configService.getGlobalPlugins("PRE").size(),
+                    "第 " + i + " 次读仍应返回全局插件链");
+        }
+
+        // 换一行插件再显式 reload：立即生效，不等任何过期窗口
+        plugins.clear();
+        plugins.add(Plugin.builder().id(2L).pluginId("logging2").pluginPhase("PRE")
+                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        configService.loadAllConfig();
+        assertEquals(1, configService.getGlobalPlugins("PRE").size());
+        assertEquals(2L, configService.getGlobalPlugins("PRE").get(0).getId(),
+                "显式 reload 后立即生效（不等 TTL）");
+    }
+
+    /** S20-B5 巡检装配：13 参全量构造（含谓词/filter 装载），路由装载可注入计数器/故障。 */
+    private ConfigService patrolService(java.util.function.Supplier<List<Route>> routeLoader,
+                                        List<Plugin> pluginSource,
+                                        List<fun.commons.gateway4j.common.model.RoutePredicate> predicateSource,
+                                        List<fun.commons.gateway4j.common.model.RouteFilter> filterSource) {
+        RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
+        return new ConfigService(new RouteConfigCache(), new PluginConfigCache(),
+                new fun.commons.gateway4j.engine.config.cache.RoutePredicateCache(),
+                new fun.commons.gateway4j.engine.config.cache.RouteFilterCache(),
+                dispatcher, event -> { },
+                routeLoader, () -> conditions, () -> pluginSource, () -> List.of(),
+                () -> predicateSource, () -> filterSource,
+                new PluginInstanceRegistry());
+    }
+
+    @Test
+    void consistencyPatrolSelfHealsAllFourCacheDrifts() {
+        List<Route> routeSource = new ArrayList<>();
+        List<Plugin> pluginSource = new ArrayList<>();
+        List<fun.commons.gateway4j.common.model.RoutePredicate> predicateSource = new ArrayList<>();
+        List<fun.commons.gateway4j.common.model.RouteFilter> filterSource = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger routeLoads = new java.util.concurrent.atomic.AtomicInteger();
+        ConfigService patrolled = patrolService(() -> {
+            routeLoads.incrementAndGet();
+            return routeSource;
+        }, pluginSource, predicateSource, filterSource);
+
+        routeSource.add(Route.builder().id(1L).routeType("BACKEND").path("/p1").build());
+        pluginSource.add(Plugin.builder().id(1L).pluginId("logging").pluginPhase("PRE")
+                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        predicateSource.add(predicateRow(1L, 1L, "Host=old.example.com", 0));
+        filterSource.add(filterRow(1L, 1L, "AddRequestHeader=X-Old,1", 0));
+        patrolled.loadAllConfig();
+
+        // 源侧四类配置各增一行（模拟推送与轮询都失联时的静默漂移）
+        routeSource.add(Route.builder().id(2L).routeType("BACKEND").path("/p2").build());
+        pluginSource.add(Plugin.builder().id(2L).pluginId("metrics").pluginPhase("POST")
+                .scope("GLOBAL").status("ENABLED").sortOrder(2).build());
+        predicateSource.add(predicateRow(2L, 2L, "Host=new.example.com", 0));
+        filterSource.add(filterRow(2L, 2L, "AddRequestHeader=X-New,1", 0));
+
+        patrolled.patrolConsistency();
+
+        assertEquals(2, patrolled.getAllRoutes().size(), "路由漂移被巡检拉回");
+        assertNotNull(patrolled.getPlugin(2L), "插件漂移被巡检拉回");
+        assertEquals(List.of("Host=new.example.com"), patrolled.getRoutePredicateDefinitions(2L),
+                "路由级谓词漂移被巡检拉回");
+        assertEquals(List.of("AddRequestHeader=X-New,1"), patrolled.getRouteFilterDefinitions(2L),
+                "路由级 filter 漂移被巡检拉回");
+        assertEquals(3, routeLoads.get(), "恰好一次 reload：初次装载 + 巡检读源 + 漂移 reload");
+    }
+
+    @Test
+    void consistencyPatrolIsNoOpWhenCachesMatchSource() {
+        List<Route> routeSource = new ArrayList<>();
+        routeSource.add(Route.builder().id(1L).routeType("BACKEND").path("/p1").build());
+        java.util.concurrent.atomic.AtomicInteger routeLoads = new java.util.concurrent.atomic.AtomicInteger();
+        ConfigService patrolled = patrolService(() -> {
+            routeLoads.incrementAndGet();
+            return routeSource;
+        }, new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+
+        patrolled.loadAllConfig();
+        patrolled.patrolConsistency();
+
+        assertEquals(2, routeLoads.get(), "一致则不 reload（仅多一次巡检读源）");
+        assertEquals(1, patrolled.getAllRoutes().size());
+    }
+
+    @Test
+    void consistencyPatrolDisabledSkipsHealAndSourceRead() {
+        List<Route> routeSource = new ArrayList<>();
+        routeSource.add(Route.builder().id(1L).routeType("BACKEND").path("/p1").build());
+        java.util.concurrent.atomic.AtomicInteger routeLoads = new java.util.concurrent.atomic.AtomicInteger();
+        ConfigService patrolled = patrolService(() -> {
+            routeLoads.incrementAndGet();
+            return routeSource;
+        }, new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        org.springframework.mock.env.MockEnvironment env = new org.springframework.mock.env.MockEnvironment();
+        env.setProperty(ConfigService.PATROL_ENABLED_PROPERTY, "false");
+        patrolled.setEnvironment(env);
+        patrolled.loadAllConfig();
+
+        routeSource.add(Route.builder().id(2L).routeType("BACKEND").path("/p2").build());
+        patrolled.patrolConsistency();
+
+        assertEquals(1, patrolled.getAllRoutes().size(), "巡检被关：漂移不被拉回");
+        assertEquals(1, routeLoads.get(), "巡检被关：连源都不读（零开销）");
+    }
+
+    @Test
+    void consistencyPatrolFailOpenOnSourceReadFailure() {
+        List<Route> routeSource = new ArrayList<>();
+        routeSource.add(Route.builder().id(1L).routeType("BACKEND").path("/p1").build());
+        java.util.concurrent.atomic.AtomicInteger routeLoads = new java.util.concurrent.atomic.AtomicInteger();
+        ConfigService patrolled = patrolService(() -> {
+            if (routeLoads.incrementAndGet() > 1) {
+                throw new IllegalStateException("db down");
+            }
+            return routeSource;
+        }, new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+
+        patrolled.loadAllConfig();
+        assertDoesNotThrow(patrolled::patrolConsistency);
+        assertEquals(1, patrolled.getAllRoutes().size(), "源读失败：fail-open，不 reload、缓存原样");
+        assertNotNull(patrolled.getRoute(1L));
+    }
 }
