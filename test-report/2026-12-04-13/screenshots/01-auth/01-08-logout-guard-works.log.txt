@@ -1,0 +1,21 @@
+用例: 01-08-logout-guard-works
+时间: 2026-12-04T02:14:43.772Z
+
+--- Console Errors ---
+Failed to load resource: the server responded with a status of 429 (Too Many Requests)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/routes/traffic-summary :: net::ERR_ABORTED
+GET http://localhost:9302/v1/monitor/topology :: net::ERR_ABORTED
+GET http://localhost:9302/v1/audit/logs?page=1&pageSize=5 :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+429 POST http://localhost:9302/v1/auth/login
+
+--- 后端 API 调用记录 (status METHOD path) ---
+429 POST /v1/auth/login
+200 POST /v1/auth/login
+200 GET /v1/permissions

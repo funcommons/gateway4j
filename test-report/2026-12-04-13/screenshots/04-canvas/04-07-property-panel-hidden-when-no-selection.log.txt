@@ -1,0 +1,21 @@
+用例: 04-07-property-panel-hidden-when-no-selection
+时间: 2026-12-04T02:19:08.118Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/routes/2128675436224475137/canvas
+200 GET /v1/routes/2128675436224475137
+
+--- Extra ---
+未选中时属性面板元素数=0

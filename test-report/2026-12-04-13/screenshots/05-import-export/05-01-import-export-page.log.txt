@@ -1,0 +1,21 @@
+用例: 05-01-import-export-page
+时间: 2026-12-04T02:20:21.048Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/environments
+200 GET /v1/routes
+
+--- Extra ---
+Tab 数: 4, 文案: 导出 | 导入 | 环境对比 | 快照与回滚

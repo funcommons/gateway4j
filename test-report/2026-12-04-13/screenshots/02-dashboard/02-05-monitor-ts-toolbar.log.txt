@@ -1,0 +1,19 @@
+用例: 02-05-monitor-ts-toolbar
+时间: 2026-12-04T02:15:47.301Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/routes/status
