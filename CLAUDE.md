@@ -79,7 +79,7 @@ cd gateway4j-admin-ui && npm run build
 - **分发路由**：不指向后端服务，根据条件分发到不同后置路由，支持嵌套（最大 5 层）
 - **后置路由**：指向实际后端服务，必须跟在分发路由后面
 - **插件链**：全局前置 → 路由前置 → 转发 → 路由后置 → 全局后置
-- **配置热更新**：数据库持久化 + Redis pub/sub `gateway4j:config:changed` 推送 + 60s 指纹轮询 + Caffeine 兜底
+- **配置热更新**：数据库持久化 + Redis pub/sub `gateway4j:config:changed` 推送 + 60s 指纹轮询兜底 + 5min 一致性巡检自愈；配置缓存（Caffeine）**无 TTL**，只由装载显式刷新（ADR-021）
 
 ## 文档索引
 
@@ -93,7 +93,7 @@ cd gateway4j-admin-ui && npm run build
 | ADR-001 SCG 选型 | docs/adr/ADR-001-spring-cloud-gateway-as-base.md |
 | ADR-002 配置同步推送（Redis pub/sub 主通道 + 60s 轮询兜底；WebSocket 方案归档未实现） | docs/adr/ADR-002-websocket-config-sync.md |
 | ADR-003 JAR ClassLoader | docs/adr/ADR-003-jar-plugin-classloader.md |
-| ADR-004 配置推送通道（Redis pub/sub 主通道 + 60s 指纹轮询 + Caffeine 兜底） | docs/adr/ADR-004-redis-pubsub-config-push.md |
+| ADR-004 配置推送通道（Redis pub/sub 主通道 + 60s 指纹轮询 + 5min 巡检自愈） | docs/adr/ADR-004-redis-pubsub-config-push.md |
 | ADR-005 写端点限流双钉（注解 + yml path-patterns） | docs/adr/ADR-005-write-endpoint-rate-limit-dual-pin.md |
 | ADR-006 导入包严格校验跟随全局 snake_case | docs/adr/ADR-006-import-package-strict-validation-snake-case.md |
 | ADR-007 回滚安全（dry-run + confirm_snapshot_id + 2/min） | docs/adr/ADR-007-rollback-safety-dry-run-confirm.md |
@@ -110,4 +110,5 @@ cd gateway4j-admin-ui && npm run build
 | ADR-018 错误码卫生（106xx 领域码 / 10100 纯入参 / 不批量转信封） | docs/adr/ADR-018-error-code-hygiene-and-envelope-policy.md |
 | ADR-019 E2E 进 CI 门禁与证据策略更新（两套件串行先短后长；「连续 5 次全绿」job 级度量） | docs/adr/ADR-019-e2e-ci-gate-and-evidence-update.md |
 | ADR-020 配置水位语义（锚「最近一次成功同步检查」而非「最近装载」，空闲不再单调增长误报） | docs/adr/ADR-020-config-watermark-semantics.md |
+| ADR-021 配置缓存无 TTL（空闲 5 分钟插件链静默消失的根因；显式刷新 + 巡检自愈） | docs/adr/ADR-021-config-cache-no-ttl.md |
 | Flyway 初始迁移 | gateway4j-admin-boot/src/main/resources/db/migration/V1.0.0__init_schema.sql |
