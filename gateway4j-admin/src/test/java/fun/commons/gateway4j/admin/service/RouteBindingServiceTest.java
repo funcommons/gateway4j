@@ -1,18 +1,34 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import fun.commons.framework4j.redis.manager.MultiRedisManager;
 import fun.commons.framework4j.web.ApiException;
+import fun.commons.gateway4j.admin.mapper.ConfigPushLogMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
+import fun.commons.gateway4j.engine.config.event.ConfigChangeEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.event.TransactionalEventListenerFactory;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
+import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 
@@ -25,13 +41,14 @@ class RouteBindingServiceTest {
     @Mock private RoutePluginBindingMapper bindingMapper;
     @Mock private RouteService routeService;
     @Mock private PluginService pluginService;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     private RouteBindingService bindingService;
 
     @BeforeEach
     void setUp() throws Exception {
         MockitoAnnotations.openMocks(this);
-        bindingService = new RouteBindingService(routeService, pluginService);
+        bindingService = new RouteBindingService(routeService, pluginService, eventPublisher);
         setBaseMapper(bindingService, bindingMapper);
     }
 
@@ -188,6 +205,200 @@ class RouteBindingServiceTest {
         when(bindingMapper.deleteById(9L)).thenReturn(1);
         bindingService.unbindPlugin(1L, 9L);
         verify(bindingMapper).deleteById(9L);
+    }
+
+    // ------------------------------------------------------------------
+    // S23-B1：绑定写操作必须发布 ROUTE 配置变更事件（bind→CREATE / update→UPDATE /
+    // unbind→DELETE / sort→恰好一条 UPDATE），否则既不推送、指纹也不变——单独一次
+    // 绑定变更在网关侧从不生效（F1 实锤）。事件经 ConfigChangeNotifier AFTER_COMMIT
+    // 广播 gateway4j:config:changed，驱动网关即时 reload。
+    // ------------------------------------------------------------------
+
+    /** bind → 恰好一条 ROUTE/CREATE 事件，configId=routeId。 */
+    @Test
+    void bindPluginPublishesExactlyOneConfigChangeEvent() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).configVersion(3L).build());
+        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L).scope("ROUTE").build());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.insert(any(RoutePluginBinding.class))).thenReturn(1);
+
+        bindingService.bindPlugin(1L, 3L, "{}");
+
+        List<ConfigChangeEvent> events = capturedEvents();
+        assertEquals(1, events.size(), "bind 应恰好发布一条事件");
+        assertRouteEvent(events.get(0), 1L, "CREATE");
+    }
+
+    /** updateBinding → 恰好一条 ROUTE/UPDATE 事件。 */
+    @Test
+    void updateBindingPublishesExactlyOneConfigChangeEvent() {
+        when(bindingMapper.selectById(9L)).thenReturn(RoutePluginBinding.builder().id(9L).routeId(1L).build());
+        when(bindingMapper.updateById(any(RoutePluginBinding.class))).thenReturn(1);
+
+        bindingService.updateBinding(1L, 9L, "{\"x\":2}", 3);
+
+        List<ConfigChangeEvent> events = capturedEvents();
+        assertEquals(1, events.size(), "update 应恰好发布一条事件");
+        assertRouteEvent(events.get(0), 1L, "UPDATE");
+    }
+
+    /** unbind → 恰好一条 ROUTE/DELETE 事件；路由行已读不到（getById 为 null）时仍用入参 routeId 发事件。 */
+    @Test
+    void unbindPluginPublishesConfigChangeEventEvenWhenRouteRowMissing() {
+        when(bindingMapper.selectById(9L)).thenReturn(RoutePluginBinding.builder().id(9L).routeId(1L).build());
+        when(bindingMapper.deleteById(9L)).thenReturn(1);
+
+        bindingService.unbindPlugin(1L, 9L);
+
+        List<ConfigChangeEvent> events = capturedEvents();
+        assertEquals(1, events.size(), "unbind 应恰好发布一条事件");
+        assertRouteEvent(events.get(0), 1L, "DELETE");
+    }
+
+    /** sortBindings → 循环结束后只发一条 ROUTE/UPDATE 事件（不逐行轰炸）。 */
+    @Test
+    void sortBindingsPublishesExactlyOneConfigChangeEvent() {
+        when(bindingMapper.selectById(9L)).thenReturn(RoutePluginBinding.builder().id(9L).routeId(1L).build());
+        when(bindingMapper.selectById(10L)).thenReturn(RoutePluginBinding.builder().id(10L).routeId(1L).build());
+        when(bindingMapper.updateById(any(RoutePluginBinding.class))).thenReturn(1);
+
+        bindingService.sortBindings(1L, "PRE", List.of(9L, 10L));
+
+        List<ConfigChangeEvent> events = capturedEvents();
+        assertEquals(1, events.size(), "排序多条行也应只发布一条事件");
+        assertRouteEvent(events.get(0), 1L, "UPDATE");
+    }
+
+    /** 涉及绑定的读操作（listBindings / getPluginChain）不发布事件。 */
+    @Test
+    void readOperationsDoNotPublishConfigChangeEvents() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).routeName("r1").build());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(pluginService.listByIds(any())).thenReturn(List.of());
+        when(pluginService.listGlobalPlugins("PRE")).thenReturn(List.of());
+        when(pluginService.listGlobalPlugins("POST")).thenReturn(List.of());
+
+        bindingService.listBindings(1L);
+        bindingService.getPluginChain(1L);
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    /** 校验事件口径：configType=ROUTE、configId=routeId、changeType 如票面。 */
+    private void assertRouteEvent(ConfigChangeEvent event, Long routeId, String changeType) {
+        assertEquals("ROUTE", event.getConfigType());
+        assertEquals(routeId, event.getConfigId());
+        assertEquals(changeType, event.getChangeType());
+    }
+
+    private List<ConfigChangeEvent> capturedEvents() {
+        ArgumentCaptor<ConfigChangeEvent> captor = ArgumentCaptor.forClass(ConfigChangeEvent.class);
+        verify(eventPublisher, atLeast(0)).publishEvent(captor.capture());
+        return captor.getAllValues();
+    }
+
+    /**
+     * 事件里的 version 仅作展示（广播 payload 取全局 max config_version，见
+     * ConfigChangeNotifier#resolveGlobalVersion）——version 读取失败不得拖垮已成功的写操作。
+     */
+    @Test
+    void writeStillSucceedsWhenVersionLookupFails() {
+        when(bindingMapper.selectById(9L)).thenReturn(RoutePluginBinding.builder().id(9L).routeId(1L).build());
+        when(bindingMapper.updateById(any(RoutePluginBinding.class))).thenReturn(1);
+        when(routeService.getById(1L)).thenThrow(new IllegalStateException("db hiccup"));
+
+        RoutePluginBinding result = bindingService.updateBinding(1L, 9L, "{}", 5);
+
+        assertEquals(5, result.getSortOrder(), "写操作不受 version 读取失败影响");
+        List<ConfigChangeEvent> events = capturedEvents();
+        assertEquals(1, events.size(), "事件照发（version=null，广播侧取全局 max）");
+        assertNull(events.get(0).getConfigVersion());
+        assertRouteEvent(events.get(0), 1L, "UPDATE");
+    }
+
+    /**
+     * 「提交后才广播」语义钉（F brief）：事件发布发生在 @Transactional 写方法内部
+     * （提交前），真正广播由 ConfigChangeNotifier 的 AFTER_COMMIT 监听承担——事务回滚
+     * （bind 唯一索引冲突 / sort 抛错等）绝不广播，否则网关会 reload 到回滚前的旧库
+     * 白白空转。admin 无 Spring 上下文测试基建（全模块零 @SpringBootTest /
+     * Testcontainers），这里用最小真 Spring 事务机制复刻：no-op
+     * AbstractPlatformTransactionManager + 真监听容器 + 真 ConfigChangeNotifier
+     * （Redis / 审计 mock）——AFTER_COMMIT 投递走框架原生路径，与生产同一套代码。
+     */
+    @Test
+    void bindingEventBroadcastHappensOnlyAfterCommit() {
+        MultiRedisManager redisManager = mock(MultiRedisManager.class);
+        StringRedisTemplate template = mock(StringRedisTemplate.class);
+        ConfigPushLogMapper pushLogMapper = mock(ConfigPushLogMapper.class);
+        when(redisManager.getStringRedisTemplate("default")).thenReturn(template);
+        when(pushLogMapper.selectMaxGlobalConfigVersion()).thenReturn(7L);
+
+        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
+            ctx.registerBean(MultiRedisManager.class, () -> redisManager);
+            ctx.registerBean(ConfigPushLogMapper.class, () -> pushLogMapper);
+            ctx.registerBean(OperatorResolver.class);
+            ctx.registerBean(ConfigChangeNotifier.class);
+            // 生产（Boot TransactionAutoConfiguration / @EnableTransactionManagement）会装配
+            // TransactionalEventListenerFactory，把 @TransactionalEventListener 方法织成事务感知
+            // 监听；裸 context 缺它会把该方法当普通监听器发布即执行——必须显式补齐才算
+            // 复刻了生产装配。
+            ctx.registerBean(TransactionalEventListenerFactory.class);
+            ctx.refresh();
+
+            AbstractPlatformTransactionManager txManager = noOpTransactionManager();
+
+            // 事务内发布 → 回滚：不得广播
+            TransactionStatus tx = txManager.getTransaction(new DefaultTransactionDefinition());
+            ctx.publishEvent(new ConfigChangeEvent(this, "ROUTE", 1L, 3L, "CREATE"));
+            txManager.rollback(tx);
+            verify(template, never()).convertAndSend(any(String.class), any(String.class));
+
+            // 事务内发布 → 提交前不广播；提交后才广播
+            tx = txManager.getTransaction(new DefaultTransactionDefinition());
+            ctx.publishEvent(new ConfigChangeEvent(this, "ROUTE", 1L, 3L, "UPDATE"));
+            verify(template, never()).convertAndSend(any(String.class), any(String.class));
+            txManager.commit(tx);
+            verify(template).convertAndSend(eq(ConfigChangeNotifier.CONFIG_CHANGED_CHANNEL), anyString());
+        }
+    }
+
+    /**
+     * 注解参数钉：ConfigChangeNotifier 必须以 AFTER_COMMIT + fallbackExecution=true
+     * 监听——改成 BEFORE_COMMIT 会在提交前广播（网关 reload 到未提交数据），去掉
+     * fallbackExecution 会让无事务调用点的发布被静默丢弃。
+     */
+    @Test
+    void notifierMustListenAfterCommitWithFallbackExecution() throws Exception {
+        Method listener = ConfigChangeNotifier.class.getMethod("onConfigChange", ConfigChangeEvent.class);
+        TransactionalEventListener annotation = listener.getAnnotation(TransactionalEventListener.class);
+        assertNotNull(annotation, "onConfigChange 必须带 @TransactionalEventListener");
+        assertEquals(TransactionPhase.AFTER_COMMIT, annotation.phase(), "必须提交后才广播");
+        assertTrue(annotation.fallbackExecution(), "无事务调用点必须立即执行（fallback）");
+    }
+
+    /** no-op 事务管理器：只为激活事务同步（AFTER_COMMIT 投递依赖 actualTransactionActive）。 */
+    private static AbstractPlatformTransactionManager noOpTransactionManager() {
+        return new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+                // no-op：无真实资源
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+                // no-op
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+                // no-op
+            }
+        };
     }
 
     @Test

@@ -10,6 +10,10 @@ import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
+import fun.commons.gateway4j.engine.config.event.ConfigChangeEvent;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,15 +22,55 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, RoutePluginBinding> {
 
     private final RouteService routeService;
     private final PluginService pluginService;
+    /** S23-B1：null = 旧两参直构（测试桩），跳过发布。 */
+    private final ApplicationEventPublisher eventPublisher;
 
+    /** 旧两参构造：保留给既有直构调用方，eventPublisher 为 null 时不发布事件。 */
     public RouteBindingService(RouteService routeService, PluginService pluginService) {
+        this(routeService, pluginService, null);
+    }
+
+    @Autowired
+    public RouteBindingService(RouteService routeService, PluginService pluginService,
+                               ApplicationEventPublisher eventPublisher) {
         this.routeService = routeService;
         this.pluginService = pluginService;
+        this.eventPublisher = eventPublisher;
+    }
+
+    /**
+     * S23-B1（缺陷 F1）：绑定写操作发布 ROUTE 配置变更事件（仿
+     * {@link RouteService} 的 publishRouteChange）。此前 bind / update / unbind / sort
+     * 都不发事件，而网关指纹也只折叠 gw_route / gw_plugin——单独一次绑定变更
+     * 既不推送、指纹也不变，推送被网关 ConfigPushHandler#checkVersion 丢弃，
+     * 绑定 / 解绑 / 拖拽排序在网关侧从不生效，直到下一次无关变更触发全量 reload。
+     * <p>事件由 {@code ConfigChangeNotifier} 在 AFTER_COMMIT 广播
+     * {@code gateway4j:config:changed}（无事务时 fallbackExecution 立即执行），
+     * 网关侧指纹现已覆盖绑定 / 条件 / SCG 行（见 gateway-boot ConfigFingerprint），
+     * 推送不再被丢。解绑时路由行可能已读不到（getById 为 null）→ 用入参 routeId
+     * 发事件、version 置空即可（广播 version 取全局 max，与该行无关）。</p>
+     */
+    private void publishRouteChange(Long routeId, String changeType) {
+        if (eventPublisher == null) {
+            return;
+        }
+        // 事件里的 version 仅作展示（广播 payload 取全局 max config_version，见
+        // ConfigChangeNotifier#resolveGlobalVersion）——读取失败不得拖垮已成功的写操作。
+        Long version = null;
+        try {
+            Route route = routeService.getById(routeId);
+            version = route != null ? route.getConfigVersion() : null;
+        } catch (Exception e) {
+            log.warn("[绑定事件] 查询路由 config_version 失败，按 version=null 发布: routeId={}, {}",
+                    routeId, e.getMessage());
+        }
+        eventPublisher.publishEvent(new ConfigChangeEvent(this, "ROUTE", routeId, version, changeType));
     }
 
     public List<Map<String, Object>> listBindings(Long routeId) {
@@ -85,6 +129,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 .bindingConfig(bindingConfig != null ? bindingConfig : "{}")
                 .build();
         save(binding);
+        // S23-B1：绑定变更触达网关（bind → CREATE）
+        publishRouteChange(routeId, "CREATE");
         return binding;
     }
 
@@ -98,6 +144,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         if (bindingConfig != null) existing.setBindingConfig(bindingConfig);
         if (sortOrder != null) existing.setSortOrder(sortOrder);
         updateById(existing);
+        // S23-B1：绑定变更触达网关（update → UPDATE）
+        publishRouteChange(routeId, "UPDATE");
         return existing;
     }
 
@@ -109,6 +157,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
             throw new BusinessException(ErrorCode.BINDING_NOT_FOUND);
         }
         removeById(bindingId);
+        // S23-B1：绑定变更触达网关（unbind → DELETE）
+        publishRouteChange(routeId, "DELETE");
     }
 
     @Transactional
@@ -126,6 +176,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 updateById(binding);
             }
         }
+        // S23-B1：绑定变更触达网关（sort → 循环结束后只发一条 UPDATE，不逐行轰炸）
+        publishRouteChange(routeId, "UPDATE");
     }
 
     public Map<String, Object> getPluginChain(Long routeId) {

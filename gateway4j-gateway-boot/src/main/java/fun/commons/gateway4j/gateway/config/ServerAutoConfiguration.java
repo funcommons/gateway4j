@@ -41,7 +41,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -237,9 +236,32 @@ public class ServerAutoConfiguration {
         };
     }
 
+    /**
+     * Content fingerprint of the whole config set the engine loads — all six
+     * tables (routes / conditions / plugins / bindings / routePredicates /
+     * routeFilters, S23-B1). Any insert, publish/offline (config_version bump),
+     * row update or (logical) delete changes it, so the 60s poll always notices
+     * a change. Binding / condition / SCG predicate / filter rows used to be
+     * excluded (F1): a lone bind/unbind/sort change then neither pushed nor
+     * changed the fingerprint, and the gateway dropped the push as
+     * "fingerprint unchanged" — the change never took effect until an unrelated
+     * reload. Any table read failure propagates out of the supplier (checkVersion
+     * keeps its watermark, poll remains the fallback — unchanged semantics).
+     */
     @Bean
-    public ConfigSyncService configSyncService(RouteMapper routeMapper, PluginMapper pluginMapper) {
-        return new ConfigSyncService(() -> configFingerprint(routeMapper, pluginMapper));
+    public ConfigSyncService configSyncService(RouteMapper routeMapper,
+                                               RouteConditionMapper conditionMapper,
+                                               PluginMapper pluginMapper,
+                                               RoutePluginBindingMapper bindingMapper,
+                                               RoutePredicateMapper routePredicateMapper,
+                                               RouteFilterMapper routeFilterMapper) {
+        return new ConfigSyncService(() -> ConfigFingerprint.compute(
+                routeMapper.selectList(null),
+                conditionMapper.selectList(null),
+                pluginMapper.selectList(null),
+                bindingMapper.selectList(null),
+                routePredicateMapper.selectList(null),
+                routeFilterMapper.selectList(null)));
     }
 
     /**
@@ -375,44 +397,5 @@ public class ServerAutoConfiguration {
                 () -> groovyMapper.selectList(null),
                 () -> pluginJarFileMapper.selectList(null),
                 java.time.Duration.ofMillis(pluginLoaderProperties.getExecTimeoutMs()));
-    }
-
-    /**
-     * Content fingerprint of the whole config set (routes ∪ plugins). Any insert,
-     * publish/offline (config_version bump), row update (updated_at trigger) or
-     * (logical) delete changes it, so the 30s poll always notices a change — the
-     * former max(config_version) comparison missed a new route's first publish.
-     */
-    private static long configFingerprint(RouteMapper routeMapper, PluginMapper pluginMapper) {
-        long hash = 17;
-        for (Route route : routeMapper.selectList(null)) {
-            hash = 31 * hash + nvl(route.getId());
-            hash = 31 * hash + nvl(route.getConfigVersion());
-            hash = 31 * hash + timeMicros(route.getUpdatedAt());
-            hash = 31 * hash + safeHash(route.getStatus());
-        }
-        for (Plugin plugin : pluginMapper.selectList(null)) {
-            hash = 31 * hash + nvl(plugin.getId());
-            hash = 31 * hash + nvl(plugin.getConfigVersion());
-            hash = 31 * hash + timeMicros(plugin.getUpdatedAt());
-            hash = 31 * hash + safeHash(plugin.getStatus());
-        }
-        return hash;
-    }
-
-    private static long nvl(Long value) {
-        return value != null ? value : 0L;
-    }
-
-    private static long timeMicros(OffsetDateTime time) {
-        if (time == null) {
-            return 0L;
-        }
-        java.time.Instant instant = time.toInstant();
-        return instant.getEpochSecond() * 1_000_000L + instant.getNano() / 1_000L;
-    }
-
-    private static long safeHash(String value) {
-        return value != null ? value.hashCode() : 0;
     }
 }
