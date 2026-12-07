@@ -11,6 +11,7 @@
  *   3. 热更新（下线生效） —— 建路由 → 发布 → 下线 → 轮询直到网关摘除（≤45s）
  *   4. 404 兜底          —— 未匹配路径 → 断言网关返回明确的非转发响应
  *   5. 插件链冒烟        —— 绑定 Mock 插件（可短路，外部可观察），观察是否生效
+ *   6. S23-B1 绑定即推送 —— 路由发布后仅做一次 bind，零其它管理操作，15s 内数据面生效
  *
  * 已知机制（源码核实，仅用于解释结果，不改变断言）：
  *   - 配置同步（gateway4j-engine config/sync 包）：管理端每次写配置后经 Redis pub/sub
@@ -448,14 +449,13 @@ test('场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生
   // 1) 记录当前 ENABLED 插件清单（注意分页参数是 snake_case：page_size；pageSize 会被忽略按默认 20 处理）
   const plugins = await api('GET', '/v1/plugins?page=1&page_size=100&status=ENABLED')
   const enabled: any[] = plugins.body?.data?.records ?? []
-  console.log(`[场景5] ENABLED 插件: ${enabled.map((p) => `${p.plugin_id}(${p.scope}/${p.plugin_phase})`).join(', ')}`)
+  console.log(`[场景5] ENABLED 插件: ${enabled.map((p) => `${p.plugin_id}(${p.scope})`).join(', ')}`)
 
-  // 2) 创建 ROUTE 级 Mock 插件（PRE、短路返回），启用并绑定到新路由
+  // 2) 创建 ROUTE 级 Mock 插件行（短路返回；S23 契约 §16.6 行模型去相位，不再带 plugin_phase）
   const mk = await api('POST', '/v1/plugins', {
     plugin_name: uid('mock'),
     plugin_id: uid('mock'),
     plugin_type: 'BUILTIN',
-    plugin_phase: 'PRE',
     scope: 'ROUTE',
     sort_order: 1,
     config: JSON.stringify({
@@ -524,5 +524,134 @@ test('场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生
     await cleanupRoute(String(route.id))
   } finally {
     await api('DELETE', `/v1/plugins/${plugin.id}`)
+  }
+})
+
+// ---------- 场景 6：S23-B1 绑定变更触达网关（契约 §16.6 钉） ----------
+// MockPlugin 的短路配置：responseContent 非空才短路（config==null 或 body 为 null 时
+// chain.execute 直通），响应体固定 {"mocked":"s23b1"} —— 与 echo 的 {"echo":true,...} 可区分。
+const MOCK_SHORT_CIRCUIT_CONFIG = {
+  statusCode: 200,
+  responseContent: '{"mocked":"s23b1"}',
+  contentType: 'application/json',
+}
+
+/**
+ * 确保 plugin_id='mock' 的 gwtest_ 插件行就位（MockPlugin 运行时按 plugin_id 单例查找，
+ * 行 plugin_id 必须等于内置常量 id，随机 id 的行在数据面是惰性的 —— 场景 5 正是利用这点
+ * 让冒烟不干扰转发）。与 data-plane-security 的 ensureEnabledPluginRow 同口径：
+ * 存在即复用（PATCH 重置 config + 必要时 enable）、不存在才创建；S23（契约 §16.6）后
+ * 行模型无相位字段，建行不带 plugin_phase。
+ */
+async function ensureGwtestMockRow(): Promise<string> {
+  const res = await api('GET', '/v1/plugins?page=1&page_size=100&keyword=mock')
+  const records: any[] = res.body?.data?.records ?? []
+  const existing = records.find((p) => p.plugin_id === 'mock')
+  if (existing) {
+    // 只复用本套件造的行（gwtest_ 前缀命名）；外来行占用内置 id → 明确报错，不劫持也不硬删
+    expect(
+      String(existing.plugin_name ?? '').startsWith('gwtest'),
+      `plugin_id=mock 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,
+    ).toBe(true)
+    const patched = await api('PATCH', `/v1/plugins/${existing.id}`, { config: JSON.stringify(MOCK_SHORT_CIRCUIT_CONFIG) })
+    expect(patched.status, `PATCH mock 插件行 http=${patched.status} body=${JSON.stringify(patched.body).slice(0, 200)}`).toBe(200)
+    if (String(existing.status ?? '') !== 'ENABLED') {
+      const en = await api('POST', `/v1/plugins/${existing.id}/enable`)
+      expect(en.status, `启用 mock 插件行 http=${en.status}`).toBe(200)
+    }
+    return String(existing.id)
+  }
+  const created = await api('POST', '/v1/plugins', {
+    plugin_name: uid('mock_row'),
+    plugin_id: 'mock',
+    plugin_type: 'BUILTIN',
+    scope: 'ROUTE',
+    sort_order: 1,
+    config: JSON.stringify(MOCK_SHORT_CIRCUIT_CONFIG),
+  })
+  const row = created.body?.id != null ? created.body : created.body?.data
+  expect(created.status === 200 && row?.id, `创建 mock 插件行失败 http=${created.status} body=${JSON.stringify(created.body).slice(0, 200)}`).toBeTruthy()
+  const en = await api('POST', `/v1/plugins/${row.id}/enable`)
+  expect(en.status, `启用 mock 插件行 http=${en.status}`).toBe(200)
+  return String(row.id)
+}
+
+/** listBindings 行取 binding_id（S23 契约行形状 {binding_id, route_id, plugin_id, …}） */
+function bindingIdOf(row: any): string | null {
+  return row?.binding_id != null ? String(row.binding_id) : row?.id != null ? String(row.id) : null
+}
+
+test('场景6 (S23钉) 绑定 mock 插件后零管理操作，15s 内数据面生效；解绑同样直接生效', async () => {
+  test.setTimeout(240_000)
+  const basePath = `/e2e/gw/${RUN}p6`
+  const mockRowId = await ensureGwtestMockRow()
+
+  // 1) 基线：无绑定的 gwtest 路由发布并转发通过（mock 为 ROUTE scope、未绑定不参与链）
+  const route = await createRoute({
+    route_name: uid('s23b1'),
+    route_type: 'BACKEND',
+    path: `${basePath}/**`,
+    upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
+    sort_order: 1,
+  })
+  await ensurePublished(String(route.id), publishDeps)
+  await expect
+    .poll(
+      async () => {
+        const r = await gwGet(`${basePath}/ping`)
+        return r.status === 200 && r.body?.echo === true && r.body?.tag === ECHO_19001.tag
+      },
+      { timeout: 45_000, intervals: [2_000] },
+    )
+    .toBe(true)
+  console.log(`[场景6] 基线转发已通 route=${route.route_name}，开始唯一一次管理操作：bind`)
+
+  // 2) 唯一管理操作 = bind（POST /v1/routes/{id}/plugins）。S23-B1 前绑定写不发
+  //    ConfigChangeEvent 也不改指纹 —— 单独一次 bind 在旧模型下「从不生效，直到下次无关
+  //    变更或重启」（契约 §16.6 F1）；B1 起提交即广播，网关 ~2s 内 reload。
+  const bind = await api('POST', `/v1/routes/${route.id}/plugins`, { plugin_id: mockRowId, binding_config: '{}' })
+  expect(bind.status, `绑定 mock 插件 http=${bind.status} body=${JSON.stringify(bind.body).slice(0, 200)}`).toBe(200)
+
+  // 3) 绑定之后不做任何其它管理操作，直接打流量：15s 内必须看到 mock 短路
+  const bindAt = Date.now()
+  let mockedAt = 0
+  await expect
+    .poll(
+      async () => {
+        const r = await gwGet(`${basePath}/ping`)
+        const mocked = r.status === 200 && r.body?.mocked === 's23b1'
+        if (mocked && !mockedAt) mockedAt = Date.now()
+        return mocked
+      },
+      { timeout: 15_000, intervals: [1_000] },
+    )
+    .toBe(true)
+  console.log(`[场景6] bind 后 ${((mockedAt - bindAt) / 1000).toFixed(1)}s 观测到 mock 短路（S23-B1 绑定即推送生效）`)
+
+  // 4) 解绑（DELETE binding，同样只此一个管理操作）：mock 效果应 15s 内消失、回到 echo
+  const list = await api('GET', `/v1/routes/${route.id}/plugins`)
+  const bindings: any[] = Array.isArray(list.body) ? list.body : list.body?.data?.records ?? []
+  const bindingId = bindings.map(bindingIdOf).find(Boolean)
+  expect(bindingId, `listBindings 应回绑定行：${JSON.stringify(bindings).slice(0, 200)}`).toBeTruthy()
+  const un = await api('DELETE', `/v1/routes/${route.id}/plugins/${bindingId}`)
+  expect(un.status, `解绑 mock 插件 http=${un.status}`).toBe(200)
+  await expect
+    .poll(
+      async () => {
+        const r = await gwGet(`${basePath}/ping`)
+        return r.status === 200 && r.body?.echo === true && r.body?.tag === ECHO_19001.tag
+      },
+      { timeout: 15_000, intervals: [1_000] },
+    )
+    .toBe(true)
+  console.log(`[场景6] unbind 后 mock 效果已消失、转发恢复（解绑推送路径同样生效）`)
+
+  await cleanupRoute(String(route.id))
+  // mock 行是 BUILTIN：API DELETE 被「内置插件不可删除」拒绝，物理清理交给
+  // beforeAll/afterAll 的 dbSweepGwtest（gw_plugin WHERE plugin_name LIKE 'gwtest%'）。
+  try {
+    await api('POST', `/v1/plugins/${mockRowId}/disable`)
+  } catch {
+    /* 收尾 best-effort */
   }
 })

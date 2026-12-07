@@ -1,4 +1,25 @@
+import type { Locator } from '@playwright/test'
 import { test, expect, loginV2, v2Confirm, writeEvidence, uniq, apiCall } from './helpers'
+
+// ── S23（契约 §16.6）钉的取数 / 取序助手 ──────────────────────────────────
+
+/** listBindings 行集（S23 契约形状 {binding_id, route_id, plugin_id, plugin_name, sort_order, binding_config}） */
+function bindingsOf(res: { status: number; ok: boolean; payload: any }): any[] {
+  const data = res.payload?.data ?? res.payload
+  return Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+}
+
+/** 按 sort_order 升序（S23：绑定 sort_order 即权威执行序） */
+function orderBySort(rows: any[]): any[] {
+  return [...rows].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+}
+
+/** 绑定泳道卡序：chn-lane-route 内 chn-card-* 的 data-testid 顺序（外→内） */
+async function cardOrder(lane: Locator): Promise<string[]> {
+  return lane
+    .locator('[data-testid^="chn-card-"]')
+    .evaluateAll((els) => els.map((e) => String(e.getAttribute('data-testid'))))
+}
 
 /**
  * BL-06 插件管理（v2 迁移版，P4e 步 2）
@@ -15,15 +36,20 @@ import { test, expect, loginV2, v2Confirm, writeEvidence, uniq, apiCall } from '
  *   - 内置插件目录：/v2/plugins/chain 市场区（chn-market / chn-mkt-{plugin_id}）。
  *     S14-1（2026-11-30）起市场是目录：安装钮拆除（无 chn-mkt-install-*），已安装内置
  *     显示「已安装」tag（chn-mkt-installed-{id}），「配置」保留（chn-mkt-config-{id}）；
- *     全局安装入口移至插件链全局泳道选择器（chn-add-pre-global → chn-add-picker）。
+ *     全局安装入口移至插件链全局泳道选择器（chn-add-global → chn-add-picker）。
+ *   - S23-U1/U2（2026-12-07 契约 §16.6 单链化）：泳道 chn-lane-global → chn-lane-route
+ *     （仅路由视图，全局泳道锁定 chn-lane-locked-global）→ chn-lane-forward；卡片阶段徽章
+ *     chn-stage-{id}；列表相位列 plg-phase-* 改阶段徽章列 plg-stage-{id}（目录 stages 派生，
+ *     JAR/Groovy/GROUP 显示「—」），相位过滤控件随行模型去相位删除。
  *
  * 旧缺陷在 v2 的去向：
  *   D2 列表「新建插件」入口不渲染 —— v2 已修复（plg-create）
  *   D6 后端忽略 keyword 过滤参数 —— keyword 已修复（06-03 严格断言 0 行）；
- *     类型/阶段过滤同根缺陷（UI 发 snake_case plugin_type/plugin_phase，Controller 曾绑
- *     camelCase 形参 → 静默忽略、三类型查询同页）已由 ca4bb0f（2026-11-09）修复，
+ *     类型过滤同根缺陷（UI 发 snake_case plugin_type，Controller 曾绑 camelCase 形参 →
+ *     静默忽略、多类型查询同页）已由 ca4bb0f（2026-11-09）修复，
  *     curl 实测 plugin_type=GROOVY → total 只回 Groovy 行 → 06-04 恢复从严断言
- *     （自建夹具，不再依赖 06-07 残留行；status/scope 为单词参数不受影响，06-05 仍严格断言）
+ *     （自建夹具，不再依赖 06-07 残留行；status/scope 为单词参数不受影响，06-05 仍严格断言；
+ *     S23 后「阶段」不再是行字段、相位过滤已删，阶段语义由 S23-06a 按只读徽章列钉住）
  *   06-04 时序 flake（S14-U4 已修）：点击筛选后的固定 2s 等待慢环境等不到重载落地 →
  *       改锚定筛选请求 + expect 轮询等行渲染（见 06-04 用例内注）
  *   D21 config_schema 回 JSON 字符串致动态表单恒空 —— 后端已修复（parseSchema 放 JSON 对象）→ 06-13 断言动态控件
@@ -42,7 +68,7 @@ test.describe('BL-06 插件管理', () => {
     const rows = page.locator('[data-testid^="plg-row-"]')
     const n = await rows.count()
     const firstCells = n > 0
-      ? await rows.first().locator('[data-testid^="plg-name-"], [data-testid^="plg-type-"], [data-testid^="plg-phase-"], [data-testid^="plg-scope-"], [data-testid^="plg-status-"]').count()
+      ? await rows.first().locator('[data-testid^="plg-name-"], [data-testid^="plg-type-"], [data-testid^="plg-stage-"], [data-testid^="plg-scope-"], [data-testid^="plg-status-"]').count()
       : 0
     await shot('plugins', '06-01-plugin-list')
     expect(n, '插件列表应至少渲染 1 行').toBeGreaterThan(0)
@@ -96,7 +122,7 @@ test.describe('BL-06 插件管理', () => {
         plugin_name: id,
         plugin_id: id,
         plugin_type: 'GROOVY',
-        plugin_phase: 'PRE',
+        // S23（契约 §16.6）：行模型去相位，建行不带 plugin_phase（后端可缺省、给了也忽略）
         scope: 'ROUTE',
         sort_order: 1,
         config: '{}',
@@ -172,8 +198,7 @@ test.describe('BL-06 插件管理', () => {
         plugin_name: id,
         plugin_id: id,
         plugin_type: 'GROOVY',
-        plugin_phase: 'PRE',
-        scope: 'ROUTE',
+        scope: 'ROUTE', // S23（契约 §16.6）：建行不带 plugin_phase
         sort_order: 1,
         config: '{}',
         script_content: 'def x = 1; return true',
@@ -271,7 +296,7 @@ test.describe('BL-06 插件管理', () => {
     let rowPk: number | null = null
     try {
       const created = await apiCall(page, 'POST', '/v1/plugins', {
-        plugin_name: id, plugin_id: id, plugin_type: 'GROOVY', plugin_phase: 'PRE',
+        plugin_name: id, plugin_id: id, plugin_type: 'GROOVY', // S23：建行不带 plugin_phase
         scope: 'ROUTE', sort_order: 1, config: '{}', script_content: 'def x = 1; return true',
       })
       rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
@@ -377,14 +402,225 @@ test.describe('BL-06 插件管理', () => {
     expect(tagText, '已安装内置的标识文案应为「已安装」').toBe('已安装')
   })
 
+  // ── S23（契约 §16.6 插件链单链化批）端到端钉 ──────────────────────────────
+
+  test('S23-06a (S23钉) 插件列表阶段列：内置行徽章按目录 stages（security=前置）、自定义 Groovy 行「—」', async ({ page, shot, diag }) => {
+    // S23-U2：列表相位列 plg-phase-* 改阶段徽章列 plg-stage-{id} —— 文案由
+    // GET /v1/plugins/builtin-types 的 stages 派生（["PRE"]=前置 / ["POST"]=后置 /
+    // ["PRE","POST"]=前后），JAR/Groovy/GROUP 与目录缺失行显示「—」（缺口不造数）。
+    // 夹具同 06-04：自建 Groovy 行，finally 兜底清理。
+    const id = uniq('e2e_stage')
+    let rowPk: number | null = null
+    try {
+      const created = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id,
+        plugin_id: id,
+        plugin_type: 'GROOVY',
+        scope: 'ROUTE',
+        sort_order: 1,
+        config: '{}',
+        script_content: 'def x = 1; return true',
+      })
+      rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
+      expect(created.ok, '夹具：预置 Groovy 插件行应创建成功').toBe(true)
+
+      // 1) 自定义行：keyword 过滤到夹具行 → 阶段位是「—」占位（无徽章 tag）
+      const kwHit = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes(`keyword=${id}`))
+      await page.getByTestId('plg-f-keyword').fill(id)
+      await kwHit
+      await expect(page.getByTestId('plg-skeleton')).toBeHidden({ timeout: 20_000 })
+      const mine = page.locator('[data-testid^="plg-row-"]').filter({ hasText: id })
+      await expect(mine, '夹具行应按 keyword 过滤命中').toHaveCount(1)
+      const mineStage = mine.locator('[data-testid^="plg-stage-"]')
+      await expect(mineStage, '自定义 Groovy 行阶段位应为「—」（S23 后无相位字段，徽章不造数）').toHaveText('—')
+      await shot('plugins', 'S23-06a-custom-stage-em-dash')
+
+      // 2) 内置行：清 keyword → 类型筛选 BUILTIN（锚定筛选请求，同 06-04 口径）
+      await page.getByTestId('plg-f-keyword').fill('')
+      const filtered = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes('plugin_type=BUILTIN'))
+      await page.getByTestId('plg-f-type').getByRole('radio', { name: '内置' }).click()
+      await filtered
+      await expect(page.getByTestId('plg-skeleton')).toBeHidden({ timeout: 20_000 })
+      await expect(page.locator('[data-testid^="plg-row-"]').first()).toBeVisible({ timeout: 20_000 })
+      const secRow = page.locator('[data-testid^="plg-row-"]').filter({ hasText: 'security' })
+      await expect(secRow, 'BUILTIN 筛选后应含 security 种子行').toHaveCount(1)
+      const secStage = (await secRow.locator('[data-testid^="plg-stage-"]').innerText()).trim()
+      // security 目录 stages=["PRE"]（SecurityPlugin phase=PRE）→ 前置
+      expect(secStage, 'security 内置行阶段徽章应为「前置」').toBe('前置')
+      const stageTexts = (await page.locator('[data-testid^="plg-stage-"]').allInnerTexts()).map((s) => s.trim())
+      const valid = ['前置', '后置', '前后', '—']
+      await shot('plugins', 'S23-06a-builtin-stage-badges')
+      writeEvidence('plugins', 'S23-06a-stage-column', diag,
+        `夹具=${id}(pk=${rowPk}) 阶段=「—」; security 阶段=${secStage}; BUILTIN 行阶段集合=[${stageTexts.join('/')}]`)
+      expect(stageTexts.length, '内置筛选后每行阶段位都有读数').toBeGreaterThan(0)
+      expect(
+        stageTexts.every((t) => valid.includes(t)),
+        `阶段徽章只能是 前置/后置/前后/— 四种，实际 [${stageTexts.join('/')}]（旧行应随迁移消失，不应出现 PRE/POST 原文）`,
+      ).toBe(true)
+    } finally {
+      if (rowPk != null) {
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          }
+        } catch {
+          // 页面/上下文已不可用时放弃清理，靠跑后 DB 残留检查兜底
+        }
+      }
+    }
+  })
+
+  test('S23-06b (S23钉) 链路页路由视图拖拽排序：刷新后顺序保持，listBindings 的 sort_order 与界面一致', async ({ page, shot, diag }) => {
+    // S23-U1 + S23-B1：绑定泳道卡序 = binding sort_order 升序（权威序，停用不沉尾），
+    // 拖拽 → PUT /v1/routes/{id}/plugins/sort {binding_ids} 即时落库并推送网关（不再
+    // 依赖「之后顺手 enable」的无关变更触发 reload）。钉三点：① 拖拽后本地序即时翻转；
+    // ② 刷新重进路由视图顺序保持（持久化）；③ GET /v1/routes/{id}/plugins 按 sort_order
+    // 升序与界面一致（S23 契约行形状 {binding_id, route_id, plugin_id, …}）。
+    const id = uniq('e2e_chain')
+    // 雪花 id 必须“全程字符串”：后端信使把 id 以字符串返回（防 JS 精度丢失），这里若
+    // Number(pk) 会在 2^53 外静默失真（213…3561 → 213…3600）→ 绑定 10608「插件未找到」
+    // 还裹在 HTTP 200 里（apiCall.ok 只看 HTTP 状态），套件表现为「夹具无绑定行」。
+    const pluginPks: string[] = []
+    let routeId: string | null = null
+    let boundInOrder: string[] = [] // [首绑, 次绑] 的 binding_id（按 sort_order 升序）
+    try {
+      // 夹具：两条 GROOVY 插件行 + 一条 DRAFT 路由，依次绑定（binding sort_order = 绑定序）
+      for (const label of ['a', 'b']) {
+        const name = `${id}_${label}`
+        const created = await apiCall(page, 'POST', '/v1/plugins', {
+          plugin_name: name,
+          plugin_id: name,
+          plugin_type: 'GROOVY',
+          scope: 'ROUTE',
+          sort_order: 1,
+          config: '{}',
+          script_content: 'def x = 1; return true',
+        })
+        const pk = created.payload?.data?.id ?? created.payload?.id ?? null
+        expect(pk, `夹具插件 ${name} 应创建成功`).toBeTruthy()
+        pluginPks.push(String(pk))
+      }
+      const route = await apiCall(page, 'POST', '/v1/routes', {
+        route_name: id,
+        route_type: 'BACKEND',
+        path: `/e2e/chain/${id}/**`,
+        upstream_url: 'http://127.0.0.1:19001',
+        sort_order: 1,
+      })
+      routeId = String(route.payload?.data?.id ?? route.payload?.id ?? '')
+      expect(routeId, '夹具路由应创建成功').toBeTruthy()
+      for (const pk of pluginPks) {
+        const b = await apiCall(page, 'POST', `/v1/routes/${routeId}/plugins`, { plugin_id: pk, binding_config: '{}' })
+        expect(b.ok, `绑定插件行 ${pk} 应成功（DRAFT 路由可绑，S23-B1 bind 即推送）`).toBe(true)
+      }
+      const rows0 = bindingsOf(await apiCall(page, 'GET', `/v1/routes/${routeId}/plugins`))
+      boundInOrder = orderBySort(rows0).map((r) => String(r.binding_id))
+      expect(boundInOrder, '夹具应有两行绑定且行带 binding_id').toHaveLength(2)
+      const [first, second] = boundInOrder // 首绑 first 在前；拖它到次绑位置 → [second, first]
+
+      // 链路页 → 路由级视图 → 搜索并选中夹具路由
+      await page.goto('/v2/plugins/chain')
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('chn-scope-route').click()
+      await expect(page.getByTestId('chn-route-picker')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('chn-route-search').fill(id)
+      const opt = page.getByTestId(`chn-route-opt-${routeId}`)
+      await expect(opt, '路由选择器应按名称过滤出夹具路由').toBeVisible({ timeout: 20_000 })
+      await opt.click()
+      const lane = page.getByTestId('chn-lane-route')
+      await expect(lane, '路由视图应渲染绑定泳道').toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-card-${first}`)).toBeVisible({ timeout: 20_000 })
+      expect(await cardOrder(lane), '初始卡序应为绑定序 [first, second]').toEqual([
+        `chn-card-${first}`,
+        `chn-card-${second}`,
+      ])
+
+      // 拖拽：first 卡拖到 second 卡位置（HTML5 DnD）→ PUT sort + 本地序即时翻转
+      const sortPut = page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && r.url().includes(`/v1/routes/${routeId}/plugins/sort`),
+        { timeout: 20_000 },
+      )
+      await page.getByTestId(`chn-card-${first}`).dragTo(page.getByTestId(`chn-card-${second}`))
+      const sortRes = await sortPut
+      expect(sortRes.status(), `拖拽应触发 PUT /plugins/sort（body {binding_ids}）且成功，实际 http=${sortRes.status()}`).toBe(200)
+      expect(await cardOrder(lane), '拖拽后卡序应即时翻转为 [second, first]').toEqual([
+        `chn-card-${second}`,
+        `chn-card-${first}`,
+      ])
+
+      // 刷新后重进路由视图：顺序保持（sort_order 已持久化，非前端内存态）
+      await page.reload()
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('chn-scope-route').click()
+      await expect(page.getByTestId('chn-route-picker')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('chn-route-search').fill(id)
+      await expect(page.getByTestId(`chn-route-opt-${routeId}`)).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId(`chn-route-opt-${routeId}`).click()
+      const laneAfter = page.getByTestId('chn-lane-route')
+      await expect(laneAfter).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-card-${second}`)).toBeVisible({ timeout: 20_000 })
+      expect(await cardOrder(laneAfter), '刷新后卡序应保持 [second, first]').toEqual([
+        `chn-card-${second}`,
+        `chn-card-${first}`,
+      ])
+
+      // API 对账：listBindings 按 sort_order 升序 = 界面顺序
+      const rows1 = bindingsOf(await apiCall(page, 'GET', `/v1/routes/${routeId}/plugins`))
+      const apiOrder = orderBySort(rows1).map((r) => String(r.binding_id))
+      await shot('plugins', 'S23-06b-chain-route-view-after-reload', true)
+      writeEvidence('plugins', 'S23-06b-chain-route-drag-sort', diag,
+        `route=${id}(${routeId}); 拖拽后 API 序=[${apiOrder.join(' -> ')}]; 界面序=[chn-card-${second} -> chn-card-${first}]; sort PUT http=${sortRes.status()}`)
+      expect(apiOrder, 'listBindings 按 sort_order 升序应与界面一致').toEqual([second, first])
+    } finally {
+      // 清理：解绑 → 删路由（DRAFT 可直删）→ 删插件行（DISABLED 可直删，启用中先禁再删）
+      if (routeId) {
+        // 断言失败可能发生在「读到绑定清单」之前：finally 里重拉一次，避免孤儿绑定残留
+        if (boundInOrder.length === 0) {
+          try {
+            boundInOrder = orderBySort(bindingsOf(await apiCall(page, 'GET', `/v1/routes/${routeId}/plugins`)))
+              .map((r) => String(r.binding_id))
+          } catch {
+            /* best-effort：拉不到就按已记录的清 */
+          }
+        }
+        for (const bid of boundInOrder) {
+          try {
+            await apiCall(page, 'DELETE', `/v1/routes/${routeId}/plugins/${bid}`)
+          } catch {
+            /* best-effort */
+          }
+        }
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+      for (const pk of pluginPks) {
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${pk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${pk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${pk}`)
+          }
+        } catch {
+          // 页面/上下文已不可用时放弃清理，靠跑后 DB 残留检查兜底
+        }
+      }
+    }
+  })
+
   // ── c 类注释保留（旧 /plugins/global 随 v2 裁决不迁移，契约 §4.5）────────
-  // Chain 页（/v2/plugins/chain）全局泳道 chn-lane-pre/post + chn-switch-{id} 全量覆盖
-  // 旧 global 列表的 PRE/POST 编排语义，且 06-13/06-14 已改打同页市场区。
+  // Chain 页（/v2/plugins/chain）泳道全量覆盖旧 global 列表的编排语义，且 06-13/06-14
+  // 已改打同页市场区。S23-U1 单链化（契约 §16.6）后泳道为 chn-lane-global（全局，外→内）
+  // → chn-lane-route（路由绑定，仅路由视图；全局泳道锁定为 chn-lane-locked-global）
+  // → chn-lane-forward，卡片阶段徽章 chn-stage-{id}；阶段语义由 S23-06a（列表阶段列）、
+  // S23-06b（路由视图拖拽排序持久化）钉住。
   //
   // test('06-12 全局插件：PRE/POST 两个阶段 Tab 与插件开关', async ({ page, shot, diag }) => {
   //   await page.goto('/plugins/global')
-  //   const tabs = await page.locator('.fc-tab').count()
-  //   const post = page.locator('.fc-tab', { hasText: '后置' }).first()
-  //   ...
+  //   ...（归档：旧 /plugins/global 页与 PRE/POST 双段编排随 S23 单链化一并退役）
   // })
 })

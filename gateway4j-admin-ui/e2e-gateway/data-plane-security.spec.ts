@@ -39,11 +39,12 @@
  * breaker    minimumNumberOfCalls(默认10), slidingWindowSize(默认10), waitDurationMs(默认60000),
  *            permittedCallsInHalfOpen(默认10), limitForPeriod, limitRefreshPeriodMs, timeoutDurationMs}
  *            断路 → 503 空体（CallNotPermittedException）；限流 → 429（RequestNotPermitted）。
- *            ⚠ 架构现状（PluginExecutionFilter）：PRE 链的 continuation 是 Mono.empty()，SCG 转发
- *              发生在 PRE 链完成之后 —— 插件内 CircuitBreakerOperator 只包住「剩余 PRE 链」，
- *              上游 5xx/连接失败根本不进入熔断统计，「连续 5xx 触发熔断」在当前接线下不可达。
- *              本用例以自身限流拒绝（RequestNotPermitted 异常会经过熔断算子、被记为失败）驱动
- *              断路器 OPEN，验证其数据面契约：CLOSED 放行(200) → 限流拒绝(429) → OPEN 短路(503 空体)。
+ *            S23-B2 单链洋葱（ADR-022）后链的终点就是转发，CircuitBreakerOperator 包住
+ *            「链余下部分 + 转发」，上游 5xx/连接失败也能进熔断统计（旧模型「PRE 链
+ *            continuation 为空、转发发生在链之后」的结构性盲区已修）。本用例仍以自身限流
+ *            拒绝（RequestNotPermitted 异常会经过熔断算子、被记为失败）驱动断路器 OPEN
+ *            ——不注入上游故障，序列确定性更高——验证其数据面契约：
+ *            CLOSED 放行(200) → 限流拒绝(429) → OPEN 短路(503 空体)。
  * sentinel   SentinelPluginConfig {resourceMode(ROUTE→资源=请求路径|IP|其他→"gateway4j"),
  *            flowRules:[{resource,count,grade(默认1=QPS),limitApp}], degradeRules:[...]}；
  *            规则通过静态 FlowRuleManager/DegradeRuleManager 全 JVM 生效；BlockException → 429 空体。
@@ -306,7 +307,8 @@ async function publishRoute(routeId: string): Promise<void> {
 /**
  * 确保 BUILTIN 插件行就位：存在即复用（PATCH 重置 config + 必要时 enable），不存在才创建。
  * plugin_id 必须是内置常量 id（运行时按它找单例实例）；plugin_name 用 gwtest_ 前缀供兜底清理。
- * scope=ROUTE（只随绑定生效），phase=PRE。
+ * scope=ROUTE（只随绑定生效）。S23 单链化（契约 §16.6）后行模型去相位：gw_plugin 行无
+ * plugin_phase 字段，建行与形状断言一律不带相位。
  *
  * 为什么不能无条件创建：plugin_id 全局唯一且唯一性校验连软删行一起计数；BUILTIN 行的 API
  * DELETE 被「内置插件不可删除」拒绝 —— 上次运行若中途被杀（afterAll 兜底清理没跑成），
@@ -324,9 +326,10 @@ async function ensureEnabledPluginRow(builtinId: string, label: string, config: 
       String(existing.plugin_name ?? '').startsWith('gwtest'),
       `plugin_id=${builtinId} 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,
     ).toBe(true)
+    // S23（契约 §16.6）：行模型去相位，插件行无 plugin_phase 字段 —— 形状只钉 scope=ROUTE
     expect(
-      existing.scope === 'ROUTE' && existing.plugin_phase === 'PRE',
-      `已存在插件行 ${builtinId} 形状不符（scope=${existing.scope} phase=${existing.plugin_phase}，期望 ROUTE/PRE），无法按绑定语义复用`,
+      existing.scope === 'ROUTE',
+      `已存在插件行 ${builtinId} 形状不符（scope=${existing.scope}，期望 ROUTE），无法按绑定语义复用`,
     ).toBe(true)
     await patchPluginConfig(String(existing.id), config)
     const wasEnabled = String(existing.status ?? '') === 'ENABLED'
@@ -340,11 +343,11 @@ async function ensureEnabledPluginRow(builtinId: string, label: string, config: 
     console.log(`[setup] 复用已存在插件行 ${builtinId}（id=${existing.id}，PATCH 重置 config${wasEnabled ? '' : ' + enable'}）`)
     return String(existing.id)
   }
+  // S23（契约 §16.6）：POST /v1/plugins 的 plugin_phase 已可缺省（给了也忽略），不再携带
   const created = await api('POST', '/v1/plugins', {
     plugin_name: uid(`sec_${label}`),
     plugin_id: builtinId,
     plugin_type: 'BUILTIN',
-    plugin_phase: 'PRE',
     scope: 'ROUTE',
     sort_order: 1,
     config: JSON.stringify(config),
@@ -758,9 +761,10 @@ test('场景5 waf：permission=reject 一刀切 403（含注入样例）→ PATC
 
 // ---------- 场景 6：circuit-breaker ----------
 test('场景6 circuit-breaker：闭合放行 200 → 限流拒绝 429 → 熔断 OPEN 短路 503 空体', async () => {
-  // 说明：上游 5xx/连接失败不会进入熔断统计（PRE 链 continuation 为空、转发发生在链之后，
-  // 见 PluginExecutionFilter + 文件头「源码核实的插件语义」）——本用例以限流拒绝作为
-  // 熔断算子可观测的失败信号驱动 OPEN，断言的是断路器自身的状态机契约：
+  // 说明：S23-B2 单链洋葱后转发已是链的终点，上游 5xx/连接失败也能进熔断统计（旧模型
+  // PRE 链 continuation 为空、转发发生在链之后，见 PluginExecutionFilter + 文件头
+  // 「源码核实的插件语义」）——本用例仍以限流拒绝作为熔断算子可观测的失败信号驱动 OPEN
+  // （不注入上游故障，序列确定性更高），断言的是断路器自身的状态机契约：
   // CLOSED(放行) → 限流(429) → OPEN(503 空体) → 对照路由全程不受影响。
   const burst: Array<{ status: number; text: string }> = []
   for (let i = 0; i < 8; i++) {
