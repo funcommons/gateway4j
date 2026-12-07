@@ -1,5 +1,6 @@
 package fun.commons.gateway4j.plugin.builtins.cache;
 
+import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import org.junit.jupiter.api.AfterEach;
@@ -79,6 +80,45 @@ class CachePluginTest {
         return new PluginConfig("cache", json, 1);
     }
 
+    /** S23-B2 桥模拟：从 attributes 解析装饰工厂 → 应用 → 写 body（写回时捕获才可达）。 */
+    @SuppressWarnings("unchecked")
+    private PluginChain bridgeWriteWith(reactor.core.publisher.Flux<String> chunks) {
+        return ex -> {
+            java.util.function.Function<org.springframework.http.server.reactive.ServerHttpResponse,
+                    org.springframework.http.server.reactive.ServerHttpResponse> factory =
+                    (java.util.function.Function<org.springframework.http.server.reactive.ServerHttpResponse,
+                            org.springframework.http.server.reactive.ServerHttpResponse>)
+                            ex.getAttributes().get(GatewayConstants.RESPONSE_DECORATOR_FACTORY_KEY);
+            assertNotNull(factory, "postPhase 必须注册捕获装饰工厂（晚绑定桥写回时解析）");
+            org.springframework.http.server.reactive.ServerHttpResponse decorated =
+                    factory.apply(ex.getResponse());
+            return decorated.writeWith(chunks.map(s -> ex.getResponse().bufferFactory()
+                    .wrap(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        };
+    }
+
+    /**
+     * S23-B2：postPhase 注册捕获装饰工厂 + 透传原 exchange（不再 mutate）。
+     */
+    @Test
+    void postPhaseRegistersFactoryAndPassesExchangeThrough() {
+        postPlugin.onConfigChange(cacheConfig("{\"ttlSeconds\":60}"));
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/users").build()).build();
+        exchange.getAttributes().put("gw4j:cache_key", "GET:/api/users");
+        java.util.concurrent.atomic.AtomicReference<org.springframework.web.server.ServerWebExchange> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        StepVerifier.create(postPlugin.execute(exchange, ex -> {
+            seen.set(ex);
+            return Mono.empty();
+        })).verifyComplete();
+
+        assertSame(exchange, seen.get(), "postPhase 必须透传原 exchange（不再 mutate）");
+        assertNotNull(exchange.getAttributes().get(GatewayConstants.RESPONSE_DECORATOR_FACTORY_KEY),
+                "postPhase 必须注册捕获装饰工厂");
+    }
+
     @Test
     void postPhaseCapturesBodyIntoRedisAndPreServesItBack() {
         org.springframework.data.redis.core.StringRedisTemplate redis =
@@ -94,17 +134,14 @@ class CachePluginTest {
         pre.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\",\"ttlSeconds\":60}"));
         post.onConfigChange(cacheConfig("{\"mode\":\"DISTRIBUTED\",\"ttlSeconds\":60}"));
 
-        // POST：链写 body → 装饰器捕获 → 写 Redis
+        // POST：链写 body → 捕获装饰器（工厂在写回时应用）→ 写 Redis
         MockServerWebExchange postExchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/api/users").build()).build();
         postExchange.getAttributes().put("gw4j:cache_key", "GET:/api/users");
         postExchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.OK);
 
-        StepVerifier.create(post.execute(postExchange, exchange ->
-                        exchange.getResponse().writeWith(
-                                reactor.core.publisher.Flux.just(
-                                        new org.springframework.core.io.buffer.DefaultDataBufferFactory()
-                                                .wrap("\"hello\"".getBytes(java.nio.charset.StandardCharsets.UTF_8))))))
+        StepVerifier.create(post.execute(postExchange,
+                        bridgeWriteWith(reactor.core.publisher.Flux.just("\"hello\""))))
                 .verifyComplete();
 
         org.mockito.Mockito.verify(ops).set(org.mockito.Mockito.eq("gw4j:cache:GET:/api/users"),
@@ -172,9 +209,8 @@ class CachePluginTest {
                 MockServerHttpRequest.get("/big").build()).build();
         exchange.getAttributes().put("gw4j:cache_key", "GET:/big");
 
-        StepVerifier.create(post.execute(exchange, e -> e.getResponse().writeWith(
-                        reactor.core.publisher.Flux.just(new org.springframework.core.io.buffer.DefaultDataBufferFactory()
-                                .wrap("too-big-body".getBytes(java.nio.charset.StandardCharsets.UTF_8))))))
+        StepVerifier.create(post.execute(exchange,
+                        bridgeWriteWith(reactor.core.publisher.Flux.just("too-big-body"))))
                 .verifyComplete();
         org.mockito.Mockito.verify(ops, org.mockito.Mockito.never())
                 .set(org.mockito.Mockito.anyString(), org.mockito.Mockito.anyString(), org.mockito.Mockito.any(java.time.Duration.class));

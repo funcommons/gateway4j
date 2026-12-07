@@ -35,8 +35,10 @@ public final class GatewayConstants {
      * 响应装饰晚绑定桥的装饰工厂 attr 键（S11-4e），值类型为
      * {@code java.util.function.Function<ServerHttpResponse, ServerHttpResponse>}。
      *
-     * <p><b>用法契约（响应装饰类 PRE 插件）</b>：插件 execute 时把装饰工厂置入
-     * （原始）exchange attributes——attribute map 原始/mutated exchange 共享
+     * <p><b>用法契约（响应装饰类插件，S23-B2 起不分相位）</b>：插件 execute 时<b>须经
+     * {@code fun.commons.gateway4j.plugin.api.ResponseDecoration#decorate} 注册</b>工厂
+     * （多次注册按「后注册者 = 写回链最外层」组合叠加，直接 put 会覆盖既有工厂、让
+     * 先注册的插件装饰丢失）——attribute map 原始/mutated exchange 共享
      * （{@code DefaultServerWebExchange.Builder} 持有原 exchange attributes map
      * 引用，mutate 不拷贝）——然后 <b>透传 exchange，勿再 mutate().response()</b>。
      * 写回时由 order=-2 的桥（engine 的 PluginResponseDecorationBridgeFilter）持有

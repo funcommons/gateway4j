@@ -5,6 +5,7 @@ import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import org.reactivestreams.Publisher;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -17,7 +18,6 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
-import java.util.function.Function;
 
 /**
  * 安全水印插件。拦截 HTML 响应，在 </body> 前注入水印脚本（缺省内联 IIFE 自包含执行；
@@ -56,11 +56,11 @@ import java.util.function.Function;
  * DingTalkPlugin 类头 §7）；会话 cookie（fu-gw-token）是 HttpOnly，document.cookie 读不到，
  * JWT payload 解析（parseJwtPayload + maskName/maskMobile）仅作非 HttpOnly 部署的回退路径。</p>
  *
- * <p><b>响应装饰类插件新用法（勿再 mutate().response()）</b>：execute 时把装饰工厂
- * {@code Function<ServerHttpResponse, ServerHttpResponse>} 置入 exchange attributes
- * （{@link GatewayConstants#RESPONSE_DECORATOR_FACTORY_KEY}），然后透传 exchange——
- * order=-2 的桥（engine 的 PluginResponseDecorationBridgeFilter）持有的晚绑定装饰器
- * 会在写回时解析工厂并应用，穿透 SCG 写回闭包。</p>
+ * <p><b>响应装饰类插件新用法（勿再 mutate().response()）</b>：execute 时经
+ * {@code fun.commons.gateway4j.plugin.api.ResponseDecoration#decorate} 注册装饰工厂
+ * （S23-B2 起的组合入口——直接覆盖 attribute 会丢先注册插件、且重订阅会重复注册），
+ * 然后透传 exchange——order=-2 的桥（engine 的 PluginResponseDecorationBridgeFilter）
+ * 持有的晚绑定装饰器会在写回时解析工厂并应用，穿透 SCG 写回闭包。</p>
  */
 public class WatermarkPlugin extends AbstractGatewayPlugin {
 
@@ -277,17 +277,29 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.WATERMARK, "安全水印插件", "PRE", 900);
     }
 
+    /**
+     * 每请求一次闸（exchange attribute）：重试算子重订阅下游时本插件 execute 会被再次
+     * 调用——再注册一次工厂会让水印脚本被<b>注入两次</b>（两层装饰器各注入一遍）。
+     * 同链不会出现两行同 plugin_id（S14-B4 已排除 GLOBAL 行进绑定），按插件类型命名不串行。
+     */
+    private static final String REGISTERED_ONCE_ATTR =
+            GatewayConstants.PLUGIN_CONTEXT_PREFIX + "watermarkRegistered";
+
     @Override
     public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
         if (config == null || !config.isEnabled()) {
             return chain.execute(exchange);
         }
-        // S11-4e 晚绑定装饰：不再 mutate().response()——SCG NettyWriteResponseFilter
-        // （order=-1）的写回闭包在本插件链（order 10020）运行前已绑定原始 exchange，
-        // mutate 结构上不可达。置装饰工厂进 attributes（原始/mutated exchange 共享），
-        // 由 order=-2 桥的晚绑定装饰器在写回时解析应用（详见 GatewayConstants 契约）。
-        Function<ServerHttpResponse, ServerHttpResponse> factory = WatermarkDecorator::new;
-        exchange.getAttributes().put(GatewayConstants.RESPONSE_DECORATOR_FACTORY_KEY, factory);
+        // S11-4e 晚绑定装饰 + S23-B2 可叠加注册：不再 mutate().response()（SCG
+        // NettyWriteResponseFilter（order=-1）的写回闭包在本插件链（order 10020）运行
+        // 前已绑定原始 exchange，mutate 结构上不可达），也不直接覆盖工厂 attribute——
+        // 经 ResponseDecoration.decorate 组合注册，与 modify-response 等其他响应改写
+        // 插件同链时叠加生效（先注册者后改写），由 order=-2 桥的晚绑定装饰器在写回时
+        // 解析应用（详见 GatewayConstants 契约）；重试重订阅经 REGISTERED_ONCE_ATTR
+        // 收口（只注册一次，水印不注入两次）。
+        if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
+            ResponseDecoration.decorate(exchange, WatermarkDecorator::new);
+        }
         return chain.execute(exchange);
     }
 

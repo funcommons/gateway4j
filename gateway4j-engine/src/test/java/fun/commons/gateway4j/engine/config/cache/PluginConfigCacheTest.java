@@ -30,24 +30,22 @@ class PluginConfigCacheTest {
         assertNull(cache.getPlugin(999L));
     }
 
+    /**
+     * S23-B2 去相位：{@code getGlobalPlugins()} 无参——GLOBAL + ENABLED 全量、
+     * sort_order 升序、同序按行 id 升序兜底；plugin_phase 不再参与过滤/排序。
+     */
     @Test
-    void getGlobalPluginsFiltersByPhase() {
+    void getGlobalPluginsReturnsEnabledGlobalRowsSortedWithIdTieBreak() {
         cache.refreshAll(List.of(
-                Plugin.builder().id(1L).pluginPhase("PRE").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(2L).pluginPhase("POST").scope("GLOBAL").status("ENABLED").sortOrder(2).build(),
-                Plugin.builder().id(3L).pluginPhase("PRE").scope("ROUTE").status("ENABLED").sortOrder(3).build()
+                Plugin.builder().id(22L).pluginPhase("POST").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
+                Plugin.builder().id(21L).pluginPhase("PRE").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
+                Plugin.builder().id(30L).pluginPhase("AROUND").scope("GLOBAL").status("ENABLED").sortOrder(0).build(),
+                Plugin.builder().id(31L).pluginPhase("PRE").scope("ROUTE").status("ENABLED").sortOrder(0).build(),
+                Plugin.builder().id(32L).pluginPhase("PRE").scope("GLOBAL").status("DISABLED").sortOrder(0).build()
         ));
-        assertEquals(1, cache.getGlobalPlugins("PRE").size());
-        assertEquals(1, cache.getGlobalPlugins("POST").size());
-    }
-
-    @Test
-    void getGlobalPluginsFiltersEnabled() {
-        cache.refreshAll(List.of(
-                Plugin.builder().id(1L).pluginPhase("PRE").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(2L).pluginPhase("PRE").scope("GLOBAL").status("DISABLED").sortOrder(2).build()
-        ));
-        assertEquals(1, cache.getGlobalPlugins("PRE").size());
+        assertEquals(List.of(30L, 21L, 22L),
+                cache.getGlobalPlugins().stream().map(Plugin::getId).toList(),
+                "GLOBAL+ENABLED 全量（不分相位）、sort 升序、同 sort 按 id 升序");
     }
 
     @Test

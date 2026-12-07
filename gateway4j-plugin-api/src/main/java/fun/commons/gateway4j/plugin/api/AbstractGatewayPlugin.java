@@ -7,6 +7,7 @@ public abstract class AbstractGatewayPlugin implements GatewayPlugin {
 
     private final String pluginId;
     private final String pluginName;
+    /** 描述性相位元数据（PRE / POST / AROUND）：S23 单链化起不参与排序，见 {@link GatewayPlugin#phase()}。 */
     private final String phase;
     private final int order;
 

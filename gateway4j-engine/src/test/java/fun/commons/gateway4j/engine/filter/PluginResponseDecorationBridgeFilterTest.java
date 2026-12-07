@@ -143,6 +143,53 @@ class PluginResponseDecorationBridgeFilterTest {
     }
 
     // ------------------------------------------------------------------
+    // ⑦ S23-B2 多工厂叠加（经 ResponseDecoration 注册）：后注册者先改写
+    // ------------------------------------------------------------------
+
+    /**
+     * 两个响应改写插件先后注册（modify-response → cryptor-response 等）：经
+     * {@code ResponseDecoration.decorate} 组合而非互相覆盖——写回链序 = 后注册者
+     * 先改写（洋葱后置段倒序），最后落到桥自身 → 原始 response。
+     */
+    @Test
+    void twoRegisteredFactoriesStackInsteadOfOverwriting() {
+        MockServerWebExchange exchange = exchange();
+
+        GatewayFilterChain chain = ex -> {
+            // 模拟外层插件先注册（前缀 "A:"），靠内插件后注册（前缀 "B:"）
+            fun.commons.gateway4j.plugin.api.ResponseDecoration.decorate(ex, response ->
+                    new ServerHttpResponseDecorator(response) {
+                        @Override
+                        public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+                            return super.writeWith(Flux.from(body).map(buf -> {
+                                byte[] decorated = ("A:" + buf.toString(StandardCharsets.UTF_8))
+                                        .getBytes(StandardCharsets.UTF_8);
+                                return response.bufferFactory().wrap(decorated);
+                            }));
+                        }
+                    });
+            fun.commons.gateway4j.plugin.api.ResponseDecoration.decorate(ex, response ->
+                    new ServerHttpResponseDecorator(response) {
+                        @Override
+                        public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+                            return super.writeWith(Flux.from(body).map(buf -> {
+                                byte[] decorated = ("B:" + buf.toString(StandardCharsets.UTF_8))
+                                        .getBytes(StandardCharsets.UTF_8);
+                                return response.bufferFactory().wrap(decorated);
+                            }));
+                        }
+                    });
+            return writeBody(ex, "upstream-body");
+        };
+
+        filter.filter(exchange, chain).block();
+
+        assertEquals("A:B:upstream-body", exchange.getResponse().getBodyAsString().block(),
+                "两个装饰器都生效（叠加不是覆盖）：后注册的 B 先改写，先注册的 A 后改写——"
+                        + "旧「直接覆盖工厂」的用法会让 A 丢失");
+    }
+
+    // ------------------------------------------------------------------
     // ⑤ order 锚：先于写过滤器被调
     // ------------------------------------------------------------------
 

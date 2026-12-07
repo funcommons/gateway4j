@@ -20,15 +20,36 @@ public class RetryPlugin extends AbstractGatewayPlugin {
 
     private static final Logger log = LoggerFactory.getLogger(RetryPlugin.class);
 
+    /**
+     * SCG {@code ServerWebExchangeUtils} 路由状态 attr 键（4.3 起经 {@code qualify}
+     * 加类名前缀，逐字面量对齐——builtins 无 SCG 依赖不能引常量，改名即静默断链，
+     * 升级 SCG 时必须复核；gateway-boot 的 RetryPluginAttrKeysPinTest 把这四个字面量
+     * 与 SCG 常量反射比对，键名漂移即红）。
+     */
+    private static final String GATEWAY_ALREADY_ROUTED_ATTR =
+            "org.springframework.cloud.gateway.support.ServerWebExchangeUtils.gatewayAlreadyRouted";
+    private static final String CLIENT_RESPONSE_CONN_ATTR =
+            "org.springframework.cloud.gateway.support.ServerWebExchangeUtils.gatewayClientResponseConnection";
+    private static final String CLIENT_RESPONSE_ATTR =
+            "org.springframework.cloud.gateway.support.ServerWebExchangeUtils.gatewayClientResponse";
+    private static final String CLIENT_RESPONSE_HEADER_NAMES_ATTR =
+            "org.springframework.cloud.gateway.support.ServerWebExchangeUtils.gatewayClientResponseHeaderNames";
+
     private volatile RetryPluginConfig config;
 
     public RetryPlugin() {
         super(BuiltinPluginConstants.RETRY, "重试插件", "PRE", 9);
     }
 
+    /**
+     * S23-B2 洋葱模型：重试算子包住 {@code chain.execute} 的整条下游（含真转发）——
+     * 对上游故障可达（F4 修正）。带体请求（POST/PUT 等）不武装重试（见
+     * {@link #requestHasBody}）——官方 Retry 同款约束（{@code cacheBody} 默认 false、
+     * 默认只重试 GET），带体重试在没有缓存体机制时必然发出残缺的第二次请求。
+     */
     @Override
     public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null || config.getRetryCount() <= 0) {
+        if (config == null || config.getRetryCount() <= 0 || requestHasBody(exchange)) {
             return chain.execute(exchange);
         }
 
@@ -46,6 +67,69 @@ public class RetryPlugin extends AbstractGatewayPlugin {
         this.config = JsonUtils.parseObject(pluginConfig.config(), RetryPluginConfig.class);
     }
 
+    /**
+     * S23-B2 洋葱模型下重试算子包住真转发：SCG NettyRoutingFilter 第一次尝试就会把
+     * {@code gateway_already_routed} 标记与 Netty 连接状态属性写进 exchange attributes
+     * （跨重订阅共享）——不清掉的话后续尝试会被 {@code isAlreadyRouted} 守卫跳过路由，
+     * 直接落成 200 + 空 body（实测）。每次尝试前复位，语义与 SCG 官方 Retry filter 的
+     * {@code reset} 对齐（dispose 连接 + 摘 {@code gatewayAlreadyRouted} + 摘上一轮
+     * 已复制到下游 response 的上游响应头）。
+     *
+     * <p>属性名是 SCG {@code ServerWebExchangeUtils} 常量的字面量（builtins 无 SCG
+     * 依赖，字符串对齐；改名即断链，键名漂移由 gateway-boot 的 RetryPluginAttrKeysPinTest
+     * 反射比对钉住）。连接 dispose 不走反射：SCG 放进来的是 {@code reactor.netty.Connection}，
+     * 它经 {@code DisposableChannel} 继承 {@code reactor.core.Disposable}（builtins 的
+     * compile classpath 已有 reactor-core），instanceof 后直接 dispose。</p>
+     */
+    private static void resetRoutedState(ServerWebExchange exchange) {
+        // 上一次尝试的 Netty 连接可能还挂在 exchange 上（池中脏连接、对端未回话）——
+        // SCG 官方 Retry filter 同款处置：先 dispose 再摘属性。dispose 幂等（连接已关闭
+        // 时 no-op），连接缺失（如转发在连上之前就失败）时直接跳过。
+        Object connection = exchange.getAttributes().get(CLIENT_RESPONSE_CONN_ATTR);
+        if (connection instanceof reactor.core.Disposable disposable) {
+            disposable.dispose();
+        }
+        // 官方 reset 同款：摘掉上一轮已 addAll 到下游 response 的上游响应头——
+        // NettyRoutingFilter 的头复制是 addAll（追加），不复位的话重试成功后
+        // Content-Type 等头会成双份。
+        Object headerNames = exchange.getAttributes().get(CLIENT_RESPONSE_HEADER_NAMES_ATTR);
+        if (headerNames instanceof java.util.Set<?> names) {
+            for (Object name : names) {
+                if (name instanceof String header) {
+                    exchange.getResponse().getHeaders().remove(header);
+                }
+            }
+        }
+        exchange.getAttributes().remove(GATEWAY_ALREADY_ROUTED_ATTR);
+        exchange.getAttributes().remove(CLIENT_RESPONSE_CONN_ATTR);
+        exchange.getAttributes().remove(CLIENT_RESPONSE_ATTR);
+        exchange.getAttributes().remove(CLIENT_RESPONSE_HEADER_NAMES_ATTR);
+    }
+
+    /**
+     * 请求带体时不得武装重试算子（S23-B2 复核结论）：SCG 官方 Retry filter 对带体请求
+     * 的做法是 {@code cacheBody=true}（默认 false，且默认只重试 GET）——请求体 publisher
+     * （socket receive）不可重订阅，第一次尝试已消费/占用后，第二次尝试要么报
+     * 「Only one connection receive subscriber allowed」、要么发出<b>空/残缺 body</b> 的
+     * 错误请求到上游（数据正确性雷）。本插件不引入缓存体机制（那是官方
+     * {@code AdaptCachedBody} 一族的能力，属新配置键，留待裁决），带体请求一律单次委派。
+     */
+    private boolean requestHasBody(ServerWebExchange exchange) {
+        String contentLength = exchange.getRequest().getHeaders().getFirst("Content-Length");
+        if (contentLength != null && !contentLength.isBlank()) {
+            try {
+                if (Long.parseLong(contentLength.trim()) > 0) {
+                    return true;
+                }
+            } catch (NumberFormatException ignored) {
+                // 非法 Content-Length 按有体处理（保守不重试）
+                return true;
+            }
+        }
+        String transferEncoding = exchange.getRequest().getHeaders().getFirst("Transfer-Encoding");
+        return transferEncoding != null && transferEncoding.toLowerCase(java.util.Locale.ROOT).contains("chunked");
+    }
+
     private Mono<Void> executeWithFixedRetry(ServerWebExchange exchange, PluginChain chain) {
         Duration fixedDelay = config.getWaitDurationMs() != null
                 ? Duration.ofMillis(config.getWaitDurationMs()) : Duration.ofMillis(100);
@@ -53,9 +137,12 @@ public class RetryPlugin extends AbstractGatewayPlugin {
         return chain.execute(exchange)
                 .retryWhen(Retry.fixedDelay(config.getRetryCount(), fixedDelay)
                         .filter(this::shouldRetry)
-                        .doBeforeRetry(signal -> log.debug("Retry attempt {} for path {}",
-                                signal.totalRetries() + 1,
-                                exchange.getRequest().getPath().value()))
+                        .doBeforeRetry(signal -> {
+                            resetRoutedState(exchange);
+                            log.debug("Retry attempt {} for path {}",
+                                    signal.totalRetries() + 1,
+                                    exchange.getRequest().getPath().value());
+                        })
                         .onRetryExhaustedThrow((spec, signal) -> {
                             log.warn("Retry exhausted after {} attempts for path {}",
                                     signal.totalRetries(),
@@ -76,9 +163,12 @@ public class RetryPlugin extends AbstractGatewayPlugin {
                         .maxBackoff(maxDelay)
                         .multiplier(multiplier)
                         .filter(this::shouldRetry)
-                        .doBeforeRetry(signal -> log.debug("Exponential retry attempt {} for path {}",
-                                signal.totalRetries() + 1,
-                                exchange.getRequest().getPath().value()))
+                        .doBeforeRetry(signal -> {
+                            resetRoutedState(exchange);
+                            log.debug("Exponential retry attempt {} for path {}",
+                                    signal.totalRetries() + 1,
+                                    exchange.getRequest().getPath().value());
+                        })
                         .onRetryExhaustedThrow((spec, signal) -> {
                             log.warn("Exponential retry exhausted after {} attempts for path {}",
                                     signal.totalRetries(),
@@ -99,6 +189,7 @@ public class RetryPlugin extends AbstractGatewayPlugin {
                 .retryWhen(Retry.fixedDelay(config.getRetryCount(), fixedDelay)
                         .filter(this::shouldRetry)
                         .doBeforeRetry(signal -> {
+                            resetRoutedState(exchange);
                             if (signal.totalRetries() >= 1) {
                                 log.debug("Failover: switching to upstream {} for path {}",
                                         config.getFailoverUpstream(),

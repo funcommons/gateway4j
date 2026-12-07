@@ -20,18 +20,26 @@ import java.util.function.Function;
  * chain continues with the next plugin, so a broken plugin can never take the
  * whole gateway down.
  *
- * <p>Guard rail: once the terminal continuation (the actual forwarding) has
- * been subscribed, errors are no longer converted into "continue with next
- * plugin" — they propagate. Otherwise a plugin that delegated downstream and
- * saw the forward fail would trigger a second forward attempt through its
- * error handler.</p>
+ * <p>Terminal continuation (S23-B2 单链洋葱)：{@link #executeFn} 的续体就是转发本身，
+ * 链的终点。三类错误边界：</p>
+ * <ul>
+ *   <li><b>续体开始前</b>（continuation-started 标记未置）：fail-open 继续 / on_error=close
+ *       短路 503（P1-2 既有口径）。</li>
+ *   <li><b>续体已开始未成功</b>（转发进行中/失败了）：错误属于转发，原样传播、不记任何
+ *       插件的 ERROR（否则一个委派后看到转发失败的插件会把上游故障记到自己头上），
+ *       也绝不触发第二次转发。</li>
+ *   <li><b>续体已成功之后</b>（continuation-succeeded 标记置位——转发完成、响应已产出）：
+ *       某个插件的后置段（洋葱回程）抛错 → 记一行 WARN 并吞掉（fail-open），响应照常
+ *       写回——已产出的响应不可能再改写，也不能把成功请求变成错误。此路径无法归因到
+ *       具体插件，不记 ERROR 统计。</li>
+ * </ul>
  *
  * <p>on_error policy (P1-2): a plugin whose {@code gw_plugin.config} JSON sets
  * {@code "on_error":"close"} (see {@link ConfiguredPlugin#extractOnError})
  * short-circuits the request with 503 + JSON envelope when it throws — before
- * the continuation has started. After the continuation started the guard rail
- * above wins (the error propagates; a rendered response can't be un-rendered).
- * Every plugin (default open) keeps the historical fail-open behavior.</p>
+ * the continuation has started. After the continuation started the guard rails
+ * above win (a rendered response can't be un-rendered). Every plugin (default
+ * open) keeps the historical fail-open behavior.</p>
  *
  * <p>Execution metrics (P1-2): every evaluation is recorded into the optional
  * {@link PluginExecutionStats} — {@code ok} / {@code skipped} / {@code error} —
@@ -42,11 +50,10 @@ import java.util.function.Function;
  * receives whatever its predecessor handed downstream (a plugin may call
  * {@code chain.execute(mutated)}). {@link #executeFn(ServerWebExchange, Function)}
  * extends that propagation past the chain boundary: the terminal continuation
- * is invoked with the chain's final exchange, so caller-side steps that run
- * after the chain (the SCG forward, path rewrite) observe the mutated view
- * (e.g. a PRE response decorator) instead of the stale original. The legacy
- * {@link #execute(ServerWebExchange, Mono)} keeps its fixed-Mono continuation
- * for observe-only chains.</p>
+ * is invoked with the chain's final exchange, so the forward observes the
+ * mutated view. The legacy fixed-Mono entry {@link #execute(ServerWebExchange,
+ * Mono)} was removed with the two-chain model (S23-B2) — its last production
+ * caller (the POST chain in PluginExecutionFilter) is gone.</p>
  */
 public class FailSafePluginChainRunner {
 
@@ -55,6 +62,13 @@ public class FailSafePluginChainRunner {
     /** Exchange attribute: set when the terminal continuation was first subscribed. */
     public static final String CONTINUATION_STARTED_ATTR =
             GatewayConstants.PLUGIN_CONTEXT_PREFIX + "chainContinuationStarted";
+
+    /**
+     * Exchange attribute（S23-B2）：终续体（转发）成功完成时置位。之后任何插件后置段
+     * 抛错都按「响应已产出」处理——WARN + 吞掉（fail-open），不再传播。
+     */
+    public static final String CONTINUATION_SUCCEEDED_ATTR =
+            GatewayConstants.PLUGIN_CONTEXT_PREFIX + "chainContinuationSucceeded";
 
     /** Exchange attribute: set when an on_error=close plugin short-circuited the request (value = plugin_id). */
     public static final String ABORTED_BY_PLUGIN_ATTR =
@@ -73,45 +87,22 @@ public class FailSafePluginChainRunner {
     }
 
     /**
-     * Legacy entry point: the terminal continuation is a fixed {@link Mono},
-     * which is blind to any exchange mutation a plugin performed on the way
-     * through the chain. Delegates to {@link #executeFn(ServerWebExchange,
-     * Function)} discarding the chain's final exchange — the right choice for
-     * observe-only chains (POST phase) and for continuations that don't depend
-     * on the mutated view.
+     * S23-B2 单链入口：终端续体（转发）收到链的最终 exchange——最后一个插件交给下游
+     * 的（可能已 mutate 的）视图。续体只在链走到尽头（每个插件都委派）时被订阅——
+     * 短路的插件按构造跳过它；续体成功时置 {@link #CONTINUATION_SUCCEEDED_ATTR}
+     * （只置一次），供后置段吞错分支判定。
      *
-     * @param continuation executed after the last plugin (e.g. the SCG filter chain);
-     *                     pass {@link Mono#empty()} for observe-only chains (POST phase).
-     */
-    public Mono<Void> execute(ServerWebExchange exchange, Mono<Void> continuation) {
-        Mono<Void> base = continuation == null ? Mono.<Void>empty() : continuation;
-        return executeFn(exchange, ignored -> base);
-    }
-
-    /**
-     * S11-4d: like {@link #execute(ServerWebExchange, Mono)} but the terminal
-     * continuation receives the chain's <em>final</em> exchange — the one the
-     * last executed plugin handed downstream. A PRE plugin may mutate the
-     * exchange (e.g. wrap the response in a decorator for watermark injection);
-     * with the legacy API that mutation died at this runner's boundary because
-     * the caller kept forwarding the ORIGINAL exchange reference. Here the
-     * mutated exchange flows out of the chain, so the caller can forward it.
+     * <p>标记落在入口 exchange 的 attribute map 上（mutate/decorated 视图共享同一
+     * map）。</p>
      *
-     * <p>The continuation guard rail (continuation-started marker, see
-     * {@code onErrorResume} below) is unchanged: the marker lands on the entry
-     * exchange's attribute map, which mutated (decorated) exchanges share by
-     * delegation.</p>
-     *
-     * @param continuation function executed after the last plugin; receives the
-     *                     final chain exchange. The continuation Mono is only
-     *                     subscribed if the chain reached the end (every plugin
-     *                     delegated) — a short-circuiting plugin that never
-     *                     delegates skips it by construction.
+     * @param continuation function executed after the last plugin (the SCG forward);
+     *                     receives the final chain exchange
      */
     public Mono<Void> executeFn(ServerWebExchange exchange,
                                 Function<ServerWebExchange, Mono<Void>> continuation) {
         Function<ServerWebExchange, Mono<Void>> guarded = ex -> continuation.apply(ex)
-                .doOnSubscribe(s -> exchange.getAttributes().put(CONTINUATION_STARTED_ATTR, Boolean.TRUE));
+                .doOnSubscribe(s -> exchange.getAttributes().put(CONTINUATION_STARTED_ATTR, Boolean.TRUE))
+                .doOnSuccess(v -> exchange.getAttributes().put(CONTINUATION_SUCCEEDED_ATTR, Boolean.TRUE));
         return executeFrom(0, exchange, guarded);
     }
 
@@ -144,8 +135,18 @@ public class FailSafePluginChainRunner {
         }
 
         return step.onErrorResume(t -> {
-            if (Boolean.TRUE.equals(exchange.getAttribute(CONTINUATION_STARTED_ATTR))) {
-                // The forwarding (or a later plugin) already ran; never re-run the chain.
+            boolean started = Boolean.TRUE.equals(exchange.getAttribute(CONTINUATION_STARTED_ATTR));
+            boolean succeeded = Boolean.TRUE.equals(exchange.getAttribute(CONTINUATION_SUCCEEDED_ATTR));
+            if (started && succeeded) {
+                // 转发成功之后某个插件的后置段抛错：响应已产出，不能再改写也不能翻成
+                // 错误——WARN 一行 + 吞掉（fail-open，响应照常写回）。不记 ERROR 统计：
+                // 此时错误无法归因到具体插件（可能是链上任意一层的后置段）。
+                log.warn("Plugin {} failed in its post-forward section after a successful forward, "
+                        + "swallowing to keep the rendered response intact: {}", plugin.pluginId(), t.toString());
+                return Mono.empty();
+            }
+            if (started) {
+                // The forwarding already ran (and did not succeed); never re-run the chain.
                 // NOTE: deliberately NOT recorded as this plugin's ERROR — the failure
                 // belongs to the forward (tracked by the request metrics), and the error
                 // re-emitted from a deeper level would otherwise be attributed to every
@@ -172,9 +173,9 @@ public class FailSafePluginChainRunner {
     /**
      * Renders 503 + JSON envelope and terminates the chain (no further plugins,
      * no forward). The written response commits it, which PluginExecutionFilter's
-     * existing isCommitted guard turns into "skip forward and POST chain".
-     * Fail-safe: an already-committed response can't be rewritten — the original
-     * error propagates instead.
+     * forward terminal guard turns into "skip forward". Fail-safe: an
+     * already-committed response can't be rewritten — the original error
+     * propagates instead.
      */
     private Mono<Void> shortCircuit(ServerWebExchange exchange, GatewayPlugin plugin, Throwable t) {
         log.warn("Plugin {} failed with on_error=close, short-circuiting request with 503: {}",

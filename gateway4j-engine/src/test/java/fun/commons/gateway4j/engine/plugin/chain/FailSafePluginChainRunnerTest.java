@@ -60,7 +60,7 @@ class FailSafePluginChainRunnerTest {
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(
                 plugin("p1", log), plugin("p2", log)));
 
-        StepVerifier.create(runner.execute(exchange, Mono.fromRunnable(forwarded::incrementAndGet)))
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.fromRunnable(forwarded::incrementAndGet)))
                 .verifyComplete();
 
         assertEquals(List.of("p1", "p2"), log);
@@ -85,7 +85,7 @@ class FailSafePluginChainRunnerTest {
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(
                 boom, plugin("after", log)));
 
-        StepVerifier.create(runner.execute(exchange, Mono.fromRunnable(forwarded::incrementAndGet)))
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.fromRunnable(forwarded::incrementAndGet)))
                 .verifyComplete();
 
         assertEquals(List.of("after"), log);
@@ -110,7 +110,7 @@ class FailSafePluginChainRunnerTest {
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(
                 boom, plugin("after", log)));
 
-        StepVerifier.create(runner.execute(exchange, Mono.fromRunnable(forwarded::incrementAndGet)))
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.fromRunnable(forwarded::incrementAndGet)))
                 .verifyComplete();
 
         assertEquals(List.of("after"), log);
@@ -137,7 +137,7 @@ class FailSafePluginChainRunnerTest {
         Mono<Void> failingForward = Mono.fromRunnable(forwarded::incrementAndGet)
                 .then(Mono.error(new IllegalStateException("upstream down")));
 
-        StepVerifier.create(runner.execute(exchange, failingForward))
+        StepVerifier.create(runner.executeFn(exchange, ex -> failingForward))
                 .verifyError(IllegalStateException.class);
 
         assertEquals(1, forwarded.get(), "forward must not be retried");
@@ -159,7 +159,7 @@ class FailSafePluginChainRunnerTest {
         };
 
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(skipping));
-        StepVerifier.create(runner.execute(exchange, Mono.empty())).verifyComplete();
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.empty())).verifyComplete();
 
         assertTrue(log.isEmpty());
     }
@@ -184,7 +184,7 @@ class FailSafePluginChainRunnerTest {
         };
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(
                 List.of(plugin("ok-plugin", log), boom, asyncBoom("boom-async")), stats);
-        StepVerifier.create(runner.execute(exchange, Mono.empty())).verifyComplete();
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.empty())).verifyComplete();
 
         assertArrayEquals(new long[]{1, 0, 0}, stats.statsFor("ok-plugin"));
         assertArrayEquals(new long[]{0, 0, 1}, stats.statsFor("boom"));
@@ -207,7 +207,7 @@ class FailSafePluginChainRunnerTest {
         };
 
         new FailSafePluginChainRunner(List.of(skipping), stats)
-                .execute(exchange, Mono.empty()).block();
+                .executeFn(exchange, ex -> Mono.empty()).block();
 
         assertArrayEquals(new long[]{0, 1, 0}, stats.statsFor("skipme"));
     }
@@ -224,7 +224,7 @@ class FailSafePluginChainRunnerTest {
         Mono<Void> failingForward = Mono.fromRunnable(forwarded::incrementAndGet)
                 .then(Mono.error(new IllegalStateException("upstream down")));
 
-        StepVerifier.create(runner.execute(exchange, failingForward))
+        StepVerifier.create(runner.executeFn(exchange, ex -> failingForward))
                 .verifyError(IllegalStateException.class);
 
         assertArrayEquals(new long[]{0, 0, 0}, stats.statsFor("p1"),
@@ -272,7 +272,7 @@ class FailSafePluginChainRunnerTest {
         }, 0, "{\"on_error\":\"close\"}");
 
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(strict, plugin("after", log)));
-        StepVerifier.create(runner.execute(exchange, Mono.fromRunnable(forwarded::incrementAndGet)))
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.fromRunnable(forwarded::incrementAndGet)))
                 .verifyComplete();
 
         assertEquals(List.of(), log, "chain must not continue after an on_error=close failure");
@@ -293,7 +293,7 @@ class FailSafePluginChainRunnerTest {
 
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(
                 new ConfiguredPlugin(asyncBoom("strict-async"), 0, "{\"on_error\":\"close\"}")));
-        StepVerifier.create(runner.execute(exchange, Mono.empty())).verifyComplete();
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.empty())).verifyComplete();
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exchange.getResponse().getStatusCode());
     }
@@ -319,7 +319,7 @@ class FailSafePluginChainRunnerTest {
         Mono<Void> failingForward = Mono.fromRunnable(forwarded::incrementAndGet)
                 .then(Mono.error(new IllegalStateException("upstream down")));
 
-        StepVerifier.create(runner.execute(exchange, failingForward))
+        StepVerifier.create(runner.executeFn(exchange, ex -> failingForward))
                 .verifyError(IllegalStateException.class);
         assertEquals(1, forwarded.get());
         assertFalse(exchange.getResponse().isCommitted(),
@@ -333,43 +333,10 @@ class FailSafePluginChainRunnerTest {
         FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(
                 new ConfiguredPlugin(asyncBoom("loose"), 0, "{\"on_error\":\"open\"}"),
                 plugin("after", log)));
-        StepVerifier.create(runner.execute(exchange, Mono.empty())).verifyComplete();
+        StepVerifier.create(runner.executeFn(exchange, ex -> Mono.empty())).verifyComplete();
 
         assertEquals(List.of("after"), log);
         assertNull(exchange.getResponse().getStatusCode(), "open policy must not touch the response");
-    }
-
-    // ------------------------------------------------------------------
-    // S11-4d: legacy Mono continuation API stays intact (POST observe-only usage)
-    // ------------------------------------------------------------------
-
-    /**
-     * Anchor: the legacy {@code execute(exchange, Mono)} API (used by the POST
-     * observe-only chains) keeps running the continuation exactly once, even for
-     * a plugin that mutates the exchange downstream.
-     */
-    @Test
-    void legacyMonoContinuationStillRunsExactlyOnce() {
-        MockServerWebExchange exchange = exchange();
-        AtomicInteger forwarded = new AtomicInteger();
-
-        GatewayPlugin mutator = new GatewayPlugin() {
-            @Override public String pluginId() { return "mutator"; }
-            @Override public String pluginName() { return "mutator"; }
-            @Override public String phase() { return "PRE"; }
-            @Override public int order() { return 0; }
-            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
-                return chain.execute(ex.mutate().response(
-                        new org.springframework.http.server.reactive.ServerHttpResponseDecorator(ex.getResponse()) {}
-                ).build());
-            }
-        };
-
-        StepVerifier.create(new FailSafePluginChainRunner(List.of(mutator))
-                        .execute(exchange, Mono.fromRunnable(forwarded::incrementAndGet)))
-                .verifyComplete();
-
-        assertEquals(1, forwarded.get(), "legacy continuation must run exactly once");
     }
 
     // ------------------------------------------------------------------
@@ -458,5 +425,95 @@ class FailSafePluginChainRunnerTest {
         assertInstanceOf(org.springframework.http.server.reactive.ServerHttpResponseDecorator.class,
                 continuationSaw.get().getResponse(),
                 "fail-open continue must preserve the mutated exchange for the continuation");
+    }
+
+    // ------------------------------------------------------------------
+    // S23-B2: 转发成功之后插件后置段抛错 → 吞掉（fail-open，响应已产出不能再改写）
+    // ------------------------------------------------------------------
+
+    /**
+     * S23 单链洋葱（契约目标模型 4）：终点（转发）成功之后某个插件的后置段抛错 →
+     * 整条 runner Mono 正常完成（吞掉），continuation 恰好跑一次。旧行为（原样传播）
+     * 是 RED 差异点。
+     */
+    @Test
+    void postContinuationFailureAfterSuccessfulContinuationIsSwallowed() {
+        MockServerWebExchange exchange = exchange();
+        AtomicInteger forwarded = new AtomicInteger();
+        AtomicInteger postRan = new AtomicInteger();
+
+        GatewayPlugin postBoom = new GatewayPlugin() {
+            @Override public String pluginId() { return "post-boom"; }
+            @Override public String pluginName() { return "post-boom"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                log.add("post-boom:pre");
+                return chain.execute(ex).then(Mono.fromRunnable(() -> {
+                    postRan.incrementAndGet();
+                    throw new IllegalStateException("post segment exploded");
+                }));
+            }
+        };
+
+        FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(postBoom));
+        StepVerifier.create(runner.executeFn(exchange, ex -> {
+                    forwarded.incrementAndGet();
+                    return Mono.empty();
+                }))
+                .verifyComplete();
+
+        assertEquals(1, forwarded.get(), "转发成功恰好一次");
+        assertEquals(1, postRan.get(), "后置段执行过（错误发生在其后）");
+    }
+
+    /** 吞错路径不把失败记到任何插件的 ERROR 统计（响应已产出，无法归因到具体插件）。 */
+    @Test
+    void swallowedPostContinuationFailureIsNotCountedAsPluginError() {
+        MockServerWebExchange exchange = exchange();
+        PluginExecutionStats stats = new PluginExecutionStats();
+
+        GatewayPlugin postBoom = new GatewayPlugin() {
+            @Override public String pluginId() { return "post-boom"; }
+            @Override public String pluginName() { return "post-boom"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                return chain.execute(ex).then(Mono.error(new IllegalStateException("post segment exploded")));
+            }
+        };
+
+        new FailSafePluginChainRunner(List.of(postBoom), stats)
+                .executeFn(exchange, ex -> Mono.empty())
+                .block();
+
+        assertArrayEquals(new long[]{0, 0, 0}, stats.statsFor("post-boom"),
+                "转发成功后的后置段错误不得记为该插件的 ERROR（无法归因口径）");
+    }
+
+    /** 终点失败照常传播（新吞错逻辑不得把「已开始未成功」的转发失败也吞掉）。 */
+    @Test
+    void failedContinuationStillPropagatesAndIsNotSwallowed() {
+        MockServerWebExchange exchange = exchange();
+        AtomicInteger forwarded = new AtomicInteger();
+
+        // 委派（转发开始并失败）之后才抛自己的错：continuation started=true、succeeded=false
+        GatewayPlugin evil = new GatewayPlugin() {
+            @Override public String pluginId() { return "evil"; }
+            @Override public String pluginName() { return "evil"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                return chain.execute(ex).then(Mono.error(new IllegalStateException("late failure")));
+            }
+        };
+
+        FailSafePluginChainRunner runner = new FailSafePluginChainRunner(List.of(evil));
+        Mono<Void> failingForward = Mono.fromRunnable(forwarded::incrementAndGet)
+                .then(Mono.error(new IllegalStateException("upstream down")));
+
+        StepVerifier.create(runner.executeFn(exchange, ex -> failingForward))
+                .verifyError(IllegalStateException.class);
+        assertEquals(1, forwarded.get(), "转发不被重试");
     }
 }

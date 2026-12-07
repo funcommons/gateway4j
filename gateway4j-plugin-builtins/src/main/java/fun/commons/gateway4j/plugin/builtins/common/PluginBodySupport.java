@@ -78,16 +78,40 @@ public final class PluginBodySupport {
     }
 
     /**
-     * 响应体装饰器公共入口：Flux 体返回转换后的结果（调用方以 {@code super.writeWith(…)}
-     * 写回，避免递归回装饰器覆写），非 Flux 体原样返回（调用方透传）。
+     * 响应体装饰器公共入口（S23-B2 起含内容类型闸）：响应是 JSON
+     * （{@code application/json} 或 {@code +json} 子类型）且体为 Flux 时返回聚合转换
+     * 后的结果（调用方以 {@code super.writeWith(…)} 写回，避免递归回装饰器覆写）；
+     * 其余（SSE {@code text/event-stream} 流式、二进制、HTML、无 Content-Type、非 Flux
+     * 体）一律<b>原 publisher 引用透传</b>——聚合流式响应会破坏 SSE 逐事件语义并无谓
+     * 占内存，非 JSON 文本/二进制的 JSON-Path 改写无意义。
+     *
+     * <p>转换产物特意以 <b>Flux</b> 形态交回：装饰器叠加时（S23 单链多响应改写插件），
+     * 外层装饰器的 {@code super.writeWith} 把结果交给内层装饰器，若产物是 Mono，内层
+     * 的「非 Flux 透传」分支会跳过聚合改写（实测：modify-response 在外时 cryptor 的
+     * 加密静默失效）——统一 Flux 形态让每个 JSON 装饰器都能再聚合。</p>
      */
     public static Publisher<? extends DataBuffer> transformedBodyOrSame(Publisher<? extends DataBuffer> body,
                                                                         Function<String, String> transformer,
                                                                         HttpHeaders headers) {
+        if (!isJsonContentType(headers.getContentType())) {
+            return body;
+        }
         if (body instanceof Flux<? extends DataBuffer> flux) {
-            return transformResponseBody(flux, transformer, headers);
+            return transformResponseBody(flux, transformer, headers).flux();
         }
         return body;
+    }
+
+    /** JSON 内容类型判定：application/json 兼容类型，或 {@code +json} 结构化子类型。 */
+    private static boolean isJsonContentType(org.springframework.http.MediaType contentType) {
+        if (contentType == null) {
+            return false;
+        }
+        if (org.springframework.http.MediaType.APPLICATION_JSON.isCompatibleWith(contentType)) {
+            return true;
+        }
+        String subtype = contentType.getSubtype();
+        return subtype != null && subtype.toLowerCase(java.util.Locale.ROOT).endsWith("+json");
     }
 
     /** 客户端 IP 解析：X-Forwarded-For 首段 → X-Real-IP → remoteAddress → "unknown"。 */

@@ -73,14 +73,31 @@ class ConfigServiceTest {
         assertNull(configService.getRoute(1L));
     }
 
+    /**
+     * S23-B2 去相位：{@code getGlobalPlugins()} 无参——GLOBAL + ENABLED 全量返回，
+     * sort_order 升序、同序按行 id 升序兜底（plugin_phase 不再参与过滤/排序）。
+     */
     @Test
-    void getGlobalPluginsByPhase() {
-        plugins.add(Plugin.builder().id(1L).pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).build());
+    void getGlobalPluginsReturnsAllEnabledGlobalRowsSortedWithIdTieBreak() {
+        // 同 sort_order=1 的两行：id 顺序与插入顺序故意相反 → 断言 id 兜底
+        plugins.add(Plugin.builder().id(22L).pluginId("second-by-id").pluginPhase("POST")
+                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        plugins.add(Plugin.builder().id(21L).pluginId("first-by-id").pluginPhase("PRE")
+                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        // sort 0 严格在前
+        plugins.add(Plugin.builder().id(30L).pluginId("early").pluginPhase("AROUND")
+                .scope("GLOBAL").status("ENABLED").sortOrder(0).build());
+        // ROUTE 行与 DISABLED 行不进全局链（相位不影响）
+        plugins.add(Plugin.builder().id(31L).pluginId("route-row").pluginPhase("PRE")
+                .scope("ROUTE").status("ENABLED").sortOrder(0).build());
+        plugins.add(Plugin.builder().id(32L).pluginId("disabled").pluginPhase("PRE")
+                .scope("GLOBAL").status("DISABLED").sortOrder(0).build());
         configService.loadAllConfig();
 
-        assertEquals(1, configService.getGlobalPlugins("PRE").size());
-        assertEquals(0, configService.getGlobalPlugins("POST").size());
+        List<Long> ids = configService.getGlobalPlugins().stream()
+                .map(Plugin::getId).toList();
+        assertEquals(List.of(30L, 21L, 22L), ids,
+                "GLOBAL+ENABLED 全量、sort 升序、同 sort 按 id 升序；plugin_phase 不过滤");
     }
 
     @Test
@@ -244,8 +261,31 @@ class ConfigServiceTest {
         assertEquals(1, rows.size(),
                 "GLOBAL 行不进路由链（全局位已执行）；既有 ENABLED 过滤不变");
         assertEquals(3L, rows.get(0).getId(), "ROUTE 作用域的 ENABLED 行照常返回");
-        assertEquals(1, withBindings.getGlobalPlugins("PRE").size(),
+        assertEquals(1, withBindings.getGlobalPlugins().size(),
                 "全局位不受影响：GLOBAL ENABLED 行仍由 getGlobalPlugins 装配");
+    }
+
+    /** S23-B2：绑定 sort_order 升序之外，同序按 binding id 升序兜底（确定性链序）。 */
+    @Test
+    void routeBoundRowsTieBreakByBindingIdAscending() {
+        List<Plugin> pluginRows = List.of(
+                Plugin.builder().id(51L).pluginId("bind-second").pluginName("b2")
+                        .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                        .status("ENABLED").sortOrder(1).config("{}").build(),
+                Plugin.builder().id(52L).pluginId("bind-first").pluginName("b1")
+                        .pluginType("BUILTIN").pluginPhase("POST").scope("ROUTE")
+                        .status("ENABLED").sortOrder(1).config("{}").build());
+        // 同 binding sort_order=1，binding id 大的（plugin 51）先插 → id 兜底后应排后
+        List<RoutePluginBinding> bindingRows = List.of(
+                RoutePluginBinding.builder().id(202L).routeId(7L).pluginId(51L).sortOrder(1).build(),
+                RoutePluginBinding.builder().id(201L).routeId(7L).pluginId(52L).sortOrder(1).build());
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        assertEquals(List.of(52L, 51L),
+                withBindings.getRouteBoundPluginRows(7L).stream().map(Plugin::getId).toList(),
+                "同 binding sort_order 按 binding id 升序兜底");
     }
 
     @Test
@@ -369,7 +409,7 @@ class ConfigServiceTest {
 
         // 无任何时间推进，重复读持续返回全局插件链（修复前语义依赖 5 分钟 TTL 窗口）
         for (int i = 1; i <= 3; i++) {
-            assertEquals(1, configService.getGlobalPlugins("PRE").size(),
+            assertEquals(1, configService.getGlobalPlugins().size(),
                     "第 " + i + " 次读仍应返回全局插件链");
         }
 
@@ -378,8 +418,8 @@ class ConfigServiceTest {
         plugins.add(Plugin.builder().id(2L).pluginId("logging2").pluginPhase("PRE")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
         configService.loadAllConfig();
-        assertEquals(1, configService.getGlobalPlugins("PRE").size());
-        assertEquals(2L, configService.getGlobalPlugins("PRE").get(0).getId(),
+        assertEquals(1, configService.getGlobalPlugins().size());
+        assertEquals(2L, configService.getGlobalPlugins().get(0).getId(),
                 "显式 reload 后立即生效（不等 TTL）");
     }
 

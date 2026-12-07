@@ -32,12 +32,18 @@ public class PluginConfigCache {
         return cache.getIfPresent(id);
     }
 
-    public List<Plugin> getGlobalPlugins(String phase) {
+    /**
+     * 全局插件行（S23-B2 单链化去相位）：GLOBAL + ENABLED 全量返回，sort_order 升序、
+     * 同序按行 id 升序兜底（Caffeine asMap 顺序不确定，兜底保证链序确定性）。
+     * {@code plugin_phase} 不再参与过滤/排序（S23 起只是描述性元数据）。
+     */
+    public List<Plugin> getGlobalPlugins() {
         return cache.asMap().values().stream()
                 .filter(p -> "GLOBAL".equals(p.getScope()))
-                .filter(p -> phase.equals(p.getPluginPhase()))
                 .filter(p -> "ENABLED".equals(p.getStatus()))
-                .sorted((a, b) -> Integer.compare(a.getSortOrder(), b.getSortOrder()))
+                .sorted(java.util.Comparator
+                        .comparingInt((Plugin p) -> p.getSortOrder() != null ? p.getSortOrder() : 0)
+                        .thenComparing(p -> p.getId() != null ? p.getId() : Long.MAX_VALUE))
                 .toList();
     }
 

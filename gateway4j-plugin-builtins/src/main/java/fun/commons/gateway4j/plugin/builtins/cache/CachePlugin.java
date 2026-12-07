@@ -5,6 +5,7 @@ import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +14,7 @@ import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
@@ -84,6 +86,12 @@ public class CachePlugin extends AbstractGatewayPlugin {
         return chain.execute(exchange);
     }
 
+    /**
+     * S23-B2：捕获装饰统一走晚绑定桥——经 {@link ResponseDecoration#decorate} 注册
+     * 捕获工厂（可叠加）并透传原 exchange；{@code mutate().response()} 结构上不可达
+     * （SCG 写回闭包在插件链运行前已绑定原始 response，S11-4e）。本票只改这一个分支
+     * （成对合并是 S23-B3 的票）。
+     */
     private Mono<Void> postPhase(ServerWebExchange exchange, PluginChain chain) {
         Boolean cacheHit = exchange.getAttribute(CACHE_HIT_ATTR);
         if (Boolean.TRUE.equals(cacheHit)) {
@@ -95,8 +103,8 @@ public class CachePlugin extends AbstractGatewayPlugin {
             return chain.execute(exchange);
         }
 
-        ServerWebExchange mutated = exchange.mutate().response(new CacheCaptureDecorator(exchange, cacheKey)).build();
-        return chain.execute(mutated);
+        ResponseDecoration.decorate(exchange, resp -> new CacheCaptureDecorator(resp, cacheKey));
+        return chain.execute(exchange);
     }
 
     private String buildCacheKey(ServerWebExchange exchange) {
@@ -180,8 +188,8 @@ public class CachePlugin extends AbstractGatewayPlugin {
 
         private final String cacheKey;
 
-        CacheCaptureDecorator(ServerWebExchange exchange, String cacheKey) {
-            super(exchange.getResponse());
+        CacheCaptureDecorator(ServerHttpResponse delegate, String cacheKey) {
+            super(delegate);
             this.cacheKey = cacheKey;
         }
 

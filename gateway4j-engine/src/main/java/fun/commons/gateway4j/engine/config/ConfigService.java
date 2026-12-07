@@ -310,15 +310,20 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         return route != null && "DISPATCH".equals(route.getRouteType());
     }
 
-    public List<Plugin> getGlobalPlugins(String phase) {
-        return pluginCache.getGlobalPlugins(phase);
+    /**
+     * 全局插件行（S23-B2 去相位）：GLOBAL + ENABLED 全量，sort_order 升序、同序按行
+     * id 升序兜底。{@code plugin_phase} 不再参与过滤/排序。
+     */
+    public List<Plugin> getGlobalPlugins() {
+        return pluginCache.getGlobalPlugins();
     }
 
     /**
-     * Enabled plugin rows bound to the given route, ordered by binding sort_order.
+     * Enabled plugin rows bound to the given route, ordered by binding sort_order
+     * （同序按 binding id 升序兜底，S23-B2 单链化链序确定性）。
      *
      * <p>S14-B4 绑定到 GLOBAL 行双跑修复：单行模型下一个插件要么 GLOBAL（全局位
-     * 已执行，见 {@link #getGlobalPlugins(String)}）要么 ROUTE；历史上绑定到路由的
+     * 已执行，见 {@link #getGlobalPlugins()}）要么 ROUTE；历史上绑定到路由的
      * GLOBAL 行在此排除，避免同一插件对命中路由执行两次。既有 ENABLED 过滤不变。</p>
      */
     public List<Plugin> getRouteBoundPluginRows(Long routeId) {
@@ -327,7 +332,9 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         }
         return bindings.stream()
                 .filter(b -> routeId.equals(b.getRouteId()))
-                .sorted(Comparator.comparing(b -> b.getSortOrder() != null ? b.getSortOrder() : 0))
+                .sorted(Comparator
+                        .comparing((RoutePluginBinding b) -> b.getSortOrder() != null ? b.getSortOrder() : 0)
+                        .thenComparing(b -> b.getId() != null ? b.getId() : Long.MAX_VALUE))
                 .map(b -> pluginCache.getPlugin(b.getPluginId()))
                 .filter(p -> p != null && "ENABLED".equals(p.getStatus())
                         && !"GLOBAL".equals(p.getScope()))

@@ -1,23 +1,22 @@
 package fun.commons.gateway4j.plugin.builtins.cryptor;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
+import fun.commons.gateway4j.common.constant.GatewayConstants;
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.Option;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
-import fun.commons.gateway4j.common.constant.GatewayConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
-import org.springframework.core.io.buffer.DataBufferUtils;
-import org.springframework.http.MediaType;
+import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.web.server.ServerWebExchange;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import javax.crypto.Cipher;
@@ -26,9 +25,24 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 
+/**
+ * 响应加解密插件（S23-B2 单链洋葱化）：响应<b>体</b>加密改写统一走晚绑定桥——
+ * 经 {@link ResponseDecoration#decorate} 注册装饰工厂（可叠加）并<b>透传原
+ * exchange</b>；{@code mutate().response()} 在本引擎任何相位都不可达（S11-4e），
+ * 禁止再用。
+ */
 public class CryptorResponsePlugin extends AbstractGatewayPlugin {
 
     private static final Logger log = LoggerFactory.getLogger(CryptorResponsePlugin.class);
+
+    /**
+     * 每请求一次闸（exchange attribute）：重试算子重订阅下游时本插件 execute 会被再次
+     * 调用——再注册一次工厂会让写回链出现<b>两层加密装饰器</b>（第二层加密的输入是第一层
+     * 的密文 → 客户端解一层得到的是密文）。同链不会出现两行同 plugin_id（S14-B4 已排除
+     * GLOBAL 行进绑定），按插件类型命名不串行。
+     */
+    private static final String REGISTERED_ONCE_ATTR =
+            GatewayConstants.PLUGIN_CONTEXT_PREFIX + "cryptorResponseRegistered";
 
     private volatile CryptorPluginConfig config;
 
@@ -36,14 +50,22 @@ public class CryptorResponsePlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.CRYPTOR_RESPONSE, "响应加解密插件", "POST", 23);
     }
 
+    /**
+     * S23-B2 单链洋葱化：响应<b>体</b>加密改写统一走晚绑定桥——经
+     * {@link ResponseDecoration#decorate} 注册装饰工厂（可叠加）并<b>透传原
+     * exchange</b>；{@code mutate().response()} 在本引擎任何相位都不可达（S11-4e），
+     * 禁止再用。重试重订阅经 {@link #REGISTERED_ONCE_ATTR} 收口（只注册一次）。
+     */
     @Override
     public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
         if (config == null || config.getEncryptFields() == null || config.getEncryptFields().isEmpty()) {
             return chain.execute(exchange);
         }
 
-        ServerWebExchange mutated = exchange.mutate().response(new EncryptingDecorator(exchange)).build();
-        return chain.execute(mutated);
+        if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
+            ResponseDecoration.decorate(exchange, EncryptingDecorator::new);
+        }
+        return chain.execute(exchange);
     }
 
     @Override
@@ -90,8 +112,8 @@ public class CryptorResponsePlugin extends AbstractGatewayPlugin {
 
     private class EncryptingDecorator extends ServerHttpResponseDecorator {
 
-        EncryptingDecorator(ServerWebExchange exchange) {
-            super(exchange.getResponse());
+        EncryptingDecorator(ServerHttpResponse delegate) {
+            super(delegate);
         }
 
         @Override

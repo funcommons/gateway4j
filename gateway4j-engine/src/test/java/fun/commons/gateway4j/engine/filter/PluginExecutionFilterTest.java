@@ -1,5 +1,7 @@
 package fun.commons.gateway4j.engine.filter;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
@@ -15,6 +17,7 @@ import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpStatus;
 
@@ -23,6 +26,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -30,6 +34,20 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * S23-B2 引擎单链洋葱模型契约（契约 §16.6 目标模型 1/3/4）：
+ *
+ * <ul>
+ *   <li>每请求一条链：全局行 sort 升序（同序 id 升序兜底）→ 路由绑定行 binding sort
+ *       升序（同序 binding id 兜底）→ <b>终点 = 转发</b>；不再按 plugin_phase 过滤。</li>
+ *   <li>index 0 最外层：排前者<b>前置段先执行、后置段后执行</b>（前置正序、后置倒序）。</li>
+ *   <li>短路 = 插件不调 chain.execute：不转发，外层插件后置段照常执行。</li>
+ *   <li>转发失败标记（FORWARD_ERROR_ATTR / FORWARD_STATUS_KEY）在<b>转发终点</b>设置、
+ *       每次尝试前清空（重试成功不误标）；错误原样上抛到最外层
+ *       {@link UpstreamErrorMappingFilter}。</li>
+ *   <li>转发成功之后插件后置段抛错 → 吞掉（fail-open），响应照常写回。</li>
+ * </ul>
+ */
 class PluginExecutionFilterTest {
 
     private List<String> execution;
@@ -47,9 +65,6 @@ class PluginExecutionFilterTest {
         plugins = new ArrayList<>();
         bindings = new ArrayList<>();
         registry = new PluginInstanceRegistry();
-        register("gpre", "PRE", "GLOBAL");
-        register("gpost", "POST", "GLOBAL");
-        register("rpre", "PRE", "ROUTE");
         RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
         configService = new ConfigService(new RouteConfigCache(), new PluginConfigCache(),
                 dispatcher, event -> {}, () -> routes, () -> List.of(), () -> plugins,
@@ -57,7 +72,29 @@ class PluginExecutionFilterTest {
         filter = new PluginExecutionFilter(configService, registry);
     }
 
-    private void register(String pluginId, String phase, String scope) {
+    // ==================== 测试插件工厂 ====================
+
+    /**
+     * 会打点的洋葱插件：execute（前置段）记 {@code id:pre}，链完成后（后置段，
+     * doOnSuccess/doOnError）记 {@code id:post} / {@code id:postErr}。
+     */
+    private void registerChatty(String pluginId, String phase) {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return pluginId; }
+            @Override public String pluginName() { return pluginId; }
+            @Override public String phase() { return phase; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+                execution.add(pluginId + ":pre");
+                return chain.execute(exchange)
+                        .doOnSuccess(v -> execution.add(pluginId + ":post"))
+                        .doOnError(e -> execution.add(pluginId + ":postErr"));
+            }
+        });
+    }
+
+    /** 简单透传插件（只记前置段，旧测试锚沿用）。 */
+    private void registerPassThrough(String pluginId, String phase) {
         registry.register(new GatewayPlugin() {
             @Override public String pluginId() { return pluginId; }
             @Override public String pluginName() { return pluginId; }
@@ -70,20 +107,24 @@ class PluginExecutionFilterTest {
         });
     }
 
-    private void seed() {
-        // global PRE + POST enabled; route-bound PRE plugin for route 7
-        plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(5).config("{}").build());
-        plugins.add(Plugin.builder().id(2L).pluginId("gpost").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("POST").scope("GLOBAL")
-                .status("ENABLED").sortOrder(5).config("{}").build());
-        plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("r")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
-                .status("ENABLED").sortOrder(1).config("{}").build());
-        bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(3L).sortOrder(1).build());
+    private Plugin row(long id, String pluginId, String phase, String scope, int sortOrder) {
+        return Plugin.builder().id(id).pluginId(pluginId).pluginName(pluginId)
+                .pluginType("BUILTIN").pluginPhase(phase).scope(scope)
+                .status("ENABLED").sortOrder(sortOrder).config("{}").build();
+    }
+
+    private RoutePluginBinding binding(long id, long routeId, long pluginId, int sortOrder) {
+        return RoutePluginBinding.builder().id(id).routeId(routeId).pluginId(pluginId)
+                .sortOrder(sortOrder).build();
+    }
+
+    private void seedRoute() {
         routes.add(Route.builder().id(7L).routeName("r7").routeType("BACKEND")
                 .path("/api/**").upstreamUrl("http://127.0.0.1:1").status("PUBLISHED").build());
+    }
+
+    private void load() {
+        seedRoute();
         configService.loadAllConfig();
     }
 
@@ -96,199 +137,169 @@ class PluginExecutionFilterTest {
         return exchange;
     }
 
+    // ==================== ① 链序：单链、前置正序、后置倒序、同序 id 兜底 ====================
+
+    /**
+     * 单链洋葱：全局行 sort 升序 → 路由绑定行 binding sort 升序 → 转发终点。
+     * 会打点插件证明「排前者前置段先执行、后置段后执行」——PRE / POST 相位混排也按
+     * sort_order 一条链排（plugin_phase 不再参与排序，只作描述性元数据）。
+     */
     @Test
-    void preRunsBeforeForwardAndPostAfterForBoundRoute() {
-        seed();
-        MockServerWebExchange exchange = exchange();
-        List<String> order = new ArrayList<>();
-        GatewayFilterChain chain = ex -> {
-            order.add("forward");
+    void singleChainRunsPreSegmentsInOrderAndPostSegmentsInReverse() {
+        registerChatty("pa", "PRE");    // 全局 sort 1（最外层）
+        registerChatty("pb", "POST");   // 全局 sort 2
+        registerChatty("pc", "PRE");    // 全局 sort 3
+        registerChatty("pd", "POST");   // 路由绑定 binding sort 1（最内层）
+        plugins.add(row(11L, "pa", "PRE", "GLOBAL", 1));
+        plugins.add(row(12L, "pb", "POST", "GLOBAL", 2));
+        plugins.add(row(13L, "pc", "PRE", "GLOBAL", 3));
+        plugins.add(row(14L, "pd", "POST", "ROUTE", 1));
+        bindings.add(binding(101L, 7L, 14L, 1));
+        load();
+
+        List<String> forwards = new ArrayList<>();
+        filter.filter(exchange(), ex -> {
+            forwards.add("forward");
             return Mono.empty();
-        };
+        }).block();
 
-        filter.filter(exchange, chain).block();
+        assertEquals(List.of("pa:pre", "pb:pre", "pc:pre", "pd:pre"), execution.subList(0, 4),
+                "前置段按链序正序执行（全局 sort 升序 → 绑定 sort 升序），相位不参与排序");
+        assertEquals(List.of("forward"), forwards, "转发恰好一次、在链的终点");
+        assertEquals(List.of("pd:post", "pc:post", "pb:post", "pa:post"),
+                execution.subList(4, 8),
+                "后置段严格倒序（洋葱回程：靠内插件后置段先执行）——旧模型 POST 链在转发后另跑，无此语义");
+        assertEquals(8, execution.size(), "四个插件各记前置段 + 后置段各一次");
+    }
 
-        assertEquals(List.of("gpre:PRE", "rpre:PRE", "gpost:POST"), execution);
-        assertEquals(List.of("forward"), order);
+    /** 同 sort_order 的全局行按 id 升序兜底（旧行为：Caffeine asMap 顺序不确定）。 */
+    @Test
+    void sameSortOrderGlobalRowsTieBreakByRowIdAscending() {
+        registerPassThrough("second-by-id", "PRE");  // row id 22
+        registerPassThrough("first-by-id", "PRE");   // row id 21
+        plugins.add(row(22L, "second-by-id", "PRE", "GLOBAL", 5));
+        plugins.add(row(21L, "first-by-id", "PRE", "GLOBAL", 5));
+        load();
+
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+
+        assertEquals(List.of("first-by-id:PRE", "second-by-id:PRE"), execution,
+                "同 sort_order 按 gw_plugin.id 升序兜底（确定性链序）");
+    }
+
+    /** 同 sort_order 的路由绑定按 binding id 升序兜底。 */
+    @Test
+    void sameSortOrderBindingsTieBreakByBindingIdAscending() {
+        registerPassThrough("bind-second", "PRE");  // binding id 202
+        registerPassThrough("bind-first", "PRE");   // binding id 201
+        plugins.add(row(31L, "bind-second", "PRE", "ROUTE", 1));
+        plugins.add(row(32L, "bind-first", "PRE", "ROUTE", 1));
+        bindings.add(binding(202L, 7L, 31L, 1));
+        bindings.add(binding(201L, 7L, 32L, 1));
+        load();
+
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+
+        assertEquals(List.of("bind-first:PRE", "bind-second:PRE"), execution,
+                "同 binding sort_order 按 gw_route_plugin_binding.id 升序兜底");
     }
 
     @Test
-    void routePluginsDoNotRunForOtherRoutes() {
-        seed();
-        MockServerWebExchange exchange = exchange();
+    void routeBoundRowsDoNotRunForOtherRoutes() {
+        registerPassThrough("gpre", "PRE");
+        registerPassThrough("rpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 5));
+        plugins.add(row(3L, "rpre", "PRE", "ROUTE", 1));
+        bindings.add(binding(102L, 7L, 3L, 1));
+        load();
+
         // pretend SCG matched another route id
+        MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
                 org.springframework.cloud.gateway.route.Route.async().id("99").uri(URI.create("http://127.0.0.1:1"))
                         .asyncPredicate(e -> Mono.just(true)).build());
-        GatewayFilterChain chain = ex -> Mono.empty();
-
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange, ex -> Mono.empty()).block();
 
         assertFalse(execution.contains("rpre:PRE"));
         assertTrue(execution.contains("gpre:PRE"));
     }
 
     /**
-     * S14-B4 绑定到 GLOBAL 行双跑修复：GLOBAL 作用域的插件行历史上被绑定到路由
-     * （如种子 order_service→logging）时，旧口径会对命中路由执行两次（全局位一次 +
-     * 路由位一次）。新口径下路由绑定只装 ROUTE 行——同一插件 id 在整条链里至多出现一次。
+     * S14-B4 绑定到 GLOBAL 行双跑修复（保留锚）：GLOBAL 作用域行只经全局位执行一次。
      */
     @Test
     void globallyScopedPluginBoundToRouteRunsExactlyOnce() {
-        // route 7 绑定两条：plugin 1（GLOBAL，历史遗留）与 plugin 3（ROUTE）
-        plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(5).config("{}").build());
-        plugins.add(Plugin.builder().id(2L).pluginId("gpost").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("POST").scope("GLOBAL")
-                .status("ENABLED").sortOrder(5).config("{}").build());
-        plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("r")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
-                .status("ENABLED").sortOrder(1).config("{}").build());
-        bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(1L).sortOrder(0).build());
-        bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(3L).sortOrder(1).build());
-        routes.add(Route.builder().id(7L).routeName("r7").routeType("BACKEND")
-                .path("/api/**").upstreamUrl("http://127.0.0.1:1").status("PUBLISHED").build());
-        configService.loadAllConfig();
+        registerPassThrough("gpre", "PRE");
+        registerPassThrough("rpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 5));
+        plugins.add(row(3L, "rpre", "PRE", "ROUTE", 1));
+        bindings.add(binding(103L, 7L, 1L, 0));
+        bindings.add(binding(104L, 7L, 3L, 1));
+        load();
 
         filter.filter(exchange(), ex -> Mono.empty()).block();
 
         assertEquals(1, execution.stream().filter("gpre:PRE"::equals).count(),
                 "绑定到路由的 GLOBAL 行不得经路由位二次执行（全局位已执行）");
         assertTrue(execution.contains("rpre:PRE"), "ROUTE 作用域绑定照常执行");
-        assertEquals(List.of("gpre:PRE", "rpre:PRE", "gpost:POST"), execution,
-                "整条链中同一插件 id 只出现一次，顺序不变");
     }
 
     @Test
     void unknownPluginIdIsSkippedNotFatal() {
-        register("gpre", "PRE", "GLOBAL");
-        plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{}").build());
-        plugins.add(Plugin.builder().id(2L).pluginId("no-such-plugin").pluginName("x")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(2).config("{}").build());
-        configService.loadAllConfig();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        plugins.add(row(2L, "no-such-plugin", "PRE", "GLOBAL", 2));
+        load();
 
-        MockServerWebExchange exchange = exchange();
-        GatewayFilterChain chain = ex -> Mono.empty();
-        filter.filter(exchange, chain).block();
+        filter.filter(exchange(), ex -> Mono.empty()).block();
 
         assertEquals(List.of("gpre:PRE"), execution);
     }
 
-    @Test
-    void startTimeAttributeIsSet() {
-        seed();
-        MockServerWebExchange exchange = exchange();
-        GatewayFilterChain chain = ex -> Mono.empty();
-        filter.filter(exchange, chain).block();
-        assertTrue(exchange.getAttributes().containsKey(GatewayConstants.REQUEST_START_TIME_KEY));
-    }
+    // ==================== ② 转发终点：恰好一次、收到链的最终 exchange、rewrite 生效 ====================
 
     @Test
-    void routePathPatternExposedForMetricTagging() {
-        seed();
-        MockServerWebExchange exchange = exchange();
-        filter.filter(exchange, ex -> Mono.empty()).block();
-        // seed() route 7 path=/api/** — exposed for MetricsPlugin per-route tagging
-        assertEquals("/api/**", exchange.getAttribute(PluginExecutionFilter.ROUTE_PATH_PATTERN_ATTR));
-    }
+    void forwardRunsExactlyOnceWithTheFinalChainExchange() {
+        registerChatty("p1", "PRE");
+        plugins.add(row(41L, "p1", "PRE", "GLOBAL", 1));
 
-    @Test
-    void postChainStillRunsWhenForwardFails() {
-        // Upstream refuses the connection: POST plugins (logging-post etc.) must still execute,
-        // and the original forward error must propagate (never a silent swallow, never a re-forward).
-        seed();
-        MockServerWebExchange exchange = exchange();
-        RuntimeException connectRefused = new RuntimeException("Connection refused: /127.0.0.1:1");
-        GatewayFilterChain chain = ex -> Mono.error(connectRefused);
-
-        RuntimeException thrown = assertThrows(RuntimeException.class,
-                () -> filter.filter(exchange, chain).block());
-
-        assertSame(connectRefused, thrown);
-        assertTrue(execution.contains("gpre:PRE"), "PRE chain should have run");
-        assertTrue(execution.contains("gpost:POST"),
-                "POST chain must run on the forward-failure path (error requests need logging/metrics most)");
-        assertEquals("RuntimeException", exchange.getAttribute(PluginExecutionFilter.FORWARD_ERROR_ATTR),
-                "POST observers need the forward-error marker to count request errors");
-    }
-
-    /**
-     * S17-B1 D-1：POST 链错误路径上，引擎除 FORWARD_ERROR_ATTR 外必须再设
-     * FORWARD_STATUS_ATTR，其值与 {@code UpstreamErrorMappingFilter.UpstreamFailure
-     * .classify(err)} 的结论一致（拒连 → 502、提前关闭 → 502、读超时 → 504、
-     * 未分类 → 502 兜底）——分类逻辑单一来源，MetricsPlugin 只读属性数字，
-     * 不在 builtins 里抄第二份异常名判断。
-     */
-    @Test
-    void forwardStatusAttrMatchesUpstreamFailureClassification() {
-        seed();
-        List<Throwable> errors = List.of(
-                new java.net.ConnectException("Connection refused: /127.0.0.1:1"),
-                reactor.netty.http.client.PrematureCloseException.TEST_EXCEPTION,
-                new io.netty.handler.timeout.ReadTimeoutException(),
-                new RuntimeException("mystery upstream failure"));
-        List<Integer> expected = List.of(502, 502, 504, 502);
-        for (int i = 0; i < errors.size(); i++) {
-            MockServerWebExchange exchange = exchange();
-            Throwable error = errors.get(i);
-
-            assertThrows(Exception.class, () ->
-                    filter.filter(exchange, ex -> Mono.error(error)).block());
-
-            assertNotNull(exchange.getAttribute(PluginExecutionFilter.FORWARD_ERROR_ATTR),
-                    "错误[" + i + "] " + error + " 必须带 FORWARD_ERROR_ATTR 标记");
-            assertEquals(expected.get(i),
-                    ((Number) exchange.getAttribute("gw4j:forwardStatus")).intValue(),
-                    "错误[" + i + "] " + error + " 的映射状态必须与 classify 结论一致");
-            // POST 链照常在错误路径上运行（既有口径不变）
-            assertTrue(execution.contains("gpost:POST"),
-                    "错误[" + i + "] POST 链必须在转发失败路径上运行");
-            execution.clear();
-        }
-    }
-
-    @Test
-    void forwardIsNeverRetriedAndOriginalErrorSurvivesFailingPostPlugin() {
-        seed();
-        final int[] forwardCalls = {0};
-        MockServerWebExchange exchange = exchange();
-        RuntimeException connectRefused = new RuntimeException("Connection refused");
-        // A POST plugin that itself blows up on the error path must not mask the
-        // upstream error nor trigger a second forward.
+        java.util.concurrent.atomic.AtomicInteger forwardCalls = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<ServerWebExchange> forwarded = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<ServerWebExchange> pluginSaw = new java.util.concurrent.atomic.AtomicReference<>();
         registry.register(new GatewayPlugin() {
-            @Override public String pluginId() { return "gpost-broken"; }
+            @Override public String pluginId() { return "mutator"; }
             @Override public String pluginName() { return pluginId(); }
-            @Override public String phase() { return "POST"; }
+            @Override public String phase() { return "PRE"; }
             @Override public int order() { return 0; }
             @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
-                execution.add("gpost-broken:POST");
-                return Mono.error(new IllegalStateException("post plugin exploded"));
+                execution.add("mutator:pre");
+                ServerWebExchange mutated = ex.mutate().response(
+                        new org.springframework.http.server.reactive.ServerHttpResponseDecorator(ex.getResponse()) {}
+                ).build();
+                pluginSaw.set(mutated);
+                return chain.execute(mutated);
             }
         });
-        plugins.add(Plugin.builder().id(4L).pluginId("gpost-broken").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("POST").scope("GLOBAL")
-                .status("ENABLED").sortOrder(6).config("{}").build());
-        configService.loadAllConfig();
+        plugins.add(row(42L, "mutator", "PRE", "GLOBAL", 2));
+        load();
 
-        RuntimeException thrown = assertThrows(RuntimeException.class, () ->
-                filter.filter(exchange, ex -> {
-                    forwardCalls[0]++;
-                    return Mono.error(connectRefused);
-                }).block());
+        filter.filter(exchange(), ex -> {
+            forwardCalls.incrementAndGet();
+            forwarded.set(ex);
+            return Mono.empty();
+        }).block();
 
-        assertSame(connectRefused, thrown,
-                "original upstream error must survive a failing POST plugin");
-        assertEquals(1, forwardCalls[0], "forward must be attempted exactly once (no replay)");
-        assertEquals(List.of("gpre:PRE", "rpre:PRE", "gpost:POST", "gpost-broken:POST"), execution);
+        assertEquals(1, forwardCalls.get(), "转发恰好一次（旧模型转发在 .then 里，本锚不变）");
+        assertNotNull(pluginSaw.get());
+        assertSame(pluginSaw.get(), forwarded.get(),
+                "转发收到的是链的最终 exchange（S11-4d mutate 传播语义保留）");
     }
 
     @Test
     void rewriteAttributeRewritesForwardUrlPathOnly() {
-        seed();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(PluginExecutionFilter.REWRITE_URI_ATTR, "/real/x");
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
@@ -300,13 +311,38 @@ class PluginExecutionFilterTest {
 
     @Test
     void forwardUrlUntouchedWithoutRewriteAttribute() {
-        seed();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
                 URI.create("http://127.0.0.1:1/e2e/gw/svc-a/x"));
         URI forwarded = captureForwardedUrl(exchange);
 
         assertEquals("http://127.0.0.1:1/e2e/gw/svc-a/x", String.valueOf(forwarded));
+    }
+
+    @Test
+    void s20b3RewriteUriAttrReplacesForwardPathKeepingAuthority() {
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
+        MockServerWebExchange exchange = exchange();
+        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
+                java.net.URI.create("http://127.0.0.1:1/orig/path?keep=1"));
+        // 模拟上游 PRE 插件（变量段分发改写）置入的重写目标
+        exchange.getAttributes().put(PluginExecutionFilter.REWRITE_URI_ATTR, "/rewritten/target");
+
+        java.util.concurrent.atomic.AtomicReference<java.net.URI> forwarded = new java.util.concurrent.atomic.AtomicReference<>();
+        filter.filter(exchange, ex -> {
+            forwarded.set((java.net.URI) ex.getAttributes().get(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR));
+            return reactor.core.publisher.Mono.empty();
+        }).block();
+
+        assertNotNull(forwarded.get());
+        assertEquals("/rewritten/target", forwarded.get().getRawPath());
+        assertEquals("keep=1", forwarded.get().getRawQuery(), "query 保留");
+        assertEquals("127.0.0.1", forwarded.get().getHost(), "authority 保留");
     }
 
     /** Runs the filter and returns the forward URL as the (simulated) routing filter sees it. */
@@ -319,9 +355,319 @@ class PluginExecutionFilterTest {
         return seen.get();
     }
 
-    // ------------------------------------------------------------------
-    // P1-1: in-flight gauge / P1-2: execution stats
-    // ------------------------------------------------------------------
+    // ==================== ③ 短路：不转发、外层插件后置段照常执行 ====================
+
+    /**
+     * 靠内插件直接写响应、不委派 → 不转发；外层插件的后置段（doOnSuccess）照常执行
+     * （契约目标模型 3：命中 / 拒绝 / Mock 都进日志与指标——旧模型整条 POST 链不跑）。
+     */
+    @Test
+    void shortCircuitSkipsForwardButStillRunsOuterPostSegments() {
+        registerChatty("outer", "PRE");   // sort 1（外层）
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "shortcircuit"; }
+            @Override public String pluginName() { return pluginId(); }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                execution.add("shortcircuit:pre");
+                ex.getResponse().setStatusCode(HttpStatus.I_AM_A_TEAPOT);
+                return ex.getResponse().writeWith(Mono.just(ex.getResponse().bufferFactory()
+                        .wrap("short-circuited".getBytes())));
+            }
+        });
+        plugins.add(row(51L, "outer", "PRE", "GLOBAL", 1));
+        plugins.add(row(52L, "shortcircuit", "PRE", "GLOBAL", 2));
+        load();
+
+        MockServerWebExchange exchange = exchange();
+        java.util.concurrent.atomic.AtomicBoolean forwarded = new java.util.concurrent.atomic.AtomicBoolean();
+        filter.filter(exchange, ex -> {
+            forwarded.set(true);
+            return Mono.empty();
+        }).block();
+
+        assertFalse(forwarded.get(), "短路（不委派）必须跳过转发");
+        assertEquals(List.of("outer:pre", "shortcircuit:pre", "outer:post"), execution,
+                "外层插件前置段先执行，短路后其后置段照常执行（旧模型靠内插件根本不执行，"
+                        + "短路发生在转发后则整条 POST 链不跑）");
+        assertEquals(HttpStatus.I_AM_A_TEAPOT, exchange.getResponse().getStatusCode());
+    }
+
+    /** 链开始前响应已 committed → 不转发、不报错（forward 入口的 isCommitted 守卫锚）。 */
+    @Test
+    void committedResponseBeforeChainSkipsForwardWithoutError() {
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
+        MockServerWebExchange exchange = exchange();
+        exchange.getResponse().setStatusCode(HttpStatus.I_AM_A_TEAPOT);
+        exchange.getResponse().writeWith(Mono.just(
+                exchange.getResponse().bufferFactory().wrap("already".getBytes()))).block();
+        assertTrue(exchange.getResponse().isCommitted());
+
+        java.util.concurrent.atomic.AtomicBoolean forwarded = new java.util.concurrent.atomic.AtomicBoolean();
+        assertDoesNotThrow(() -> filter.filter(exchange, ex -> {
+            forwarded.set(true);
+            return Mono.empty();
+        }).block());
+
+        assertFalse(forwarded.get(), "响应已提交 → 不转发");
+    }
+
+    // ==================== ④ 转发失败：终点标记 + 外层后置段可见 + 原样上抛 ====================
+
+    /**
+     * 转发失败 → FORWARD_ERROR_ATTR / FORWARD_STATUS_KEY 在<b>转发终点</b>设置，
+     * 外层插件的 doOnError（后置段）能看到标记，错误原样上抛（到最外层
+     * UpstreamErrorMappingFilter）。旧模型标记在 POST 链错误路径上设置、外层 PRE
+     * 插件的后置段先于标记执行——看不到标记（RED 差异点）。
+     */
+    @Test
+    void forwardFailureMarksAtTerminalAndOuterPostSegmentSeesIt() {
+        registerChatty("outer", "PRE");
+        plugins.add(row(61L, "outer", "PRE", "GLOBAL", 1));
+        load();
+
+        MockServerWebExchange exchange = exchange();
+        java.net.ConnectException connectRefused = new java.net.ConnectException("Connection refused: /127.0.0.1:1");
+
+        Exception thrown = assertThrows(Exception.class,
+                () -> filter.filter(exchange, ex -> Mono.error(connectRefused)).block());
+
+        // block() 会把受检异常包成 ReactiveException——解包后必须还是同一个错误实例
+        assertSame(connectRefused, reactor.core.Exceptions.unwrap(thrown),
+                "错误原样上抛（UpstreamErrorMappingFilter 兜底口径不变）");
+        assertEquals(List.of("outer:pre", "outer:postErr"), execution, "外层插件后置段在错误路径执行");
+        assertEquals("ConnectException", exchange.getAttribute(PluginExecutionFilter.FORWARD_ERROR_ATTR),
+                "外层后置段执行时标记必须已在终点设置（旧模型此刻标记还没置——RED 差异）");
+        assertEquals(502, ((Number) exchange.getAttribute(GatewayConstants.FORWARD_STATUS_KEY)).intValue(),
+                "拒连按 UpstreamFailure.classify 映射 502");
+    }
+
+    /** 读超时 → FORWARD_STATUS_KEY = 504；未分类异常 → 兜底 502。 */
+    @Test
+    void forwardStatusKeyMatchesUpstreamFailureClassification() {
+        registerChatty("outer", "PRE");
+        plugins.add(row(61L, "outer", "PRE", "GLOBAL", 1));
+        load();
+        List<Throwable> errors = List.of(
+                reactor.netty.http.client.PrematureCloseException.TEST_EXCEPTION,
+                new io.netty.handler.timeout.ReadTimeoutException(),
+                new RuntimeException("mystery upstream failure"));
+        List<Integer> expected = List.of(502, 504, 502);
+        for (int i = 0; i < errors.size(); i++) {
+            MockServerWebExchange exchange = exchange();
+            Throwable error = errors.get(i);
+
+            assertThrows(Exception.class, () ->
+                    filter.filter(exchange, ex -> Mono.error(error)).block());
+
+            assertEquals(error.getClass().getSimpleName(),
+                    exchange.getAttribute(PluginExecutionFilter.FORWARD_ERROR_ATTR),
+                    "错误[" + i + "] 必须带 FORWARD_ERROR_ATTR 标记");
+            assertEquals(expected.get(i),
+                    ((Number) exchange.getAttribute("gw4j:forwardStatus")).intValue(),
+                    "错误[" + i + "] 的映射状态必须与 classify 结论一致（拒连/提前关闭→502、读超时→504、未分类→502）");
+            assertTrue(execution.contains("outer:postErr"),
+                    "错误[" + i + "] 外层插件后置段必须执行（观察者语义）");
+            execution.clear();
+        }
+    }
+
+    // ==================== ⑤ 重试重订阅：标记在第二次尝试前清空 ====================
+
+    /**
+     * 重试插件（重订阅下游）+ SCG 链第一次失败第二次成功：标记在每次转发尝试前清空
+     * （doOnSubscribe），最终<b>无标记</b>（重试成功不误标），请求正常完成——洋葱模型下
+     * 重试算子包住转发本身（契约 F4 修正：旧模型 retry 只包 PRE 链余部，对上游故障
+     * 结构上不可达，本用例在旧模型恒以转发失败告终且 attempts=1）。
+     */
+    @Test
+    void retryResubscriptionClearsFailureMarkersBeforeEachAttempt() {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "retry-once"; }
+            @Override public String pluginName() { return pluginId(); }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                execution.add("retry-once:pre");
+                return chain.execute(ex).retryWhen(Retry.maxInARow(1));
+            }
+        });
+        plugins.add(row(71L, "retry-once", "PRE", "GLOBAL", 1));
+        load();
+
+        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        MockServerWebExchange exchange = exchange();
+
+        // Mono.defer = 冷链（与真 SCG 链同构：每次订阅重新走下游，重试才会真正重发）
+        assertDoesNotThrow(() -> filter.filter(exchange, ex -> Mono.defer(() -> {
+            if (attempts.incrementAndGet() == 1) {
+                return Mono.error(new java.net.ConnectException("Connection refused (attempt 1)"));
+            }
+            return Mono.empty();
+        })).block());
+
+        assertEquals(2, attempts.get(), "重试算子必须重订阅到转发终点（第二次尝试真正重发上游）");
+        assertNull(exchange.getAttribute(PluginExecutionFilter.FORWARD_ERROR_ATTR),
+                "重试成功后不得残留第一次失败的标记（每次尝试前清空）");
+        assertNull(exchange.getAttribute(GatewayConstants.FORWARD_STATUS_KEY),
+                "FORWARD_STATUS_KEY 同样不残留");
+    }
+
+    // ==================== ⑥ 转发成功后后置段抛错 → 吞掉（fail-open） ====================
+
+    /**
+     * 转发成功之后外层插件后置段抛错：响应已产出、不能再改写 → 整条请求 Mono 正常
+     * 完成（runner 吞掉），不把错误抛给客户端。
+     */
+    @Test
+    void postForwardSectionFailureAfterSuccessfulForwardIsSwallowed() {
+        java.util.concurrent.atomic.AtomicBoolean forwarded = new java.util.concurrent.atomic.AtomicBoolean();
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "post-boom"; }
+            @Override public String pluginName() { return pluginId(); }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                execution.add("post-boom:pre");
+                return chain.execute(ex).then(Mono.defer(() -> {
+                    execution.add("post-boom:post");
+                    return Mono.error(new IllegalStateException("post segment exploded"));
+                }));
+            }
+        });
+        plugins.add(row(81L, "post-boom", "PRE", "GLOBAL", 1));
+        load();
+
+        MockServerWebExchange exchange = exchange();
+        assertDoesNotThrow(() -> filter.filter(exchange, ex -> {
+            forwarded.set(true);
+            return Mono.empty();
+        }).block(), "转发成功后的后置段错误必须被吞（fail-open，响应照常写回）");
+
+        assertTrue(forwarded.get(), "转发已成功");
+        assertEquals(List.of("post-boom:pre", "post-boom:post"), execution);
+    }
+
+    /** 吞错必须打 WARN（含异常 toString）。 */
+    @Test
+    void swallowedPostForwardFailureLogsWarn() {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "post-boom"; }
+            @Override public String pluginName() { return pluginId(); }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                return chain.execute(ex).then(Mono.error(new IllegalStateException("post segment exploded")));
+            }
+        });
+        plugins.add(row(81L, "post-boom", "PRE", "GLOBAL", 1));
+        load();
+
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        ch.qos.logback.classic.Logger runnerLogger =
+                context.getLogger(fun.commons.gateway4j.engine.plugin.chain.FailSafePluginChainRunner.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        runnerLogger.addAppender(appender);
+        Level oldLevel = runnerLogger.getLevel();
+        runnerLogger.setLevel(Level.DEBUG);
+        try {
+            filter.filter(exchange(), ex -> Mono.empty()).block();
+        } finally {
+            runnerLogger.detachAppender(appender);
+            runnerLogger.setLevel(oldLevel);
+        }
+
+        assertTrue(appender.list.stream()
+                        .anyMatch(event -> event.getLevel() == Level.WARN
+                                && event.getFormattedMessage().contains("post segment exploded")),
+                "吞错必须打一行 WARN（含异常 toString）");
+    }
+
+    // ==================== ⑦ 转发前插件抛错：fail-open 继续 / on_error=close 503 ====================
+
+    /** 转发前插件异步抛错（未委派）→ fail-open 继续链、转发照常执行。 */
+    @Test
+    void pluginFailureBeforeForwardIsFailOpenAndForwardStillRuns() {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "boom-before"; }
+            @Override public String pluginName() { return pluginId(); }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                execution.add("boom-before:pre");
+                return Mono.error(new IllegalStateException("exploded before delegating"));
+            }
+        });
+        registerPassThrough("after", "PRE");
+        plugins.add(row(91L, "boom-before", "PRE", "GLOBAL", 1));
+        plugins.add(row(92L, "after", "PRE", "GLOBAL", 2));
+        load();
+
+        java.util.concurrent.atomic.AtomicBoolean forwarded = new java.util.concurrent.atomic.AtomicBoolean();
+        assertDoesNotThrow(() -> filter.filter(exchange(), ex -> {
+            forwarded.set(true);
+            return Mono.empty();
+        }).block());
+
+        assertTrue(forwarded.get(), "fail-open 后转发照常执行");
+        assertEquals(List.of("boom-before:pre", "after:PRE"), execution, "链继续到下一插件");
+    }
+
+    @Test
+    void onErrorCloseConfigShortCircuitsWith503BeforeForward() {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "strict"; }
+            @Override public String pluginName() { return "strict"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                execution.add("strict:PRE");
+                return Mono.error(new IllegalStateException("waf exploded"));
+            }
+        });
+        plugins.add(Plugin.builder().id(9L).pluginId("strict").pluginName("strict")
+                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                .status("ENABLED").sortOrder(1).config("{\"on_error\":\"close\"}").build());
+        load();
+
+        MockServerWebExchange exchange = exchange();
+        java.util.concurrent.atomic.AtomicBoolean chained = new java.util.concurrent.atomic.AtomicBoolean();
+        filter.filter(exchange, ex -> {
+            chained.set(true);
+            return Mono.empty();
+        }).block();
+
+        assertFalse(chained.get(), "on_error=close 必须在转发前短路");
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exchange.getResponse().getStatusCode());
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":503"));
+    }
+
+    // ==================== ⑧ 元数据锚：startTime / routePathPattern / in-flight / skipped ====================
+
+    @Test
+    void startTimeAttributeIsSet() {
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
+        MockServerWebExchange exchange = exchange();
+        filter.filter(exchange, ex -> Mono.empty()).block();
+        assertTrue(exchange.getAttributes().containsKey(GatewayConstants.REQUEST_START_TIME_KEY));
+    }
+
+    @Test
+    void routePathPatternExposedForMetricTagging() {
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
+        MockServerWebExchange exchange = exchange();
+        filter.filter(exchange, ex -> Mono.empty()).block();
+        assertEquals("/api/**", exchange.getAttribute(PluginExecutionFilter.ROUTE_PATH_PATTERN_ATTR));
+    }
 
     @Test
     void inFlightCountIncrementsAndDecrementsAroundTheRequest() {
@@ -329,7 +675,9 @@ class PluginExecutionFilterTest {
                 new fun.commons.gateway4j.engine.metrics.InFlightRequestTracker();
         filter = new PluginExecutionFilter(configService, registry, tracker,
                 new fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats());
-        seed();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
 
         java.util.concurrent.atomic.AtomicLong seenDuringRequest = new java.util.concurrent.atomic.AtomicLong(-1);
         filter.filter(exchange(), ex -> {
@@ -346,7 +694,9 @@ class PluginExecutionFilterTest {
         fun.commons.gateway4j.engine.metrics.InFlightRequestTracker tracker =
                 new fun.commons.gateway4j.engine.metrics.InFlightRequestTracker();
         filter = new PluginExecutionFilter(configService, registry, tracker, null);
-        seed();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
 
         assertThrows(RuntimeException.class, () ->
                 filter.filter(exchange(), ex -> Mono.error(new RuntimeException("upstream down"))).block());
@@ -359,6 +709,9 @@ class PluginExecutionFilterTest {
         fun.commons.gateway4j.engine.metrics.InFlightRequestTracker tracker =
                 new fun.commons.gateway4j.engine.metrics.InFlightRequestTracker();
         filter = new PluginExecutionFilter(configService, registry, tracker, null);
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
         // no route attribute → no pattern → "_other"
         MockServerWebExchange noRoute = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/nowhere").build()).build();
@@ -379,15 +732,11 @@ class PluginExecutionFilterTest {
                 new fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats();
         filter = new PluginExecutionFilter(configService, registry, null, stats);
 
-        register("gpre", "PRE", "GLOBAL");
-        plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{}").build());
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
         // no runtime instance for "ghost" → composition-time skip, counted per request
-        plugins.add(Plugin.builder().id(2L).pluginId("ghost").pluginName("ghost-name")
-                .pluginType("GROOVY").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(2).config("{}").build());
-        configService.loadAllConfig();
+        plugins.add(row(2L, "ghost", "PRE", "GLOBAL", 2));
+        load();
 
         filter.filter(exchange(), ex -> Mono.empty()).block();
 
@@ -395,20 +744,16 @@ class PluginExecutionFilterTest {
         assertArrayEquals(new long[]{1, 0, 0}, stats.statsFor("gpre"));
     }
 
-    // ------------------------------------------------------------------
-    // S11-4d: PRE mutated-exchange propagation to the forward
-    // ------------------------------------------------------------------
+    // ==================== ⑨ S11-4d 锚：mutated exchange 传播到转发 ====================
 
     /**
-     * A PRE plugin handing a mutated exchange (response decorator) to the chain:
-     * the decorator must survive the runner boundary and wrap the response the
-     * forward chain actually sees — otherwise response-mutating PRE plugins
-     * (watermark etc.) silently no-op (S11-4c regression: execute ran, forward
-     * injected nothing).
+     * PRE 插件 mutate exchange（response decorator）→ 装饰器必须穿过 runner 边界包住
+     * 转发链真正使用的 response（S11-4c 回归钉，单链下语义保留）。
      */
     @Test
     void preResponseDecoratorReachesTheForwardChain() {
-        seed();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
         MockServerWebExchange exchange = exchange();
         java.util.concurrent.atomic.AtomicInteger decoratorWrites = new java.util.concurrent.atomic.AtomicInteger();
         registry.register(new GatewayPlugin() {
@@ -429,10 +774,8 @@ class PluginExecutionFilterTest {
                 return chain.execute(ex.mutate().response(decorator).build());
             }
         });
-        plugins.add(Plugin.builder().id(10L).pluginId("decorator-pre").pluginName("d")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(900).config("{}").build());
-        configService.loadAllConfig();
+        plugins.add(row(10L, "decorator-pre", "PRE", "GLOBAL", 900));
+        load();
 
         java.util.concurrent.atomic.AtomicReference<ServerWebExchange> seen =
                 new java.util.concurrent.atomic.AtomicReference<>();
@@ -450,145 +793,11 @@ class PluginExecutionFilterTest {
         assertEquals(1, decoratorWrites.get(), "forward response writes must flow through the decorator");
     }
 
-    /** Multi-plugin propagation: p1 mutates → p2 receives the mutated exchange → forward gets the SAME one. */
-    @Test
-    void mutatedExchangePropagatesAcrossPluginsToTheForward() {
-        seed();
-        MockServerWebExchange exchange = exchange();
-        java.util.concurrent.atomic.AtomicReference<ServerWebExchange> plugin2Saw =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        registry.register(new GatewayPlugin() {
-            @Override public String pluginId() { return "mutator-p1"; }
-            @Override public String pluginName() { return pluginId(); }
-            @Override public String phase() { return "PRE"; }
-            @Override public int order() { return 1; }
-            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
-                execution.add("mutator-p1:PRE");
-                org.springframework.http.server.reactive.ServerHttpResponseDecorator decorator =
-                        new org.springframework.http.server.reactive.ServerHttpResponseDecorator(ex.getResponse()) {};
-                return chain.execute(ex.mutate().response(decorator).build());
-            }
-        });
-        registry.register(new GatewayPlugin() {
-            @Override public String pluginId() { return "passthrough-p2"; }
-            @Override public String pluginName() { return pluginId(); }
-            @Override public String phase() { return "PRE"; }
-            @Override public int order() { return 2; }
-            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
-                execution.add("passthrough-p2:PRE");
-                plugin2Saw.set(ex);
-                return chain.execute(ex);
-            }
-        });
-        plugins.add(Plugin.builder().id(11L).pluginId("mutator-p1").pluginName("m1")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{}").build());
-        plugins.add(Plugin.builder().id(12L).pluginId("passthrough-p2").pluginName("p2")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(2).config("{}").build());
-        configService.loadAllConfig();
-
-        java.util.concurrent.atomic.AtomicReference<ServerWebExchange> seen =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        filter.filter(exchange, ex -> {
-            seen.set(ex);
-            return Mono.empty();
-        }).block();
-
-        assertNotNull(plugin2Saw.get(), "plugin 2 must run");
-        assertSame(plugin2Saw.get(), seen.get(),
-                "the exchange plugin 2 received must be the very exchange the forward gets");
-    }
-
-    /** Anchor (existing semantics): a PRE plugin that writes the response must skip forward and POST chain. */
-    @Test
-    void preCommittedResponseSkipsForwardAndPostChain() {
-        seed();
-        MockServerWebExchange exchange = exchange();
-        registry.register(new GatewayPlugin() {
-            @Override public String pluginId() { return "shortcircuit-pre"; }
-            @Override public String pluginName() { return pluginId(); }
-            @Override public String phase() { return "PRE"; }
-            @Override public int order() { return 1; }
-            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
-                execution.add("shortcircuit-pre:PRE");
-                ex.getResponse().setStatusCode(HttpStatus.I_AM_A_TEAPOT);
-                return ex.getResponse().writeWith(Mono.just(ex.getResponse().bufferFactory()
-                        .wrap("short-circuited".getBytes())));
-            }
-        });
-        plugins.add(Plugin.builder().id(13L).pluginId("shortcircuit-pre").pluginName("s")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{}").build());
-        configService.loadAllConfig();
-
-        boolean[] forwarded = {false};
-        filter.filter(exchange, ex -> {
-            forwarded[0] = true;
-            return Mono.empty();
-        }).block();
-
-        assertFalse(forwarded[0], "committed response must skip the forward");
-        assertFalse(execution.contains("gpost:POST"), "committed response must skip the POST chain too");
-        assertEquals(HttpStatus.I_AM_A_TEAPOT, exchange.getResponse().getStatusCode());
-    }
-
-    @Test
-    void onErrorCloseConfigReachesTheChainRunner() {
-        // security-style strict config on a throwing plugin: 503 short-circuit, no forward
-        registry.register(new GatewayPlugin() {
-            @Override public String pluginId() { return "strict"; }
-            @Override public String pluginName() { return "strict"; }
-            @Override public String phase() { return "PRE"; }
-            @Override public int order() { return 0; }
-            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
-                execution.add("strict:PRE");
-                return Mono.error(new IllegalStateException("waf exploded"));
-            }
-        });
-        plugins.add(Plugin.builder().id(9L).pluginId("strict").pluginName("strict")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{\"on_error\":\"close\"}").build());
-        configService.loadAllConfig();
-
-        MockServerWebExchange exchange = exchange();
-        boolean[] chained = {false};
-        filter.filter(exchange, ex -> {
-            chained[0] = true;
-            return Mono.empty();
-        }).block();
-
-        assertFalse(chained[0], "on_error=close must short-circuit before the forward");
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exchange.getResponse().getStatusCode());
-        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":503"));
-    }
-
-    // ---------------- S20-B3 覆盖率补齐：重写透传 / 非数值 SCG route id ----------------
-
-    @Test
-    void s20b3RewriteUriAttrReplacesForwardPathKeepingAuthority() {
-        seed();
-        MockServerWebExchange exchange = exchange();
-        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
-                java.net.URI.create("http://127.0.0.1:1/orig/path?keep=1"));
-        // 模拟上游 PRE 插件（变量段分发改写）置入的重写目标
-        exchange.getAttributes().put(PluginExecutionFilter.REWRITE_URI_ATTR, "/rewritten/target");
-
-        java.util.concurrent.atomic.AtomicReference<java.net.URI> forwarded = new java.util.concurrent.atomic.AtomicReference<>();
-        filter.filter(exchange, ex -> {
-            forwarded.set((java.net.URI) ex.getAttributes().get(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR));
-            return reactor.core.publisher.Mono.empty();
-        }).block();
-
-        assertNotNull(forwarded.get());
-        assertEquals("/rewritten/target", forwarded.get().getRawPath());
-        assertEquals("keep=1", forwarded.get().getRawQuery(), "query 保留");
-        assertEquals("127.0.0.1", forwarded.get().getHost(), "authority 保留");
-    }
-
     @Test
     void s20b3NonNumericScgRouteIdFallsBackToNullWithoutFailure() {
-        seed();
+        registerPassThrough("gpre", "PRE");
+        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
                 org.springframework.cloud.gateway.route.Route.async().id("not-a-number")

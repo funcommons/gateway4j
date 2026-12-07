@@ -22,30 +22,37 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Bridges the gateway plugin chain into the SCG filter chain:
+ * Bridges the gateway plugin chain into the SCG filter chain —— <b>S23-B2 单链洋葱模型</b>
+ * （契约 §16.6 目标模型 1/3/4，ADR-022）：
  *
- * <pre>全局前置 → 路由前置 → [转发（SCG routing filter）] → 路由后置 → 全局后置</pre>
+ * <pre>全局行（sort 升序）→ 路由绑定行（binding sort 升序）→ [转发（SCG routing filter）]</pre>
  *
  * <ul>
- *   <li>Global plugins: enabled GLOBAL rows from gw_plugin (scope GLOBAL, status
- *       ENABLED) ordered by sort_order.</li>
- *   <li>Route plugins: rows bound to the resolved route through
- *       gw_route_plugin_binding (route-bound plugins only run for the routes
- *       they are bound to), ordered by binding sort_order.</li>
+ *   <li><b>每请求只装配一条链</b>：全局行（{@code configService.getGlobalPlugins()}，
+ *       ENABLED + GLOBAL，sort_order 升序、同序按行 id 升序兜底）→ 路由绑定行
+ *       （{@code getRouteBoundPluginRows(routeId)}，绑定 sort_order 升序、同序按
+ *       binding id 升序兜底）。{@code plugin_phase} 不再参与过滤与排序——它只是
+ *       描述性元数据（统计标签 / 运行态目录）。index 0 最外层：排前者<b>前置段先
+ *       执行、后置段后执行</b>（「前置正序、后置倒序」）。</li>
+ *   <li><b>终点 = 转发</b>：{@code FailSafePluginChainRunner.executeFn(exchange,
+ *       this::forward)} 的续体就是 SCG 转发本身——Retry / CircuitBreaker 等算子包住
+ *       的是整条下游（含转发），对上游故障可达（旧模型 PRE 链终点是 {@code Mono.empty()}，
+ *       转发与 POST 链挂在后面，重试/熔断只包住「PRE 链余部」，F4）。</li>
+ *   <li><b>短路</b> = 插件不调 {@code chain.execute}：转发不发生，外层插件的后置段
+ *       （doOnSuccess / .then）照常执行——命中 / 鉴权拒绝 / Mock 都进日志与指标
+ *       （旧模型整条 POST 链不跑）。</li>
+ *   <li><b>转发失败标记在终点设置</b>：{@code FORWARD_ERROR_ATTR} = 异常简单类名、
+ *       {@code GatewayConstants.FORWARD_STATUS_KEY} = {@code UpstreamFailure.classify}
+ *       的状态（未分类 502），写在入口 exchange 的 attributes 上（mutate 不拷贝
+ *       attributes，各视图共享）；每次转发尝试前清空（重试成功不误标）。错误原样
+ *       上抛到最外层 {@link UpstreamErrorMappingFilter}。转发成功之后插件后置段抛错
+ *       → runner 吞掉（fail-open，响应已产出不能再改写）。</li>
+ *   <li>S11-4d：链上插件可把 mutated exchange 向下传（如响应装饰器），转发改用链的
+ *       <b>最终 exchange</b>——mutation（rewrite/decorator）直达上游调用。</li>
  *   <li>Every plugin runs fail-open (see {@link FailSafePluginChainRunner}): a
  *       plugin error is logged and the chain continues.</li>
- *   <li>S11-4d: a PRE plugin may hand a mutated exchange downstream (e.g. a
- *       response decorator); the forward uses the chain's FINAL exchange, so
- *       the mutation (rewrite/decorator) reaches the upstream call instead of
- *       dying at the runner boundary. The POST chains stay observe-only on the
- *       original exchange.</li>
- *   <li>The POST chain runs on both forward outcomes — success AND failure
- *       (upstream refused/timeout) — so logging-post/tracing-post/cache-post
- *       never miss failed requests. On failure the POST chain runs, then the
- *       original upstream error propagates; the forward is never retried.</li>
  * </ul>
  */
 public class PluginExecutionFilter implements GlobalFilter, org.springframework.core.Ordered {
@@ -55,13 +62,10 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
     /**
      * After {@link DispatchRoutingFilter} (so the serving route is already known
      * for dispatch flows) and well before the routing filter (Integer.MAX_VALUE),
-     * which means PRE plugins run before the upstream call and POST plugins after
-     * the response has been written.
+     * which means plugin pre-sections run before the upstream call and post-sections
+     * after the forward has produced its outcome.
      */
     public static final int PLUGIN_FILTER_ORDER = DispatchRoutingFilter.DISPATCH_FILTER_ORDER + 10;
-
-    private static final String PHASE_PRE = "PRE";
-    private static final String PHASE_POST = "POST";
 
     /**
      * Set by the builtin RewritePlugin (gateway4j-plugin-builtins) when a PRE
@@ -79,11 +83,12 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
     public static final String ROUTE_PATH_PATTERN_ATTR = "gw4j:routePathPattern";
 
     /**
-     * Set before the POST chain runs on a forward failure — value is the exception
-     * simple name (e.g. {@code AnnotatedConnectException}). Lets POST observers
-     * (MetricsPlugin) count upstream errors even though the response status is not
-     * rendered yet. Keep the literal in sync with MetricsPlugin
-     * ("gw4j:forwardError").
+     * Set at the FORWARD TERMINAL on a forward failure — value is the exception
+     * simple name (e.g. {@code AnnotatedConnectException}). Outer plugin
+     * post-sections (MetricsPlugin) count upstream errors even though the response
+     * status is not rendered yet. Cleared before every forward attempt so a
+     * successful retry leaves no stale marker. Keep the literal in sync with
+     * MetricsPlugin ("gw4j:forwardError").
      */
     public static final String FORWARD_ERROR_ATTR = "gw4j:forwardError";
 
@@ -137,7 +142,7 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
         exposeRoutePathPattern(exchange, routeId);
 
         // P1-1 in-flight gauge: counted from plugin-chain start until this filter's
-        // Mono terminates (forward + POST chain included). Requests that never match
+        // Mono terminates (forward + post-sections included). Requests that never match
         // a route never reach this filter (fail fast with 404) and are not counted;
         // a route whose path pattern is unreadable lands in the "_other" bucket.
         // Shadow (debug replay) requests are NOT counted; the doFinally decrement
@@ -153,82 +158,65 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
         // 编排期 skipped 由 appendInstances 走 exchange-aware record 守卫。
         PluginExecutionStats activeStats = shadow ? null : executionStats;
 
-        List<GatewayPlugin> pre = compose(PHASE_PRE, routeId, exchange);
-        List<GatewayPlugin> post = compose(PHASE_POST, routeId, exchange);
-        if (log.isDebugEnabled() && (!pre.isEmpty() || !post.isEmpty())) {
-            log.debug("Plugin chain for route {}: pre={}, post={}", routeId,
-                    ids(pre), ids(post));
+        // S23-B2 单链：全局行（外→内）→ 路由绑定行 → 转发终点；不再按 plugin_phase 分链
+        List<GatewayPlugin> plugins = compose(routeId, exchange);
+        if (log.isDebugEnabled() && !plugins.isEmpty()) {
+            log.debug("Plugin chain for route {}: chain={}", routeId, ids(plugins));
         }
 
-        // S11-4d: a PRE plugin may hand a mutated exchange downstream (e.g. a
-        // response decorator for watermark injection). The runner's continuation
-        // receives the chain's FINAL exchange; capturing it here lets the forward
-        // use the mutated view instead of the stale original — the mutation used
-        // to die at the runner boundary. When the chain never reached the end
-        // (a PRE plugin short-circuited without delegating) the reference stays
-        // null and we fall back to the original exchange, exactly as before.
-        AtomicReference<ServerWebExchange> chainedExchange = new AtomicReference<>();
-        return new FailSafePluginChainRunner(pre, activeStats)
-                .executeFn(exchange, ex -> {
-                    chainedExchange.set(ex);
-                    return Mono.empty();
-                })
-                .then(Mono.defer(() -> {
-                    ServerWebExchange forwarding = chainedExchange.get() != null
-                            ? chainedExchange.get() : exchange;
-                    if (forwarding.getResponse().isCommitted()) {
-                        // A PRE plugin short-circuited (already wrote the response):
-                        // neither the forward nor the POST chain may run.
-                        log.debug("Response committed by PRE plugin chain, skipping forward and POST chain");
-                        return Mono.empty();
-                    }
-                    applyRewrite(forwarding);
-                    // POST chain must run on BOTH outcomes of the forward:
-                    //  - success  → .then(defer(post))
-                    //  - failure (upstream refused/timeout) → onErrorResume runs the POST
-                    //    chain first (error requests need logging/metrics the most), then
-                    //    re-emits the ORIGINAL error. The forward is never re-attempted
-                    //    (no second chain.filter subscription in any resume path) and a
-                    //    POST-chain failure must not mask the upstream error.
-                    // POST stays observe-only on the ORIGINAL exchange (legacy runner
-                    // API): POST has no decorator semantics, its inputs are unchanged.
-                    return chain.filter(forwarding)
-                            .onErrorResume(forwardError -> {
-                                // Marker for POST-phase observers (MetricsPlugin counts the
-                                // request as an error even though no status was rendered yet).
-                                exchange.getAttributes().put(FORWARD_ERROR_ATTR,
-                                        forwardError.getClass().getSimpleName());
-                                // S17-B1 D-1: expose the mapped HTTP status for POST-phase
-                                // observers too — the final 502/504 is only rendered by the
-                                // outermost UpstreamErrorMappingFilter AFTER the POST chain
-                                // has run, so the plugin cannot read it off the response yet.
-                                // Classification stays single-sourced in
-                                // UpstreamFailure.classify (no second exception-name map);
-                                // unclassified errors fall back to 502 (the safe default for
-                                // a failed forward — same bucket UpstreamErrorMappingFilter
-                                // leaves them in for the response).
-                                UpstreamErrorMappingFilter.UpstreamFailure failure =
-                                        UpstreamErrorMappingFilter.UpstreamFailure.classify(forwardError);
-                                exchange.getAttributes().put(GatewayConstants.FORWARD_STATUS_KEY,
-                                        failure != null ? failure.status.value()
-                                                : HttpStatus.BAD_GATEWAY.value());
-                                return new FailSafePluginChainRunner(post, activeStats)
-                                        .execute(exchange, Mono.empty())
-                                        .onErrorResume(postError -> {
-                                            log.warn("POST plugin chain failed on error path, propagating original forward error: {}",
-                                                    postError.toString());
-                                            return Mono.error(forwardError);
-                                        })
-                                        .then(Mono.error(forwardError));
-                            })
-                            .then(Mono.defer(() -> new FailSafePluginChainRunner(post, activeStats)
-                                    .execute(exchange, Mono.empty())));
-                }))
+        return new FailSafePluginChainRunner(plugins, activeStats)
+                .executeFn(exchange, forwarding -> forward(exchange, forwarding, chain))
                 .doFinally(signal -> {
                     if (inFlightTracker != null) {
                         inFlightTracker.decrement(inFlightBucket);
                     }
                 });
+    }
+
+    /**
+     * S23-B2 转发终点：收到的是链的最终 exchange（S11-4d 语义保留——插件 mutate 的
+     * 视图直达转发）。失败标记口径：{@code FORWARD_ERROR_ATTR} = 异常简单类名、
+     * {@code FORWARD_STATUS_KEY} = classify 状态（未分类 502），写在入口 exchange 的
+     * attributes 上（mutate 不拷贝 attributes，各视图共享）。
+     *
+     * <p>每次转发尝试（订阅）前清空标记——重试算子重订阅本续体时，第一次失败的标记
+     * 在第二次尝试前被清掉，重试成功不误标；最后一次失败则标记就位，外层后置段与
+     * {@link UpstreamErrorMappingFilter} 读取。</p>
+     */
+    private Mono<Void> forward(ServerWebExchange entry, ServerWebExchange forwarding,
+                               GatewayFilterChain chain) {
+        if (forwarding.getResponse().isCommitted()) {
+            // 短路插件已写出响应（或链开始前已提交）：转发不得再跑
+            log.debug("Response committed before forward, skipping forward");
+            return Mono.empty();
+        }
+        applyRewrite(forwarding);
+        return chain.filter(forwarding)
+                .doOnSubscribe(s -> clearForwardFailureMarkers(entry))
+                .doOnError(markForwardFailure(entry));
+    }
+
+    /** 清空入口 exchange 上的转发失败标记（每次转发尝试前调用——重试成功不误标）。 */
+    private void clearForwardFailureMarkers(ServerWebExchange entry) {
+        entry.getAttributes().remove(FORWARD_ERROR_ATTR);
+        entry.getAttributes().remove(GatewayConstants.FORWARD_STATUS_KEY);
+    }
+
+    /** 在入口 exchange 上设置转发失败标记（异常简单类名 + classify 映射状态）。 */
+    private java.util.function.Consumer<Throwable> markForwardFailure(ServerWebExchange entry) {
+        return forwardError -> {
+            entry.getAttributes().put(FORWARD_ERROR_ATTR, forwardError.getClass().getSimpleName());
+            // S17-B1 D-1: expose the mapped HTTP status for post-section observers too —
+            // the final 502/504 is only rendered by the outermost UpstreamErrorMappingFilter
+            // afterwards, so the plugin cannot read it off the response yet. Classification
+            // stays single-sourced in UpstreamFailure.classify (no second exception-name
+            // map); unclassified errors fall back to 502 (the safe default for a failed
+            // forward — same bucket UpstreamErrorMappingFilter leaves them in).
+            UpstreamErrorMappingFilter.UpstreamFailure failure =
+                    UpstreamErrorMappingFilter.UpstreamFailure.classify(forwardError);
+            entry.getAttributes().put(GatewayConstants.FORWARD_STATUS_KEY,
+                    failure != null ? failure.status.value() : HttpStatus.BAD_GATEWAY.value());
+        };
     }
 
     /**
@@ -299,22 +287,16 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
         }
     }
 
-    private List<GatewayPlugin> compose(String phase, Long routeId, ServerWebExchange exchange) {
+    /**
+     * S23-B2 单链装配：全局行（sort 升序、同序 id 兜底）→ 路由绑定行（binding sort
+     * 升序、同序 binding id 兜底）。index 0 最外层。不再按 plugin_phase 过滤——相位
+     * 只是描述性元数据（统计标签 / 运行态目录）。
+     */
+    private List<GatewayPlugin> compose(Long routeId, ServerWebExchange exchange) {
         List<GatewayPlugin> composed = new ArrayList<>();
-        if (PHASE_PRE.equals(phase)) {
-            // 全局前置 → 路由前置
-            appendInstances(composed, filterPhase(configService.getGlobalPlugins(phase), phase), exchange);
-            if (routeId != null) {
-                appendInstances(composed,
-                        filterPhase(configService.getRouteBoundPluginRows(routeId), phase), exchange);
-            }
-        } else {
-            // 路由后置 → 全局后置
-            if (routeId != null) {
-                appendInstances(composed,
-                        filterPhase(configService.getRouteBoundPluginRows(routeId), phase), exchange);
-            }
-            appendInstances(composed, filterPhase(configService.getGlobalPlugins(phase), phase), exchange);
+        appendInstances(composed, configService.getGlobalPlugins(), exchange);
+        if (routeId != null) {
+            appendInstances(composed, configService.getRouteBoundPluginRows(routeId), exchange);
         }
         return composed;
     }
@@ -328,13 +310,6 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
             return false;
         }
         return shadowToken.equals(exchange.getRequest().getHeaders().getFirst(GatewayConstants.SHADOW_HEADER));
-    }
-
-    private List<Plugin> filterPhase(List<Plugin> rows, String phase) {
-        if (rows == null) {
-            return List.of();
-        }
-        return rows.stream().filter(p -> phase.equals(p.getPluginPhase())).toList();
     }
 
     /**
