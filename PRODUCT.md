@@ -68,20 +68,16 @@ gateway4j 是面向 Java 团队的可视化 HTTP 网关平台，基于 Spring Cl
 sequenceDiagram
     participant U as 用户/客户端
     participant GW as gateway4j 网关引擎
-    participant P as 插件链
+    participant P as 插件链（单链）
     participant B as 后端服务
 
     U->>GW: HTTP 请求
-    GW->>P: 全局前置插件链
-    P-->>GW: 插件处理完成
     GW->>GW: 分发路由决策（条件匹配）
-    GW->>P: 路由前置插件链
-    P-->>GW: 插件处理完成
-    GW->>B: 转发请求（SCG 原生转发）
+    GW->>P: 前置段（外→内：全局插件 → 路由绑定插件）
+    P-->>GW: 插件处理完成（短路则转发不发生，外层后置段照常执行）
+    GW->>B: 转发请求（SCG 原生转发，链的终点）
     B-->>GW: 后端响应
-    GW->>P: 路由后置插件链
-    P-->>GW: 插件处理完成
-    GW->>P: 全局后置插件链
+    GW->>P: 后置段（内→外回程：路由绑定插件 → 全局插件）
     P-->>GW: 插件处理完成
     GW-->>U: HTTP 响应
 ```
@@ -193,7 +189,7 @@ stateDiagram-v2
 | 14 | /v1/routes/{id}/plugins | POST | 绑定插件到路由 | plugin_id, binding_config |
 | 15 | /v1/routes/{id}/plugins/{bindingId} | PUT | 修改绑定配置 | binding_config |
 | 16 | /v1/routes/{id}/plugins/{bindingId} | DELETE | 解绑插件 | - |
-| 17 | /v1/routes/{id}/plugins/sort | PUT | 路由级插件排序（拖拽） | plugin_phase, binding_ids |
+| 17 | /v1/routes/{id}/plugins/sort | PUT | 路由级插件排序（拖拽） | binding_ids |
 | 18 | /v1/routes/{id}/plugin-chain | GET | 预览完整插件链 | - |
 | 19 | /v1/routes/export | GET | 导出路由包 | route_ids, status |
 | 20 | /v1/routes/import | POST | 导入路由包 | data, strategy |
@@ -288,7 +284,7 @@ stateDiagram-v2
 |---|---|---|---|---|---|---|
 | 插件名称 | Input | 是 | 2-50 位，字母数字下划线 | "插件名称需 2-50 位字母数字下划线" | `plugin_name VARCHAR(50)` | - |
 | 插件类型 | Select | 是 | 必选 | "请选择插件类型" | `plugin_type VARCHAR(20)` | `PLUGIN_TYPE` |
-| 插件阶段 | Select | 是 | 必选 | "请选择插件阶段" | `plugin_phase VARCHAR(20)` | `PLUGIN_PHASE` |
+| 插件阶段 | Select | 否 | 可多选（前置 / 后置 / 前后），缺省按插件类型默认 | 阶段仅作描述展示，不参与执行排序 | `stages`（由 `phase()` 推导） | `PLUGIN_STAGE` |
 | 插件状态 | Tag | 否 | 显示当前状态 | - | `status VARCHAR(20)` | `PLUGIN_STATUS` |
 | 排序值 | InputNumber | 否 | 1-9999 | "排序值范围 1-9999" | `sort_order INT` | - |
 | JAR 文件 | Upload | 条件必填（JAR 插件时） | .jar，≤ 50MB | "仅支持 .jar 文件，≤ 50MB" | `jar_path VARCHAR(500)` | - |
@@ -321,7 +317,7 @@ stateDiagram-v2
 | # | URL | Method | 用途 | 关键字段 |
 |---|---|---|---|---|
 | 1 | /v1/plugins | GET | 插件列表 | plugin_type, status |
-| 2 | /v1/plugins | POST | 创建插件 | plugin_name, plugin_type, plugin_phase, config |
+| 2 | /v1/plugins | POST | 创建插件 | plugin_name, plugin_type, config（`plugin_phase` 可缺省，给了也忽略） |
 | 3 | /v1/plugins/{id} | PATCH | 修改插件 | plugin_name, config, sort_order |
 | 4 | /v1/plugins/{id} | DELETE | 删除插件（已禁用/已卸载） | - |
 | 5 | /v1/plugins/{id}/enable | POST | 启用插件 | - |
@@ -349,8 +345,8 @@ stateDiagram-v2
 
 #### 3. 交互要素
 
-- 展示全局前置/后置插件列表，支持拖拽排序调整执行顺序
-- 全局插件对所有后置路由生效
+- 展示全局插件单链列表（一条链、从外到内），支持拖拽排序调整执行顺序
+- 全局插件对所有后置路由生效，占单链最外段（天然先处理请求、后处理响应）
 
 #### 4. 数据元素与输入校验表
 
@@ -359,21 +355,21 @@ stateDiagram-v2
 | 字段名称 | 元素类型 | 必填 | 前端校验规则 | 异常提示文字 | 后端字段映射 | 字典 Code |
 |---|---|---|---|---|---|---|
 | 作用范围 | Select | 是 | 必选 | "请选择作用范围" | `scope VARCHAR(20)` | `PLUGIN_SCOPE` |
-| 执行阶段 | Select | 是 | 必选 | "请选择执行阶段" | `phase VARCHAR(20)` | `PLUGIN_PHASE` |
+| 阶段 | 展示标签 | 否 | 由插件目录（`stages`）给出，不可编辑 | 仅作描述展示（前置 / 后置 / 前后），不参与排序 | - | `PLUGIN_STAGE` |
 
 #### 5. 边界逻辑
 
 - **防重提交**：排序保存按钮点击后置灰，后端幂等（Idempotency-Key Header）
 - 全局插件不可删除，仅可启用/禁用
-- 全局前置插件在所有路由匹配前执行，全局后置插件在所有响应返回后执行
+- 单链洋葱：排在前面的插件先处理请求、后处理响应（前置段正序、后置段倒序）
 - 排序变更后实时推送至网关实例
-- **排序冲突**：同一阶段内插件排序值不可重复，后端自动按提交顺序重排
+- **排序冲突**：插件排序值不可重复，后端自动按提交顺序重排（同值按行 id 兜底）
 
 #### 6. 接口需求
 
 | # | URL | Method | 用途 | 关键字段 |
 |---|---|---|---|---|
-| 1 | /v1/plugins/global | GET | 全局插件列表 | phase |
+| 1 | /v1/plugins/global | GET | 全局插件列表 | status（`phase` 过滤参数忽略） |
 | 2 | /v1/plugins/global/sort | PUT | 调整全局插件排序 | plugin_ids (有序) |
 
 契约维护：Apifox（项目链接待项目启动后补充）
@@ -419,6 +415,8 @@ stateDiagram-v2
 | | 钉钉认证 | dingtalk | PRE | 钉钉 SSO OAuth2 登录，用户信息注入 X-User 头 |
 | | 安全水印 | watermark | PRE | HTML 响应注入水印 JS（防截屏泄密），移除 CSP 头 |
 
+> **单链口径（S23 起，见 ADR-022）**：上表「阶段」列是描述性元数据（目录展示与统计标签），不参与执行排序——插件链只有一条，排在前面的插件先处理请求、后处理响应，执行序只由 `sort_order`（全局行 / 路由绑定行）决定。成对插件（`cache`+`cache-post` 等七类）已合并为单行，`-post` 不再是合法 plugin_id。**缓存插件须排在鉴权之后**（默认只缓存 GET / 200，缓存 key 默认带凭据 `Authorization` / `Cookie`，响应带 `Set-Cookie` 或 `Cache-Control: no-store|no-cache|private` 不缓存）；**重试插件只对无体请求生效**（带 POST/PUT 等请求体的请求不重试，对齐 SCG 官方 Retry 默认）。
+
 #### 1. 入口与路由
 
 - 菜单路径：插件管理 → 内置插件
@@ -429,7 +427,7 @@ stateDiagram-v2
 
 #### 2. 交互要素
 
-- 展示 6 个内置插件卡片，每个卡片显示：名称、阶段、状态开关、配置按钮
+- 展示 6 个内置插件卡片，每个卡片显示：名称、阶段标签（描述性，不参与排序）、状态开关、配置按钮
 - 点击配置按钮弹出 JSON Editor 编辑插件参数
 
 #### 3. 字段校验表
@@ -801,7 +799,7 @@ ShenYu 插件与框架深度耦合，无法直接复用：
 | `PluginDataHandler` 配置回调 | 自定义 `PluginConfigHandler`，对接数据库配置 |
 | `AbstractShenyuPlugin` 模板方法 | 自定义 `AbstractDispatchPlugin`（分发路由条件匹配） |
 | `ShenyuLoaderService` JAR 动态加载 | 自定义 JAR 插件加载器 |
-| `PluginEnum` 排序常量 | 自定义排序，前置/后置阶段分离 |
+| `PluginEnum` 排序常量 | 自定义排序——单链按 `sort_order`，前置段正序、后置段倒序 |
 | 内置插件业务逻辑（限流算法、签名校验、JWT 解析等） | 参考实现，用本产品插件接口重新封装 |
 
 ### 7.2 术语表
@@ -814,8 +812,8 @@ ShenYu 插件与框架深度耦合，无法直接复用：
 | JAR 插件 | 基于 SDK 开发的 Java 插件，打包为 JAR 安装 |
 | Groovy 插件 | 通过配置界面编写的 Groovy 脚本插件，热加载执行 |
 | 分组插件 | 虚拟插件，组合多个插件为一个整体 |
-| 全局插件 | 对所有后置路由生效的插件，区分前置/后置阶段 |
-| 插件链 | 请求经过的插件有序执行序列 |
+| 全局插件 | 对所有后置路由生效的插件，占单链最外段 |
+| 插件链 | 请求经过的插件有序执行序列（单链洋葱：排在前面的先处理请求、后处理响应） |
 | 配置推送 | 配置变更后实时下发到网关实例的机制 |
 
 ### 7.3 字典码表
@@ -828,8 +826,9 @@ ShenYu 插件与框架深度耦合，无法直接复用：
 | `PLUGIN_TYPE` | `JAR` | JAR 插件 |
 | `PLUGIN_TYPE` | `GROOVY` | Groovy 脚本插件 |
 | `PLUGIN_TYPE` | `GROUP` | 分组插件 |
-| `PLUGIN_PHASE` | `PRE` | 前置阶段 |
-| `PLUGIN_PHASE` | `POST` | 后置阶段 |
+| `PLUGIN_STAGE` | `PRE` | 前置（描述性阶段元数据，不参与排序） |
+| `PLUGIN_STAGE` | `POST` | 后置（描述性阶段元数据，不参与排序） |
+| `PLUGIN_STAGE` | `AROUND` | 前后置（描述性阶段元数据，不参与排序） |
 | `PLUGIN_SCOPE` | `GLOBAL` | 全局作用域 |
 | `PLUGIN_SCOPE` | `ROUTE` | 路由作用域 |
 | `COND_TYPE` | `HEADER` | 请求头条件 |

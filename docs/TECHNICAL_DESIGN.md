@@ -236,9 +236,6 @@ Condition（分发条件）
 请求进入
   │
   ▼
-全局前置插件链 ──→ 插件异常 → 返回错误响应
-  │
-  ▼
 路径匹配 → 找到入口分发路由
   │
   ▼
@@ -251,21 +248,19 @@ Condition（分发条件）
   │   └─ 无匹配 → 返回 404
   │
   ▼
-后置路由处理
+插件链（S23 单链洋葱：每请求一条，终点是转发，见 5.2.2）
   │
-  ├─ 路由前置插件链
-  │
+  ├─ 前置段（外→内）：全局行 → 路由绑定行（各按 sort_order 升序）
+  │   └─ 插件不调 chain.execute 即短路：转发不发生，外层后置段照常执行
+  │      （命中 / 鉴权拒绝 / Mock 都进日志与指标）
   ▼
-转发至后端服务（Spring Cloud Gateway 原生转发）
-  │
+转发至后端服务（Spring Cloud Gateway 原生转发 = 链终点）
+  │   失败标记在转发终点设置（每次尝试前清空），错误上抛最外层统一信封 502/504
   ▼
-路由后置插件链
-  │
+后置段（内→外回程）：路由绑定行 → 全局行
+  │   转发成功之后插件后置段抛错 → 吞掉（fail-open），响应照常写回
   ▼
-全局后置插件链
-  │
-  ▼
-返回响应
+返回响应（响应体改写走晚绑定桥；响应头 / 状态码改写走 beforeCommit）
 ```
 
 #### 5.1.3 嵌套深度与循环检测
@@ -293,16 +288,23 @@ public interface GatewayPlugin {
     /** 插件名称 */
     String pluginName();
 
-    /** 执行阶段 */
-    PluginPhase phase();
+    /** 描述性阶段元数据（S23 起不参与排序）：PRE / POST / AROUND */
+    String phase();
+    String PHASE_PRE = "PRE";       // 纯前置（默认短路 / 守卫类）
+    String PHASE_POST = "POST";     // 纯后置（观察类：观察逻辑须写成 chain.execute(exchange).doOnSuccess(...)）
+    String PHASE_AROUND = "AROUND"; // 前后都有（观测 / 治理类）
 
-    /** 执行顺序（同阶段内，小值优先） */
+    /** 排序值（单链下唯一执行序来源：小值在外层，前置段先执行、后置段后执行） */
     int order();
 
     /** 是否跳过 */
     boolean skip(ServerWebExchange exchange);
 
-    /** 执行插件逻辑 */
+    /**
+     * 洋葱钩子（S23 单链）：调 chain.execute(exchange) 把请求交给下游（最终到转发终点），
+     * 在返回的 Mono 上挂 doOnSuccess/doOnError 即后置段；不调 chain.execute 即短路
+     * （请求到此为止，外层插件的后置段照常执行）。
+     */
     Mono<Void> execute(ServerWebExchange exchange, PluginChain chain);
 
     /** 插件配置变更回调 */
@@ -310,12 +312,6 @@ public interface GatewayPlugin {
 
     /** 插件销毁回调 */
     void onDestroy();
-}
-
-/** 插件执行阶段 */
-public enum PluginPhase {
-    PRE,   // 前置：请求进入后端前
-    POST   // 后置：后端响应返回后
 }
 
 /** 插件链 */
@@ -333,31 +329,43 @@ public interface PluginContext {
 
 #### 5.2.2 插件链执行
 
+S23 单链洋葱模型（ADR-022）：每请求只装配一条链，终点是转发。装配顺序 = 全局行（ENABLED + GLOBAL，`sort_order` 升序、同值按行 id 兜底）→ 路由绑定行（绑定 `sort_order` 升序、同值按 binding id 兜底）；`plugin_phase` 不参与装配与排序。index 0 最外层：排前者**前置段先执行、后置段后执行**。
+
 ```
-请求
+请求（自上而下）
   │
   ▼
-全局前置插件链（按 order 排序）
-  Plugin-A.pre → Plugin-B.pre → ... → chain.execute()
+┌ 全局插件 A ──────────────────────────┐  最外层（index 0）
+│  前置段 A                             │
+│  ┌ 全局插件 B ────────────────────┐  │
+│  │  前置段 B                       │  │
+│  │  ┌ 路由绑定插件 X ─────────┐   │  │
+│  │  │  前置段 X                │   │  │
+│  │  │  ┌ 路由绑定插件 Y ──┐   │   │  │
+│  │  │  │  前置段 Y         │   │   │  │
+│  │  │  │  ┌───────────┐  │   │   │  │
+│  │  │  │  │ 转发终点   │  │   │   │  │  ← SCG 原生转发（链的终点）
+│  │  │  │  └───────────┘  │   │   │  │
+│  │  │  │  后置段 Y        │   │   │  │
+│  │  │  └─────────────────┘   │   │  │
+│  │  │  后置段 X                │   │  │
+│  │  └────────────────────────┘   │  │
+│  │  后置段 B                       │  │
+│  └────────────────────────────────┘  │
+│  后置段 A                             │
+└──────────────────────────────────────┘
   │
   ▼
-路由前置插件链（按 order 排序）
-  Plugin-X.pre → Plugin-Y.pre → ... → chain.execute()
-  │
-  ▼
-Spring Cloud Gateway 原生转发
-  │
-  ▼
-路由后置插件链（按 order 倒序）
-  Plugin-Y.post → Plugin-X.post → ... → chain.execute()
-  │
-  ▼
-全局后置插件链（按 order 倒序）
-  Plugin-B.post → Plugin-A.post → ... → chain.execute()
-  │
-  ▼
-响应返回
+响应（自下而上写回）
 ```
+
+语义要点（详见 ADR-022）：
+
+- **短路** = 插件不调 `chain.execute`：转发不发生，外层插件的后置段照常执行——命中 / 鉴权拒绝 / Mock 都进日志与指标。
+- **错误**：转发失败标记在转发终点设置（每次尝试前清空，重试成功不误标），错误上抛最外层 `UpstreamErrorMappingFilter`（502/504 统一信封）；转发成功之后插件后置段抛错 → 吞掉（fail-open），响应照常写回。
+- **响应体改写唯一路径 = 晚绑定桥**（`PluginResponseDecorationBridgeFilter`，order=-2）：插件经 `ResponseDecoration.decorate(exchange, factory)` 注册装饰工厂，写回时才解析应用，多插件按「包住已有工厂」叠加（后注册者 = 写回链最外层）；`mutate().response()` 在本引擎任何相位都不可达，禁止再用。响应**头 / 状态码**改写走 `beforeCommit`（上游头提交前一刻才在场）。
+- **动态插件超时两段窗口**（`TimeoutGuardedPlugin`，默认 1000ms）：调 `chain.execute` 之前 ≤ T（插件自身工作）、下游终止后插件收尾 ≤ T——委派型 Groovy / JAR 插件不把超时压到上游响应上。
+- 插件行 / 绑定行变更经配置指纹触达网关（S23-B1 起指纹覆盖全部六类配置表，见 5.3.2）。
 
 #### 5.2.3 插件类型实现
 
@@ -480,6 +488,16 @@ public class GroupPlugin implements GatewayPlugin {
       回执确认
 ```
 
+> **S23-B1 起的触达口径（ADR-022 决策 11）**：绑定写操作（bind / update / unbind / sort）
+> 也发布 `ConfigChangeEvent` 并广播 Redis pub/sub `gateway4j:config:changed`
+> （changedType=route）——此前四个绑定写方法既不推送也不改指纹，单独一次绑定变更在网关
+> 侧从不生效。网关侧指纹（`ConfigFingerprint`）覆盖引擎装载的**全部六类表**：
+> gw_route / gw_route_condition / gw_plugin / gw_route_plugin_binding /
+> gw_route_predicate / gw_route_filter；合并规则 = 逐行哈希先经 fmix64 非线性扩散、
+> 再对行求和——求和可交换（行序无关，UPDATE 改物理行序不假报警）、fmix64 扩散保证
+> 「两行互换某字段值」（拖拽换位）可检出。（上方推送流程图为 V1 初稿历史叙述，WebSocket
+> 方案从未落地已归档——主通道以 ADR-002 / ADR-004 的 Redis pub/sub 为准。）
+
 #### 5.3.3 推送可靠性
 
 - 推送方式：WebSocket 长连接
@@ -506,7 +524,7 @@ public class GroupPlugin implements GatewayPlugin {
 
 > S17-B1 补充口径：实际落地的请求计时器为 `gateway4j.request.latency`
 > （Prometheus 名 `gateway4j_request_latency_seconds`，标签 method/path/status），
-> 由后置 MetricsPlugin 在成功与转发失败两条路径上各记一次——失败请求（上游拒连/
+> 由 MetricsPlugin 的后置段在成功与转发失败两条路径上各记一次——失败请求（上游拒连/
 > 超时）按引擎分类映射的 502/504 计入 status 标签，命中数与状态码分布因此包含
 > 失败流量（此前失败请求不进计时器，监控显示零流量）。
 | `gateway_config_staleness` | Gauge | instance_id | 配置过期时间（秒，当前版本与数据库最新版本的时间差） |
@@ -542,7 +560,7 @@ fun.commons.gateway4j
 │   ├── PluginChain                 # 插件链接口
 │   ├── PluginContext               # 插件上下文（Exchange attributes 类型安全封装）
 │   ├── PluginConfig                # 插件配置
-│   ├── PluginPhase                 # 执行阶段枚举
+│   ├── phase() 阶段常量            # 描述性元数据（PRE/POST/AROUND；S23 起不参与排序）
 │   └── AbstractGatewayPlugin       # 插件基类
 ├── plugin-builtins                 # 内置插件
 │   ├── security                    # 安全插件
@@ -567,11 +585,15 @@ fun.commons.gateway4j
 
 | 类 | 职责 |
 |---|---|
-| `GatewayWebHandler` | 实现 `WebHandler`，网关请求入口，编排全局插件→路由决策→路由插件→转发 |
+| `GatewayWebHandler` | 实现 `WebHandler`，网关请求入口，编排插件链（单链）→ 路由决策 → 转发 |
 | `RouteDispatcher` | 分发路由决策引擎，评估条件、处理嵌套、深度控制 |
 | `RouteMatcher` | 路径匹配，基于 Trie 树快速定位入口分发路由 |
-| `PluginChainFactory` | 根据配置构建插件链（全局+路由级） |
+| `PluginChainFactory` | 根据配置构建插件链（全局 + 路由级） |
 | `DefaultPluginChain` | 插件链默认实现，按序执行插件 |
+| `PluginExecutionFilter` | S23 单链装配与转发终点（全局行 → 路由绑定行 → forward；失败标记在终点设置） |
+| `FailSafePluginChainRunner` | 单链执行与三类错误边界（fail-open / 转发错误传播 / 转发成功后吞后置段错误） |
+| `PluginResponseDecorationBridgeFilter` | 响应体改写晚绑定桥（order=-2，写回时解析装饰工厂，唯一体改写路径） |
+| `TimeoutGuardedPlugin` | 动态插件两段超时窗口（委派前 ≤ T、下游终止后收尾 ≤ T） |
 | `JarPluginLoader` | JAR 插件动态加载器，独立 ClassLoader |
 | `GroovyPluginFactory` | Groovy 脚本编译为 GatewayPlugin |
 | `GroovySandbox` | Groovy 沙箱，限制危险操作 |
@@ -590,9 +612,11 @@ fun.commons.gateway4j
 ```
 请求 → GatewayWebHandler（自定义）
          │
-         ├─ 全局前置插件链
          ├─ RouteDispatcher（分发路由决策）
-         ├─ 路由前置插件链
+         ├─ PluginExecutionFilter：插件链（S23 单链洋葱）
+         │     前置段（外→内）：全局行 → 路由绑定行
+         │     └─ [转发续体 = SCG 原生转发]  ← 链的终点
+         │     后置段（内→外回程）：路由绑定行 → 全局行
          │
          ▼
        Spring Cloud Gateway 原生 RouteLocator
@@ -601,7 +625,8 @@ fun.commons.gateway4j
        SCG 原生转发（Netty HttpClient）
          │
          ▼
-       路由后置插件链 → 全局后置插件链 → 响应返回
+       响应写回（体改写经晚绑定桥 PluginResponseDecorationBridgeFilter，
+                 头 / 状态码改写经 beforeCommit）→ 响应返回
 ```
 
 **与 SCG 内部机制的协作说明**：

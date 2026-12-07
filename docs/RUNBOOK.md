@@ -28,6 +28,26 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
   会反复重试直到 admin 健康后自愈）；若用手工 `docker run` 顺序起错，先起 admin
   等 healthy 再起 gateway 即可。
 
+### 1.1 S23 升级注意（V1.8.0 去相位迁移：admin 先升级 → **立刻**升级网关）
+
+插件链单链化（ADR-022）删了 `gw_plugin.plugin_phase` 列并合并成对行，升级有一个必须压短的窗口：
+
+- **顺序**：先升级 admin（启动自动跑 Flyway `V1.8.0`：合并成对 `-post` 行、删
+  `plugin_phase` 列）→ **立刻**升级网关。窗口内旧版网关的配置轮询 / 装载会报错
+  （列已不存在），但**仍按内存里最后一份配置转发**——流量不断、配置变更不收敛，
+  窗口越短越好。
+- **升级后插件行数减少**：成对行合并为一行（观测类任一半启用即启用；
+  `cache` 两半都启用才保留启用，否则默认停用）。
+- **启用 cache 前确认**：顺序已拖到鉴权之后；默认只缓存 GET / 200；缓存 key 默认带
+  凭据（`Authorization` / `Cookie`）；响应带 `Set-Cookie` 或
+  `Cache-Control: no-store|no-cache|private` 不缓存。
+- **retry 只对无体请求生效**（带 POST/PUT 请求体的请求不重试，对齐 SCG 官方 Retry
+  默认）；retry / circuit-breaker 从本版起才真正对上游故障生效——升级前盘点存量
+  启用清单，行为会变。
+- **排障提示**：日志里的 `[POST]` 行现在来自合并后的 logging 插件（单链一条，
+  请求首尾各一行）——看到成对 `[PRE]` + `[POST]` 属正常，别当成两行插件。
+
+
 ## 2. 凭证清单与轮换（全量登出语义）
 
 凭证清单、用途与轮换影响面以 `docs/SECRET_ROTATION.md` 为唯一事实源。运维速查：
