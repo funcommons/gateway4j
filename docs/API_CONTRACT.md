@@ -297,7 +297,7 @@ HTTP 200 + 失败体，管理面统一口径）
 | created_at | Long | 创建时间戳（毫秒） |
 | updated_at | Long | 更新时间戳（毫秒） |
 
-> plugins 项结构：`{ plugin_id: String, plugin_name: String, plugin_phase: String, sort_order: Integer }`
+> plugins 项结构（**S23 单链化**：元素不再带 `plugin_phase`，绑定 `sort_order` 即执行序）：`{ plugin_id: String, plugin_name: String, status: String, sort_order: Integer }`
 
 **路由对象**：
 
@@ -319,7 +319,7 @@ HTTP 200 + 失败体，管理面统一口径）
 | created_at | Long | 创建时间戳（毫秒） |
 | updated_at | Long | 更新时间戳（毫秒） |
 
-> conditions 项结构同 4.2 请求 conditions 项；plugins 项结构：`{ plugin_id: String, plugin_name: String, plugin_phase: String, sort_order: Integer }`
+> conditions 项结构同 4.2 请求 conditions 项；plugins 项结构同 4.1（S23 单链化后无 `plugin_phase`，带 `status` 与 `sort_order`）。
 
 ### 4.2 POST /v1/routes
 
@@ -515,9 +515,10 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | page | Integer | 否 | 页码，默认 1 |
 | page_size | Integer | 否 | 每页条数，默认 20 |
 | plugin_type | String | 否 | BUILTIN/JAR/GROOVY/GROUP |
-| plugin_phase | String | 否 | PRE/POST |
 | scope | String | 否 | GLOBAL/ROUTE |
 | status | String | 否 | ENABLED/DISABLED/UNINSTALLED |
+
+> **S23 单链化**：`plugin_phase` 过滤参数已删除——旧客户端带该 query 参数由 Spring 忽略（Deprecated 兼容）。
 
 **响应 data**：分页列表
 
@@ -527,7 +528,6 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | plugin_name | String | 插件名称 |
 | plugin_id | String | 插件标识 |
 | plugin_type | String | 类型 |
-| plugin_phase | String | 阶段 |
 | scope | String | 作用域 |
 | status | String | 状态 |
 | sort_order | Integer | 排序 |
@@ -573,7 +573,6 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | plugin_name | String | 插件名称 |
 | plugin_id | String | 插件标识 |
 | plugin_type | String | 类型 |
-| plugin_phase | String | 阶段 |
 | scope | String | 作用域 |
 | status | String | 状态 |
 | sort_order | Integer | 排序 |
@@ -586,6 +585,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | updated_at | Long | 更新时间戳（毫秒） |
 
 > 子对象 jar_info、groovy_info、group_members 结构同上方定义。
+>
+> **S23 单链化**：插件行不再有 `plugin_phase` 字段（阶段降为描述性元数据 `stages`，见 §12.1 内置目录）。
 
 ### 5.2 POST /v1/plugins
 
@@ -598,7 +599,7 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | plugin_name | String | 是 | 插件名称 |
 | plugin_id | String | 是 | 插件标识 |
 | plugin_type | String | 是 | BUILTIN/JAR/GROOVY/GROUP |
-| plugin_phase | String | 是 | PRE/POST |
+| plugin_phase | String | 否 | **S23 起废弃（Deprecated）**：行模型去相位，可缺省；旧客户端携带时忽略、不落库 |
 | scope | String | 否 | GLOBAL/ROUTE，默认 ROUTE |
 | sort_order | Integer | 否 | 排序 |
 | config | String | 否 | 配置参数 JSON |
@@ -659,7 +660,7 @@ S20-B4 起独立码值，原借 `10605`。
 | file | File | 是 | JAR 文件，≤ 50MB |
 | plugin_name | String | 是 | 插件名称 |
 | plugin_id | String | 是 | 插件标识 |
-| plugin_phase | String | 是 | PRE/POST |
+| plugin_phase | String | 否 | **S23 起废弃（Deprecated）**：行模型去相位，可缺省；旧客户端携带的 multipart 字段由 Spring 忽略 |
 | scope | String | 否 | GLOBAL/ROUTE |
 | config | String | 否 | 配置参数 JSON |
 | remark | String | 否 | 描述 |
@@ -699,22 +700,50 @@ S20-B4 起独立码值，原借 `10605`。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| plugin_phase | String | 否 | PRE/POST |
+| plugin_phase | String | 否 | **S23 起废弃（Deprecated）**：过滤参数已删除，携带时由 Spring 忽略 |
 
-**响应 data**：插件列表（同 5.1 响应 data 中 list 项结构，按 sort_order 排序，非分页）
+**响应 data**：插件列表（同 5.1 响应 data 中 list 项结构，按 sort_order 排序（单链执行序：升序、同值按 id），非分页；行内无 `plugin_phase`）
 
 ### 5.10 PUT /v1/plugins/global/sort
 
-调整全局插件排序。**需携带 Idempotency-Key**
+调整全局插件排序（**S23 单链化**：排序即执行序，一个 `sort_order`）。**需携带 Idempotency-Key**
 
 **请求**：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| plugin_phase | String | 是 | PRE/POST |
-| plugin_ids | Array<String> | 是 | 插件 ID 有序列表 |
+| plugin_ids | Array<String> | 是 | 插件 ID 有序列表（列表顺序即 sort_order 0..n-1，外→内执行序） |
+
+> 旧客户端多带的 `plugin_phase` 属性由 Jackson 忽略（Deprecated 兼容）。
 
 **响应 data**：null
+
+### 5.11 GET /v1/plugins/runtime-status
+
+数据面插件接线状态（管理面只读；数据由 gateway4j-engine 每次 reload 后写 Redis 目录
+`gateway4j:plugin:runtime`，TTL 10 分钟）。key 不存在 / Redis 异常 → 200 +
+`{"available":false,"items":[]}`（静默降级，绝不 500），前端据此不显示接线徽标。
+
+**响应 data**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| available | Boolean | 状态是否已知（Redis 目录可读且为 JSON 数组） |
+| items | Array | 目录条目列表（键恒在，降级时为空数组） |
+
+**items 项**（**S23-B4a 起条目带 `stages`**）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| plugin_id | String | 插件标识 |
+| phase | String | 描述性元数据（`PRE`/`POST`/`AROUND`，由实例 `phase()` 推导）；无运行态实例的行报告 `""` |
+| stages | Array&lt;String&gt; | 产生效果的链段：`["PRE"]` / `["POST"]` / `["PRE","POST"]`（`stagesOf(phase)` 推导；无实例行为空数组） |
+| registered | Boolean | 引擎是否装了该插件的运行态实例（`false` = 配置了但被静默跳过的 ENABLED 行） |
+| updated_at | Long | 目录条目写入时刻（epoch ms） |
+| stats | Object | 可选（接线了执行统计才出现，本 JVM 装载以来的累计值）：`{executed, skipped, error}` |
+
+> 该端点此前未入契约，S23 补记（统计口径 `stats` 为 P1-2 增补）；跨 agent Redis 契约（键名 /
+> 条目形状）以 `PluginRuntimeCatalogPublisher` javadoc 为准，勿单方面改名。
 
 ---
 
@@ -789,6 +818,9 @@ S20-B4 起独立码值，原借 `10605`。
 | edges[].source_id | String | 源路由 ID |
 | edges[].target_id | String | 目标路由 ID |
 | edges[].condition | String | 分发条件摘要 |
+| global_chain | Array&lt;String&gt;\|null | 插件链（全局位）：GLOBAL+ENABLED 插件名字列表，**单链外→内执行序**（`sort_order` 升序、同值按 id；S23-B4a 起不再分 PRE/POST 段）。插件链读取降级时为 null |
+| nodes[].route_plugins | Array&lt;String&gt; | 该路由的插件链（路由位）：绑定 ∧ 底层插件 ENABLED 的名字列表，单链绑定序（绑定 `sort_order` 升序、同值按 binding id）；键恒在、无绑定 = 空数组 |
+| plugins_degraded | Boolean | **键恒在**：插件链读取失败 → `true`（`global_chain=null` + 各节点空链，拓扑其余部分照常）；与既有 `degraded`（指标快照语义，§20.9）互不相干 |
 
 ---
 
@@ -929,12 +961,12 @@ S20-B4 起独立码值，原借 `10605`。
 | ROUTE_TYPE | 路由类型 |
 | ROUTE_STATUS | 路由状态 |
 | PLUGIN_TYPE | 插件类型 |
-| PLUGIN_PHASE | 插件阶段 |
+| PLUGIN_STAGE | 插件阶段（**S23-B4a 起替代 `PLUGIN_PHASE`**：`PRE` 前置阶段 / `POST` 后置阶段 / `AROUND` 前后置——描述性元数据，不参与链排序；`PLUGIN_PHASE` 字典已移除） |
 | PLUGIN_SCOPE | 插件作用域 |
 | PLUGIN_STATUS | 插件状态 |
 | COND_TYPE | 条件类型 |
 | CONDITION_OPERATOR | 条件操作符 |
-| BUILTIN_PLUGIN | 内置插件类型（含 plugin_id + 名称 + 阶段 + 描述） |
+| BUILTIN_PLUGIN | 内置插件类型（value=plugin_id、label=名称） |
 
 ---
 
@@ -1024,7 +1056,7 @@ S20-B4 起独立码值，原借 `10601`）
 
 ### 11.1 GET /v1/routes/{id}/plugins
 
-查询路由绑定的插件列表（按 sort_order 排序）。
+查询路由绑定的插件列表（**S23 单链化**：按绑定 sort_order 升序 = 执行的内层顺序；行内无 `plugin_phase`）。
 
 **响应 data**：绑定数组
 
@@ -1034,7 +1066,6 @@ S20-B4 起独立码值，原借 `10601`）
 | route_id | String | 路由 ID |
 | plugin_id | String | 插件 ID |
 | plugin_name | String | 插件名称 |
-| plugin_phase | String | PRE/POST |
 | sort_order | Integer | 排序 |
 | binding_config | String | 路由级插件配置 JSON（覆盖插件全局 config） |
 
@@ -1079,14 +1110,15 @@ S20-B4 起独立码值，原借 `10601`）
 
 ### 11.5 PUT /v1/routes/{id}/plugins/sort
 
-调整路由级插件排序（拖拽场景）。**需携带 Idempotency-Key**
+调整路由级插件排序（拖拽场景；**S23 单链化**：排序即执行序）。**需携带 Idempotency-Key**
 
 **请求**：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| plugin_phase | String | 是 | PRE/POST |
-| binding_ids | Array<String> | 是 | 绑定 ID 有序列表 |
+| binding_ids | Array<String> | 是 | 绑定 ID 有序列表（列表顺序即 sort_order 0..n-1） |
+
+> 旧客户端多带的 `plugin_phase` 属性由 Jackson 忽略（Deprecated 兼容）。
 
 **响应 data**：null
 
@@ -1094,7 +1126,7 @@ S20-B4 起独立码值，原借 `10601`）
 
 ### 11.6 GET /v1/routes/{id}/plugin-chain
 
-预览路由的完整插件链（全局 + 路由级合并）。
+预览路由的完整插件链（**S23-B4a 单链化**：`pre_chain` / `post_chain` 移除，改为一条有序列表 `chain`，顺序 = 执行的**外→内序**——全局 ENABLED 行在前（`gw_plugin.sort_order` 升序、同值按 id 升序），路由绑定行在后（绑定 `sort_order` 升序、同值按 binding id 升序；仅 ROUTE 作用域且 ENABLED，GLOBAL 作用域历史绑定行不重复进路由段），终点是转发；响应自内向外返回时后置段倒序执行，见 ADR-022）。
 
 **响应 data**：
 
@@ -1102,18 +1134,17 @@ S20-B4 起独立码值，原借 `10601`）
 |---|---|---|
 | route_id | String | 路由 ID |
 | route_name | String | 路由名称 |
-| pre_chain | Array | PRE 阶段插件链（全局 PRE → 路由 PRE，按 sort_order 排序） |
-| post_chain | Array | POST 阶段插件链（路由 POST → 全局 POST，按 sort_order 倒序） |
+| chain | Array | 单链有序列表（外→内执行序，结构见下） |
 
-**chain 项结构**：
+**chain 项结构**（行内无 `plugin_phase`）：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | plugin_id | String | 插件 ID |
 | plugin_name | String | 插件名称 |
 | scope | String | GLOBAL/ROUTE |
-| sort_order | Integer | 排序 |
-| binding_config | String | 路由级配置（仅 scope=ROUTE 时有值） |
+| sort_order | Integer | 排序（全局行取插件行值，绑定行取绑定值） |
+| binding_config | String | 路由级配置 JSON（绑定行为配置内容；全局行为 `"{}"`） |
 
 ---
 
@@ -1131,21 +1162,45 @@ S20-B4 起独立码值，原借 `10601`）
 |---|---|---|
 | plugin_id | String | 插件标识（如 security、rate-limiter、jwt） |
 | plugin_name | String | 插件名称（如 "安全插件"、"限流插件"） |
-| plugin_phase | String | PRE/POST |
+| stages | Array&lt;String&gt; | **S23-B4b 起替代 `plugin_phase`**（去相位，字段已删）：插件在链的哪一段产生效果（链页阶段徽章口径）——`["PRE"]` / `["POST"]` / `["PRE","POST"]` |
 | description | String | 插件功能描述 |
-| config_schema | Object | 配置 JSON Schema（用于前端动态表单生成） |
+| config_schema | Object | 配置 JSON Schema（用于前端动态表单生成；键名与各 `*PluginConfig` 真实配置键逐键对齐，S23-B4b 漂移修正，小数字段为 `number`、整数字段为 `integer`） |
 
-**config_schema 示例**：
+**stages 三组清单**（30 类，口径 = `BuiltinPluginTypeRegistry`）：
+
+| stages | 含义 | 类型 |
+|---|---|---|
+| `["PRE"]` | 只在前置段生效（20 类） | security、basic-auth、key-auth、jwt、oauth2、sign、rate-limiter、sentinel、rewrite、redirect、param-mapping、context-path、request、tracing、websocket、waf、cryptor-request、sharing、mock、dingtalk |
+| `["POST"]` | 只在响应段生效（3 类） | modify-response、cryptor-response、watermark |
+| `["PRE","POST"]` | 前后段都生效（7 类；S23-B3 由成对 PRE/POST 两行合并的单类） | circuit-breaker、logging、logging-kafka、logging-es、metrics、cache、retry |
+
+> 目录 30 类数量不变（成对合并不产生新/删目录项）；`stages` 与内置类 `phase()` 由
+> `BuiltinPluginTypeServiceTest` 期望表钉住。
+
+**重点类型配置键**（S23-B4b 对齐后的键名与缺省，全键集以目录为准；键为 JSON 内实际键名）：
+
+| 类型 | 配置键 |
+|---|---|
+| cache | `ttlSeconds`（缺省 300）、`maxBodySize`（缺省 1048576）、`mode`（LOCAL/DISTRIBUTED）、`cacheKeyTemplate`（保留字段，现状未使用）、`methods`（缺省 `["GET"]`，非表内方法透传不缓存）、`statusCodes`（缺省 `[200]`）、`keyHeaders`（缺省 `["Authorization","Cookie"]`，有则参与、无则不计——匿名共享、带凭据隔离；显式 `[]` 关闭身份隔离）、`respectCacheHeaders`（缺省 `true`：响应带 `Set-Cookie` 或 `Cache-Control: no-store/no-cache/private` 不缓存）、`maxEntries`（缺省 10000，本地模式条目上限）。**运维约定：cache 启用时须排在鉴权插件之后**（S23-B3 起缓存真正写入条目） |
+| modify-response | `addHeaders`、`replaceHeaders`、`removeHeaders`、`statusCode`、`addBodyKeys`、`replaceBodyKeys`、`removeBodyKeys`（S23 起响应体改写走晚绑定桥真实生效；错误信封不被 `statusCode` 改写，保 ADR-015） |
+| cryptor-request | `algorithm`、`secretKey`、`decryptFields` |
+| cryptor-response | `algorithm`、`secretKey`、`encryptFields`（响应体加密同走晚绑定桥） |
+| logging-kafka | `enabled`、`sampleRate`（0-1，number）、`maxBodySize`、`bootstrapServer`、`topic`、`producerGroup`、`compressAlg` |
+| logging-es | `enabled`、`sampleRate`（0-1，number）、`maxBodySize`、`host`、`port`、`indexName`、`username`、`password`（敏感，加密存储）、`desensitizeRules` |
+| circuit-breaker | `circuitEnable`、`failureRateThreshold`（number）、`waitDurationMs`、`permittedCallsInHalfOpen`、`slidingWindowSize`、`minimumNumberOfCalls`、`timeoutDurationMs`、`limitForPeriod`、`limitRefreshPeriodMs`、`fallbackUri`（S23 起熔断对上游故障真实可达） |
+| retry | `retryCount`、`strategy`（FIXED/EXPONENTIAL/FAILOVER）、`waitDurationMs`、`multiplier`（number）、`maxWaitDurationMs`、`retryStatusCodes`、`failoverUpstream`（S23 起对上游故障真实可达；**只对无请求体的请求生效**，对齐 SCG Retry 官方默认，并复位 SCG 路由状态） |
+
+**config_schema 示例**（rate-limiter，照目录现值）：
 
 ```json
 {
   "type": "object",
-  "required": ["limit", "window"],
   "properties": {
-    "limit": { "type": "integer", "title": "限流阈值", "minimum": 1 },
-    "window": { "type": "integer", "title": "时间窗口（秒）", "minimum": 1 },
-    "dimension": { "type": "string", "title": "限流维度", "enum": ["IP", "ROUTE", "GLOBAL"], "default": "IP" },
-    "mode": { "type": "string", "title": "限流模式", "enum": ["LOCAL", "DISTRIBUTED"], "default": "LOCAL" }
+    "limit": { "type": "integer", "title": "限流阈值" },
+    "window": { "type": "string", "title": "时间窗口（兼容旧字段，改用 periodMs）" },
+    "dimension": { "type": "string", "title": "限流维度", "enum": ["IP", "ROUTE", "GLOBAL"] },
+    "mode": { "type": "string", "title": "限流模式", "enum": ["LOCAL", "DISTRIBUTED"] },
+    "periodMs": { "type": "integer", "title": "时间窗口(毫秒)" }
   }
 }
 ```
@@ -1343,6 +1398,15 @@ S20-B4 起独立码值，原借 `10601`）
 > 齐全）；预检 §14.3 以 `published_conflicts` 同步标注。OFFLINE/DRAFT 命中照旧原地覆盖
 >（覆盖后落 DRAFT，既有语义不变）。
 
+> **S23-B4b 导入兼容（行模型去相位）**：
+> - 旧工具 / 第三方按旧行模型导出的包，`plugins[]` 项可能多带 `plugin_phase`——导入包严格
+>   校验（ADR-006 FAIL_ON_UNKNOWN_PROPERTIES）**只对这一个旧键豁免**（`RoutePackage` 的
+>   `@JsonIgnoreProperties({"plugin_phase"})`），值被忽略、不落库（gw_plugin 已无该列）；
+>   其余未知字段照旧整单拒收。
+> - 包内引用 `-post` 后缀插件行（如 `logging-post`）的绑定：V1.8.0 迁移后这些 plugin_id
+>   不复存在，导入时按「插件不存在」记入该节点 `errors` 并跳过该绑定（路由本体照常导入），
+>   预检 §14.3 报进 `missing_plugins`——旧包应先改用合并后的基础 plugin_id 重新导出。
+
 **响应 data**：
 
 | 字段 | 类型 | 说明 |
@@ -1384,6 +1448,10 @@ S20-B4 起独立码值，原借 `10601`）
 > metadata 还原到 `gw_route.metadata`。
 > **旧快照兼容口径**：无这三个字段的旧快照（反序列化为 null）回滚时**不写任何 SCG 行**、
 > metadata 归一缺省 `{}`——与 S13-B2 之前的行为完全一致。
+>
+> **S23 单链化后回滚旧快照**：快照绑定按 plugin 数值主键还原；V1.8.0 已把成对 `-post`
+> 行**物理删除**（合并进基础行），旧快照里指向这些已删行的绑定在回滚时**跳过**（代码口径
+> 「插件已不存在，绑定无法恢复」，其余绑定与路由照常还原），不会被重建为悬空引用。
 
 ---
 
@@ -1471,20 +1539,26 @@ bodyMd5      = hex( MD5( 请求体原始字节 ) )；GET/空请求体 = hex( MD5
 | SCG 诊断：capabilities / validate / shadow-check + 列表与详情 shadow_warnings（S13-B3，§20.1–§20.5） | ✅ 已完成 |
 | 模拟器重写：逐谓词真值表 / 转发预览 / 候选草稿（S13-B4，§20.8） | ✅ 已完成 |
 | 监控降级标记 / 健康探测 GET 兜底 / 审计操作人归因（S13-B5，§20.9 + §18.2/§18.3 注记） | ✅ 已完成 |
+| 插件链单链化：绑定写操作触达网关 + 指纹覆盖六表 / 引擎单链洋葱 / 成对插件合并 / 行模型去相位（Flyway V1.8.0）/ 视图与模拟链路单链收口 / 目录 stages（S23 B1–B5，契约 §16.6；§5/§8/§11/§12/§18.1 同步） | ✅ 已完成 |
 
 ### 16.3 内置插件清单更新（30 种）
 
 在 V1.2.0 的 28 种基础上新增 2 种：
 
-| 插件 | plugin_id | 阶段 | 说明 |
+| 插件 | plugin_id | 阶段（stages） | 说明 |
 |---|---|---|---|
 | 钉钉认证 | dingtalk | PRE | 钉钉 SSO OAuth2 登录，回调换取用户信息注入 X-User 头 |
-| 安全水印 | watermark | PRE | HTML 响应注入水印 JS（</body> 前），stripCsp=true 时移除 CSP 头 |
+| 安全水印 | watermark | POST | HTML 响应注入水印 JS（</body> 前），stripCsp=true 时移除 CSP 头 |
+
+> **S23-B4b 更正**：watermark 的阶段此前误记为 `PRE`，目录口径为 `["POST"]`（该插件只改写响应）。
+> 全量 30 类的 stages 三组清单见 §12.1；阶段概念已去相位（`plugin_phase` 删除，`stages` 为
+> 描述性元数据），全键集以 `GET /v1/plugins/builtin-types` 为准。
 
 #### 16.3.1 dingtalk 配置键（S11-1 补强，schema 见 GET /v1/plugins/builtin-types/dingtalk/schema）
 
 | 键 | 类型 | 缺省 | 说明 |
 |---|---|---|---|
+| enabled | Boolean | `true` | 启用开关（S23-B4b 目录补记） |
 | corpId | String | — | 企业 CorpId |
 | appKey | String | — | 应用 AppKey |
 | appSecret | String | — | 应用 AppSecret（敏感，加密存储） |
@@ -1498,6 +1572,7 @@ bodyMd5      = hex( MD5( 请求体原始字节 ) )；GET/空请求体 = hex( MD5
 | tokenTimeout | Integer | 43200 | §4 会话 JWT 有效期（秒，43200=12h） |
 | basePath | String | `""` | §5 logout 路径前缀；空 → 精确匹配 `/logout` |
 | logoutRedirect | String | `""` | §5 logout 后跳转地址；空 → 200 JSON，非空 → 302 该址 |
+| apiBaseUrl | String | `https://api.dingtalk.com` | 出站 API 域名前缀（S23-B4b 目录补记） |
 
 **fu-gw-nick 展示 cookie（S11-6）**：登录成功（回调 302 前）与 `fu-gw-token` 一同下发第二个 Set-Cookie——名 `fu-gw-nick`、**非 HttpOnly**（水印脚本需 JS 可读，会话 token cookie 保持 HttpOnly 不变）、其余属性镜像 token cookie（Path=/）。值=`URLEncoder.encode(maskedNick + "|" + maskedMobile, UTF_8)`（先拼接后整体 encode，`|`→`%7C`，水印脚本 decode 后再 split）；脱敏**服务端执行、原始 PII 不进浏览器**（nick=首字+`*`+余字，1 字不脱敏；mobile=前3+`****`+后4；段为 null/空串则留空，如 `|138****8000`）。生命周期=浏览器会话级（随 token cookie）；logout（含 401 清 cookie 分流）以 maxAge=0 与 token cookie 同步过期清除。读取契约见 16.3.2。
 
@@ -1505,6 +1580,7 @@ bodyMd5      = hex( MD5( 请求体原始字节 ) )；GET/空请求体 = hex( MD5
 
 | 键 | 类型 | 缺省 | 说明 |
 |---|---|---|---|
+| enabled | Boolean | `true` | 启用开关（S23-B4b 目录补记） |
 | org | String | `企业` | 水印组织名称 |
 | color | String | `rgba(200, 128, 128, 0.10)` | 水印颜色 |
 | width / height | Integer | 360 / 180 | 单枚水印尺寸（px） |
@@ -1605,8 +1681,18 @@ DISPATCH 排序在前（order = -1_000_000 + sort_order）、BACKEND 按 sort_or
 | route | Object\|null | 命中路由 `{id, route_name, route_type, path, upstream_url}` |
 | evaluated | Array | 按求值顺序逐路由 trace：`{route_id, route_name, route_type, matched, path_matched, reason}`。`matched`=实际接住（仅胜者 true）；`path_matched`=纯谓词结果；reason 说明落选/命中原因 |
 | dispatch | Object | 仅命中 DISPATCH 时出现：`{conditions:[{condition_type, operator, condition_key, condition_value, priority, matched, reason, target_route_id, target_route_name, target_resolvable}], weight_candidates:[...], resolved_target:Object\|null}`。HEADER/QUERY/PATH 条件现场求值；**BODY/GROOVY 需真实请求上下文，Trace-lite 跳过并注明**；WEIGHT 非请求谓词仅列 `{weight}` 候选不掷点（resolved_target 保持 null）；S10 批新增的 HOST/METHOD/COOKIE/REMOTE_ADDR/AFTER/BEFORE/BETWEEN 亦为请求谓词（engine 侧已支持），管理面 Trace-lite 暂不现场求值，模拟器后续同步 |
-| plugins | Object | 插件链装配预览：`{global_pre:[...], route:[...], global_post:[...]}`。route 段含命中路由的路由级绑定（DISPATCH 时合并目标子路由绑定）：`{plugin_id, plugin_name, plugin_type, plugin_phase, plugin_status, sort_order, binding_config, bound_route_id, bound_route_name}` |
+| plugins | Array | **S23-B4b 起单链有序列表**（原 `{global_pre:[...], route:[...], global_post:[...]}` 三段桶移除），外→内序 = 全局行在前 + 路由绑定行在后（详见 §18.1 plugins 行说明与 §20.8 注记） |
 | request | Object | 回显 `{path, method}` |
+
+> **plugins 单链口径（S23-B4b，替换原三段桶说明）**：`plugins` 为**单链有序数组**，顺序 =
+> 执行的外→内序——全局行（GLOBAL+ENABLED，`sort_order` 升序、同值按 id）在前，路由绑定行
+> （绑定 `sort_order` 升序、同值按 binding id；DISPATCH 赢家合并**解析目标子路由**的绑定，
+> GLOBAL 作用域绑定行排除防双跑）在后，终点是转发。项内字段：
+> 全局行 = `{id, plugin_name, plugin_id, plugin_type, plugin_status, sort_order, stages}`；
+> 绑定行 = `{plugin_id, plugin_name, plugin_type, plugin_status, sort_order, binding_config,
+> bound_route_id, bound_route_name, stages}`。`stages`（S23 起，替代项内 `plugin_phase`）=
+> 内置类型取目录口径（`["PRE"]`/`["POST"]`/`["PRE","POST"]`），JAR/Groovy/GROUP 或目录未
+> 收录的历史行为空数组（前端不画阶段徽章）。候选草稿无绑定 → 仅全局段。
 
 > **S13 指向注记（原文保留，部分表述已过期）**：S13-B4 起 `POST /v1/monitor/route-simulate`
 > 已重写为逐谓词真值表 + 转发预览 + 候选草稿（§20.8）——上文「S10 批新增的
@@ -2470,7 +2556,7 @@ gw_route_predicate / gw_route_filter   （各 mapper 的 deleteAllHard()）
 | route | Object\|null | 赢家摘要 `{id, route_name, route_type, path, upstream_url}`；**候选赢时追加 `candidate:true` 与 `parent_route_id`**（候选回显） |
 | evaluated | Array | 按引擎顺序逐路由 trace（既有），**每项新增五键**：`registered` / `note`（未注册时） / `candidate`（仅候选） / `predicates` / `filters`；原 `route_id`/`route_name`/`route_type`/`matched`/`path_matched`/`reason` 不变 |
 | dispatch | Object | 仅命中 DISPATCH（既有，结构不变）；**候选 DISPATCH 返回空段** `{conditions:[], weight_candidates:[], resolved_target:null}`（分发子路由不在本票范围） |
-| plugins | Object | 插件链装配预览（既有；候选无绑定 → `route:[]`） |
+| plugins | Array | 插件链装配预览（**S23-B4b 起单链有序数组**，形状与项内字段见 §18.1「plugins 单链口径」注记——原 `{global_pre, route, global_post}` 三段桶移除）；候选草稿无绑定 → 仅全局段 |
 | forward_preview | Object\|null | **S13-B4 新增**：赢家为**已注册 BACKEND** 时的转发预览，见下表；其余为 null |
 | skipped_filters | Array&lt;String&gt; | **S13-B4 新增**：顶层冗余键 = `forward_preview.skipped_filters`（无赢家 BACKEND 时空数组） |
 | request | Object | 回显 `{path, method, remote_address}`（remote_address 未给为 null） |
@@ -2541,7 +2627,14 @@ HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值；**REMOTE_ADDR 
       "reason": "path 匹配且排序最前（命中）"
     }
   ],
-  "plugins": { "global_pre": [], "route": [], "global_post": [] },
+  "plugins": [
+    { "id": "3", "plugin_name": "安全插件", "plugin_id": "security", "plugin_type": "BUILTIN",
+      "plugin_status": "ENABLED", "sort_order": 0, "stages": ["PRE"] },
+    { "plugin_id": "8", "plugin_name": "日志插件", "plugin_type": "BUILTIN",
+      "plugin_status": "ENABLED", "sort_order": 0, "binding_config": "{}",
+      "bound_route_id": "2124846057075699714", "bound_route_name": "api_gateway_1",
+      "stages": ["PRE", "POST"] }
+  ],
   "forward_preview": {
     "target_url": "http://user-service:8080/api/user/1",
     "applied_filters": ["StripPrefix=0", "AddRequestHeader=X-Foo, bar"],

@@ -1,4 +1,4 @@
-# 可视化网关 - 数据库设计 V1.8.0
+# 可视化网关 - 数据库设计 V1.8.1
 
 ## 1. 基础信息
 
@@ -21,6 +21,7 @@
 | V1.5.3 | 2026-11-19 | 修订 | gw_route_condition.condition_type 同步 S10 批：对齐 Spring Cloud Gateway predicate 全集扩至 13 类型（新增 HOST/METHOD/COOKIE/REMOTE_ADDR/AFTER/BEFORE/BETWEEN，补录 WEIGHT），迁移 V1.5.3__condition_type_scg_predicates.sql 仅更新列注释、无列/数据变更；§3/§5.2/§9.7 同步并注明 SCG 对齐口径 | S10-3 | - |
 | V1.7.0 | 2026-11-23 | 修订 | 新增表 gw_route_predicate（路由级 SCG 原生谓词，S12-1）：迁移 V1.7.0__route_predicate.sql 幂等建表 + idx_route_predicate_route 索引 + set_updated_at 触发器；§3/§4/§5.15/§7/§8 同步 | S12-1 | - |
 | V1.8.0 | 2026-11-23 | 修订 | S12 路由创建 SCG 1:1 形态（S12-7b）：新增表 gw_route_filter（路由级 SCG 原生 filter 定义串）+ gw_route 新增列 metadata（JSONB；迁移 V1.7.1__route_filter_and_metadata.sql 未建 GIN 索引，见 §5.1）；§3/§4/§5.1/§5.16/§7/§8 同步 | S12-7b | - |
+| V1.8.1 | 2026-12-08 | 修订 | S23 插件链单链化（S23-B4a，ADR-022）：迁移 V1.8.0__plugin_single_chain.sql 删 gw_plugin.plugin_phase 列与 idx_plugin_scope_phase、建 idx_plugin_scope_sort，存量 `-post` 成对行按合并规则收敛（config 并集 / 合并启用语义 / 绑定改指·合并·删除 / 分组成员改指 / 孤儿改名），sort_order 注释改单链口径；§5.3/§7/§9.4/§10.2 同步（§9.4 字典 PLUGIN_PHASE 改名 PLUGIN_STAGE） | S23-D1b | - |
 
 ## 2. 全局规范
 
@@ -371,12 +372,11 @@ COMMENT ON COLUMN gw_route_condition.created_at IS '创建时间';
 CREATE TABLE gw_plugin (
     id             BIGINT       NOT NULL,
     plugin_name    VARCHAR(50)  NOT NULL,
-    plugin_id      VARCHAR(50)  NOT NULL,       -- 如 security、rate-limiter
+    plugin_id      VARCHAR(50)  NOT NULL,       -- 如 security、rate-limiter（'-post' 后缀已废止）
     plugin_type    VARCHAR(20)  NOT NULL,       -- BUILTIN / JAR / GROOVY / GROUP
-    plugin_phase   VARCHAR(20)  NOT NULL,       -- PRE / POST
     scope          VARCHAR(20)  NOT NULL DEFAULT 'ROUTE',  -- GLOBAL / ROUTE
     status         VARCHAR(20)  NOT NULL DEFAULT 'DISABLED',  -- ENABLED / DISABLED / UNINSTALLED
-    sort_order     INT          NOT NULL DEFAULT 0,
+    sort_order     INT          NOT NULL DEFAULT 0,  -- 单链内执行顺序（升序，同值按 id）
     config         JSONB        NOT NULL DEFAULT '{}'::jsonb,  -- [ENCRYPT: AES-256-GCM]
     remark         VARCHAR(200) DEFAULT NULL,
     config_version BIGINT       NOT NULL DEFAULT 0,
@@ -389,7 +389,7 @@ CREATE TABLE gw_plugin (
 CREATE UNIQUE INDEX uk_plugin_name ON gw_plugin (plugin_name) WHERE is_deleted = 0;
 CREATE UNIQUE INDEX uk_plugin_id ON gw_plugin (plugin_id) WHERE is_deleted = 0;
 CREATE INDEX idx_plugin_type ON gw_plugin (plugin_type);
-CREATE INDEX idx_plugin_scope_phase ON gw_plugin (scope, plugin_phase, sort_order);
+CREATE INDEX idx_plugin_scope_sort ON gw_plugin (scope, sort_order);
 CREATE INDEX idx_plugin_config ON gw_plugin USING GIN (config);
 
 CREATE TRIGGER trg_gw_plugin_updated_at
@@ -401,10 +401,9 @@ COMMENT ON COLUMN gw_plugin.id IS '主键（雪花ID）';
 COMMENT ON COLUMN gw_plugin.plugin_name IS '插件名称';
 COMMENT ON COLUMN gw_plugin.plugin_id IS '插件唯一标识';
 COMMENT ON COLUMN gw_plugin.plugin_type IS '插件类型：BUILTIN/JAR/GROOVY/GROUP';
-COMMENT ON COLUMN gw_plugin.plugin_phase IS '执行阶段：PRE/POST';
 COMMENT ON COLUMN gw_plugin.scope IS '作用范围：GLOBAL/ROUTE';
 COMMENT ON COLUMN gw_plugin.status IS '状态：ENABLED/DISABLED/UNINSTALLED';
-COMMENT ON COLUMN gw_plugin.sort_order IS '排序值（同阶段内执行顺序）';
+COMMENT ON COLUMN gw_plugin.sort_order IS '排序值（单链内执行顺序，升序：全局行在外、路由绑定行在内；同值按 id 升序）';
 COMMENT ON COLUMN gw_plugin.config IS '插件配置参数（JSONB）[ENCRYPT: AES-256-GCM]';
 COMMENT ON COLUMN gw_plugin.remark IS '备注';
 COMMENT ON COLUMN gw_plugin.config_version IS '配置版本号（单调递增）';
@@ -412,6 +411,36 @@ COMMENT ON COLUMN gw_plugin.created_at IS '创建时间';
 COMMENT ON COLUMN gw_plugin.updated_at IS '更新时间';
 COMMENT ON COLUMN gw_plugin.is_deleted IS '逻辑删除 0=未删除 1=已删除';
 ```
+
+> **S23-B4a 单链迁移（`V1.8.0__plugin_single_chain.sql`，2026-12-08）**：行模型去相位
+> （ADR-022 单链洋葱，契约 §16.6 目标模型 7/8）——上方 SQL 块已同步为迁移后的现值
+> （`plugin_phase` 列删除、`idx_plugin_scope_phase` 换为 `idx_plugin_scope_sort`、
+> `sort_order` 注释改单链口径）。合并规则（按 `plugin_id` 配对，不看 scope——
+> `uk_plugin_id` 全表唯一；q = `'%-post'` 行，p = 去掉 `-post` 后缀的基础行，双方
+> `is_deleted=0`）：
+>
+> 1. **config 合并**：`p.config = p.config || q.config`（JSONB 并集，q 同名键覆盖）；
+>    `status` 按合并启用语义——`cache` 两半都 ENABLED 才 ENABLED（缓存活过来必须是明示的），
+>    其余类型任一半 ENABLED 即 ENABLED（保留用户意图，补齐另一半观察）；`config_version` +1。
+> 2. **绑定改指 / 合并 / 删除**（`gw_route_plugin_binding`，`is_deleted=0`）：
+>    p 为 ROUTE 作用域且该路由尚无 p 的绑定 → q 的绑定**就地改指**（保留 binding id 与
+>    `sort_order`）；该路由已有 p 的绑定 → q 绑定的 `binding_config` **合并**进 p 的绑定
+>    （q 同名键覆盖，与行 config 同口径）后物理删除 q 的绑定；p 为 GLOBAL 作用域 →
+>    q 的绑定**直接物理删除**（全局行对所有路由生效，绑定即双跑）。
+> 3. **分组成员改指**（`gw_plugin_group_item`）：分组未包含 p → `member_plugin_id` 改指 p
+>    （UNIQUE (group_plugin_id, member_plugin_id) 挡重复成员，先改指）；已包含 → 删该成员行。
+> 4. **孤儿改名**：无基础行的孤儿 `'%-post'` 行保留——`plugin_id` 去后缀；`plugin_name` 去掉
+>    「（后置）」后缀，改名后与现存未删除行重名（`uk_plugin_name`）则保留原名；
+>    `status` / `scope` / `sort_order` / 绑定不动。
+> 5. **收尾**：q 行物理删除；`DROP COLUMN plugin_phase` + `DROP INDEX idx_plugin_scope_phase`
+>    + `CREATE INDEX idx_plugin_scope_sort (scope, sort_order)`。语句可重入（IF EXISTS /
+>    `is_deleted=0` / `LIKE '%-post'` 限定）；新库按序执行到本迁移同样收敛（V1.0.0 种子与
+>    V1.3.3 `metrics-post` 的成对行被合并，迁移结束不残留任何 `plugin_id LIKE '%-post'`
+>    的未删除行）。
+>
+> **滚动升级注意**：列删除后旧版网关的配置轮询会报「列不存在」，只影响其配置同步
+> （继续按内存里最后一份配置转发），须在 admin 升级后**立刻**升级网关（ADR-012 部署顺序
+> 不变：admin 先起）。
 
 ### 5.4 gw_plugin_jar - JAR 插件（扩展表）
 
@@ -913,7 +942,7 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 | uk_plugin_name | gw_plugin | plugin_name | UNIQUE PARTIAL (WHERE is_deleted=0) | 插件名称唯一性校验 | 高 |
 | uk_plugin_id | gw_plugin | plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | 插件标识唯一性校验 | 高 |
 | idx_plugin_type | gw_plugin | plugin_type | B-Tree | 按插件类型筛选 | 低（4值） |
-| idx_plugin_scope_phase | gw_plugin | scope, plugin_phase, sort_order | B-Tree 复合 | 查询全局/路由插件及排序 | 中 |
+| idx_plugin_scope_sort | gw_plugin | scope, sort_order | B-Tree 复合 | 查询全局/路由插件及排序（单链执行序，S23 V1.8.0 起替代 idx_plugin_scope_phase） | 中 |
 | idx_plugin_config | gw_plugin | config | GIN | JSONB 配置键检索 | 中 |
 | uk_plugin_jar_plugin_id | gw_plugin_jar | plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | JAR插件一对一关联 | 高 |
 | uk_plugin_groovy_plugin_id | gw_plugin_groovy | plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | Groovy插件一对一关联 | 高 |
@@ -987,12 +1016,17 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 | GROOVY | Groovy 脚本插件 | gw_plugin |
 | GROUP | 分组插件 | gw_plugin |
 
-### 9.4 PLUGIN_PHASE - 插件执行阶段
+### 9.4 PLUGIN_STAGE - 插件阶段（描述性元数据）
 
-| 枚举值 | 含义 | 使用表 |
+> **S23-B4a 起替代 `PLUGIN_PHASE`**：`gw_plugin.plugin_phase` 列已删（行模型去相位，
+> 一行一个插件、一个 `sort_order`，执行序见 §5.3），阶段降为纯描述性元数据——仅用于
+> 运行态目录 / 链页徽章展示，**不参与排序**（字典 `PLUGIN_PHASE` 同步改名 `PLUGIN_STAGE`）。
+
+| 枚举值 | 含义 | 使用位置 |
 |---|---|---|
-| PRE | 前置阶段 | gw_plugin |
-| POST | 后置阶段 | gw_plugin |
+| PRE | 前置阶段（只在请求段生效） | 字典 PLUGIN_STAGE / 运行态目录 `stages` |
+| POST | 后置阶段（只在响应段生效） | 字典 PLUGIN_STAGE / 运行态目录 `stages` |
+| AROUND | 前后置（前后段都生效，S23-B3 成对合并类口径） | 字典 PLUGIN_STAGE / 运行态目录 `stages`（目录展开为 `["PRE","POST"]`） |
 
 ### 9.5 PLUGIN_SCOPE - 插件作用范围
 
@@ -1108,18 +1142,25 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 
 ### 10.2 内置插件
 
-| plugin_id | plugin_name | plugin_type | plugin_phase | scope |
+> **S23-B4a 单链迁移（V1.8.0）后的现值**（下表为各种子迁移的行经合并收敛后的形态；
+> 合并规则见 §5.3 注记）。`plugin_phase` 列已删，`-post` 成对行（V1.0.0 种子 4 行、
+> V1.3.3 `metrics-post`）已并进基础行——`cache` 两半均 DISABLED 合并后仍 DISABLED，
+> `metrics` 两半均 ENABLED 合并后保持 ENABLED；`id` 沿用基础行负数占位
+> （V1.0.0 -1~-6、V1.3.3 `202610280001`、V1.6.0 -20/-21），实际运行时由
+> SnowflakeDistributor 生成。新库按序执行全部迁移后同样收敛为本表，不残留
+> `plugin_id LIKE '%-post'` 的行。
+
+| plugin_id | plugin_name | plugin_type | scope | 来源迁移 |
 |---|---|---|---|---|
-| security | 安全插件 | BUILTIN | PRE | GLOBAL |
-| cache | 缓存插件 | BUILTIN | PRE | GLOBAL |
-| cache-post | 缓存插件（后置） | BUILTIN | POST | GLOBAL |
-| rate-limiter | 限流插件 | BUILTIN | PRE | GLOBAL |
-| sharing | 共享插件 | BUILTIN | PRE | GLOBAL |
-| sharing-post | 共享插件（后置） | BUILTIN | POST | GLOBAL |
-| logging | 日志插件 | BUILTIN | PRE | GLOBAL |
-| logging-post | 日志插件（后置） | BUILTIN | POST | GLOBAL |
-| tracing | 跟踪插件 | BUILTIN | PRE | GLOBAL |
-| tracing-post | 跟踪插件（后置） | BUILTIN | POST | GLOBAL |
+| security | 安全插件 | BUILTIN | GLOBAL | V1.0.0 |
+| cache | 缓存插件 | BUILTIN | GLOBAL | V1.0.0（`cache-post` 已并入） |
+| rate-limiter | 限流插件 | BUILTIN | GLOBAL | V1.0.0 |
+| sharing | 共享插件 | BUILTIN | GLOBAL | V1.0.0（`sharing-post` 已并入） |
+| logging | 日志插件 | BUILTIN | GLOBAL | V1.0.0（`logging-post` 已并入） |
+| tracing | 跟踪插件 | BUILTIN | GLOBAL | V1.0.0（`tracing-post` 已并入） |
+| metrics | 指标采集插件 | BUILTIN | GLOBAL | V1.3.3（`metrics-post` 已并入，保持 ENABLED） |
+| dingtalk | 钉钉认证插件 | BUILTIN | GLOBAL | V1.6.0 |
+| watermark | 安全水印插件 | BUILTIN | GLOBAL | V1.6.0 |
 
 ### 10.3 权限
 

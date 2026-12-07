@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S21 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S23 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
 
 ## 版本策略（建议，未执行）
 
@@ -45,6 +45,8 @@
 - **S21-F9** E2E 双套件进 CI 门禁：`e2e-regression` job（needs frontend+backend，45min）——gateway 数据面 15 例先跑（纯 HTTP 快速失败）→ 回归 122 例（114 + 8 opt-in visual，webServer 自起 vite）；services postgres:17 / redis:7、per-run 随机密钥（openssl rand 只进进程 env）、admin 先 healthy（Flyway，ADR-012）再 gateway；E1 已脱敏证据 artifact 保留 7 天不提交；「连续 5 次全绿」job 级度量口径入 `docs/RUNBOOK.md` §8（契约 §16.4，ADR-019）
 - **S21-F7** `@codemirror/language` 6.13.1 / `@lezer/highlight` 1.2.5 补为前端直接依赖（原经 `codemirror` 传递解析，lock 现值零跳变）（契约 §16.4）
 - **S22**（进行中）文档重构起步：`CHANGELOG.md` 建账、ADR-004…ADR-016 十三篇决策记录（`docs/adr/`）（契约 §16）
+- **S23-B3** `1e9a2eb` 缓存插件安全护栏五键：`methods`（缺省只 `GET`）、`statusCodes`（缺省只 `200`）、`keyHeaders`（缺省 `["Authorization","Cookie"]`——有则参与、无则不计，匿名共享、带凭据隔离）、`respectCacheHeaders`（缺省 `true`：带 `Set-Cookie` 或 `Cache-Control: no-store/no-cache/private` 不缓存）、`maxEntries`（本地条目上限，缺省 10000）——缓存自本批起才真正写入条目，启用前须把 cache 排到鉴权插件之后（契约 §16.6 目标模型 9）
+- **S23-B4a** `3b6ce65` 内置插件运行态目录条目增 `stages`（由 `phase()` 推导 `["PRE"]`/`["POST"]`/`["PRE","POST"]`；Redis `gateway4j:plugin:runtime` 条目契约扩展，`phase` 保留）（契约 §16.6）
 
 ### Changed
 
@@ -73,6 +75,18 @@
 - **S20-B4** 遗留同码异义再清理 30 处（新码 10618 `CONDITION_NOT_FOUND` / 10619 `ROUTE_REFERENCED` / 10620 `SNAPSHOT_CORRUPTED` / 10621 `ROUTE_VERSION_NOT_FOUND` / 10622 `ENVIRONMENT_NOT_FOUND`）：登录失败 10605→10203、状态与操作冲突→10402、必填缺失→10101、取值非法→10100、业务规则→10106；**10605 只留「配置写失败」10 处**；错误码表生成块刷新，e2e 无按旧码断言（契约 §16.3，ADR-018）
 - **S20-B4** `RouteController` 963 行拆 4 类（`RouteController` 597 / `RouteBulkController` 220 / `RouteTransferController` 129 / `RouteDiagnosisController` 137），40 端点 URL 与 `@Auditable` / `@RateLimit` 注解零变化，方法体零重构；ArchUnit allowlist / spotbugs 逐类条目同步（契约 §16.3）
 - **S20-B5** 配置缓存一致性巡检：`ConfigService.patrolConsistency()` 5min 比对四缓存与来源计数，漂移 WARN + 全量 reload 自愈（`gateway4j.config.consistency-patrol.*`）；四个配置缓存去掉 `expireAfterWrite(5min)`（ADR-021）（契约 §16.3）
+- **S23-B2** `82ad9e4` 引擎执行模型改**单链洋葱**（ADR-022，契约 §16.6 目标模型 1–6）：每请求有效链 = 全局行（sort_order 升序）→ 路由绑定行（绑定 sort_order 升序）→ 转发，前置正序、后置倒序；短路插件的命中 / 拒绝现在进日志与指标（旧模型整条 POST 链不跑）；转发失败标记改在转发终点设置（每次尝试前清空，重试成功不误标）、转发成功后后置段抛错吞掉（fail-open）；响应体改写统一走**晚绑定桥**（`ResponseDecoration.decorate` 可叠加，后注册者 = 写回链最外层）、Header / 状态码改写走 `beforeCommit`；动态插件超时改两段窗口（调 `chain.execute` 前 ≤T、下游终止后收尾 ≤T）；`mock` 短路命中进 latency；`modify-response` 非标准状态码改 `HttpStatusCode.valueOf` 不再 500。可观测类插件要排在短路插件外侧才看得到短路请求（全局行天然在外侧）
+- **S23-B3** `1e9a2eb` 七个内置成对插件（`cache` / `logging` / `metrics` / `tracing` / `sharing` / `logging-kafka` / `logging-es`）合并为**单类**（`phase()=AROUND`），去 `-post` 注册——消除「一个插件要配 PRE/POST 两行、两行各 Half 启用语义混乱」的结构问题（合并启用语义：观测类任一半启用即启用、`cache` 两半都启用才启用）；`phase()` 降为描述性元数据（`PRE`/`POST`/`AROUND`，不再参与排序）。对自定义（JAR / Groovy）插件是**破坏性变更**：POST 相位观察逻辑必须写成 `chain.execute(exchange).doOnSuccess(...)`（契约 §16.6 目标模型 2/7/8）
+- **S23-B4a** `3b6ce65` 行模型去相位：Flyway `V1.8.0__plugin_single_chain.sql` 把存量 `-post` 成对行并进基础行（config JSONB 并集 q 覆盖、观测类任一半启用即启用 / `cache` 两半都启用才启用、绑定就地改指 / `binding_config` 合并 / GLOBAL 作用域绑定删除、分组成员改指、孤儿 `-post` 行改名）后删 `plugin_phase` 列与 `idx_plugin_scope_phase`、建 `idx_plugin_scope_sort`（合并规则见 `docs/DATABASE_DESIGN.md` §5.3）；创建 / 上传 / 列表 / 排序入参对旧客户端的 `plugin_phase` 一律忽略（Deprecated 兼容）；导入包严格校验只对 `plugin_phase` 一个旧键豁免（ADR-006 口径不变）。**滚动升级注意：admin 升级后须立刻升级网关**（窗口内旧网关只报配置同步错误、按内存里最后一份配置转发）（契约 §16.6 目标模型 7/8）
+- **S23-B4b** `90be864` 管理面视图单链收口：`GET /v1/routes/{id}/plugin-chain` 改单列表 `chain`（外→内执行序，`pre_chain` / `post_chain` 移除）；拓扑 `global_chain` / `route_plugins` 单列表；路由树节点 `plugins[]` 去 `plugin_phase`（绑定序即执行序）；模拟链路 `plugins` 由三段桶改单链有序列表（项内 `plugin_phase` → `stages`）；内置目录 30 类 `plugin_phase` → `stages` 三组清单 + schema 键与 `*PluginConfig` 逐键对齐（小数键 `number` / 整数键 `integer` 漂移修正）；字典 `PLUGIN_PHASE` 改名 `PLUGIN_STAGE`（`PRE` 前置 / `POST` 后置 / `AROUND` 前后置）（契约 §16.6）
+- **S23-B5** `091425d` 内置类 `phase()` 与目录 `stages` 三组清单逐项对齐（含 watermark 纠为 POST）；模拟链路单列表与运行态透传 `stages` 收口
+- **S23-D1a** `079f923` 模型类文档：新增 ADR-022（单链洋葱插件模型），`docs/TECHNICAL_DESIGN.md` / `PRODUCT.md` / `docs/RUNBOOK.md`（S23 升级注意）/ `CLAUDE.md` 改单链口径，ADR-014 加后续修订指向
+- **S23-U1 / U2 / U3**（前端单链泳道 / 类型与页面去相位，待回填）
+- **S23-E1a / E1b**（E2E 两套件适配与定向回归，待回填）
+
+### Removed
+
+- **S23-B4a** `3b6ce65` `gw_plugin.plugin_phase` 列与索引 `idx_plugin_scope_phase`、字典 `PLUGIN_PHASE`（改名 `PLUGIN_STAGE`）、`-post` 后缀 `plugin_id`（不再合法，存量行由 V1.8.0 合并 / 改名）；`GET /v1/routes/{id}/plugin-chain` 响应的 `pre_chain` / `post_chain` 字段（随 §11.6 单链化移除）；模拟链路与目录条目的 `plugin_phase` 字段（改 `stages`）（契约 §16.6 目标模型 7）
 
 ### Fixed
 
@@ -94,6 +108,10 @@
 - **S20-B3** `RouteDispatcher` 两处真缺陷（**补覆盖率暴露的生产缺陷**，`RouteDispatcherTest.s20b3*` 钉住）：①`ensureBodyCachedIfNeeded` 以 `Mono.map` 返回 null（Reactor 禁止）——带请求体命中 BODY/GROOVY 条件的分发入口一律 NPE，BODY 条件形同虚设 → 改 `doOnNext` 缓存 + `then()`；②`dispatchRecursive` 在 body 缓存订阅前被急切装配，BODY 条件读到的缓存体恒空（生产被 `DispatchRoutingFilter` 预缓存掩盖）→ `Mono.defer` 延迟装配（契约 §16.3）
 - **S20-B5** **空闲网关 5 分钟后全局 / 路由级插件与分发条件静默消失**（实播实锤：最后一次 reload +6m21s 请求仍被转发但 LoggingPlugin 零日志、metrics 不增）：四个配置缓存 `expireAfterWrite(5min)` 而 60s 轮询只在指纹变化时 reload，SCG 自己的路由表掩护了症状 → 去 TTL、刷新只由装载显式驱动（契约 §16.3，ADR-021）
 - **S21-F8** 第五轮 v2 全页巡检三缺陷（P2×2 + P3×1）：主题弹层 / `html lang` 不随 locale（`index.html` 硬编码 zh-CN 且全仓无写入点）；`/v2/plugins/chain` 路由级新绑定卡「解绑」钮溢出卡缘被转发泳道背景盖住（`flex-wrap` 折行修）；发布成功后徽标仍「草稿」（`onPublish` 补 `loadRouteMeta()`）；顺带 6 处陈旧错误码注释改准（快照 10615 / 已发布 10616）（契约 §16.4）
+- **S23-B1** `7576593` **绑定变更触达网关（P1）**：bind / update / unbind / sort 四个绑定写操作此前都不发 `ConfigChangeEvent`，而网关配置指纹也只折叠 gw_route / gw_plugin——单独一次绑定变更既不推送、指纹也不变，**解绑与拖拽排序在网关侧从不生效**（实播跨两个轮询周期无改动，直到一次无关变更触发全量 reload；UI「市场添加」能用纯属巧合）→ 四写操作 AFTER_COMMIT 广播 `gateway4j:config:changed`（changedType=route）+ 网关指纹覆盖引擎装载的全部六类配置表（routes / conditions / plugins / bindings / routePredicates / routeFilters，逐行 fmix64 扩散后求和——行序无关且换位可检出；首版线性行哈希求和对换序不敏感，评审打回后改 fmix64）（契约 §16.6 F1）
+- **S23-B2** `82ad9e4` **POST 相位响应体改写失效**：`mutate().response(decorator)` 在 SCG 写回闭包捕获 response 之后才装配，`addBodyKeys` 等体改写从不生效（实播实锤；V1.6.1 迁移注释预告的独立票）→ 改走晚绑定桥真实生效（Header / 状态码改写旧模型下本就生效，口径不变）；**retry / 熔断对上游故障不可达**：PRE 链终点是 `Mono.empty()`，`retryWhen` / 熔断算子只包住「PRE 链余下部分」，对上游故障结构上不可达（限流算子照常）→ 洋葱模型包住转发后真正生效，retry 只对无请求体的请求生效（对齐 SCG 官方 Retry 默认）并复位 SCG 路由状态（契约 §16.6 F3/F4）
+- **S23-B3** `1e9a2eb` **logging 开请求体日志（`logRequestBody=true`）后带体请求挂死**：读请求体的分支用 `flatMap(委派).switchIfEmpty(无体分支)`，而 `chain.execute` 返回的 `Mono<Void>` 以空值完成、`switchIfEmpty` 必然误触发——带体请求被委派两次（第二次体已耗尽，旧模型下上游等待永不完成）；`param-mapping` / `cryptor-request` 共用的 `PluginBodySupport.rewriteRequestBody` 同款双转发，一并收口；**cache 捕获与响应体聚合不 release 源 DataBuffer**（内存泄漏）；**sharing 传播死代码**（`exchange.getRequest().mutate(...).build()` 的结果被丢弃，共享数据从未传到下游请求头）→ 真正把 `gw4j:shared:*` 传播成 `X-Gw4j-<key>` 请求头；**Redis 模式缓存条目丢响应头**（恢复条目后缺 Content-Type 等头）（契约 §16.6）
+- **S23-B5** `091425d` **模拟请求对非法 IP 字面量做 DNS 解析**（`remote_address` 填非法字面量时 `InetAddress.getByName` 走解析，最坏可挂 12 分钟）→ IP 字面量严格校验、绝不触发 DNS（契约 §16.6）
 
 ### Security
 
