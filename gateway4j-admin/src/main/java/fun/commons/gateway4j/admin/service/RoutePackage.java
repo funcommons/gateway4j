@@ -63,6 +63,13 @@ public record RoutePackage(
             Integer priority
     ) {}
 
+    /**
+     * {@code plugin_phase} 显式豁免（S23-B4b 导入兼容）：行模型去相位（gw_plugin 无
+     * plugin_phase 列）后，旧工具 / 第三方按行模型导出的包里 plugins[] 项可能多带
+     * {@code plugin_phase}——守卫的严格解析（FAIL_ON_UNKNOWN_PROPERTIES，ADR-006）
+     * 只对该键放行（绑定后导入逻辑不读、等效忽略），其余未知字段仍整单拒收。
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"plugin_phase"})
     public record PluginNode(
             String pluginId,
             String bindingConfig,

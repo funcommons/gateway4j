@@ -48,7 +48,7 @@ class RouteSimulateServiceTest {
     @BeforeEach
     void setUp() {
         service = new RouteSimulateService(routeService, conditionMapper, bindingMapper, pluginService,
-                routeScgService, predicateSupport, filterSupport);
+                routeScgService, predicateSupport, filterSupport, new BuiltinPluginTypeRegistry());
         lenient().when(pluginService.listGlobalPlugins()).thenReturn(List.of());
         lenient().when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         lenient().when(routeService.getById(any())).thenReturn(null);
@@ -108,11 +108,8 @@ class RouteSimulateServiceTest {
 
         assertEquals(false, result.get("matched"));
         assertNull(result.get("route"));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
-        assertNotNull(plugins.get("global_pre"));
-        assertNotNull(plugins.get("route"));
-        assertNotNull(plugins.get("global_post"));
+        // S23-B4b：plugins = 单链有序列表（三段桶键移除）；无匹配路由 → 只有全局段
+        assertInstanceOf(List.class, result.get("plugins"), "plugins 必须是单链有序列表");
     }
 
     @Test
@@ -793,14 +790,128 @@ class RouteSimulateServiceTest {
         assertNull(result.get("forward_preview"));
     }
 
-    // ===== S14-B4：模拟器 plugins.route 与引擎 compose 同口径 =====
+    // ===== S14-B4：模拟器 plugins 与引擎 compose 同口径 =====
+    // ===== S23-B4b：plugins 改单链有序列表（全局行在前、绑定在后），项带 stages =====
+
+    /**
+     * 单链形状钉：plugins = 有序列表，无 global_pre / route / global_post 桶键、
+     * 项无 plugin_phase；顺序 = 执行的外→内序 = 全局行在前、路由绑定行在后；
+     * 项带 stages（内置类型 → 目录口径；JAR / Groovy / GROUP 自定义 → 空数组，
+     * 前端不画阶段徽章）。
+     */
+    @Test
+    void pluginsIsSingleChainOrderedListWithStages() {
+        publish(Route.builder().id(60L).routeName("api").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        // 全局 2 行（mock 给定顺序即 service 输出顺序——listGlobalPlugins 的 SQL 排序自保证）
+        when(pluginService.listGlobalPlugins()).thenReturn(List.of(
+                Plugin.builder().id(2L).pluginId("logging").pluginName("日志插件")
+                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
+                Plugin.builder().id(3L).pluginId("metrics").pluginName("指标采集插件")
+                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(2).build()));
+        // 路由 60 绑定 2 行：1 内置 + 1 Groovy 自定义
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RoutePluginBinding.builder().id(1L).routeId(60L).pluginId(400L).sortOrder(0)
+                        .bindingConfig("{}").build(),
+                RoutePluginBinding.builder().id(2L).routeId(60L).pluginId(401L).sortOrder(1)
+                        .bindingConfig("{\"script\":\"x\"}").build()));
+        when(pluginService.getById(400L)).thenReturn(Plugin.builder().id(400L).pluginId("jwt")
+                .pluginName("JWT插件").pluginType("BUILTIN").scope("ROUTE").status("ENABLED").build());
+        when(pluginService.getById(401L)).thenReturn(Plugin.builder().id(401L).pluginId("cust_groovy")
+                .pluginName("自定义脚本").pluginType("GROOVY").scope("ROUTE").status("ENABLED").build());
+
+        Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
+
+        assertEquals(true, result.get("matched"));
+        Object pluginsObj = result.get("plugins");
+        assertInstanceOf(List.class, pluginsObj, "plugins 必须是单链有序列表（三段桶键移除）");
+        List<?> plugins = (List<?>) pluginsObj;
+        assertEquals(4, plugins.size(), "全局 2 行 + 绑定 2 行，一条链");
+        // 外→内序：全局行在前（plugin_id = 字符串类型 id），路由绑定行在后
+        // （绑定行 plugin_id = 数值主键串，既有口径不动）
+        assertEquals("logging", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
+        assertEquals("metrics", ((Map<?, ?>) plugins.get(1)).get("plugin_id"));
+        assertEquals("400", ((Map<?, ?>) plugins.get(2)).get("plugin_id"));
+        assertEquals("401", ((Map<?, ?>) plugins.get(3)).get("plugin_id"));
+        for (Object item : plugins) {
+            Map<?, ?> m = (Map<?, ?>) item;
+            assertFalse(m.containsKey("plugin_phase"), "项不得再有 plugin_phase: " + m.keySet());
+            assertTrue(m.containsKey("stages"), "项缺 stages: " + m.keySet());
+        }
+        // stages：内置 → 目录口径；自定义（GROOVY）→ 空数组
+        assertEquals(List.of("PRE", "POST"), ((Map<?, ?>) plugins.get(0)).get("stages"),
+                "logging 是 AROUND → [PRE,POST]");
+        assertEquals(List.of("PRE", "POST"), ((Map<?, ?>) plugins.get(1)).get("stages"));
+        assertEquals(List.of("PRE"), ((Map<?, ?>) plugins.get(2)).get("stages"));
+        assertEquals(List.of(), ((Map<?, ?>) plugins.get(3)).get("stages"),
+                "自定义插件无 stages（前端不显示徽章）");
+        // 恰等键集钉（F 步补强）：全局行 / 绑定行的键一个不少、一个不多——
+        // 旧三段桶口径里全局行（pluginSummaries）无 plugin_status，单链契约
+        //（§16.6 链路项）两种行都带 plugin_status，改动若再增删键在此红
+        assertEquals(java.util.Set.of("id", "plugin_name", "plugin_id", "plugin_type",
+                        "plugin_status", "sort_order", "stages"),
+                ((Map<?, ?>) plugins.get(0)).keySet(), "全局行键集恰等");
+        assertEquals(java.util.Set.of("plugin_id", "plugin_name", "plugin_type", "plugin_status",
+                        "sort_order", "binding_config", "bound_route_id", "bound_route_name", "stages"),
+                ((Map<?, ?>) plugins.get(2)).keySet(), "绑定行键集恰等");
+        // 项内既有字段不动：全局行带 id、绑定行带 binding_config / bound_route_*
+        assertNotNull(((Map<?, ?>) plugins.get(0)).get("id"), "全局行既有 id 键");
+        assertEquals("{}", ((Map<?, ?>) plugins.get(2)).get("binding_config"));
+        assertEquals("60", ((Map<?, ?>) plugins.get(2)).get("bound_route_id"));
+        assertEquals("api", ((Map<?, ?>) plugins.get(2)).get("bound_route_name"));
+    }
+
+    /**
+     * 绑定段排序钉（F 步补强）：绑定查询 wrapper 必须带 {@code ORDER BY sort_order ASC,
+     * id ASC}（同 sort_order 时按 binding id 升序兜底 = 稳定的外→内序，拖拽排序只改
+     * sort_order 不改 id，兜底键保证同值时顺序确定）。
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void bindingQueryOrdersBySortOrderThenBindingId() {
+        publish(Route.builder().id(62L).routeName("api").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        if (com.baomidou.mybatisplus.core.metadata.TableInfoHelper.getTableInfo(RoutePluginBinding.class) == null) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                    RoutePluginBinding.class);
+        }
+
+        service.simulate("/api/x", "GET", Map.of(), Map.of());
+
+        org.mockito.ArgumentCaptor<LambdaQueryWrapper<RoutePluginBinding>> captor =
+                org.mockito.ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        org.mockito.Mockito.verify(bindingMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment() == null ? "" : captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("sort_order") && sql.contains("id ASC"),
+                "绑定段排序 = sort_order 升序、binding id 升序兜底，实际: " + sql);
+        assertFalse(sql.contains("plugin_phase"), "绑定查询不得再按相位过滤/排序，实际: " + sql);
+    }
+
+    /** 内置行 plugin_id 不在目录（历史遗留 / 目录未收录）→ stages 空数组，不抛错。 */
+    @Test
+    void builtinRowWithUnknownTypeIdYieldsEmptyStages() {
+        publish(Route.builder().id(61L).routeName("api").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        when(pluginService.listGlobalPlugins()).thenReturn(List.of(
+                Plugin.builder().id(9L).pluginId("legacy-post").pluginName("遗留行")
+                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(0).build()));
+
+        Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
+
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(1, plugins.size());
+        assertEquals(List.of(), ((Map<?, ?>) plugins.get(0)).get("stages"),
+                "目录未收录的 plugin_id → stages=[]（同自定义口径）");
+    }
 
     /**
      * DISPATCH 赢家：引擎 compose 只装「解析到的目标子路由」的绑定
      * （DispatchRoutingFilter 把 ROUTE_ID_KEY 置为解析目标 id，PluginExecutionFilter
-     * 据此取路由绑定；未解析出目标 → 引擎 404，插件链不执行）。因此 plugins.route
+     * 据此取路由绑定；未解析出目标 → 引擎 404，插件链不执行）。因此单链的绑定段
      * 只含解析目标的绑定、不含未命中的其他条件目标，并排除 GLOBAL 作用域行
-     * （全局位已执行，路由位不重复装配）。
+     * （全局位已由全局段装配，不重复进绑定段）。
      */
     @Test
     void dispatchWinnerRoutePluginsOnlyResolvedTargetExcludingGlobalRows() {
@@ -837,15 +948,16 @@ class RouteSimulateServiceTest {
         Map<String, Object> dispatchTrace = (Map<String, Object>) result.get("dispatch");
         assertEquals("52", ((Map<?, ?>) dispatchTrace.get("resolved_target")).get("id"));
 
-        @SuppressWarnings("unchecked")
-        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
-        List<?> route = (List<?>) plugins.get("route");
-        assertEquals(1, route.size(),
-                "DISPATCH 赢家：plugins.route 只含解析目标子路由（v2）的绑定，不含未命中的 v1");
-        assertEquals("200", ((Map<?, ?>) route.get(0)).get("plugin_id"), "GLOBAL 作用域行被排除");
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(1, plugins.size(),
+                "DISPATCH 赢家：绑定段只含解析目标子路由（v2）的绑定，不含未命中的 v1");
+        assertEquals("200", ((Map<?, ?>) plugins.get(0)).get("plugin_id"), "GLOBAL 作用域行被排除");
     }
 
-    /** DISPATCH 赢家但无目标解析（引擎 404、插件链不执行）：plugins.route 为空。 */
+    /**
+     * DISPATCH 赢家但无目标解析（引擎 404、插件链不执行）：绑定段为空，
+     * plugins 只剩全局段（列表形态）。
+     */
     @Test
     void dispatchWinnerWithoutResolvedTargetHasEmptyRoutePlugins() {
         Route dispatch = Route.builder().id(55L).routeName("dispatch").routeType("DISPATCH")
@@ -856,12 +968,11 @@ class RouteSimulateServiceTest {
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
         assertEquals(true, result.get("matched"));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
-        assertEquals(List.of(), plugins.get("route"), "引擎 404 前插件链不执行 → 无路由绑定可列");
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(List.of(), plugins, "引擎 404 前插件链不执行 → 无全局行也无路由绑定可列");
     }
 
-    /** BACKEND 赢家：plugins.route 含自身 ROUTE 绑定，排除 GLOBAL 作用域行（防双跑口径）。 */
+    /** BACKEND 赢家：绑定段含自身 ROUTE 绑定，排除 GLOBAL 作用域行（防双跑口径）。 */
     @Test
     void backendWinnerRoutePluginsExcludeGlobalScopeRows() {
         publish(Route.builder().id(60L).routeName("api").routeType("BACKEND")
@@ -878,11 +989,9 @@ class RouteSimulateServiceTest {
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
         assertEquals(true, result.get("matched"));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
-        List<?> route = (List<?>) plugins.get("route");
-        assertEquals(1, route.size(), "GLOBAL 作用域绑定行被排除（全局位已执行）");
-        assertEquals("400", ((Map<?, ?>) route.get(0)).get("plugin_id"));
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(1, plugins.size(), "GLOBAL 作用域绑定行被排除（全局位已执行）");
+        assertEquals("400", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
     }
 
     /** REMOTE_ADDR DISPATCH 条件：有 remote_address 现场求值（engine matcher）。 */
@@ -920,9 +1029,8 @@ class RouteSimulateServiceTest {
         assertEquals(true, route.get("candidate"));
         assertEquals("draft", route.get("route_name"));
         assertNull(route.get("id"), "候选无 id → id=null");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> plugins = (Map<String, Object>) result.get("plugins");
-        assertEquals(List.of(), plugins.get("route"), "候选无绑定 → route=[]");
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(List.of(), plugins, "候选无绑定 → plugins 单链为空（全局也无）");
         Map<?, ?> item = (Map<?, ?>) ((List<?>) result.get("evaluated")).get(0);
         assertEquals(true, item.get("candidate"));
         assertEquals("http://d:1/x", preview(result).get("target_url"));

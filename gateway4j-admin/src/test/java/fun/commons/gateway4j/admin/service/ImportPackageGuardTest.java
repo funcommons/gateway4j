@@ -74,6 +74,35 @@ class ImportPackageGuardTest {
         assertEquals(10100, e.getCode());
     }
 
+    /**
+     * S23-B4b 导入兼容钉：行模型去相位（gw_plugin.plugin_phase 已删）后，旧工具 /
+     * 第三方导出的包里 plugins[] 项多带的 {@code plugin_phase} 必须被<b>忽略</b>而不是
+     * 严格拒收——其余未知字段仍整单拒收（ADR-006 口径只豁免 plugin_phase 一个键）。
+     */
+    @Test
+    void legacyPluginPhaseInsidePluginNodeIsIgnoredNotRejected() {
+        String body = """
+                {"version":"1.0","exported_at":"1700000000",
+                 "routes":[{"route_name":"legacy_route","route_type":"BACKEND","path":"/lg",
+                            "upstream_url":"http://127.0.0.1:9300",
+                            "plugins":[{"plugin_id":"jwt","plugin_phase":"PRE",
+                                        "binding_config":"{}","sort_order":1}]}]}
+                """;
+        RoutePackage pkg = assertDoesNotThrow(() -> keyed.parsePackage(body),
+                "带 plugin_phase 的旧包必须能解析（忽略该键），实际被拒收");
+        assertEquals("legacy_route", pkg.routes().get(0).routeName(), "行的其它字段必须正确");
+        RoutePackage.PluginNode plugin = pkg.routes().get(0).plugins().get(0);
+        assertEquals("jwt", plugin.pluginId());
+        assertEquals("{}", plugin.bindingConfig());
+        assertEquals(1, plugin.sortOrder());
+
+        // plugin_phase 之外的多余键仍然拒收（豁免仅此一键）
+        String evil = body.replace("\"sort_order\":1}", "\"sort_order\":1,\"evil\":0}");
+        ApiException e = assertThrows(ApiException.class, () -> keyed.parsePackage(evil));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("evil"), e.getMessage());
+    }
+
     @Test
     void validPackageAndImportRequestParse() {
         // 键名为全局 snake_case 契约形态（GET /v1/routes/export 的真实输出形态）
@@ -207,6 +236,9 @@ class ImportPackageGuardTest {
                 + json.substring(0, Math.min(200, json.length())));
         assertTrue(json.contains("\"upstream_url\""), "导出键应为 snake_case（upstream_url）");
         assertTrue(json.contains("\"exported_at\""), "Long→String + snake_case（exported_at）");
+        // S23-B4b：行模型去相位——导出包不得再出现 plugin_phase
+        assertFalse(json.contains("plugin_phase"), "导出包不得含 plugin_phase: "
+                + json.substring(0, Math.min(200, json.length())));
 
         RoutePackage reparsed = keyed.parsePackage(json);
         assertEquals("1.0", reparsed.version());

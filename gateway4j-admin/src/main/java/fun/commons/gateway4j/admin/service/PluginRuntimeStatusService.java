@@ -18,8 +18,8 @@ import java.util.Map;
  *
  * <p>跨 agent 契约：engine 每次 reload 后写 Redis，key = {@link #RUNTIME_KEY}，
  * value = JSON 数组字符串
- * [{"plugin_id":"security","phase":"PRE","registered":true,"updated_at":1719512345678}, ...]，
- * TTL 10 分钟。</p>
+ * [{"plugin_id":"security","phase":"PRE","stages":["PRE"],"registered":true,
+ * "updated_at":1719512345678}, ...]（S23-B4a 起条目带 {@code stages}），TTL 10 分钟。</p>
  *
  * <p>key 不存在 / Redis 失败 / 内容解析失败 = 状态未知 → 返回 {@code available=false} + 空列表，
  * 绝不抛出（管理面静默降级，前端不显示接线徽标）。</p>
@@ -43,7 +43,7 @@ public class PluginRuntimeStatusService {
     /**
      * 读取数据面插件接线状态。
      *
-     * @return {@code {"available": boolean, "items": [{plugin_id, phase, registered, updated_at}]}}
+     * @return {@code {"available": boolean, "items": [{plugin_id, phase, stages, registered, updated_at}]}}
      *         available=false 表示状态未知（key 不存在 / Redis 失败 / 解析失败）
      */
     public Map<String, Object> readRuntimeStatus() {
@@ -90,8 +90,22 @@ public class PluginRuntimeStatusService {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("plugin_id", pluginId);
         item.put("phase", node.path("phase").asText(""));
+        // S23-B4b：stages 白名单透传（S23-B4a 起引擎目录条目带该键）；缺失降级空数组
+        item.put("stages", stagesOf(node));
         item.put("registered", node.path("registered").asBoolean(false));
         item.put("updated_at", node.path("updated_at").asLong(0L));
         return item;
+    }
+
+    /** 目录条目的 {@code stages}（JSON 数组 → List&lt;String&gt;）；缺失 / 非数组 → 空列表。 */
+    private List<String> stagesOf(JsonNode node) {
+        List<String> stages = new ArrayList<>();
+        JsonNode arr = node.path("stages");
+        if (arr.isArray()) {
+            for (JsonNode stage : arr) {
+                stages.add(stage.asText(""));
+            }
+        }
+        return stages;
     }
 }

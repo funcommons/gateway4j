@@ -271,6 +271,39 @@ class ImportSnapshotServiceTest {
         verify(filterMapper, times(1)).deleteAllHard();
     }
 
+    /**
+     * S23-B4b 兼容钉：旧快照里指向<b>已不存在插件行</b>的绑定（如 V1.8.0 迁移把成对
+     * {@code *-post} 行合并删除后，25 份存量快照里的 cache-post 绑定）必须被<b>跳过</b>
+     * 而不是让整次回滚报错——其余指向存活插件的绑定照常还原。
+     */
+    @Test
+    void rollbackSkipsBindingsPointingToMissingPluginRows() {
+        String json = "{\"version\":\"1.0\",\"exportedAt\":0,\"routes\":["
+                + "{\"routeName\":\"api\",\"routeType\":\"BACKEND\",\"path\":\"/api\","
+                + "\"upstreamUrl\":\"http://api\",\"status\":\"DRAFT\",\"sortOrder\":0,"
+                + "\"parentRouteName\":null,\"conditions\":null,"
+                + "\"bindings\":["
+                + "{\"pluginId\":777,\"bindingConfig\":\"{}\",\"sortOrder\":1},"
+                + "{\"pluginId\":5,\"bindingConfig\":\"{\\\"ttlSeconds\\\":60}\",\"sortOrder\":2},"
+                + "{\"pluginId\":null,\"bindingConfig\":\"{}\",\"sortOrder\":3}]}]}";
+        when(snapshotMapper.selectById(1L)).thenReturn(snapshotOf(json));
+        // 库里只有插件 5：777 已被合并迁移删除、null 本就无行
+        fun.commons.gateway4j.common.model.Plugin alive =
+                fun.commons.gateway4j.common.model.Plugin.builder().id(5L).pluginId("cache")
+                        .pluginName("缓存插件").pluginType("BUILTIN").scope("GLOBAL").build();
+        when(pluginMapper.selectByIds(anyList())).thenReturn(List.of(alive));
+
+        Map<String, Object> result = assertDoesNotThrow(() -> service.rollback(1L, "1"),
+                "悬空绑定必须跳过而非报错");
+
+        assertEquals(1, result.get("restored"));
+        ArgumentCaptor<fun.commons.gateway4j.common.model.RoutePluginBinding> bindingCaptor =
+                ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RoutePluginBinding.class);
+        verify(bindingMapper, times(1)).insert(bindingCaptor.capture());
+        assertEquals(5L, bindingCaptor.getValue().getPluginId(), "只还原指向存活插件的绑定");
+        assertEquals("{\"ttlSeconds\":60}", bindingCaptor.getValue().getBindingConfig());
+    }
+
     // ==================== S18-B5 回滚安全 ====================
 
     /** 真回滚必须 confirm_snapshot_id 等于 snapshot_id（缺失/不符 → 10100，零写库）。 */

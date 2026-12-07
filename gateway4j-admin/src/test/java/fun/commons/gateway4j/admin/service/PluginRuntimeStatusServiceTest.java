@@ -144,4 +144,26 @@ class PluginRuntimeStatusServiceTest {
         assertEquals(Boolean.FALSE, items.get(0).get("registered"));
         assertEquals(0L, items.get(0).get("updated_at"));
     }
+
+    /**
+     * S23-B4b：白名单透传引擎目录条目的 {@code stages}（S23-B4a 起引擎写入侧带该键，
+     * 旧白名单把它剥掉）。缺失 stages 的旧条目降级为空数组。
+     */
+    @Test
+    void stagesAreWhitelistedFromCatalogEntries() {
+        when(valueOperations.get(KEY)).thenReturn(
+                "[{\"plugin_id\":\"cache\",\"phase\":\"AROUND\",\"stages\":[\"PRE\",\"POST\"],"
+                        + "\"registered\":true,\"updated_at\":1719512345678},"
+                        + "{\"plugin_id\":\"legacy\",\"phase\":\"PRE\",\"registered\":false,"
+                        + "\"updated_at\":1719512345999}]");
+
+        Map<String, Object> result = service.readRuntimeStatus();
+
+        assertEquals(Boolean.TRUE, result.get("available"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) result.get("items");
+        assertEquals(2, items.size());
+        assertEquals(List.of("PRE", "POST"), items.get(0).get("stages"), "stages 必须透传（数组原样）");
+        assertEquals(List.of(), items.get(1).get("stages"), "条目无 stages → 空数组（旧条目降级）");
+    }
 }

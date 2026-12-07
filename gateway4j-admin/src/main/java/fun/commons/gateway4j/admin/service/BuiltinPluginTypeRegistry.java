@@ -7,97 +7,139 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Static catalog of builtin plugin types: id, name, phase, description and a
+ * Static catalog of builtin plugin types: id, name, stages, description and a
  * JSON Schema for the plugin's config, used by the admin console to render a
  * dynamic configuration form. Kept as data (not the plugin classes) so the
  * admin module stays decoupled from gateway4j-plugin-builtins.
+ *
+ * <p>S23-B4b（ADR-022 单链洋葱）：{@code plugin_phase} 被 {@code stages} 取代——
+ * 口径 = <b>插件在哪一段产生效果</b>（链页阶段徽章用）：AROUND → {@code ["PRE","POST"]}、
+ * 只在响应段 → {@code ["POST"]}、只在前置段 → {@code ["PRE"]}。与内置类
+ * {@code phase()}（描述性元数据）对应；目录不依赖 builtins 模块，两处口径由
+ * {@code BuiltinPluginTypeServiceTest} 的期望表钉住。</p>
+ *
+ * <p>schema 键名与 builtins 各 {@code *PluginConfig} 的真实配置键逐键对齐
+ * （S23-B4b 漂移修正）；Java 配置类加键而目录没跟上时，漂移钉测试会红。</p>
  */
 @Component
 public class BuiltinPluginTypeRegistry {
 
-    public record BuiltinType(String pluginId, String pluginName, String pluginPhase,
-                              String description, String configSchema) {}
+    public record BuiltinType(String pluginId, String pluginName, List<String> stages,
+                              String description, String configSchema) {
+        /** 访问器返回不可变副本（SpotBugs EI_EXPOSE_REP：目录是静态数据，调用方改动不得回写）。 */
+        @Override
+        public List<String> stages() {
+            return List.copyOf(stages);
+        }
+    }
 
     private final Map<String, BuiltinType> types = new LinkedHashMap<>();
 
     public BuiltinPluginTypeRegistry() {
-        register(new BuiltinType("security", "安全插件", "PRE", "IP 黑白名单 + Header 验证",
-                obj(props(
-                        arr("ipWhitelist", "IP 白名单"),
+        // 目录项顺序保持既有（管理台按此序渲染）；stages 三组口径见类注释
+        register(new BuiltinType("security", "安全插件", List.of("PRE"), "IP 黑白名单 + Header 验证",
+                obj(props(arr("ipWhitelist", "IP 白名单"),
                         arr("ipBlacklist", "IP 黑名单"),
-                        str("requiredHeaders", "必需 Header")))));
-        register(new BuiltinType("basic-auth", "Basic认证插件", "PRE", "HTTP Basic 认证",
+                        mapOfStr("requiredHeaders", "必需 Header")))));
+        register(new BuiltinType("basic-auth", "Basic认证插件", List.of("PRE"), "HTTP Basic 认证",
                 obj(props(mapOfStr("accounts", "账号映射(username→password)")))));
-        register(new BuiltinType("key-auth", "Key认证插件", "PRE", "API Key 认证",
+        register(new BuiltinType("key-auth", "Key认证插件", List.of("PRE"), "API Key 认证",
                 obj(str("keyName", "Key 名称"), str("key", "Key 值"))));
-        register(new BuiltinType("jwt", "JWT插件", "PRE", "JWT Token 验证（HS/RS/ES 系列）",
+        register(new BuiltinType("jwt", "JWT插件", List.of("PRE"), "JWT Token 验证（HS/RS/ES 系列）",
                 obj(str("secretKey", "密钥"), str("publicKey", "公钥"), str("algorithm", "算法"),
-                        str("tokenHeader", "Token Header"))));
-        register(new BuiltinType("oauth2", "OAuth2插件", "PRE", "OAuth2 令牌校验 + 用户信息注入",
+                        str("tokenHeader", "Token Header"), arr("converter", "Claim 转换规则"))));
+        register(new BuiltinType("oauth2", "OAuth2插件", List.of("PRE"), "OAuth2 令牌校验 + 用户信息注入",
                 obj(str("clientId", "客户端 ID"), str("clientSecret", "客户端密钥"),
-                        str("tokenUri", "令牌地址"), str("userInfoUri", "用户信息地址"))));
-        register(new BuiltinType("sign", "签名验证插件", "PRE", "HMAC 请求签名校验",
+                        str("authorizationUri", "授权地址"), str("tokenUri", "令牌地址"),
+                        str("redirectUri", "回调地址"), str("userInfoUri", "用户信息地址"),
+                        str("tokenHeader", "Token Header"), str("tokenQuery", "Token Query 参数"))));
+        register(new BuiltinType("sign", "签名验证插件", List.of("PRE"), "HMAC 请求签名校验",
                 obj(str("appKey", "AppKey"), str("appSecret", "AppSecret"),
-                        num("delayMinutes", "允许延迟分钟"), str("algorithm", "算法"))));
-        register(new BuiltinType("rate-limiter", "限流插件", "PRE", "令牌桶限流（本地/Redis 分布式）",
-                obj(num("limit", "限流阈值"), num("window", "时间窗口(秒)"),
+                        num("delayMinutes", "允许延迟分钟"), bool("signRequestBody", "签名请求体"),
+                        str("algorithm", "算法"), str("appKeyHeader", "AppKey Header"),
+                        str("timestampHeader", "时间戳 Header"), str("signHeader", "签名 Header"))));
+        register(new BuiltinType("rate-limiter", "限流插件", List.of("PRE"), "令牌桶限流（本地/Redis 分布式）",
+                obj(num("limit", "限流阈值"), str("window", "时间窗口（兼容旧字段，改用 periodMs）"),
                         en("dimension", "限流维度", "IP", "ROUTE", "GLOBAL"),
-                        en("mode", "限流模式", "LOCAL", "DISTRIBUTED"))));
-        register(new BuiltinType("circuit-breaker", "熔断插件", "PRE", "Resilience4j 熔断 + 限流 + 降级",
-                obj(num("failureRateThreshold", "失败率阈值"), num("waitDurationInOpenStateMs", "开启等待(毫秒)"),
-                        num("slidingWindowSize", "滑动窗口大小"), str("fallbackUri", "降级地址"))));
-        register(new BuiltinType("sentinel", "Sentinel插件", "PRE", "Alibaba Sentinel 流控 + 熔断",
-                obj(en("resourceMode", "资源模式", "ROUTE", "IP"))));
-        register(new BuiltinType("rewrite", "重写插件", "PRE", "正则路径重写 + 灰度百分比",
+                        en("mode", "限流模式", "LOCAL", "DISTRIBUTED"), num("periodMs", "时间窗口(毫秒)"))));
+        register(new BuiltinType("circuit-breaker", "熔断插件", List.of("PRE", "POST"), "Resilience4j 熔断 + 限流 + 降级",
+                obj(bool("circuitEnable", "启用熔断"), numDec("failureRateThreshold", "失败率阈值"),
+                        num("waitDurationMs", "开启等待(毫秒)"), num("permittedCallsInHalfOpen", "半开试探调用数"),
+                        num("slidingWindowSize", "滑动窗口大小"), num("minimumNumberOfCalls", "熔断最少调用数"),
+                        num("timeoutDurationMs", "调用超时(毫秒)"), num("limitForPeriod", "限流窗口请求数"),
+                        num("limitRefreshPeriodMs", "限流窗口刷新(毫秒)"), str("fallbackUri", "降级地址"))));
+        register(new BuiltinType("sentinel", "Sentinel插件", List.of("PRE"), "Alibaba Sentinel 流控 + 熔断",
+                obj(en("resourceMode", "资源模式", "ROUTE", "IP"),
+                        arr("flowRules", "流控规则"), arr("degradeRules", "降级规则"))));
+        register(new BuiltinType("rewrite", "重写插件", List.of("PRE"), "正则路径重写 + 灰度百分比",
                 obj(str("regex", "匹配正则"), str("replace", "替换串"), num("percentage", "灰度百分比"))));
-        register(new BuiltinType("redirect", "重定向插件", "PRE", "内部转发 / 外部重定向",
+        register(new BuiltinType("redirect", "重定向插件", List.of("PRE"), "内部转发 / 外部重定向",
                 obj(str("redirectURI", "重定向地址"), num("httpStatusCode", "HTTP 状态码"))));
-        register(new BuiltinType("param-mapping", "参数映射插件", "PRE", "请求参数增删改",
+        register(new BuiltinType("param-mapping", "参数映射插件", List.of("PRE"), "请求参数增删改",
                 obj(props(arr("removeParameterKeys", "删除参数"),
                         arr("replaceParameterKeys", "替换参数"),
                         arr("addParameterKeys", "新增参数")))));
-        register(new BuiltinType("context-path", "上下文路径插件", "PRE", "路径前缀剥离/添加/改写",
+        register(new BuiltinType("context-path", "上下文路径插件", List.of("PRE"), "路径前缀剥离/添加/改写",
                 obj(str("addPrefix", "添加前缀"), num("stripPrefix", "剥离前缀数"), str("rewriteContextPath", "改写路径"))));
-        register(new BuiltinType("request", "请求改写插件", "PRE", "Header/Query/Cookie 增删改",
-                obj(props(mapOfStr("addHeaders", "添加 Header"), arr("removeHeaders", "删除 Header"),
-                        mapOfStr("addQueryParams", "添加 Query"), arr("removeQueryParams", "删除 Query")))));
-        register(new BuiltinType("logging", "日志插件", "PRE", "结构化请求/响应日志 + 脱敏",
+        register(new BuiltinType("request", "请求改写插件", List.of("PRE"), "Header/Query/Cookie 增删改",
+                obj(props(mapOfStr("addHeaders", "添加 Header"), mapOfStr("replaceHeaders", "替换 Header"),
+                        arr("removeHeaders", "删除 Header"),
+                        mapOfStr("addQueryParams", "添加 Query"), arr("removeQueryParams", "删除 Query"),
+                        mapOfStr("addCookies", "添加 Cookie"), arr("removeCookies", "删除 Cookie")))));
+        register(new BuiltinType("logging", "日志插件", List.of("PRE", "POST"), "结构化请求/响应日志 + 脱敏",
                 obj(bool("logRequestBody", "记录请求体"), bool("logResponseBody", "记录响应体"),
-                        num("maxBodySize", "最大 Body 长度"))));
-        register(new BuiltinType("logging-kafka", "日志-Kafka插件", "POST", "访问日志推送到 Kafka",
-                obj(str("bootstrapServer", "Kafka 地址"), str("topic", "主题"), str("compressAlg", "压缩算法"))));
-        register(new BuiltinType("logging-es", "日志-ES插件", "POST", "访问日志批量写入 Elasticsearch",
-                obj(str("host", "ES 主机"), num("port", "端口"), str("indexName", "索引名"),
-                        str("username", "用户名"), str("password", "密码"))));
-        register(new BuiltinType("tracing", "链路追踪插件", "PRE", "W3C Trace Context trace-id 注入",
+                        num("maxBodySize", "最大 Body 长度"), arr("desensitizeRules", "脱敏规则"))));
+        register(new BuiltinType("logging-kafka", "日志-Kafka插件", List.of("PRE", "POST"), "访问日志推送到 Kafka",
+                obj(bool("enabled", "启用"), numDec("sampleRate", "采样率(0-1)"), num("maxBodySize", "最大 Body 长度"),
+                        str("bootstrapServer", "Kafka 地址"), str("topic", "主题"), str("producerGroup", "生产者组"),
+                        str("compressAlg", "压缩算法"))));
+        register(new BuiltinType("logging-es", "日志-ES插件", List.of("PRE", "POST"), "访问日志批量写入 Elasticsearch",
+                obj(bool("enabled", "启用"), numDec("sampleRate", "采样率(0-1)"), num("maxBodySize", "最大 Body 长度"),
+                        str("host", "ES 主机"), num("port", "端口"), str("indexName", "索引名"),
+                        str("username", "用户名"), str("password", "密码"),
+                        arr("desensitizeRules", "脱敏规则"))));
+        register(new BuiltinType("tracing", "链路追踪插件", List.of("PRE"), "W3C Trace Context trace-id 注入",
                 obj(bool("enabled", "启用"))));
-        register(new BuiltinType("metrics", "指标采集插件", "PRE", "Micrometer 请求计数/延迟/错误指标",
-                obj(bool("enabled", "启用"), str("metricsPrefix", "指标前缀"))));
-        register(new BuiltinType("cache", "缓存插件", "PRE", "响应缓存（本地/Redis 分布式）",
+        register(new BuiltinType("metrics", "指标采集插件", List.of("PRE", "POST"), "Micrometer 请求计数/延迟/错误指标",
+                obj(bool("enabled", "启用"), str("metricsPrefix", "指标前缀"),
+                        bool("logRequestCount", "采集请求计数"), bool("logLatency", "采集延迟"),
+                        bool("logErrorCount", "采集错误计数"))));
+        register(new BuiltinType("cache", "缓存插件", List.of("PRE", "POST"), "响应缓存（本地/Redis 分布式）",
                 obj(num("ttlSeconds", "缓存 TTL(秒)"), num("maxBodySize", "最大缓存体"),
-                        en("mode", "缓存模式", "LOCAL", "DISTRIBUTED"), str("cacheKeyTemplate", "Key 模板"))));
-        register(new BuiltinType("retry", "重试插件", "PRE", "固定/退避/故障转移重试",
+                        en("mode", "缓存模式", "LOCAL", "DISTRIBUTED"), str("cacheKeyTemplate", "Key 模板"),
+                        arr("methods", "可缓存方法（缺省只 GET）"),
+                        arr("statusCodes", "可缓存状态码（缺省只 200）"),
+                        arr("keyHeaders", "参与 Key 的凭据 Header（缺省 Authorization/Cookie）"),
+                        boolDef("respectCacheHeaders", "尊重缓存控制头（no-store/private 不缓存）", true),
+                        numDef("maxEntries", "本地缓存最大条目", 10000))));
+        register(new BuiltinType("retry", "重试插件", List.of("PRE", "POST"), "固定/退避/故障转移重试（洋葱模型包住转发）",
                 obj(num("retryCount", "重试次数"),
                         en("strategy", "重试策略", "FIXED", "EXPONENTIAL", "FAILOVER"),
-                        num("waitDurationMs", "等待(毫秒)"), str("failoverUpstream", "故障转移地址"))));
-        register(new BuiltinType("websocket", "WebSocket插件", "PRE", "WebSocket 代理",
+                        num("waitDurationMs", "等待(毫秒)"), numDec("multiplier", "指数退避倍数"),
+                        num("maxWaitDurationMs", "退避上限(毫秒)"), arr("retryStatusCodes", "触发重试的状态码"),
+                        str("failoverUpstream", "故障转移地址"))));
+        register(new BuiltinType("websocket", "WebSocket插件", List.of("PRE"), "WebSocket 代理",
                 obj(str("upstreamUrl", "上游地址"), num("maxFrameSize", "最大帧大小"), bool("proxyHeaders", "转发 Header"))));
-        register(new BuiltinType("waf", "WAF插件", "PRE", "Web 应用防火墙",
+        register(new BuiltinType("waf", "WAF插件", List.of("PRE"), "Web 应用防火墙",
                 obj(en("model", "模式", "black", "mixed"), en("permission", "权限", "reject", "allow"),
                         num("statusCode", "拒绝状态码"))));
-        register(new BuiltinType("modify-response", "响应改写插件", "POST", "响应 Header/状态码/Body 修改",
-                obj(props(mapOfStr("addHeaders", "添加 Header"), arr("removeHeaders", "删除 Header"),
-                        num("statusCode", "状态码")))));
-        register(new BuiltinType("cryptor-request", "请求加密插件", "PRE", "请求体 JSON 字段 AES 解密",
-                obj(str("algorithm", "算法"), str("secretKey", "密钥"), arr("decryptFieldPaths", "解密字段路径"))));
-        register(new BuiltinType("cryptor-response", "响应加密插件", "POST", "响应体 JSON 字段 AES 加密",
-                obj(str("algorithm", "算法"), str("secretKey", "密钥"), arr("encryptFieldPaths", "加密字段路径"))));
-        register(new BuiltinType("sharing", "共享插件", "PRE", "跨插件数据共享",
+        register(new BuiltinType("modify-response", "响应改写插件", List.of("POST"), "响应 Header/状态码/Body 修改",
+                obj(props(mapOfStr("addHeaders", "添加 Header"), mapOfStr("replaceHeaders", "替换 Header"),
+                        arr("removeHeaders", "删除 Header"), num("statusCode", "状态码"),
+                        mapOfStr("addBodyKeys", "添加 Body 键"), mapOfStr("replaceBodyKeys", "替换 Body 键"),
+                        arr("removeBodyKeys", "删除 Body 键")))));
+        register(new BuiltinType("cryptor-request", "请求加密插件", List.of("PRE"), "请求体 JSON 字段 AES 解密",
+                obj(str("algorithm", "算法"), str("secretKey", "密钥"), arr("decryptFields", "解密字段"))));
+        register(new BuiltinType("cryptor-response", "响应加密插件", List.of("POST"), "响应体 JSON 字段 AES 加密",
+                obj(str("algorithm", "算法"), str("secretKey", "密钥"), arr("encryptFields", "加密字段"))));
+        register(new BuiltinType("sharing", "共享插件", List.of("PRE"), "跨插件数据共享",
                 obj(bool("enabled", "启用"))));
-        register(new BuiltinType("mock", "Mock插件", "PRE", "模拟响应（短路返回）",
-                obj(num("statusCode", "状态码"), str("responseContent", "响应内容"), str("contentType", "内容类型"))));
-        register(new BuiltinType("dingtalk", "钉钉认证插件", "PRE", "钉钉 SSO OAuth2 登录，用户信息注入 X-User 头",
-                obj(str("corpId", "企业 CorpId"), str("appKey", "应用 AppKey"), str("appSecret", "应用 AppSecret"),
+        register(new BuiltinType("mock", "Mock插件", List.of("PRE"), "模拟响应（短路返回）",
+                obj(num("statusCode", "状态码"), str("responseContent", "响应内容"), str("contentType", "内容类型"),
+                        mapOfStr("responseHeaders", "响应 Header"))));
+        register(new BuiltinType("dingtalk", "钉钉认证插件", List.of("PRE"), "钉钉 SSO OAuth2 登录，用户信息注入 X-User 头",
+                obj(boolDef("enabled", "启用", true),
+                        str("corpId", "企业 CorpId"), str("appKey", "应用 AppKey"), str("appSecret", "应用 AppSecret"),
                         str("loginServer", "登录主页"), str("cookieName", "Token Cookie 名"),
                         arr("excludePaths", "排除路径"), arr("excludeFileExt", "排除文件扩展名"),
                         pwdEnc("stateSecret", "State CSRF 密钥", "缺省从 appSecret 派生（SHA-256）"),
@@ -105,11 +147,13 @@ public class BuiltinPluginTypeRegistry {
                         pwdEnc("jwtSecret", "会话 JWT 密钥", "缺省回落 appSecret"),
                         numDef("tokenTimeout", "会话 JWT 有效期(秒)", 43200),
                         str("basePath", "logout 路径前缀（空=精确匹配 /logout）"),
-                        str("logoutRedirect", "logout 后跳转地址（空=200 JSON）"))));
-        register(new BuiltinType("watermark", "安全水印插件", "PRE", "HTML 响应注入水印 JS（stripCsp=true 时移除 CSP 头）",
-                obj(str("org", "组织名称"), str("color", "水印颜色"),
+                        str("logoutRedirect", "logout 后跳转地址（空=200 JSON）"),
+                        strDef("apiBaseUrl", "出站 API 域名前缀", "https://api.dingtalk.com"))));
+        register(new BuiltinType("watermark", "安全水印插件", List.of("POST"), "HTML 响应注入水印 JS（stripCsp=true 时移除 CSP 头）",
+                obj(boolDef("enabled", "启用", true),
+                        str("org", "组织名称"), str("color", "水印颜色"),
                         num("width", "水印宽度"), num("height", "水印高度"),
-                        num("fontSize", "字号"), num("rotate", "旋转角度"),
+                        num("fontSize", "字号"), num("rotate", "旋转角度"), num("maxBodyLength", "注入体长度上限"),
                         str("scriptUrl", "自定义水印脚本 URL"),
                         strDef("sessionCookieName", "会话 Cookie 名", "fu-gw-token"),
                         boolDef("stripCsp", "剥离 CSP 头", false))));
@@ -147,6 +191,15 @@ public class BuiltinPluginTypeRegistry {
 
     private String num(String name, String title) {
         return field(name, title, "{\"type\":\"integer\",\"title\":\"@t\"}");
+    }
+
+    /**
+     * 小数字段（S23-B4b F 步类型对齐）：Java 侧 {@code Double / Float} 的键用
+     * {@code number}（前端表单步进 0.01），整数键仍用 {@code integer}——采样率 0.1 /
+     * 退避倍数 1.5 这类值落 integer 会被表单按整数口径渲染。
+     */
+    private String numDec(String name, String title) {
+        return field(name, title, "{\"type\":\"number\",\"title\":\"@t\"}");
     }
 
     private String bool(String name, String title) {

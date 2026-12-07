@@ -59,7 +59,8 @@ public class BuiltinPluginTypeService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("plugin_id", t.pluginId());
         view.put("plugin_name", t.pluginName());
-        view.put("plugin_phase", t.pluginPhase());
+        // S23-B4b：plugin_phase → stages（JSON 数组，链页阶段徽章口径，见 ADR-022）
+        view.put("stages", t.stages());
         view.put("description", t.description());
         // 修复 D21：config_schema 放 JSON 对象（前端按 .properties 读），解析失败才回退原字符串
         view.put("config_schema", parseSchema(t.configSchema()));

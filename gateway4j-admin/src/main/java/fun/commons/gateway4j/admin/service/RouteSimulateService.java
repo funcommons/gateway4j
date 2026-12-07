@@ -88,6 +88,8 @@ public class RouteSimulateService {
     private final RouteScgService routeScgService;
     private final ScgRoutePredicateSupport predicateSupport;
     private final ScgRouteFilterSupport filterSupport;
+    /** S23-B4b：链路项 stages 的目录来源（内置类型 → 目录口径）。 */
+    private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
     private final RouteConditionMatcher conditionMatcher = new RouteConditionMatcher();
 
     public RouteSimulateService(RouteService routeService,
@@ -96,7 +98,8 @@ public class RouteSimulateService {
                                 PluginService pluginService,
                                 RouteScgService routeScgService,
                                 ScgRoutePredicateSupport predicateSupport,
-                                ScgRouteFilterSupport filterSupport) {
+                                ScgRouteFilterSupport filterSupport,
+                                BuiltinPluginTypeRegistry builtinPluginTypeRegistry) {
         this.routeService = routeService;
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
@@ -104,6 +107,7 @@ public class RouteSimulateService {
         this.routeScgService = routeScgService;
         this.predicateSupport = predicateSupport;
         this.filterSupport = filterSupport;
+        this.builtinPluginTypeRegistry = builtinPluginTypeRegistry;
     }
 
     /** 未保存草稿候选（S13-B4）：按顶层路由参与引擎排序；上游取自身或 routeId 指向路由的 upstream_url。 */
@@ -785,45 +789,57 @@ public class RouteSimulateService {
     }
 
     /**
-     * 插件链装配预览（S14-B4 与引擎 {@code PluginExecutionFilter#compose} 同口径）：
-     * global_pre（GLOBAL+PRE+ENABLED）、route（实际接住路由的路由级绑定）、global_post。
+     * 插件链装配预览（S23-B4b 与引擎 {@code PluginExecutionFilter#compose} 同口径的
+     * <b>单链有序列表</b>，外→内序）：全局行（GLOBAL+ENABLED，sort_order 升序、同值 id
+     * 升序）在前，路由绑定行（绑定 sort_order 升序、同值 binding id 升序）在后，终点是转发。
      *
      * <ul>
-     *   <li>BACKEND 赢家 → 自身的路由级绑定；</li>
+     *   <li>BACKEND 赢家 → 绑定段 = 自身的路由级绑定；</li>
      *   <li>DISPATCH 赢家 → 引擎把 {@code ROUTE_ID_KEY} 置为<b>解析到的目标子路由</b>
      *       id（DispatchRoutingFilter#forward），插件链只装该子路由的绑定；未解析出
-     *       目标时引擎 404、插件链不执行 → route=[]；</li>
-     *   <li>GLOBAL 作用域行排除——全局位已执行，路由位不重复装配（防双跑）。</li>
+     *       目标时引擎 404、插件链不执行 → 绑定段为空；</li>
+     *   <li>GLOBAL 作用域绑定行排除——全局位已由全局段装配（防双跑）。</li>
      * </ul>
      *
-     * <p>候选草稿无绑定 → route=[]。</p>
+     * <p>项内字段：全局行 = {@code id/plugin_name/plugin_id/plugin_type/plugin_status/
+     * sort_order/stages}，绑定行 = {@code plugin_id/plugin_name/plugin_type/plugin_status/
+     * sort_order/binding_config/bound_route_id/bound_route_name/stages}；{@code stages}
+     * 内置类型 → 目录口径（{@link BuiltinPluginTypeRegistry}），JAR / Groovy / GROUP 等
+     * 自定义 → 空数组（前端不画阶段徽章）。候选草稿无绑定 → 绑定段为空。</p>
      */
-    private Map<String, Object> collectPlugins(Route matched, boolean candidate, Route dispatchTarget) {
-        List<Map<String, Object>> routePlugins = new ArrayList<>();
+    private List<Map<String, Object>> collectPlugins(Route matched, boolean candidate, Route dispatchTarget) {
+        List<Map<String, Object>> chain = new ArrayList<>();
+        // 全局行在前（执行的外→内序：GLOBAL+ENABLED 行，listGlobalPlugins 自带 sort/id 升序）
+        for (Plugin plugin : pluginService.listGlobalPlugins()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", String.valueOf(plugin.getId()));
+            item.put("plugin_name", plugin.getPluginName());
+            item.put("plugin_id", plugin.getPluginId());
+            item.put("plugin_type", plugin.getPluginType());
+            item.put("plugin_status", plugin.getStatus());
+            item.put("sort_order", plugin.getSortOrder());
+            item.put("stages", stagesOf(plugin));
+            chain.add(item);
+        }
+        // 路由绑定行在后（含 DISPATCH 解析目标子路由的绑定）
         if (matched != null && !candidate && matched.getId() != null) {
             if (TYPE_DISPATCH.equals(matched.getRouteType())) {
                 if (dispatchTarget != null) {
-                    appendRouteBindings(dispatchTarget, routePlugins);
+                    appendRouteBindings(dispatchTarget, chain);
                 }
             } else {
-                appendRouteBindings(matched, routePlugins);
+                appendRouteBindings(matched, chain);
             }
         }
-
-        Map<String, Object> plugins = new LinkedHashMap<>();
-        // S23-B4a 最小改动（仅去 plugin_phase 键 + 编译通过）：相位已删，三段桶的
-        // 全局行全部落 global_pre、global_post 置空——改单链有序列表 + stages 归 S23-B4b
-        plugins.put("global_pre", pluginSummaries(pluginService.listGlobalPlugins()));
-        plugins.put("route", routePlugins);
-        plugins.put("global_post", new ArrayList<>());
-        return plugins;
+        return chain;
     }
 
     private void appendRouteBindings(Route route, List<Map<String, Object>> out) {
         for (RoutePluginBinding binding : bindingMapper.selectList(
                 new LambdaQueryWrapper<RoutePluginBinding>()
                         .eq(RoutePluginBinding::getRouteId, route.getId())
-                        .orderByAsc(RoutePluginBinding::getSortOrder))) {
+                        .orderByAsc(RoutePluginBinding::getSortOrder)
+                        .orderByAsc(RoutePluginBinding::getId))) {
             Plugin plugin = binding.getPluginId() == null ? null
                     : pluginService.getById(binding.getPluginId());
             // S14-B4：GLOBAL 作用域行不进路由位（引擎 getRouteBoundPluginRows 同口径排除，
@@ -840,25 +856,22 @@ public class RouteSimulateService {
             item.put("binding_config", binding.getBindingConfig());
             item.put("bound_route_id", String.valueOf(route.getId()));
             item.put("bound_route_name", route.getRouteName());
+            item.put("stages", stagesOf(plugin));
             out.add(item);
         }
     }
 
-    private List<Map<String, Object>> pluginSummaries(List<Plugin> plugins) {
-        List<Map<String, Object>> result = new ArrayList<>();
-        if (plugins == null) {
-            return result;
+    /**
+     * 链路项的阶段（S23-B4b）：内置类型 → 目录 {@code stages}（插件在哪一段产生效果，
+     * 链页徽章用）；JAR / Groovy / GROUP 等自定义，或内置行 plugin_id 不在目录（历史
+     * 遗留行 / 目录未收录）→ 空数组（前端不显示徽章）。
+     */
+    private List<String> stagesOf(Plugin plugin) {
+        if (plugin == null || !"BUILTIN".equals(plugin.getPluginType())) {
+            return List.of();
         }
-        for (Plugin plugin : plugins) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("id", String.valueOf(plugin.getId()));
-            item.put("plugin_name", plugin.getPluginName());
-            item.put("plugin_id", plugin.getPluginId());
-            item.put("plugin_type", plugin.getPluginType());
-            item.put("sort_order", plugin.getSortOrder());
-            result.add(item);
-        }
-        return result;
+        BuiltinPluginTypeRegistry.BuiltinType type = builtinPluginTypeRegistry.get(plugin.getPluginId());
+        return type != null ? type.stages() : List.of();
     }
 
     private static boolean isBlank(String value) {
