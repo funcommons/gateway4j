@@ -77,12 +77,13 @@
 - **S20-B5** 配置缓存一致性巡检：`ConfigService.patrolConsistency()` 5min 比对四缓存与来源计数，漂移 WARN + 全量 reload 自愈（`gateway4j.config.consistency-patrol.*`）；四个配置缓存去掉 `expireAfterWrite(5min)`（ADR-021）（契约 §16.3）
 - **S23-B2** `82ad9e4` 引擎执行模型改**单链洋葱**（ADR-022，契约 §16.6 目标模型 1–6）：每请求有效链 = 全局行（sort_order 升序）→ 路由绑定行（绑定 sort_order 升序）→ 转发，前置正序、后置倒序；短路插件的命中 / 拒绝现在进日志与指标（旧模型整条 POST 链不跑）；转发失败标记改在转发终点设置（每次尝试前清空，重试成功不误标）、转发成功后后置段抛错吞掉（fail-open）；响应体改写统一走**晚绑定桥**（`ResponseDecoration.decorate` 可叠加，后注册者 = 写回链最外层）、Header / 状态码改写走 `beforeCommit`；动态插件超时改两段窗口（调 `chain.execute` 前 ≤T、下游终止后收尾 ≤T）；`mock` 短路命中进 latency；`modify-response` 非标准状态码改 `HttpStatusCode.valueOf` 不再 500。可观测类插件要排在短路插件外侧才看得到短路请求（全局行天然在外侧）
 - **S23-B3** `1e9a2eb` 七个内置成对插件（`cache` / `logging` / `metrics` / `tracing` / `sharing` / `logging-kafka` / `logging-es`）合并为**单类**（`phase()=AROUND`），去 `-post` 注册——消除「一个插件要配 PRE/POST 两行、两行各 Half 启用语义混乱」的结构问题（合并启用语义：观测类任一半启用即启用、`cache` 两半都启用才启用）；`phase()` 降为描述性元数据（`PRE`/`POST`/`AROUND`，不再参与排序）。对自定义（JAR / Groovy）插件是**破坏性变更**：POST 相位观察逻辑必须写成 `chain.execute(exchange).doOnSuccess(...)`（契约 §16.6 目标模型 2/7/8）
+- **S23-B6** `9d287af` 路由树节点与 `plugin-chain` 项内联 `stages`：这两处视图项的 `plugin_id` 是插件行主键，前端拿它查按字符串 id 键入的目录永远 miss（路由详情 / 路由表单的阶段徽章从不渲染——E2E 实播打回）；对齐模拟链路口径由后端内联，前端直接读项内字段
 - **S23-B4a** `3b6ce65` 行模型去相位：Flyway `V1.8.0__plugin_single_chain.sql` 把存量 `-post` 成对行并进基础行（config JSONB 并集 q 覆盖、观测类任一半启用即启用 / `cache` 两半都启用才启用、绑定就地改指 / `binding_config` 合并 / GLOBAL 作用域绑定删除、分组成员改指、孤儿 `-post` 行改名）后删 `plugin_phase` 列与 `idx_plugin_scope_phase`、建 `idx_plugin_scope_sort`（合并规则见 `docs/DATABASE_DESIGN.md` §5.3）；创建 / 上传 / 列表 / 排序入参对旧客户端的 `plugin_phase` 一律忽略（Deprecated 兼容）；导入包严格校验只对 `plugin_phase` 一个旧键豁免（ADR-006 口径不变）。**滚动升级注意：admin 升级后须立刻升级网关**（窗口内旧网关只报配置同步错误、按内存里最后一份配置转发）（契约 §16.6 目标模型 7/8）
 - **S23-B4b** `90be864` 管理面视图单链收口：`GET /v1/routes/{id}/plugin-chain` 改单列表 `chain`（外→内执行序，`pre_chain` / `post_chain` 移除）；拓扑 `global_chain` / `route_plugins` 单列表；路由树节点 `plugins[]` 去 `plugin_phase`（绑定序即执行序）；模拟链路 `plugins` 由三段桶改单链有序列表（项内 `plugin_phase` → `stages`）；内置目录 30 类 `plugin_phase` → `stages` 三组清单 + schema 键与 `*PluginConfig` 逐键对齐（小数键 `number` / 整数键 `integer` 漂移修正）；字典 `PLUGIN_PHASE` 改名 `PLUGIN_STAGE`（`PRE` 前置 / `POST` 后置 / `AROUND` 前后置）（契约 §16.6）
 - **S23-B5** `091425d` 内置类 `phase()` 与目录 `stages` 三组清单逐项对齐（含 watermark 纠为 POST）；模拟链路单列表与运行态透传 `stages` 收口
 - **S23-D1a** `079f923` 模型类文档：新增 ADR-022（单链洋葱插件模型），`docs/TECHNICAL_DESIGN.md` / `PRODUCT.md` / `docs/RUNBOOK.md`（S23 升级注意）/ `CLAUDE.md` 改单链口径，ADR-014 加后续修订指向
-- **S23-U1 / U2 / U3**（前端单链泳道 / 类型与页面去相位，待回填）
-- **S23-E1a / E1b**（E2E 两套件适配与定向回归，待回填）
+- **S23-U1 / U2 / U3 / U4** `97f9903` 前端单链化：链路页五泳道 → 三泳道（全局插件 → 路由插件 → 转发，路由视图全局泳道锁定只读）+ 卡片阶段徽章（前置 / 后置 / 前后）+ 一句话洋葱说明；插件列表「阶段」列改徽章、相位过滤与编辑页相位字段删除；路由详情「请求链路」、路由表单链路预览、总览拓扑、调试台预测链路全部改单链列表；`plugin_phase` 在前端类型层清零
+- **S23-E1a / E1b** `9274c9c` E2E 两套件适配单链模型（建行去 `plugin_phase`、阶段列徽章、链页单泳道；gateway 15 → 16、regression 122 → 124），新增三条端到端钉：绑定插件后零管理操作 15s 内数据面生效 / 解绑即失效（S23-B1）、链路页拖拽排序落库保序、阶段列徽章文案
 
 ### Removed
 

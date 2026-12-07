@@ -297,7 +297,7 @@ HTTP 200 + 失败体，管理面统一口径）
 | created_at | Long | 创建时间戳（毫秒） |
 | updated_at | Long | 更新时间戳（毫秒） |
 
-> plugins 项结构（**S23 单链化**：元素不再带 `plugin_phase`，绑定 `sort_order` 即执行序）：`{ plugin_id: String, plugin_name: String, status: String, sort_order: Integer }`
+> plugins 项结构（**S23 单链化**：元素不再带 `plugin_phase`，绑定 `sort_order` 即执行序；`plugin_id` 是插件行主键、`stages` 由后端内联——S23-B6）：`{ plugin_id: String, plugin_name: String, status: String, sort_order: Integer, stages: String[] }`
 
 **路由对象**：
 
@@ -693,6 +693,8 @@ S20-B4 起独立码值，原借 `10605`。
 | error_message | String | 错误信息 |
 
 ### 5.9 GET /v1/plugins/global
+
+> **Deprecated**（S23 起端点级废弃）：前端已不再调用，保留只为兼容旧客户端；新代码请用 `GET /v1/plugins?scope=GLOBAL&status=ENABLED`（分页，行结构同 5.1）。后续版本可能移除。
 
 全局插件列表。
 
@@ -1140,11 +1142,12 @@ S20-B4 起独立码值，原借 `10601`）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| plugin_id | String | 插件 ID |
+| plugin_id | String | 插件**行主键**（数值串，如 `"-5"`；不是 `builtin-types` 目录里的字符串 plugin_id） |
 | plugin_name | String | 插件名称 |
 | scope | String | GLOBAL/ROUTE |
 | sort_order | Integer | 排序（全局行取插件行值，绑定行取绑定值） |
 | binding_config | String | 路由级配置 JSON（绑定行为配置内容；全局行为 `"{}"`） |
+| stages | String[] | **S23-B6 内联**：该插件在链的哪一段产生效果（内置 → 目录 stages，如 `["PRE","POST"]`；JAR / Groovy / GROUP / 目录未收录 → `[]`）。前端徽章直接读本字段——不要拿 `plugin_id` 去查目录（行主键查不到，S23 实播打回过的缺陷） |
 
 ---
 
