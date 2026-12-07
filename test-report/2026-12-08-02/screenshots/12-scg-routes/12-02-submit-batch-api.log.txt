@@ -1,0 +1,29 @@
+用例: 12-02-submit-batch-api
+时间: 2026-12-07T19:00:51.560Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/login
+200 GET /v1/permissions
+200 GET /v1/routes/scg-capabilities
+200 POST /v1/routes/scg-validate
+200 POST /v1/routes/scg-validate
+200 POST /v1/routes/batch
+200 POST /v1/routes/scg-validate
+200 POST /v1/routes/scg-validate
+200 POST /v1/routes/scg-shadow-check
+200 POST /v1/routes/scg-shadow-check
+
+--- Extra ---
+路由 A=e2e_scg_a_mxdmygut840 / B=e2e_scg_b_mxdmygut809；POST /v1/routes/batch 调用记录=1 条；提交后 URL=http://localhost:9302/v2/routes/new（未跳转）

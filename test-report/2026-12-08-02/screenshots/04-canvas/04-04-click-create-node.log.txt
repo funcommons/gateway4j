@@ -1,0 +1,21 @@
+用例: 04-04-click-create-node
+时间: 2026-12-07T18:54:06.491Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/routes/2130012992952250370/canvas
+200 GET /v1/routes/2130012992952250370
+
+--- Extra ---
+点击前节点数=0, 点击后=1

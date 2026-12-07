@@ -1,0 +1,43 @@
+用例: S23-06b-chain-route-drag-sort
+时间: 2026-12-07T18:57:39.673Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/routes/2130013885789548546/plugins :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+200 POST /v1/plugins
+200 POST /v1/routes
+200 POST /v1/routes/2130013885789548546/plugins
+200 POST /v1/routes/2130013885789548546/plugins
+200 GET /v1/routes/2130013885789548546/plugins
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins?page=1&page_size=200&scope=GLOBAL
+200 GET /v1/routes
+200 GET /v1/routes/2130013885789548546/plugins
+200 GET /v1/plugins?page=1&page_size=200
+200 PUT /v1/routes/2130013885789548546/plugins/sort
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins?page=1&page_size=200&scope=GLOBAL
+200 GET /v1/routes
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes/2130013885789548546/plugins
+200 GET /v1/routes/2130013885789548546/plugins
+
+--- Extra ---
+route=e2e_chain_mxdmufg4423(2130013885789548546); 拖拽后 API 序=[352 -> 351]; 界面序=[chn-card-352 -> chn-card-351]; sort PUT http=200

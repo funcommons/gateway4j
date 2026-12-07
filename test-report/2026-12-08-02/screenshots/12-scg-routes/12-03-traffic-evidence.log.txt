@@ -1,0 +1,39 @@
+用例: 12-03-traffic-evidence
+时间: 2026-12-07T19:00:53.605Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/config/sync-status :: net::ERR_ABORTED
+GET http://localhost:9302/v1/routes/2130014685878202369/versions :: net::ERR_ABORTED
+GET http://localhost:9302/v1/routes/2130014685878202369 :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/login
+200 GET /v1/permissions
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/timeseries?routeId=2130014685878202369&timeRange=24h&granularity=1h
+200 GET /v1/routes/2130014685878202369
+200 GET /v1/routes/2130014685878202369/versions
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/routes
+200 POST /v1/routes/scg-validate
+200 POST /v1/routes/scg-shadow-check
+200 POST /v1/routes/2130014685878202369/publish
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/routes/traffic-summary
+
+--- Extra ---
+GET /scge2e/e2e-traffic（Host: scg-e2e.test）→ status=200; body 片段=<html><head><title>mock-upstream</title></head><body><h1>UPSTREAM OK /scge2e/e2e-traffic</h1><div id='xuser'></div></bod
