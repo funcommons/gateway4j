@@ -92,7 +92,9 @@ class RetryPluginTest {
     @Test
     void pluginIdAndPhase() {
         assertEquals("retry", plugin.pluginId());
-        assertEquals("PRE", plugin.phase());
+        // S23-B5 口径对齐：重试算子包住转发（前置段武装算子、后置段复位路由状态并记
+        // 重试日志）→ AROUND，与管理端目录 stages=["PRE","POST"] 一致
+        assertEquals("AROUND", plugin.phase());
     }
 
     // ---------------- S20-B3 覆盖率补齐：重试触发 / 耗尽 / failover 切换 ----------------

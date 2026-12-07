@@ -3,6 +3,7 @@ package fun.commons.gateway4j.plugin.builtins.watermark;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import fun.commons.gateway4j.plugin.api.ResponseDecoration;
@@ -36,11 +37,12 @@ import java.nio.charset.StandardCharsets;
  *
  * <p><b>架构约束：响应改写类插件的响应装饰必须晚绑定（S11-4e），三层叙事：</b></p>
  * <ol>
- *   <li>① POST 阶段改写：初判「POST 在转发完成后执行、decorator 太晚」——<b>经实测修正</b>：
- *       POST 链实际运行在写回<b>之前</b>（POST 阶段插件的响应头/状态码改写实测生效，
- *       因为改的是同一个 response 对象），故「POST 太晚」不成立；响应<b>体</b>装饰失效的
- *       真因是第 ③ 条，<b>与阶段无关</b>。本插件仍置 PRE（order=900，短路类先跑、
- *       装饰早于转发，语义更优）；</li>
+ *   <li>① 相位元数据与执行时机解耦（S23-B5 现状口径）：phase() 自单链化起只是描述性
+ *       元数据（ADR-022，不参与排序）——本插件效果在响应体上 → <b>phase = POST</b>
+ *       （运行态目录 stages=["POST"]，与管理端静态目录一致）；实际执行时机仍由链上的
+ *       位置决定（order=900 落在前置段：鉴权短路类先跑、装饰工厂注册早于转发）。
+ *       历史结论不变：POST 段插件的响应头/状态码改写实测生效（改的是同一个 response
+ *       对象），响应<b>体</b>装饰失效的真因是第 ③ 条，<b>与阶段无关</b>；</li>
  *   <li>② runner 边界 mutated 传播断裂：PRE 插件 mutate 后的 exchange 此前未传播到
  *       转发链——已修（S11-4d，FailSafePluginChainRunner 边界）；</li>
  *   <li>③ SCG 写回闭包提前绑定（响应体装饰失效的唯一根因）：NettyWriteResponseFilter
@@ -271,10 +273,10 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
     private volatile WatermarkPluginConfig config;
 
     public WatermarkPlugin() {
-        // PRE + order 900（PRE 末尾）：响应改写类插件必须在转发前装饰 response——
-        // POST 链在转发完成后执行（原始响应已写回客户端），decorator 届时失效；
-        // 900 保证鉴权短路类（dingtalk=2/security 等）先跑，放行者才被包装转发。
-        super(BuiltinPluginConstants.WATERMARK, "安全水印插件", "PRE", 900);
+        // phase = POST（描述性元数据，S23-B5）：效果在响应体上，如实标 POST——执行时机
+        // 仍由链上的位置决定；order 900（前置段末尾）保证鉴权短路类（dingtalk=2/security
+        // 等）先跑，放行者才被装饰转发（见类 javadoc ①）。
+        super(BuiltinPluginConstants.WATERMARK, "安全水印插件", GatewayPlugin.PHASE_POST, 900);
     }
 
     /**

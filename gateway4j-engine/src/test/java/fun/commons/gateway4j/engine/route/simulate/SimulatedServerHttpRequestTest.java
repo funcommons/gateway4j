@@ -221,12 +221,57 @@ class SimulatedServerHttpRequestTest {
         assertTrue(req.getCookies().isEmpty(), "全退化段 → 无 cookie");
     }
 
+    // ---------------- S23-B5：字面量严格本地解析，绝不触发 DNS（网络无关） ----------------
+
+    /**
+     * S23-B5：合法字面量本地校验通过后按字面量解析（IPv4 → {@code getByAddress}，
+     * IPv6 → JDK 本地解析），结果与网络环境无关。
+     */
     @Test
-    void s20b3OutOfRangeIpLiteralStillYieldsAddress() {
-        // JDK 对数值点分串宽松解析（999.999.999.999 也给地址）→ resolved 而非
-        // unresolved；createUnresolved 兜底分支仅覆盖 getByName 抛异常的理论路径
-        SimulatedServerHttpRequest req = SimulatedServerHttpRequest.of("/p", null, null, null, "999.999.999.999");
-        assertNotNull(req.getRemoteAddress());
-        assertFalse(req.getRemoteAddress().isUnresolved(), "如实钉住 JDK 宽松解析行为");
+    void s23b5ValidIpLiteralsResolveLocally() {
+        SimulatedServerHttpRequest v4 = SimulatedServerHttpRequest.of("/p", null, null, null, "1.2.3.4");
+        assertNotNull(v4.getRemoteAddress());
+        assertFalse(v4.getRemoteAddress().isUnresolved(), "合法 IPv4 字面量 → resolved");
+        assertEquals("1.2.3.4", v4.getRemoteAddress().getAddress().getHostAddress(), "四段逐段正确");
+        assertEquals(0, v4.getRemoteAddress().getPort());
+
+        SimulatedServerHttpRequest v4Port = SimulatedServerHttpRequest.of("/p", null, null, null, "1.2.3.4:8080");
+        assertNotNull(v4Port.getRemoteAddress());
+        assertFalse(v4Port.getRemoteAddress().isUnresolved());
+        assertEquals(8080, v4Port.getRemoteAddress().getPort(), "ip:port → resolved 且端口正确");
+
+        for (String literal : new String[]{"::1", "2001:db8::1", "1:2:3:4:5:6:7:8", "::ffff:192.168.0.1"}) {
+            InetSocketAddress addr = SimulatedServerHttpRequest.of("/p", null, null, null, literal).getRemoteAddress();
+            assertNotNull(addr, literal + " 应产出地址");
+            assertFalse(addr.isUnresolved(), literal + "（合法 IPv6 字面量）→ resolved");
+        }
+
+        SimulatedServerHttpRequest v6Port = SimulatedServerHttpRequest.of("/p", null, null, null, "[::1]:443");
+        assertNotNull(v6Port.getRemoteAddress());
+        assertFalse(v6Port.getRemoteAddress().isUnresolved());
+        assertEquals(443, v6Port.getRemoteAddress().getPort(), "[::1]:443 → resolved 且端口正确");
+    }
+
+    /**
+     * S23-B5：越界 / 非法字面量一律按主机名处理 → unresolved，<b>绝不触发 DNS</b>
+     * （旧实现把点分四段直接交给 {@code getByName}——越界段不是合法 IPv4，JDK 按主机名
+     * 去查：wildcard DNS 网络下「非法字面量」被解析成功、无 DNS 网络下
+     * UnknownHostException，结果依赖网络环境）。结构钉：不写计时断言，钉
+     * 「unresolved + 不抛异常」这一结构性质。
+     */
+    @Test
+    void s23b5IllegalIpLiteralsAreUnresolvedWithoutDns() {
+        for (String bad : new String[]{"999.999.999.999", "256.1.1.1", "zz::1", "::1::2", "1::2.3.4.999"}) {
+            InetSocketAddress addr = SimulatedServerHttpRequest.of("/p", null, null, null, bad).getRemoteAddress();
+            assertNotNull(addr, bad + " 按主机名处理，仍产出地址");
+            assertTrue(addr.isUnresolved(), bad + "（非法字面量）→ unresolved，不做 DNS");
+            assertEquals(bad, addr.getHostString(), "host 原样保留");
+        }
+        assertDoesNotThrow(() -> {
+            InetSocketAddress addr = SimulatedServerHttpRequest
+                    .of("/p", null, null, null, "example.invalid").getRemoteAddress();
+            assertNotNull(addr, "绝不可能被 DNS 解析的名字仍产出地址");
+            assertTrue(addr.isUnresolved(), "example.invalid（RFC 6761 保留 TLD）→ unresolved 且不抛");
+        }, "非法 / 不可解析输入一律不抛异常");
     }
 }

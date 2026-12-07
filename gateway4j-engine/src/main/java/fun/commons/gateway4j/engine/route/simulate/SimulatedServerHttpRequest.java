@@ -33,8 +33,9 @@ import java.util.Map;
  *   <li>remote address（{@code ip:port} / 裸 IP → <b>已解析</b>
  *       {@link InetSocketAddress}——SCG RemoteAddr 谓词与引擎
  *       {@code RouteConditionMatcher#matchRemoteAddr} 都要求
- *       {@code getAddress() != null}；主机名 → unresolved（CIDR 判不到，与
- *       「CIDR 只匹配地址字面量」的现实一致）；</li>
+ *       {@code getAddress() != null}；仅本地严格校验通过的 IP 字面量才解析、
+ *       绝不触发 DNS（S23-B5，见 {@link #parseRemoteAddress}）；主机名 →
+ *       unresolved（CIDR 判不到，与「CIDR 只匹配地址字面量」的现实一致）；</li>
  *   <li>{@code mutate()} 不覆写——接口 default（{@code DefaultServerHttpRequestBuilder}）
  *       产出的 {@code MutatedServerHttpRequest} 以本实例为 delegate，过滤器改写
  *       path/header 后链尾看到的是改后的请求。</li>
@@ -254,10 +255,20 @@ public final class SimulatedServerHttpRequest implements ServerHttpRequest {
     }
 
     /**
-     * {@code ip} / {@code ip:port}（IPv6 可带 []）→ <b>已解析</b>的
-     * InetSocketAddress（SCG RemoteAddr 谓词与引擎 matchRemoteAddr 都需要
-     * {@code getAddress() != null}）；主机名/解析失败 → unresolved（CIDR 判不到，
-     * 不做 DNS——模拟不做网络副作用）。格式非法 → null。
+     * {@code ip} / {@code ip:port}（IPv6 可带 []）→ InetSocketAddress。SCG RemoteAddr
+     * 谓词与引擎 matchRemoteAddr 都需要 {@code getAddress() != null}（resolved），
+     * 主机名拿不到地址 → unresolved（CIDR 判不到）。格式非法 → null。
+     *
+     * <p><b>绝不触发 DNS（S23-B5）</b>：只有本地严格校验通过的 IP 字面量才走解析——
+     * IPv4（四段、每段 0–255 纯数字）直接 {@link InetAddress#getByAddress(byte[])}
+     * 拼地址、不经解析器；IPv6（{@code ::} 至多一个 / 每组 1–4 位十六进制 / 允许结尾
+     * 内嵌 IPv4 点分四段）校验通过才 {@link InetAddress#getByName(String)}（JDK 对
+     * 合法 IPv6 字面量本地解析、不查 DNS）。其余一律
+     * {@link InetSocketAddress#createUnresolved}——旧实现把「点分四段」笼统当 IP 字面量
+     * 交给 {@code getByName}，越界段（如 999.999.999.999）不是合法 IPv4，JDK 按主机名
+     * 发起 DNS 查询：wildcard DNS 网络下「非法字面量」被解析成功、无 DNS 网络下
+     * UnknownHostException，同一输入结果依赖网络环境。端口解析、IPv6 方括号等
+     * 既有行为不变。</p>
      */
     private static InetSocketAddress parseRemoteAddress(String remoteAddress) {
         if (remoteAddress == null || remoteAddress.isBlank()) {
@@ -289,31 +300,98 @@ public final class SimulatedServerHttpRequest implements ServerHttpRequest {
         if (host.isEmpty()) {
             return null;
         }
-        if (isIpLiteral(host)) {
+        // 合法 IPv4 字面量：本地拼 byte[4]（getByAddress 不经解析器，无 DNS）
+        if (isDottedQuad(host)) {
+            try {
+                return new InetSocketAddress(InetAddress.getByAddress(ipv4Bytes(host)), port);
+            } catch (Exception e) {
+                return InetSocketAddress.createUnresolved(host, port);
+            }
+        }
+        // 合法 IPv6 字面量：本地校验通过才 getByName（JDK 本地解析、不查 DNS）；
+        // 校验不通过的一律不当字面量（否则 JDK 按主机名发起 DNS 查询）
+        if (isIpv6Literal(host)) {
             try {
                 return new InetSocketAddress(InetAddress.getByName(host), port);
             } catch (Exception e) {
                 return InetSocketAddress.createUnresolved(host, port);
             }
         }
+        // 主机名 / 非法字面量：unresolved，绝不发起 DNS 查询
         return InetSocketAddress.createUnresolved(host, port);
     }
 
-    /** IPv4 点分四段或含 ':'（IPv6 字面量）才走解析；主机名不做 DNS。 */
-    private static boolean isIpLiteral(String host) {
-        if (host.indexOf(':') >= 0) {
-            return true;
-        }
+    /** 严格点分四段（S23-B5）：四段、每段 0–255 的 ASCII 纯数字。 */
+    private static boolean isDottedQuad(String host) {
         String[] parts = host.split("\\.", -1);
         if (parts.length != 4) {
             return false;
         }
         for (String part : parts) {
-            if (!part.matches("\\d{1,3}")) {
+            if (!part.matches("[0-9]{1,3}") || Integer.parseInt(part) > 255) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** 点分四段 → 4 字节地址（{@link #isDottedQuad} 已保证每段可解析且 ≤255）。 */
+    private static byte[] ipv4Bytes(String host) {
+        String[] parts = host.split("\\.");
+        byte[] addr = new byte[4];
+        for (int i = 0; i < 4; i++) {
+            addr[i] = (byte) Integer.parseInt(parts[i]);
+        }
+        return addr;
+    }
+
+    /**
+     * 保守的 IPv6 字面量校验（S23-B5）：{@code ::} 至多一个、每组 1–4 位十六进制、
+     * 允许结尾内嵌 IPv4 点分四段（如 {@code ::ffff:192.168.0.1}）。显式组数还须满足
+     * 「无压缩段恰 8 组 / 有压缩段 ≤ 7 组」（压缩至少替代一个全零组）——否则 JDK 的
+     * 解析器会拒绝并按主机名发起 DNS 查询，正是本方法要杜绝的副作用。
+     */
+    private static boolean isIpv6Literal(String host) {
+        if (host.indexOf(':') < 0) {
+            return false;
+        }
+        // 结尾内嵌 IPv4（x:x:…:d.d.d.d）：占位为两组十六进制后统一按纯十六进制计数
+        // （S20-B3 AvoidReassigningParameters：改写走局部变量，入参不复写）
+        int lastColon = host.lastIndexOf(':');
+        String tail = host.substring(lastColon + 1);
+        String normalized = host;
+        if (tail.indexOf('.') >= 0) {
+            if (!isDottedQuad(tail)) {
+                return false;
+            }
+            normalized = host.substring(0, lastColon + 1) + "0:0";
+        }
+        int dc = normalized.indexOf("::");
+        if (dc >= 0 && normalized.indexOf("::", dc + 1) >= 0) {
+            return false;
+        }
+        int leftGroups = countHexGroups(dc >= 0 ? normalized.substring(0, dc) : normalized);
+        int rightGroups = dc >= 0 ? countHexGroups(normalized.substring(Math.min(dc + 2, normalized.length()))) : 0;
+        if (leftGroups < 0 || rightGroups < 0) {
+            return false;
+        }
+        int groups = leftGroups + rightGroups;
+        return dc >= 0 ? groups <= 7 : groups == 8;
+    }
+
+    /** 冒号分隔十六进制组计数：每组 1–4 位十六进制；出现空段（非法冒号位置）返回 -1。 */
+    private static int countHexGroups(String segment) {
+        if (segment.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (String token : segment.split(":", -1)) {
+            if (!token.matches("[0-9a-fA-F]{1,4}")) {
+                return -1;
+            }
+            count++;
+        }
+        return count;
     }
 
     @Override

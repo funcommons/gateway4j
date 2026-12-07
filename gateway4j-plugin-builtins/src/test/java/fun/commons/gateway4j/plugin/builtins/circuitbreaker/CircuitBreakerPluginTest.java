@@ -110,6 +110,8 @@ class CircuitBreakerPluginTest {
     @Test
     void pluginIdAndPhase() {
         assertEquals("circuit-breaker", plugin.pluginId());
-        assertEquals("PRE", plugin.phase());
+        // S23-B5 口径对齐：熔断/限流算子包住转发（前置段武装算子、后置段记录结果、
+        // 熔断计数与拒绝）→ AROUND，与管理端目录 stages=["PRE","POST"] 一致
+        assertEquals("AROUND", plugin.phase());
     }
 }

@@ -123,6 +123,33 @@ class PluginInstanceRegistryAssemblyTest {
         assertTrue(wrong.isEmpty(), "merged pair plugins must report accurate phase: " + wrong);
     }
 
+    /**
+     * S23-B5 口径对齐（契约 §16.6 目标模型 2：phase() 是描述性元数据，不参与排序）：
+     * retry / circuit-breaker 在单链洋葱里包住转发（前置段武装算子、后置段记录结果 /
+     * 重试 / 熔断计数）→ AROUND；watermark 只注册响应装饰工厂、效果在响应体上 → POST。
+     * 与管理端静态目录（BuiltinPluginTypeRegistry 的 stages：retry / circuit-breaker =
+     * ["PRE","POST"]、watermark = ["POST"]）一致——运行态目录（Redis
+     * gateway4j:plugin:runtime）的 stages 由 phase() 推导，两目录不得再分叉。
+     */
+    @Test
+    void trafficShapingAndResponsePluginsCarryAccuratePhaseMetadata() {
+        PluginInstanceRegistry registry = new ServerAutoConfiguration()
+                .pluginInstanceRegistry(new SimpleMeterRegistry());
+
+        List<String> wrong = new ArrayList<>();
+        for (String id : List.of(BuiltinPluginConstants.RETRY, BuiltinPluginConstants.CIRCUIT_BREAKER)) {
+            var instance = registry.find(id);
+            if (instance == null || !"AROUND".equals(instance.phase())) {
+                wrong.add(id + "=AROUND expected");
+            }
+        }
+        var watermark = registry.find(BuiltinPluginConstants.WATERMARK);
+        if (watermark == null || !"POST".equals(watermark.phase())) {
+            wrong.add(BuiltinPluginConstants.WATERMARK + "=POST expected");
+        }
+        assertTrue(wrong.isEmpty(), "traffic/response plugins must report accurate phase: " + wrong);
+    }
+
     @Test
     void pushingBlankOrMalformedConfigToEveryInstanceNeverThrows() {
         PluginInstanceRegistry registry = new ServerAutoConfiguration()

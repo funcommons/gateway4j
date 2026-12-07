@@ -3,6 +3,7 @@ package fun.commons.gateway4j.plugin.builtins.retry;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
@@ -16,6 +17,16 @@ import reactor.util.retry.Retry;
 import java.time.Duration;
 import java.util.List;
 
+/**
+ * 重试插件。S23-B2 单链洋葱模型下 {@code retryWhen} 算子包住 {@code chain.execute}
+ * 的整条下游（含真转发）：前置段武装算子（带体请求不武装），后置段在每次重试前复位
+ * 路由状态并记日志、重试耗尽时抛出最后一次失败——效果横跨前后两段。
+ *
+ * <p><b>phase = AROUND（S23-B5 口径对齐）</b>：{@code phase()} 自单链化起只是描述性
+ * 元数据（不参与排序，ADR-022），必须如实标注效果所在段——与管理端静态目录
+ * （stages=["PRE","POST"]）及运行态目录（Redis gateway4j:plugin:runtime，由 phase()
+ * 推导 stages）一致。</p>
+ */
 public class RetryPlugin extends AbstractGatewayPlugin {
 
     private static final Logger log = LoggerFactory.getLogger(RetryPlugin.class);
@@ -38,7 +49,8 @@ public class RetryPlugin extends AbstractGatewayPlugin {
     private volatile RetryPluginConfig config;
 
     public RetryPlugin() {
-        super(BuiltinPluginConstants.RETRY, "重试插件", "PRE", 9);
+        // phase = AROUND（描述性元数据，见类 javadoc S23-B5）；order 9 决定链上位置
+        super(BuiltinPluginConstants.RETRY, "重试插件", GatewayPlugin.PHASE_AROUND, 9);
     }
 
     /**
