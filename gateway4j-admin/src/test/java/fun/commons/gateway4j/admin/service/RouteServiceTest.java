@@ -24,6 +24,7 @@ import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -845,6 +846,46 @@ class RouteServiceTest {
         Map<?, ?> item = (Map<?, ?>) plugins.get(0);
         assertEquals("keyauth", item.get("plugin_name"));
         assertEquals("DISABLED", item.get("status"), "插件项必须带 status（D-6 灰显依据）");
+    }
+
+    /**
+     * S23-B6（E1b 实播打回补丁）：树节点 plugins[] 元素恰等键集 {plugin_id,
+     * plugin_name, status, sort_order, stages}——项内 plugin_id 是插件行主键（数值串），
+     * 目录 builtin-types 按字符串 plugin_id 键入，前端拿行主键查目录永远 miss
+     * （「请求链路」阶段徽章从不渲染），stages 内联（与模拟链路同口径）：内置 →
+     * 目录口径，JAR / Groovy / 目录未收录 → []。目录是静态内存目录（registry 查表
+     * 零 DB 查询），随已装载的 Plugin 行逐项内联，无 N+1。
+     */
+    @Test
+    void listRouteTreePluginItemsCarryStages() {
+        Route root = Route.builder().id(1L).routeName("root").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://a").status("DRAFT").sortOrder(0).build();
+        when(routeMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(root));
+        when(predicateMapper.selectList(any())).thenReturn(List.of());
+        when(filterMapper.selectList(any())).thenReturn(List.of());
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                RoutePluginBinding.builder().id(90L).routeId(1L).pluginId(5L).sortOrder(1).build(),
+                RoutePluginBinding.builder().id(91L).routeId(1L).pluginId(6L).sortOrder(2).build()));
+        when(pluginService.listByIds(any())).thenReturn(List.of(
+                Plugin.builder().id(5L).pluginId("logging").pluginName("日志插件")
+                        .pluginType("BUILTIN").status("ENABLED").build(),
+                Plugin.builder().id(6L).pluginId("my-flow").pluginName("自定义脚本")
+                        .pluginType("GROOVY").status("ENABLED").build()));
+
+        List<Map<String, Object>> tree = routeService.listRouteTree(null, null, null, null, null);
+
+        assertEquals(1, tree.size());
+        List<?> plugins = (List<?>) tree.get(0).get("plugins");
+        assertEquals(2, plugins.size(), "绑定级插件项必须下发");
+        Map<?, ?> builtin = (Map<?, ?>) plugins.get(0);
+        assertEquals("5", builtin.get("plugin_id"), "项内 plugin_id 仍是行主键串（既有口径不动）");
+        assertEquals("日志插件", builtin.get("plugin_name"));
+        assertEquals(List.of("PRE", "POST"), builtin.get("stages"),
+                "内置行 stages = 目录口径（logging 前后两段产生效果）");
+        assertEquals(Set.of("plugin_id", "plugin_name", "status", "sort_order", "stages"),
+                builtin.keySet(), "plugins[] 元素恰等键集（S23-B6 加 stages）");
+        Map<?, ?> groovy = (Map<?, ?>) plugins.get(1);
+        assertEquals(List.of(), groovy.get("stages"), "Groovy 自定义 → 空数组（不画徽章）");
     }
 
     /**

@@ -44,6 +44,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private final RouteCanvasMapper canvasMapper;
     /** S18-B2 出站地址守卫：创建/PATCH/发布对 upstream_url 做 CIDR 黑名单检查（下线刻意不拦）。 */
     private final UpstreamPolicyGuard upstreamPolicy;
+    /** S23-B6：树节点 plugins[] 项 stages 的目录来源（内置 → 目录口径，其余 []）。 */
+    private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
 
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
@@ -58,7 +60,6 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     }
 
     /** S18-B2 全参构造：守卫为 null 时用缺省黑名单（@InjectMocks/旧测试桩容忍）。 */
-    @org.springframework.beans.factory.annotation.Autowired
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
                         RouteValidator routeValidator,
@@ -68,6 +69,23 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                         RouteScgService routeScgService,
                         RouteCanvasMapper canvasMapper,
                         UpstreamPolicyGuard upstreamPolicy) {
+        this(conditionMapper, bindingMapper, routeValidator, pluginService, eventPublisher,
+                routeVersionService, routeScgService, canvasMapper, upstreamPolicy,
+                new BuiltinPluginTypeRegistry());
+    }
+
+    /** S23-B6 全参构造：目录为 null 时自供静态目录（旧测试桩容忍）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public RouteService(RouteConditionMapper conditionMapper,
+                        RoutePluginBindingMapper bindingMapper,
+                        RouteValidator routeValidator,
+                        @Lazy PluginService pluginService,
+                        ApplicationEventPublisher eventPublisher,
+                        RouteVersionService routeVersionService,
+                        RouteScgService routeScgService,
+                        RouteCanvasMapper canvasMapper,
+                        UpstreamPolicyGuard upstreamPolicy,
+                        BuiltinPluginTypeRegistry builtinPluginTypeRegistry) {
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
         this.routeValidator = routeValidator;
@@ -77,6 +95,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         this.routeScgService = routeScgService;
         this.canvasMapper = canvasMapper;
         this.upstreamPolicy = upstreamPolicy == null ? new UpstreamPolicyGuard() : upstreamPolicy;
+        this.builtinPluginTypeRegistry = builtinPluginTypeRegistry == null
+                ? new BuiltinPluginTypeRegistry() : builtinPluginTypeRegistry;
     }
 
     private void publishRouteChange(Long routeId, Long version, String changeType) {
@@ -228,7 +248,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             Plugin p = pluginMap.get(b.getPluginId());
             if (p != null) {
                 // S23-B4a：元素 = {plugin_id, plugin_name, status, sort_order}（去 plugin_phase，
-                // 绑定序即执行序）
+                // 绑定序即执行序）；S23-B6 加 stages（E1b 实播打回补丁：项内 plugin_id 是行
+                // 主键串，前端拿它查 builtin-types 目录永远 miss，阶段徽章从不渲染——目录
+                // 口径内联，与模拟链路同口径；registry 是内存查表，无 N+1）
                 Map<String, Object> ps = new LinkedHashMap<>();
                 ps.put("plugin_id", String.valueOf(p.getId()));
                 ps.put("plugin_name", p.getPluginName());
@@ -237,6 +259,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 // 拓扑 TopologyChainService 均按 ENABLED 过滤，此前三处口径不一致）。
                 ps.put("status", p.getStatus());
                 ps.put("sort_order", b.getSortOrder());
+                ps.put("stages", builtinPluginTypeRegistry.stagesOf(p));
                 plugins.add(ps);
             }
         }

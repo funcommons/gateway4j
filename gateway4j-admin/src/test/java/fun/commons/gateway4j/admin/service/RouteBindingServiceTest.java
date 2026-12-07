@@ -31,6 +31,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -461,6 +462,56 @@ class RouteBindingServiceTest {
         assertEquals("{}", ((Map<?, ?>) chain.get(0)).get("binding_config"));
         assertEquals("ROUTE", ((Map<?, ?>) chain.get(2)).get("scope"));
         assertEquals(1, ((Map<?, ?>) chain.get(2)).get("sort_order"));
+    }
+
+    // ------------------------------------------------------------------
+    // S23-B6（E1b 实播打回补丁）：链项内联 stages。项内 plugin_id 是插件行主键
+    // （数值串），目录 builtin-types 按字符串 plugin_id 键入——前端拿行主键查目录
+    // 永远 miss，路由详情 / 路由表单的阶段徽章从不渲染。与模拟链路
+    // （RouteSimulateService，S23-B4b）同口径：内置 → 目录 stages，JAR / Groovy /
+    // GROUP / 目录未收录 → []（前端不画徽章）；plugin_id 本身仍是行主键串。
+    // ------------------------------------------------------------------
+
+    /** chain 项恰等键集含 stages；内置行 = 目录口径，Groovy 自定义 / 目录未收录 = []。 */
+    @Test
+    void getPluginChainItemsCarryStages() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).routeName("r1").build());
+        RoutePluginBinding builtinBinding = RoutePluginBinding.builder().id(9L).routeId(1L)
+                .pluginId(3L).sortOrder(0).build();
+        RoutePluginBinding groovyBinding = RoutePluginBinding.builder().id(10L).routeId(1L)
+                .pluginId(4L).sortOrder(1).build();
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(builtinBinding, groovyBinding));
+        when(pluginService.listByIds(any())).thenReturn(List.of(
+                Plugin.builder().id(3L).pluginId("logging").pluginName("日志插件")
+                        .pluginType("BUILTIN").scope("ROUTE").status("ENABLED").build(),
+                Plugin.builder().id(4L).pluginId("my-flow").pluginName("自定义脚本")
+                        .pluginType("GROOVY").scope("ROUTE").status("ENABLED").build()));
+        // 全局位：目录收录的内置行 + 目录未收录的历史内置行 → 目录口径 / []
+        when(pluginService.listGlobalPlugins()).thenReturn(List.of(
+                Plugin.builder().id(5L).pluginId("tracing").pluginName("追踪")
+                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(0).build(),
+                Plugin.builder().id(6L).pluginId("legacy-x").pluginName("历史内置")
+                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(1).build()));
+
+        Map<String, Object> result = bindingService.getPluginChain(1L);
+        List<?> chain = (List<?>) result.get("chain");
+        assertEquals(4, chain.size());
+
+        Map<?, ?> globalBuiltin = (Map<?, ?>) chain.get(0);
+        assertEquals("5", globalBuiltin.get("plugin_id"), "项内 plugin_id 仍是行主键串（既有口径不动）");
+        assertEquals(List.of("PRE"), globalBuiltin.get("stages"), "内置行 stages = 目录口径（tracing 只前置段）");
+        assertEquals(Set.of("plugin_id", "plugin_name", "scope", "sort_order", "binding_config", "stages"),
+                globalBuiltin.keySet(), "chain 项恰等键集（S23-B6 加 stages）");
+
+        Map<?, ?> globalUncataloged = (Map<?, ?>) chain.get(1);
+        assertEquals(List.of(), globalUncataloged.get("stages"), "目录未收录的内置行 → 空数组（不画徽章）");
+
+        Map<?, ?> boundBuiltin = (Map<?, ?>) chain.get(2);
+        assertEquals(List.of("PRE", "POST"), boundBuiltin.get("stages"), "logging 前后两段产生效果 → [PRE, POST]");
+
+        Map<?, ?> groovy = (Map<?, ?>) chain.get(3);
+        assertEquals(List.of(), groovy.get("stages"), "Groovy 自定义 → 空数组（不画徽章）");
     }
 
     // ------------------------------------------------------------------

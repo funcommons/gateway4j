@@ -31,18 +31,28 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     private final PluginService pluginService;
     /** S23-B1：null = 旧两参直构（测试桩），跳过发布。 */
     private final ApplicationEventPublisher eventPublisher;
+    /** S23-B6：链项 stages 的目录来源（内置 → 目录口径，其余 []）。 */
+    private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
 
     /** 旧两参构造：保留给既有直构调用方，eventPublisher 为 null 时不发布事件。 */
     public RouteBindingService(RouteService routeService, PluginService pluginService) {
         this(routeService, pluginService, null);
     }
 
-    @Autowired
+    /** 旧三参构造：保留给既有直构调用方（测试桩），目录自供（静态数据，直构无害）。 */
     public RouteBindingService(RouteService routeService, PluginService pluginService,
                                ApplicationEventPublisher eventPublisher) {
+        this(routeService, pluginService, eventPublisher, new BuiltinPluginTypeRegistry());
+    }
+
+    @Autowired
+    public RouteBindingService(RouteService routeService, PluginService pluginService,
+                               ApplicationEventPublisher eventPublisher,
+                               BuiltinPluginTypeRegistry builtinPluginTypeRegistry) {
         this.routeService = routeService;
         this.pluginService = pluginService;
         this.eventPublisher = eventPublisher;
+        this.builtinPluginTypeRegistry = builtinPluginTypeRegistry;
     }
 
     /**
@@ -190,6 +200,9 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
      * 外→内序——全局 ENABLED 行（sort_order 升序、同值 id 升序）在前，路由绑定行
      * （绑定 sort_order 升序、同值 binding id 升序；仅 ROUTE 作用域且 ENABLED）在后，
      * 终点是转发。{@code pre_chain} / {@code post_chain} 移除，行内无 plugin_phase。
+     * <p>S23-B6（E1b 实播打回补丁）：项内 {@code plugin_id} 是插件行主键（数值串，
+     * 既有口径不动），阶段徽章所需口径内联为 {@code stages}（内置 → 目录 stages，
+     * JAR / Groovy / 目录未收录 → []），前端不再拿行主键查 builtin-types 目录。</p>
      */
     public Map<String, Object> getPluginChain(Long routeId) {
         Route route = routeService.getById(routeId);
@@ -233,7 +246,10 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 "plugin_name", p.getPluginName(),
                 "scope", p.getScope(),
                 "sort_order", b != null ? b.getSortOrder() : p.getSortOrder(),
-                "binding_config", b != null ? (b.getBindingConfig() != null ? b.getBindingConfig() : "{}") : "{}"
+                "binding_config", b != null ? (b.getBindingConfig() != null ? b.getBindingConfig() : "{}") : "{}",
+                // S23-B6：stages 内联（目录内存查表，与模拟链路同口径）——前端不再拿
+                // 行主键串查 builtin-types 目录（永远 miss，阶段徽章从不渲染）
+                "stages", builtinPluginTypeRegistry.stagesOf(p)
         );
     }
 }

@@ -1,5 +1,6 @@
 package fun.commons.gateway4j.admin.service;
 
+import fun.commons.gateway4j.common.model.Plugin;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -165,6 +166,23 @@ public class BuiltinPluginTypeRegistry {
 
     public BuiltinType get(String pluginId) {
         return types.get(pluginId);
+    }
+
+    /**
+     * 插件行 → 链路项的阶段（S23-B6，E1b 实播打回补丁）：视图项（plugin-chain 的
+     * {@code chain[]} / 路由树节点 {@code plugins[]} / 模拟链路）的 {@code plugin_id}
+     * 是插件<b>行主键</b>（数值串），前端拿它查 {@code builtin-types} 目录（按字符串
+     * plugin_id 键入）永远 miss——阶段徽章从不渲染。目录把口径收口在此：行
+     * {@code plugin_type=BUILTIN} 且行 {@code plugin_id} 被目录收录 → 目录
+     * {@code stages}；JAR / Groovy / GROUP，或目录未收录的历史行 → 空数组（前端
+     * 不画徽章）。查表是内存 Map，循环内逐项调用不产生任何额外查询（无 N+1）。
+     */
+    public List<String> stagesOf(Plugin plugin) {
+        if (plugin == null || !"BUILTIN".equals(plugin.getPluginType())) {
+            return List.of();
+        }
+        BuiltinType type = get(plugin.getPluginId());
+        return type != null ? type.stages() : List.of();
     }
 
     private void register(BuiltinType t) {

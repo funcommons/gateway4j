@@ -864,14 +864,11 @@ public class RouteSimulateService {
     /**
      * 链路项的阶段（S23-B4b）：内置类型 → 目录 {@code stages}（插件在哪一段产生效果，
      * 链页徽章用）；JAR / Groovy / GROUP 等自定义，或内置行 plugin_id 不在目录（历史
-     * 遗留行 / 目录未收录）→ 空数组（前端不显示徽章）。
+     * 遗留行 / 目录未收录）→ 空数组（前端不显示徽章）。S23-B6 起口径收口在
+     * {@link BuiltinPluginTypeRegistry#stagesOf}（plugin-chain / 路由树节点同源）。
      */
     private List<String> stagesOf(Plugin plugin) {
-        if (plugin == null || !"BUILTIN".equals(plugin.getPluginType())) {
-            return List.of();
-        }
-        BuiltinPluginTypeRegistry.BuiltinType type = builtinPluginTypeRegistry.get(plugin.getPluginId());
-        return type != null ? type.stages() : List.of();
+        return builtinPluginTypeRegistry.stagesOf(plugin);
     }
 
     private static boolean isBlank(String value) {

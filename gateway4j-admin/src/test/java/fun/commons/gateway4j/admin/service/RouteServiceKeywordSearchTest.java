@@ -17,6 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -208,6 +209,38 @@ class RouteServiceKeywordSearchTest {
         List<Map<String, Object>> plugins = (List<Map<String, Object>>) result.get(0).get("plugins");
         assertEquals(1, plugins.size(), "平铺行 plugins 汇总不得丢");
         assertEquals("jwt-auth", plugins.get(0).get("plugin_name"));
+    }
+
+    /**
+     * S23-B6：平铺行 plugins 元素同样内联 stages（节点 schema 树模式 / 平铺模式不开叉）。
+     * 恰等键集 {plugin_id, plugin_name, status, sort_order, stages}；内置 → 目录口径，
+     * 与模拟链路同口径；JAR / Groovy / 目录未收录 → []。
+     */
+    @Test
+    void keywordFlatPluginItemsCarryStages() {
+        stubAllRoutes();
+        RoutePluginBinding binding = new RoutePluginBinding();
+        binding.setRouteId(2L);
+        binding.setPluginId(7L);
+        binding.setSortOrder(1);
+        when(bindingMapper.selectList(any())).thenReturn(List.of(binding));
+        Plugin plugin = new Plugin();
+        plugin.setId(7L);
+        plugin.setPluginId("logging");
+        plugin.setPluginName("日志插件");
+        plugin.setPluginType("BUILTIN");
+        when(pluginService.listByIds(any())).thenReturn(List.of(plugin));
+
+        List<Map<String, Object>> result = routeService.listRouteTree(null, null, "pay-child", null, null);
+
+        assertEquals(1, result.size());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> plugins = (List<Map<String, Object>>) result.get(0).get("plugins");
+        assertEquals(1, plugins.size(), "平铺行 plugins 汇总不得丢");
+        assertEquals(List.of("PRE", "POST"), plugins.get(0).get("stages"),
+                "内置行 stages = 目录口径（logging 前后两段产生效果）");
+        assertEquals(Set.of("plugin_id", "plugin_name", "status", "sort_order", "stages"),
+                plugins.get(0).keySet(), "plugins[] 元素恰等键集（S23-B6 加 stages）");
     }
 
     // ==================== 2. 守卫：keyword 空/缺失 → 原树全量 ====================
