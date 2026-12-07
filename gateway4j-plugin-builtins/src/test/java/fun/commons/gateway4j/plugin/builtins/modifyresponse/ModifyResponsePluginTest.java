@@ -348,4 +348,37 @@ class ModifyResponsePluginTest {
                 exchange.getResponse().getStatusCode(),
                 "上游 5xx（非网关信封）上 statusCode 照常改写");
     }
+
+    /**
+     * S23-B3（票面追加①）：非标准三位状态码（209 属 2xx 但不是 HttpStatus 枚举项）也必须
+     * 应用——{@code HttpStatus.valueOf(int)} 会把它当非法码 WARN 丢弃，改用
+     * {@code HttpStatusCode.valueOf(int)}（任意合法三位码）。
+     */
+    @Test
+    void nonStandardStatusCodeLike209IsApplied() {
+        plugin.onConfigChange(new PluginConfig("modify-response",
+                "{\"statusCode\":209}", 1));
+        MockServerWebExchange exchange = createExchange();
+        exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.OK);
+
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
+        commit(exchange, "{\"ok\":1}");
+
+        assertEquals(209, exchange.getResponse().getStatusCode().value(),
+                "非标准三位码必须能改写成功（HttpStatus.valueOf 会误判非法）");
+    }
+
+    /** 越界码（1000 > 999 上限）：保留 WARN 分支——不应用也不炸。 */
+    @Test
+    void outOfRangeStatusCodeIsStillDroppedWithWarning() {
+        plugin.onConfigChange(new PluginConfig("modify-response",
+                "{\"statusCode\":1000}", 1));
+        MockServerWebExchange exchange = createExchange();
+
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
+        commit(exchange, "{\"ok\":1}");
+
+        assertNull(exchange.getResponse().getStatusCode(),
+                "1000 越出三位码范围，WARN 后不应用（既有口径）");
+    }
 }

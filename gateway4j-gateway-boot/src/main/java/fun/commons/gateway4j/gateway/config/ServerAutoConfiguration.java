@@ -153,6 +153,12 @@ public class ServerAutoConfiguration {
      * Instances needing external middleware (Kafka/ES/DingTalk) only build their
      * client when their config is enabled+complete, so registering them is
      * startup-safe even without the middleware present (fail-open).</p>
+     *
+     * <p><b>S23-B3 单链合并</b>：成对插件（{@code cache-post} / {@code sharing-post} /
+     * {@code logging-post} / {@code tracing-post} / {@code metrics-post} /
+     * {@code logging-kafka-post} / {@code logging-es-post}）随引擎单链洋葱化合并为
+     * 单类（{@code phase()=AROUND}），七个类型各只注册一个实例；库里残留的
+     * {@code *-post} 行按「无运行时实例」被跳过并 WARN（fail-open，S23-B4a 迁移删除）。</p>
      */
     @Bean
     public PluginInstanceRegistry pluginInstanceRegistry(io.micrometer.core.instrument.MeterRegistry meterRegistry) {
@@ -160,28 +166,21 @@ public class ServerAutoConfiguration {
 
         // --- baseline (already registered before) ---
         registry.register(new SecurityPlugin());
-        registry.register(new CachePlugin(false));
-        registry.register(new CachePlugin(true));
+        // S23-B3 单链合并：cache/sharing/logging/tracing 各一个单实例（AROUND）
+        registry.register(new CachePlugin());
         registry.register(new RateLimitPlugin());
-        registry.register(new SharingPlugin(false));
-        registry.register(new SharingPlugin(true));
-        registry.register(new LoggingPlugin(false));
-        registry.register(new LoggingPlugin(true));
-        registry.register(new TracingPlugin(false));
-        registry.register(new TracingPlugin(true));
+        registry.register(new SharingPlugin());
+        registry.register(new LoggingPlugin());
+        registry.register(new TracingPlugin());
         registry.register(new MockPlugin());
 
-        // --- observability: feeds /v1/monitor/routes/status (requests.total / requests.errors) ---
-        // PRE counts requests, POST records latency/final status and errors (incl.
-        // forward failures, via the engine's gw4j:forwardError marker).
+        // --- observability: feeds /v1/monitor/routes/status (requests.total / request.latency / requests.errors) ---
+        // 单实例（S23-B3 合并）：前置段计 requests.total，洋葱后置段记时延/最终状态/错误
+        // （含转发失败，经引擎的 gw4j:forwardError 标记）。
         fun.commons.gateway4j.plugin.builtins.metrics.MetricsPlugin metricsPlugin =
-                new fun.commons.gateway4j.plugin.builtins.metrics.MetricsPlugin(false);
+                new fun.commons.gateway4j.plugin.builtins.metrics.MetricsPlugin();
         metricsPlugin.setMeterRegistry(meterRegistry);
         registry.register(metricsPlugin);
-        fun.commons.gateway4j.plugin.builtins.metrics.MetricsPlugin metricsPostPlugin =
-                new fun.commons.gateway4j.plugin.builtins.metrics.MetricsPlugin(true);
-        metricsPostPlugin.setMeterRegistry(meterRegistry);
-        registry.register(metricsPostPlugin);
 
         // --- traffic shaping: rewrite (path strip for dispatch sub-routes, consumed by PluginExecutionFilter) ---
         registry.register(new fun.commons.gateway4j.plugin.builtins.rewrite.RewritePlugin());
@@ -206,10 +205,9 @@ public class ServerAutoConfiguration {
         registry.register(new fun.commons.gateway4j.plugin.builtins.contextpath.ContextPathPlugin());
 
         // --- observability / rewriting (external-middleware ones stay fail-open) ---
-        registry.register(new fun.commons.gateway4j.plugin.builtins.logging.kafka.LoggingKafkaPlugin(false));
-        registry.register(new fun.commons.gateway4j.plugin.builtins.logging.kafka.LoggingKafkaPlugin(true));
-        registry.register(new fun.commons.gateway4j.plugin.builtins.logging.elasticsearch.LoggingElasticsearchPlugin(false));
-        registry.register(new fun.commons.gateway4j.plugin.builtins.logging.elasticsearch.LoggingElasticsearchPlugin(true));
+        // S23-B3 单链合并：Kafka / ES 各一个单实例（AROUND）
+        registry.register(new fun.commons.gateway4j.plugin.builtins.logging.kafka.LoggingKafkaPlugin());
+        registry.register(new fun.commons.gateway4j.plugin.builtins.logging.elasticsearch.LoggingElasticsearchPlugin());
         registry.register(new fun.commons.gateway4j.plugin.builtins.request.RequestPlugin());
         registry.register(new fun.commons.gateway4j.plugin.builtins.modifyresponse.ModifyResponsePlugin());
         registry.register(new fun.commons.gateway4j.plugin.builtins.cryptor.CryptorRequestPlugin());

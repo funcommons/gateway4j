@@ -45,9 +45,9 @@ class LoggingKafkaPluginTest {
     }
 
     @Test
-    void pluginIdAndPhase() {
+    void pluginIdAndMergedPhase() {
         assertEquals("logging-kafka", plugin.pluginId());
-        assertEquals("PRE", plugin.phase());
+        assertEquals("AROUND", plugin.phase(), "S23-B3 单链合并：成对类型 phase 元数据 = AROUND");
     }
 
     // ---------------- S20-B3 覆盖率补齐：producer 生命周期与收集路径 ----------------
@@ -58,7 +58,7 @@ class LoggingKafkaPluginTest {
 
     @Test
     void enabledConfigBuildsProducerWithoutTouchingNetwork() throws Exception {
-        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin(true);
+        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin();
         // 不可达 broker：KafkaProducer 构造不连网（元数据懒拉取）。不执行 collectLog——
         // send 在无元数据时会阻塞 max.block.ms（默认 60s），单测不进该路径。
         plugin.onConfigChange(kafkaConfig(
@@ -68,7 +68,7 @@ class LoggingKafkaPluginTest {
 
     @Test
     void disabledConfigSkipsProducerAndMalformedConfigThrows() {
-        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin(true);
+        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin();
         plugin.onConfigChange(kafkaConfig("{\"enabled\":false,\"bootstrapServer\":\"127.0.0.1:1\"}"));
         assertThrows(RuntimeException.class,
                 () -> plugin.onConfigChange(new PluginConfig("logging-kafka", "not-json", 1)));
@@ -77,7 +77,7 @@ class LoggingKafkaPluginTest {
 
     @Test
     void reconfigClosesPreviousProducer() throws Exception {
-        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin(true);
+        LoggingKafkaPlugin plugin = new LoggingKafkaPlugin();
         plugin.onConfigChange(kafkaConfig(
                 "{\"enabled\":true,\"bootstrapServer\":\"127.0.0.1:1\"}"));
         plugin.onConfigChange(kafkaConfig(

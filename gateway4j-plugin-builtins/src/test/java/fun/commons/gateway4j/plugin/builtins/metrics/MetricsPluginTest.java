@@ -2,6 +2,7 @@ package fun.commons.gateway4j.plugin.builtins.metrics;
 
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,8 +11,18 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * S23-B3 单链合并：{@link MetricsPlugin} 单实例（AROUND）一段洋葱——前置段计
+ * {@code requests.total}（委派<b>前</b>递增）并自己记开始时间，洋葱后置段在成功与
+ * 失败两条路径都记录 {@code request.latency} / {@code requests.errors}。指标名、
+ * 标签口径、转发失败标记读法与合并前一致；S23-B2 旧断言（metrics/metrics-post
+ * 双实例语义、「PRE 实例不记时延」）已随合并有意作废——旧 POST 实例在同一条链里
+ * 以前置时机执行，后置观测语义由洋葱后置段承担。
+ */
 class MetricsPluginTest {
 
     private MetricsPlugin plugin;
@@ -28,6 +39,17 @@ class MetricsPluginTest {
         return exchange -> Mono.empty();
     }
 
+    private void enable() {
+        plugin.onConfigChange(new PluginConfig("metrics",
+                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+    }
+
+    @Test
+    void pluginIdAndMergedPhase() {
+        assertEquals("metrics", plugin.pluginId());
+        assertEquals("AROUND", plugin.phase(), "S23-B3 单链合并：成对类型 phase 元数据 = AROUND");
+    }
+
     @Test
     void noConfigPassesThrough() {
         MockServerWebExchange exchange = MockServerWebExchange.builder(
@@ -36,23 +58,8 @@ class MetricsPluginTest {
     }
 
     @Test
-    void configEnabledRecordsRequestCount() {
-        plugin.onConfigChange(new PluginConfig("metrics",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
-
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/api/users").build()).build();
-        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
-
-        double count = meterRegistry.counter("gateway4j.requests.total",
-                "method", "GET", "path", "/api/users").count();
-        assertEquals(1.0, count, 0.001);
-    }
-
-    @Test
     void configDisabledPassesThrough() {
-        plugin.onConfigChange(new PluginConfig("metrics",
-                "{\"enabled\":false}", 1));
+        plugin.onConfigChange(new PluginConfig("metrics", "{\"enabled\":false}", 1));
 
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/test").build()).build();
@@ -60,9 +67,64 @@ class MetricsPluginTest {
     }
 
     @Test
+    void nullMeterRegistryPassesThrough() {
+        MetricsPlugin noRegistryPlugin = new MetricsPlugin();
+        noRegistryPlugin.onConfigChange(new PluginConfig("metrics", "{\"enabled\":true}", 1));
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/test").build()).build();
+        StepVerifier.create(noRegistryPlugin.execute(exchange, passThroughChain())).verifyComplete();
+    }
+
+    /** requests.total 在委派<b>前</b>递增（洋葱前置段）。 */
+    @Test
+    void requestTotalIncrementsBeforeDelegation() {
+        enable();
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/users").build()).build();
+        AtomicReference<Double> countDuringDelegation = new AtomicReference<>();
+
+        StepVerifier.create(plugin.execute(exchange, ex -> {
+            countDuringDelegation.set(meterRegistry.counter("gateway4j.requests.total",
+                    "method", "GET", "path", "/api/users").count());
+            return Mono.empty();
+        })).verifyComplete();
+
+        assertEquals(1.0, countDuringDelegation.get(), 0.001,
+                "委派进行中 requests.total 必须已 +1（前置段计数）");
+    }
+
+    /** 后置段：成功与失败两条路径都记录 request.latency（同一实例）。 */
+    @Test
+    void latencyRecordedOnBothSuccessAndFailurePaths() {
+        enable();
+
+        MockServerWebExchange success = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/ok").build()).build();
+        success.getResponse().setStatusCode(org.springframework.http.HttpStatus.OK);
+        StepVerifier.create(plugin.execute(success, passThroughChain())).verifyComplete();
+
+        MockServerWebExchange failure = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/dead").build()).build();
+        StepVerifier.create(plugin.execute(failure, ex -> Mono.error(new RuntimeException("boom"))))
+                .expectError(RuntimeException.class)
+                .verify();
+
+        Timer successTimer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/api/ok").tag("status", "200").timer();
+        assertNotNull(successTimer, "成功路径必须记一次 latency");
+        assertEquals(1, successTimer.count());
+
+        Timer failureTimer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/api/dead").tag("status", "unknown").timer();
+        assertNotNull(failureTimer, "失败路径也必须记一次 latency（响应状态未渲染 → unknown 桶）");
+        assertEquals(1, failureTimer.count());
+    }
+
+    @Test
     void routePathPatternTagWinsOverConcreteRequestPath() {
-        plugin.onConfigChange(new PluginConfig("metrics",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+        enable();
 
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/e2e/eng/mx/pinga").build()).build();
@@ -70,9 +132,8 @@ class MetricsPluginTest {
 
         StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
 
-        double count = meterRegistry.counter("gateway4j.requests.total",
-                "method", "GET", "path", "/e2e/eng/mx/**").count();
-        assertEquals(1.0, count, 0.001,
+        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.total",
+                "method", "GET", "path", "/e2e/eng/mx/**").count(), 0.001,
                 "path tag must be the route pattern (monitor dashboard indexes by configured path)");
         assertEquals(0.0, meterRegistry.counter("gateway4j.requests.total",
                 "method", "GET", "path", "/e2e/eng/mx/pinga").count(), 0.001);
@@ -80,8 +141,7 @@ class MetricsPluginTest {
 
     @Test
     void blankPatternFallsBackToNormalizedRequestPath() {
-        plugin.onConfigChange(new PluginConfig("metrics",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+        enable();
 
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/api/users/42").build()).build();
@@ -89,187 +149,96 @@ class MetricsPluginTest {
 
         StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
 
-        double count = meterRegistry.counter("gateway4j.requests.total",
-                "method", "GET", "path", "/api/users/{id}").count();
-        assertEquals(1.0, count, 0.001);
+        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.total",
+                "method", "GET", "path", "/api/users/{id}").count(), 0.001);
     }
 
+    /** 转发失败标记 → status 标签 = 引擎映射的 502（沿用既有口径）。 */
     @Test
-    void preInstanceDoesNotRecordLatencyOrErrors() {
-        // PRE completes BEFORE the forward: recording latency there would pollute
-        // aggregates with near-zero durations and "unknown" status samples.
-        plugin.onConfigChange(new PluginConfig("metrics",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+    void forwardFailureMarksErrorCounterAndTimerWith502() {
+        enable();
 
         MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/api/x").build()).build();
-        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
-
-        assertEquals(0, meterRegistry.find("gateway4j.request.latency").timers().size(),
-                "PRE instance must not record latency");
-        assertEquals(0.0, meterRegistry.counter("gateway4j.requests.errors").count(), 0.001);
-    }
-
-    @Test
-    void postInstanceRecordsLatencyAndForwardFailureAsError() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
-
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/e2e/eng/refused/one").build()).build();
-        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/eng/refused/**");
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
+                MockServerHttpRequest.get("/e2e/dead/order/1").build()).build();
+        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/dead/**");
         exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
 
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
 
         assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
-                "method", "GET", "path", "/e2e/eng/refused/**", "status", "502").count(), 0.001,
+                "method", "GET", "path", "/e2e/dead/**", "status", "502").count(), 0.001,
                 "forward failure marker must count as a request error");
-        assertEquals(1, meterRegistry.find("gateway4j.request.latency")
-                .tag("path", "/e2e/eng/refused/**").timers().size());
+        Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/e2e/dead/**").tag("status", "502").timer();
+        assertNotNull(timer, "转发失败也必须记一次计时器");
+        assertEquals(1, timer.count());
     }
 
+    /** 读超时（引擎分类 504）→ 计时器 status 标签 = 504。 */
     @Test
-    void postInstanceCounts5xxResponseAsError() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+    void forwardTimeoutMarksStatus504() {
+        enable();
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/e2e/slow/order/1").build()).build();
+        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/slow/**");
+        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "ReadTimeoutException");
+        exchange.getAttributes().put("gw4j:forwardStatus", 504);
+
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
+
+        Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/e2e/slow/**").tag("status", "504").timer();
+        assertNotNull(timer);
+        assertEquals(1, timer.count(), "计时器 status 标签必须是引擎映射的 504");
+        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
+                "method", "GET", "path", "/e2e/slow/**", "status", "504").count(), 0.001);
+    }
+
+    /** 缺 FORWARD_STATUS_ATTR（旧引擎）时兜底 502（沿用既有口径）。 */
+    @Test
+    void forwardFailureWithoutStatusAttrFallsBackTo502() {
+        enable();
+
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/broken").build()).build();
+        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
+
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
+
+        Timer timer = meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/api/broken").tag("status", "502").timer();
+        assertNotNull(timer, "缺 FORWARD_STATUS_ATTR 必须兜底 502（不得落 unknown/200 桶）");
+        assertEquals(1, timer.count());
+    }
+
+    /** 5xx 响应计入错误计数器（转发正常完成路径）。 */
+    @Test
+    void response5xxCountsAsError() {
+        enable();
 
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/api/broken").build()).build();
         exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.BAD_GATEWAY);
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
-
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
 
         assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
                 "method", "GET", "path", "/api/broken", "status", "502").count(), 0.001);
     }
 
-    /** S17-B1 D-1 成功路径钉住：POST 实例记一次计时器，status 标签 = 响应码。 */
+    /** 成功请求不得计入错误计数器（既有口径）。 */
     @Test
-    void postInstanceSuccessPathRecordsTimerWithResponseStatus() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
+    void successPathDoesNotCountErrors() {
+        enable();
 
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.post("/api/orders").build()).build();
         exchange.getResponse().setStatusCode(org.springframework.http.HttpStatus.OK);
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
 
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
-
-        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
-                .tag("path", "/api/orders").tag("status", "200").timer();
-        assertNotNull(timer, "成功路径必须记一次 request.latency 计时器（命中数来源，既有行为钉住）");
-        assertEquals(1.0, timer.count(), 0.001);
+        assertEquals(1, meterRegistry.find("gateway4j.request.latency")
+                .tag("path", "/api/orders").tag("status", "200").timers().size());
         assertEquals(0.0, meterRegistry.counter("gateway4j.requests.errors").count(), 0.001,
                 "成功请求不得计入错误计数器");
-    }
-
-    /**
-     * S17-B1 D-1：转发失败（引擎置 FORWARD_ERROR_ATTR + FORWARD_STATUS_ATTR=502，
-     * 响应 status 尚未渲染——最终 502 由最外层 UpstreamErrorMappingFilter 在 POST
-     * 链之后才写出）也必须记一次计时器，status 标签 = 502；错误计数器照旧 +1。
-     */
-    @Test
-    void postInstanceForwardFailureRecordsTimerWithForwardStatus502() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
-
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/e2e/dead/order/1").build()).build();
-        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/dead/**");
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
-        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
-        exchange.getAttributes().put("gw4j:forwardStatus", 502);
-
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
-
-        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
-                .tag("path", "/e2e/dead/**").tag("status", "502").timer();
-        assertNotNull(timer, "转发失败也必须记一次计时器（此前失败流量对命中/状态码分布不可见）");
-        assertEquals(1.0, timer.count(), 0.001);
-        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
-                "method", "GET", "path", "/e2e/dead/**", "status", "502").count(), 0.001,
-                "错误计数器照旧 +1");
-    }
-
-    /** S17-B1 D-1：读超时（引擎分类 504）→ 计时器 status 标签 = 504。 */
-    @Test
-    void postInstanceTimeoutRecordsTimerWithForwardStatus504() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
-
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/e2e/slow/order/1").build()).build();
-        exchange.getAttributes().put(MetricsPlugin.ROUTE_PATH_PATTERN_ATTR, "/e2e/slow/**");
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
-        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "ReadTimeoutException");
-        exchange.getAttributes().put("gw4j:forwardStatus", 504);
-
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
-
-        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
-                .tag("path", "/e2e/slow/**").tag("status", "504").timer();
-        assertNotNull(timer, "超时失败也必须记一次计时器");
-        assertEquals(1.0, timer.count(), 0.001, "计时器 status 标签必须是引擎映射的 504");
-        assertEquals(1.0, meterRegistry.counter("gateway4j.requests.errors",
-                "method", "GET", "path", "/e2e/slow/**", "status", "504").count(), 0.001);
-    }
-
-    /** S17-B1 D-1 兼容兜底：没有 FORWARD_STATUS_ATTR（旧引擎）时按 502 计。 */
-    @Test
-    void postInstanceForwardFailureWithoutStatusAttrFallsBackTo502() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
-                "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
-
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/api/broken").build()).build();
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
-        exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
-
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
-
-        io.micrometer.core.instrument.Timer timer = meterRegistry.find("gateway4j.request.latency")
-                .tag("path", "/api/broken").tag("status", "502").timer();
-        assertNotNull(timer, "缺 FORWARD_STATUS_ATTR 必须兜底 502（不得落 unknown/200 桶）");
-        assertEquals(1.0, timer.count(), 0.001);
-    }
-
-    @Test
-    void postInstancePluginIdAndPhase() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        assertEquals("metrics-post", post.pluginId());
-        assertEquals("POST", post.phase());
-    }
-
-    @Test
-    void nullMeterRegistryPassesThrough() {
-        MetricsPlugin noRegistryPlugin = new MetricsPlugin();
-        noRegistryPlugin.onConfigChange(new PluginConfig("metrics",
-                "{\"enabled\":true}", 1));
-
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/test").build()).build();
-        StepVerifier.create(noRegistryPlugin.execute(exchange, passThroughChain())).verifyComplete();
-    }
-
-    @Test
-    void pluginIdAndPhase() {
-        assertEquals("metrics", plugin.pluginId());
-        assertEquals("PRE", plugin.phase());
     }
 }

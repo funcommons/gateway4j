@@ -3,6 +3,7 @@ package fun.commons.gateway4j.plugin.builtins.metrics;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
@@ -17,10 +18,17 @@ import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 
+/**
+ * 指标采集插件（S23-B3 单链合并）。S23-B2 引擎换单链洋葱后，成对的
+ * {@code metrics-post} 已无存在必要（旧 POST 实例在同一条链里以前置时机执行，
+ * 「后置观测」的语义由洋葱后置段承担）——本类单实例一段洋葱：前置段计
+ * {@code requests.total} 并记开始时间，转发完成后置段在<b>同一实例</b>上记录
+ * 时延 / 最终状态 / 错误。指标名、标签口径、影子早退、转发失败标记读法
+ * 与合并前完全一致（契约 §16.6 目标模型 8：观测类任一半启用即启用）。
+ */
 public class MetricsPlugin extends AbstractGatewayPlugin {
 
     private static final Logger log = LoggerFactory.getLogger(MetricsPlugin.class);
-    private static final String START_TIME_ATTR = GatewayConstants.PLUGIN_CONTEXT_PREFIX + "metrics_start";
 
     /**
      * Set by the engine (PluginExecutionFilter) — the serving route's configured
@@ -33,48 +41,32 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
     public static final String ROUTE_PATH_PATTERN_ATTR = "gw4j:routePathPattern";
 
     /**
-     * Set by the engine (PluginExecutionFilter) on the POST chain's error path —
-     * the simple name of the exception that failed the forward (e.g.
-     * {@code AnnotatedConnectException}). The POST-phase instance counts it as a
-     * request error even though the response status is not yet rendered. Keep the
+     * Set by the engine at the FORWARD TERMINAL on a forward failure — the simple
+     * name of the exception that failed the forward (e.g.
+     * {@code AnnotatedConnectException}). The post-section counts it as a request
+     * error even though the response status is not yet rendered. Keep the
      * literal in sync with the engine constant ("gw4j:forwardError").
      */
     public static final String FORWARD_ERROR_ATTR = "gw4j:forwardError";
 
     /**
-     * Set by the engine (PluginExecutionFilter) on the POST chain's error path
-     * right beside {@link #FORWARD_ERROR_ATTR} — an {@link Integer} HTTP status
-     * (502/504) mapped by the engine's single-source classifier
-     * ({@code UpstreamFailure.classify}; unclassified errors fall back to 502).
-     * The POST-phase instance tags the {@code request.latency} timer with it:
-     * at that point the final status is not rendered onto the response yet
-     * (the outermost {@code UpstreamErrorMappingFilter} writes 502/504 only
-     * after the POST chain has run). Keep the literal in sync with the engine
-     * constant (GatewayConstants.FORWARD_STATUS_KEY, "gw4j:forwardStatus");
-     * plugin-api cannot carry the shared key.
+     * Set by the engine beside {@link #FORWARD_ERROR_ATTR} on a forward failure —
+     * an {@link Integer} HTTP status (502/504) mapped by the engine's
+     * single-source classifier ({@code UpstreamFailure.classify}; unclassified
+     * errors fall back to 502). The post-section tags the {@code request.latency}
+     * timer with it: at that point the final status is not rendered onto the
+     * response yet (the outermost {@code UpstreamErrorMappingFilter} writes
+     * 502/504 only after the plugin chain has run). Keep the literal in sync
+     * with the engine constant (GatewayConstants.FORWARD_STATUS_KEY,
+     * "gw4j:forwardStatus"); plugin-api cannot carry the shared key.
      */
     public static final String FORWARD_STATUS_ATTR = "gw4j:forwardStatus";
 
-    private final boolean postPhase;
     private volatile MetricsPluginConfig config;
     private volatile MeterRegistry meterRegistry;
 
     public MetricsPlugin() {
-        this(false);
-    }
-
-    /**
-     * @param postPhase false → PRE instance ({@code metrics}, counts requests before
-     *                  the forward); true → POST instance ({@code metrics-post},
-     *                  records latency/final status and errors after the response
-     *                  phase — the only vantage point that sees real response
-     *                  statuses and the engine's forward-error marker).
-     */
-    public MetricsPlugin(boolean postPhase) {
-        super(postPhase ? BuiltinPluginConstants.METRICS_POST : BuiltinPluginConstants.METRICS,
-                postPhase ? "指标采集插件（后置）" : "指标采集插件",
-                postPhase ? "POST" : "PRE", 0);
-        this.postPhase = postPhase;
+        super(BuiltinPluginConstants.METRICS, "指标采集插件", GatewayPlugin.PHASE_AROUND, 0);
     }
 
     public void setMeterRegistry(MeterRegistry meterRegistry) {
@@ -95,25 +87,22 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
 
         String prefix = config.getMetricsPrefix() != null ? config.getMetricsPrefix() : "gateway4j";
 
-        if (!postPhase) {
-            if (config.isLogRequestCount()) {
-                Counter.builder(prefix + ".requests.total")
-                        .description("Total requests")
-                        .tag("method", exchange.getRequest().getMethod().name())
-                        .tag("path", metricPath(exchange))
-                        .register(meterRegistry)
-                        .increment();
-            }
-            exchange.getAttributes().put(START_TIME_ATTR, System.nanoTime());
-        } else if (exchange.getAttribute(START_TIME_ATTR) == null) {
-            // No PRE instance ran (metrics row absent): still record duration from the
-            // engine-wide request start so latency/errors are not lost.
-            Object engineStart = exchange.getAttribute(GatewayConstants.REQUEST_START_TIME_KEY);
-            exchange.getAttributes().put(START_TIME_ATTR, engineStart != null ? engineStart : System.nanoTime());
+        // 前置段：请求数（委派前递增）+ 开始时间（单实例自己记，无 PRE/POST 兜底分支）
+        if (config.isLogRequestCount()) {
+            Counter.builder(prefix + ".requests.total")
+                    .description("Total requests")
+                    .tag("method", exchange.getRequest().getMethod().name())
+                    .tag("path", metricPath(exchange))
+                    .register(meterRegistry)
+                    .increment();
         }
+        long startNanos = System.nanoTime();
 
-        return chain.execute(exchange).doOnSuccess(v -> recordLatency(exchange, prefix, null))
-                .doOnError(err -> recordLatency(exchange, prefix, err));
+        // 洋葱后置段：成功与失败都记时延/错误——此刻响应状态已渲染（或转发失败标记在
+        // 场，见 statusCodeTag 的 502/504 读法）
+        return chain.execute(exchange)
+                .doOnSuccess(v -> recordLatency(exchange, prefix, startNanos, null))
+                .doOnError(err -> recordLatency(exchange, prefix, startNanos, err));
     }
 
     @Override
@@ -129,19 +118,8 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
         this.config = newConfig != null ? newConfig : new MetricsPluginConfig();
     }
 
-    private void recordLatency(ServerWebExchange exchange, String prefix, Throwable error) {
-        Long startTime = exchange.getAttribute(START_TIME_ATTR);
-        if (startTime == null) return;
-
-        // Only the POST instance records latency/errors: it runs after the response
-        // phase and sees the real status. The PRE instance completes BEFORE the
-        // forward — its samples would be near-zero-duration with status "unknown"
-        // and would skew every aggregate (avg/p95) read by the monitor dashboard.
-        if (!postPhase) {
-            return;
-        }
-
-        long durationNanos = System.nanoTime() - startTime;
+    private void recordLatency(ServerWebExchange exchange, String prefix, long startNanos, Throwable error) {
+        long durationNanos = System.nanoTime() - startNanos;
         String path = metricPath(exchange);
         String method = exchange.getRequest().getMethod().name();
 
@@ -178,11 +156,10 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
 
     /**
      * S17-B1 D-1 状态标签口径。转发失败（引擎置 {@link #FORWARD_ERROR_ATTR}）时，
-     * 最终状态由最外层 {@code UpstreamErrorMappingFilter} 在 POST 链之后才渲染，
+     * 最终状态由最外层 {@code UpstreamErrorMappingFilter} 在插件链之后才渲染，
      * 此刻响应上还没有——改取引擎按单一分类源给出的 {@link #FORWARD_STATUS_ATTR}
      * （502/504），缺失兜底 502（兼容旧引擎，也是未分类失败的安全默认值）。
-     * 正常路径维持既有口径：status = 响应码，未渲染（PRE 早退/半途失败等）时
-     * "unknown"。
+     * 正常路径维持既有口径：status = 响应码，未渲染（半途失败等）时 "unknown"。
      */
     private String statusCodeTag(ServerWebExchange exchange, boolean forwardFailed) {
         if (forwardFailed) {

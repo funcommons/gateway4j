@@ -46,6 +46,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       {@code requests_total} 照常 +1）。</li>
  * </ul>
  *
+ * <p>S23-B3 追加实播钉（成对合并 + cache 护栏）：cache 两连击上游只命中 1 次 / 带凭据
+ * 隔离 / POST 不缓存；logging {@code logRequestBody=true} 时 POST 体原样到达上游。</p>
+ *
  * <p>上游：本测试内起的 {@code com.sun.net.httpserver.HttpServer}（返回 JSON、计数
  * 命中数、可配置头）；重试用例用「先拒连后上线」端口（重试退避 1.5s × 2，服务线程
  * 2s 后才 bind——拒连是 RetryPlugin.shouldRetry 唯一可脚本化的重试able 转发失败，
@@ -70,12 +73,15 @@ class PluginChainOnionHttpE2ETest {
 
     private static final AtomicInteger JSON_HITS = new AtomicInteger();
     private static final AtomicInteger RETRY_HITS = new AtomicInteger();
+    /** S23-B3 logging 实播：上游最近一次收到的请求体（空串 = 体没到上游）。 */
+    private static final AtomicReference<String> LAST_JSON_REQUEST_BODY = new AtomicReference<>("");
 
     private static HttpServer startJsonUpstream() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 32);
             server.createContext("/", (HttpExchange exchange) -> {
                 int hit = JSON_HITS.incrementAndGet();
+                LAST_JSON_REQUEST_BODY.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 byte[] body = ("{\"upstream\":\"ok\",\"hit\":" + hit + "}").getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.getResponseHeaders().add("X-Upstream-Hit", String.valueOf(hit));
@@ -165,6 +171,17 @@ class PluginChainOnionHttpE2ETest {
         registry.add("spring.cloud.gateway.server.webflux.routes[3].predicates[0]", () -> "Path=/onion/retry/**");
         // 路由级 response-timeout：前两次上游命中拖 1s → 300ms 被掐 → 504 形态转发错误
         registry.add("spring.cloud.gateway.server.webflux.routes[3].metadata.response-timeout", () -> 300);
+
+        // S23-B3：cache / logging 实播路由（同一 JSON 上游）
+        registry.add("spring.cloud.gateway.server.webflux.routes[4].id", () -> "onion-cache");
+        registry.add("spring.cloud.gateway.server.webflux.routes[4].uri",
+                () -> "http://127.0.0.1:" + JSON_UPSTREAM.getAddress().getPort());
+        registry.add("spring.cloud.gateway.server.webflux.routes[4].predicates[0]", () -> "Path=/onion/cache/**");
+
+        registry.add("spring.cloud.gateway.server.webflux.routes[5].id", () -> "onion-log");
+        registry.add("spring.cloud.gateway.server.webflux.routes[5].uri",
+                () -> "http://127.0.0.1:" + JSON_UPSTREAM.getAddress().getPort());
+        registry.add("spring.cloud.gateway.server.webflux.routes[5].predicates[0]", () -> "Path=/onion/log/**");
     }
 
     @LocalServerPort
@@ -273,9 +290,10 @@ class PluginChainOnionHttpE2ETest {
     // ==================== 用例 ③ mock 短路也进指标 ====================
 
     /**
-     * mock（短路）+ metrics（PRE）+ metrics-post：短路请求也进
-     * {@code gateway4j_requests_total} 与 {@code gateway4j.request.latency}。
-     * 旧模型下 mock 短路（PRE 链终点）后整条 POST 链不跑 → latency 不记（实播基线）。
+     * mock（短路）+ metrics（S23-B3 单实例）：短路请求也进
+     * {@code gateway4j_requests_total} 与 {@code gateway4j.request.latency}
+     * （洋葱后置段照常执行）。旧模型下 mock 短路（PRE 链终点）后整条 POST 链不跑
+     * → latency 不记（实播基线）。
      */
     /** 轮询等 meter 出现（mock 在链中段就 commit 响应，客户端可能先于后置段记量拿到响应）。 */
     private io.micrometer.core.instrument.Timer awaitLatencyTimer(String path) throws InterruptedException {
@@ -293,10 +311,9 @@ class PluginChainOnionHttpE2ETest {
     @Test
     void mockShortCircuitStillFeedsRequestsTotalAndLatencyTimer() throws InterruptedException {
         // 观测类插件必须排在短路插件外层（洋葱：外层后置段才能看到短路的完成信号）——
-        // metrics-post sort 0 最外、metrics 1、mock 2 最内
-        seedGlobalPlugin("metrics-post", "POST", 0, "{}");
-        seedGlobalPlugin("metrics", "PRE", 1, "{}");
-        seedGlobalPlugin("mock", "PRE", 2,
+        // metrics sort 0 最外、mock 1 最内（S23-B3 合并后 metrics 单实例单行）
+        seedGlobalPlugin("metrics", "AROUND", 0, "{}");
+        seedGlobalPlugin("mock", "PRE", 1,
                 "{\"statusCode\":200,\"contentType\":\"application/json\","
                         + "\"responseContent\":\"{\\\"mock\\\":true}\"}");
 
@@ -313,7 +330,7 @@ class PluginChainOnionHttpE2ETest {
                 .as("短路请求必须进 requests_total（metrics 前置段在 mock 外层照常执行）")
                 .isEqualTo(1.0);
         io.micrometer.core.instrument.Timer latency = awaitLatencyTimer("/onion/mock/ping");
-        assertThat(latency).as("短路请求必须进 request.latency（metrics-post 后置段照常执行——"
+        assertThat(latency).as("短路请求必须进 request.latency（metrics 洋葱后置段照常执行——"
                         + "旧模型整条 POST 链不跑，此计时器恒缺失）")
                 .isNotNull();
         assertThat(latency.count()).isEqualTo(1L);
@@ -343,5 +360,80 @@ class PluginChainOnionHttpE2ETest {
                 .contains("secret")
                 .doesNotContain("hello")
                 .contains("upstream");
+    }
+
+    // ==================== 用例 ⑤（S23-B3）cache 两连击 + 凭据隔离 + POST 不缓存 ====================
+
+    /**
+     * cache 安全护栏实播（S23-B3 合并后缓存才真正会写入条目）：同一 GET 两连击上游只
+     * 命中 1 次、第二次响应体一致（旧引擎实播基线：缓存从未写入，两连击体不同）；
+     * 带不同 {@code Authorization} 的两次各 miss（key 凭据隔离）；POST 不缓存。
+     */
+    @Test
+    void cacheServesSecondGetFromCacheIsolatesCredentialsAndSkipsPost() {
+        seedGlobalPlugin("cache", "AROUND", 1, "{\"ttlSeconds\":300}");
+
+        // ① 匿名两连击：第一次 miss（上游 +1），第二次命中缓存（上游不再 +1、体一致）
+        int hitsBefore = JSON_HITS.get();
+        byte[] firstBody = client.get().uri("/onion/cache/anon").exchange()
+                .expectStatus().isOk()
+                .expectBody().returnResult().getResponseBody();
+        assertThat(JSON_HITS.get()).as("第一击必须打到上游").isEqualTo(hitsBefore + 1);
+
+        byte[] secondBody = client.get().uri("/onion/cache/anon").exchange()
+                .expectStatus().isOk()
+                .expectBody().returnResult().getResponseBody();
+        assertThat(JSON_HITS.get()).as("第二击必须命中缓存（上游命中数不变）").isEqualTo(hitsBefore + 1);
+        assertThat(new String(secondBody, StandardCharsets.UTF_8))
+                .as("两连击响应体必须一致（旧引擎实播：体不同——缓存从未写入）")
+                .isEqualTo(new String(firstBody, StandardCharsets.UTF_8));
+
+        // ② 凭据隔离：不同 Authorization 各自 miss
+        byte[] authA = client.get().uri("/onion/cache/authz")
+                .header("Authorization", "Bearer token-a")
+                .exchange().expectStatus().isOk().expectBody().returnResult().getResponseBody();
+        assertThat(JSON_HITS.get()).as("带凭据 A 的第一击 miss").isEqualTo(hitsBefore + 2);
+
+        client.get().uri("/onion/cache/authz")
+                .header("Authorization", "Bearer token-a")
+                .exchange().expectStatus().isOk();
+        assertThat(JSON_HITS.get()).as("同凭据第二击命中缓存").isEqualTo(hitsBefore + 2);
+
+        byte[] authB = client.get().uri("/onion/cache/authz")
+                .header("Authorization", "Bearer token-b")
+                .exchange().expectStatus().isOk().expectBody().returnResult().getResponseBody();
+        assertThat(JSON_HITS.get()).as("带凭据 B 必须各自 miss（凭据隔离）").isEqualTo(hitsBefore + 3);
+        assertThat(new String(authB, StandardCharsets.UTF_8))
+                .as("凭据 B 看到的是自己那次上游响应（体不同 = 未共享缓存）")
+                .isNotEqualTo(new String(authA, StandardCharsets.UTF_8));
+
+        // ③ POST 不缓存：两次 POST 都打到上游
+        client.post().uri("/onion/cache/anon").exchange().expectStatus().isOk();
+        assertThat(JSON_HITS.get()).as("POST 第一击打到上游").isEqualTo(hitsBefore + 4);
+        client.post().uri("/onion/cache/anon").exchange().expectStatus().isOk();
+        assertThat(JSON_HITS.get()).as("POST 不缓存（第二击照样打到上游）").isEqualTo(hitsBefore + 5);
+    }
+
+    // ==================== 用例 ⑥（S23-B3）logging 请求体不丢 ====================
+
+    /**
+     * logging 实播（S23-B3 合并 + 请求体修复）：{@code logRequestBody=true} 时带体的
+     * POST 请求体<b>原样到达上游</b>（旧引擎实播基线：前置段把体读掉后仍委派原
+     * exchange——上游收到的体是空的）。
+     */
+    @Test
+    void loggingWithRequestBodyCaptureStillForwardsTheBodyIntact() {
+        seedGlobalPlugin("logging", "AROUND", 1, "{\"logRequestBody\":true}");
+
+        String sentBody = "{\"user\":\"u\",\"password\":\"s3cret\"}";
+        client.post().uri("/onion/log/echo")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .bodyValue(sentBody)
+                .exchange()
+                .expectStatus().isOk();
+
+        assertThat(LAST_JSON_REQUEST_BODY.get())
+                .as("请求体必须原样到达上游（旧引擎实播：前置段读掉体后体丢失）")
+                .isEqualTo(sentBody);
     }
 }

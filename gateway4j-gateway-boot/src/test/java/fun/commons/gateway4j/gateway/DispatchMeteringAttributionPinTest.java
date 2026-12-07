@@ -68,7 +68,7 @@ class DispatchMeteringAttributionPinTest {
         meterRegistry = new SimpleMeterRegistry();
     }
 
-    /** 种子：分发路由 1（/e2e/dispatch/**，HEADER x-ver=v1 → 目标）+ 后置路由 2 + 全局 metrics PRE/POST 行。 */
+    /** 种子：分发路由 1（/e2e/dispatch/**，HEADER x-ver=v1 → 目标）+ 后置路由 2 + 全局 metrics 单行（S23-B3 合并）。 */
     private void seed() {
         Route target = Route.builder().id(2L).routeName("sub").routeType("BACKEND")
                 .path(TARGET_PATH_PATTERN).upstreamUrl("http://127.0.0.1:19002")
@@ -82,10 +82,7 @@ class DispatchMeteringAttributionPinTest {
         List<RouteCondition> conditions = new ArrayList<>(List.of(headerV1));
         List<Plugin> plugins = new ArrayList<>();
         plugins.add(Plugin.builder().id(1L).pluginId("metrics").pluginName("指标采集插件")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
-                .status("ENABLED").sortOrder(0).config("{}").build());
-        plugins.add(Plugin.builder().id(2L).pluginId("metrics-post").pluginName("指标采集插件（后置）")
-                .pluginType("BUILTIN").pluginPhase("POST").scope("GLOBAL")
+                .pluginType("BUILTIN").pluginPhase("AROUND").scope("GLOBAL")
                 .status("ENABLED").sortOrder(0).config("{}").build());
 
         RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
@@ -96,18 +93,14 @@ class DispatchMeteringAttributionPinTest {
         sharedDispatcher = dispatcher;
     }
 
-    /** 真实 MetricsPlugin 双实例挂进 registry（PRE/POST 各一），共享同一 MeterRegistry；
+    /** 真实 MetricsPlugin 单实例挂进 registry（S23-B3 单链合并：单行单实例），
      *  {@code "{}"} 配置即全默认（enabled + prefix gateway4j + 三计数全开，字段缺省值）。 */
     private PluginInstanceRegistry registryWithRealMetricsPlugins() {
         PluginInstanceRegistry registry = new PluginInstanceRegistry();
-        MetricsPlugin pre = new MetricsPlugin(false);
-        MetricsPlugin post = new MetricsPlugin(true);
-        pre.setMeterRegistry(meterRegistry);
-        post.setMeterRegistry(meterRegistry);
-        pre.onConfigChange(new fun.commons.gateway4j.plugin.api.PluginConfig("metrics", "{}", 1L));
-        post.onConfigChange(new fun.commons.gateway4j.plugin.api.PluginConfig("metrics-post", "{}", 1L));
-        registry.register(pre);
-        registry.register(post);
+        MetricsPlugin metrics = new MetricsPlugin();
+        metrics.setMeterRegistry(meterRegistry);
+        metrics.onConfigChange(new fun.commons.gateway4j.plugin.api.PluginConfig("metrics", "{}", 1L));
+        registry.register(metrics);
         return registry;
     }
 

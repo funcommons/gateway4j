@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.plugin.builtins.logging.elasticsearch;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
+import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import fun.commons.gateway4j.plugin.builtins.logging.AbstractExternalLoggingPlugin;
@@ -36,15 +37,9 @@ public class LoggingElasticsearchPlugin extends AbstractExternalLoggingPlugin {
     private volatile WebClient webClient;
     private volatile LogDesensitizer desensitizer;
 
+    /** S23-B3 单链合并：单实例（AROUND），成对的 logging-es-post 已删除。 */
     public LoggingElasticsearchPlugin() {
-        this(false);
-    }
-
-    public LoggingElasticsearchPlugin(boolean isPostPhase) {
-        super(isPostPhase ? BuiltinPluginConstants.LOGGING_ES_POST : BuiltinPluginConstants.LOGGING_ES,
-                isPostPhase ? "Elasticsearch日志插件（后置）" : "Elasticsearch日志插件",
-                isPostPhase ? "POST" : "PRE",
-                7, isPostPhase);
+        super(BuiltinPluginConstants.LOGGING_ES, "Elasticsearch日志插件", GatewayPlugin.PHASE_AROUND, 7);
     }
 
     @Override

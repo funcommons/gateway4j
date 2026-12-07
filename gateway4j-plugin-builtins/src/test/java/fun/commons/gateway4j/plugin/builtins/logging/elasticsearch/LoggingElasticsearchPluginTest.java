@@ -45,9 +45,9 @@ class LoggingElasticsearchPluginTest {
     }
 
     @Test
-    void pluginIdAndPhase() {
+    void pluginIdAndMergedPhase() {
         assertEquals("logging-es", plugin.pluginId());
-        assertEquals("PRE", plugin.phase());
+        assertEquals("AROUND", plugin.phase(), "S23-B3 单链合并：成对类型 phase 元数据 = AROUND");
     }
 
     // ---------------- S20-B3 覆盖率补齐：配置生命周期 / 缓冲冲刷 / 脱敏 ----------------
@@ -58,7 +58,7 @@ class LoggingElasticsearchPluginTest {
 
     @Test
     void enabledConfigStartsConsumerDisabledStopsIt() {
-        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin();
         post.onConfigChange(esConfig(
                 "{\"enabled\":true,\"host\":\"http://127.0.0.1\",\"port\":9200,"
                         + "\"username\":\"u\",\"password\":\"p\",\"indexName\":\"gw-logs\"}"));
@@ -74,7 +74,7 @@ class LoggingElasticsearchPluginTest {
 
     @Test
     void disabledThenEnabledConfigTransitionsConsumer() {
-        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin();
         post.onConfigChange(esConfig("{\"enabled\":false}"));
         post.onConfigChange(esConfig(
                 "{\"enabled\":true,\"host\":\"http://127.0.0.1\",\"port\":19200}"));
@@ -83,7 +83,7 @@ class LoggingElasticsearchPluginTest {
 
     @Test
     void desensitizeRulesWireDesensitizerIntoCollect() {
-        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin();
         post.onConfigChange(esConfig(
                 "{\"enabled\":false,\"desensitizeRules\":[{\"field\":\"password\",\"strategy\":\"MASK\"}]}"));
         MockServerWebExchange exchange = MockServerWebExchange.builder(
@@ -94,7 +94,7 @@ class LoggingElasticsearchPluginTest {
 
     @Test
     void flushWithWebClientUnreachableIsSilentlyDropped() {
-        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin();
         post.onConfigChange(esConfig(
                 "{\"enabled\":true,\"host\":\"http://127.0.0.1\",\"port\":1}"));
         MockServerWebExchange exchange = MockServerWebExchange.builder(
@@ -105,7 +105,7 @@ class LoggingElasticsearchPluginTest {
 
     @Test
     void malformedJsonConfigThrowsAndStaysSafe() {
-        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin(true);
+        LoggingElasticsearchPlugin post = new LoggingElasticsearchPlugin();
         assertThrows(RuntimeException.class,
                 () -> post.onConfigChange(new PluginConfig("logging-elasticsearch", "not-json", 1)));
         post.onDestroy();

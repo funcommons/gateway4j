@@ -15,7 +15,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.web.server.ServerWebExchange;
@@ -158,7 +157,9 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
                 return;
             }
             try {
-                response.setStatusCode(HttpStatus.valueOf(config.getStatusCode()));
+                // S23-B3：HttpStatusCode.valueOf 接受任意合法三位码（含非 HttpStatus 枚举项，
+                // 如 209）——HttpStatus.valueOf 会把非标准码误判为非法 WARN 丢弃
+                response.setStatusCode(org.springframework.http.HttpStatusCode.valueOf(config.getStatusCode()));
             } catch (IllegalArgumentException e) {
                 log.warn("Invalid status code: {}", config.getStatusCode());
             }

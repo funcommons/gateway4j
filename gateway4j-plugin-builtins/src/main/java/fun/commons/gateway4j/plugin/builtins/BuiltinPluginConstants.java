@@ -10,10 +10,6 @@ public final class BuiltinPluginConstants {
     public static final String SHARING = "sharing";
     public static final String LOGGING = "logging";
     public static final String TRACING = "tracing";
-    public static final String CACHE_POST = "cache-post";
-    public static final String SHARING_POST = "sharing-post";
-    public static final String LOGGING_POST = "logging-post";
-    public static final String TRACING_POST = "tracing-post";
 
     // Authentication plugins
     public static final String JWT = "jwt";
@@ -30,7 +26,6 @@ public final class BuiltinPluginConstants {
 
     // Observability
     public static final String METRICS = "metrics";
-    public static final String METRICS_POST = "metrics-post";
     public static final String WEBSOCKET = "websocket";
 
     // Traffic control
@@ -48,9 +43,7 @@ public final class BuiltinPluginConstants {
 
     // External logging
     public static final String LOGGING_KAFKA = "logging-kafka";
-    public static final String LOGGING_KAFKA_POST = "logging-kafka-post";
     public static final String LOGGING_ES = "logging-es";
-    public static final String LOGGING_ES_POST = "logging-es-post";
 
     // Enterprise SSO
     public static final String DINGTALK = "dingtalk";

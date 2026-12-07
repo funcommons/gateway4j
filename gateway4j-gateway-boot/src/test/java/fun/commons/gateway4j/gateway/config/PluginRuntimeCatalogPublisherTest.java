@@ -18,7 +18,7 @@ class PluginRuntimeCatalogPublisherTest {
 
     @Test
     void catalogListsRegisteredInstancesThenUnregisteredEnabledRows() {
-        registry.register(new LoggingPlugin(false)); // plugin_id=logging, phase PRE
+        registry.register(new LoggingPlugin()); // plugin_id=logging（S23-B3 单实例）
 
         List<Plugin> rows = List.of(
                 // already covered by the instance → must not duplicate
@@ -35,7 +35,8 @@ class PluginRuntimeCatalogPublisherTest {
 
         assertEquals(2, catalog.size());
         assertEquals("logging", catalog.get(0).get("plugin_id"));
-        assertEquals("PRE", catalog.get(0).get("phase"));
+        // S23-B3 单链合并：注册实例的 phase 元数据 = 实例 phase()（LoggingPlugin → AROUND）
+        assertEquals("AROUND", catalog.get(0).get("phase"));
         assertEquals(Boolean.TRUE, catalog.get(0).get("registered"));
         assertEquals(1_700_000_000_000L, catalog.get(0).get("updated_at"));
 
@@ -57,7 +58,7 @@ class PluginRuntimeCatalogPublisherTest {
 
     @Test
     void statsFieldPresentWhenExecutionStatsWiredAndAbsentOtherwise() {
-        registry.register(new LoggingPlugin(false));
+        registry.register(new LoggingPlugin());
 
         fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats stats =
                 new fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats();
@@ -104,7 +105,7 @@ class PluginRuntimeCatalogPublisherTest {
         org.mockito.Mockito.when(redisManager.getStringRedisTemplate()).thenReturn(template);
         org.mockito.Mockito.when(template.opsForValue()).thenReturn(valueOps);
 
-        registry.register(new LoggingPlugin(false));
+        registry.register(new LoggingPlugin());
         fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats stats =
                 new fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats();
         stats.record("logging", "日志插件", "PRE",

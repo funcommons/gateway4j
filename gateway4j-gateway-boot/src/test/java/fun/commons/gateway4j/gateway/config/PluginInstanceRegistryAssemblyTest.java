@@ -18,6 +18,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * never throw (applyPluginConfigs is the startup config push path) and no
  * external-middleware plugin (Kafka/ES/DingTalk) may open connections at that
  * point (fail-open: they build clients only when config enables them).
+ *
+ * <p><b>S23-B3 单链合并</b>：成对类型（cache/sharing/logging/tracing/metrics/
+ * logging-kafka/logging-es）合并为单类，七个类型各只注册一个实例
+ * （tracing / sharing 实际只剩前置段 → {@code phase()=PRE}，其余五个 AROUND）；
+ * {@code *-post} 不再是合法 plugin_id，无运行时实例（残留行按
+ * fail-open 跳过并 WARN，S23-B4a 迁移删除）。</p>
  */
 class PluginInstanceRegistryAssemblyTest {
 
@@ -25,14 +31,14 @@ class PluginInstanceRegistryAssemblyTest {
     private static final List<String> REQUIRED_IDS = List.of(
             // baseline
             BuiltinPluginConstants.SECURITY,
-            BuiltinPluginConstants.CACHE, BuiltinPluginConstants.CACHE_POST,
+            BuiltinPluginConstants.CACHE,
             BuiltinPluginConstants.RATE_LIMITER,
-            BuiltinPluginConstants.SHARING, BuiltinPluginConstants.SHARING_POST,
-            BuiltinPluginConstants.LOGGING, BuiltinPluginConstants.LOGGING_POST,
-            BuiltinPluginConstants.TRACING, BuiltinPluginConstants.TRACING_POST,
+            BuiltinPluginConstants.SHARING,
+            BuiltinPluginConstants.LOGGING,
+            BuiltinPluginConstants.TRACING,
             BuiltinPluginConstants.MOCK,
             // observability (monitor dashboard)
-            BuiltinPluginConstants.METRICS, BuiltinPluginConstants.METRICS_POST,
+            BuiltinPluginConstants.METRICS,
             // traffic shaping
             BuiltinPluginConstants.REWRITE,
             // authentication / security
@@ -45,13 +51,18 @@ class PluginInstanceRegistryAssemblyTest {
             BuiltinPluginConstants.RETRY, BuiltinPluginConstants.REDIRECT,
             BuiltinPluginConstants.WEBSOCKET, BuiltinPluginConstants.PARAM_MAPPING,
             BuiltinPluginConstants.CONTEXT_PATH,
-            // external logging (PRE + POST twins)
-            BuiltinPluginConstants.LOGGING_KAFKA, BuiltinPluginConstants.LOGGING_KAFKA_POST,
-            BuiltinPluginConstants.LOGGING_ES, BuiltinPluginConstants.LOGGING_ES_POST,
+            // external logging (S23-B3 单链合并：单实例)
+            BuiltinPluginConstants.LOGGING_KAFKA,
+            BuiltinPluginConstants.LOGGING_ES,
             // request/response rewriting
             BuiltinPluginConstants.REQUEST, BuiltinPluginConstants.MODIFY_RESPONSE,
             BuiltinPluginConstants.CRYPTOR_REQUEST, BuiltinPluginConstants.CRYPTOR_RESPONSE,
             BuiltinPluginConstants.DINGTALK, BuiltinPluginConstants.WATERMARK);
+
+    /** S23-B3 单链合并后删除的七个成对 id（-post 不再是合法 plugin_id）。 */
+    private static final List<String> REMOVED_POST_IDS = List.of(
+            "cache-post", "sharing-post", "logging-post", "tracing-post",
+            "metrics-post", "logging-kafka-post", "logging-es-post");
 
     @Test
     void allBuiltinPluginIdsHaveRuntimeInstances() {
@@ -67,6 +78,51 @@ class PluginInstanceRegistryAssemblyTest {
         assertTrue(missing.isEmpty(), "plugin ids missing a runtime instance: " + missing);
     }
 
+    /** S23-B3：七个 *-post id 不得再注册运行时实例（合并后单实例单行）。 */
+    @Test
+    void mergedPairIdsNoLongerHaveRuntimeInstances() {
+        PluginInstanceRegistry registry = new ServerAutoConfiguration()
+                .pluginInstanceRegistry(new SimpleMeterRegistry());
+
+        List<String> still = new ArrayList<>();
+        for (String id : REMOVED_POST_IDS) {
+            if (registry.isRegistered(id)) {
+                still.add(id);
+            }
+        }
+        assertTrue(still.isEmpty(), "*-post ids must no longer be registered: " + still);
+    }
+
+    /**
+     * 合并类 phase 元数据（描述性，S23 起不参与排序）：cache / logging / metrics /
+     * logging-kafka / logging-es 真有前后两段 = AROUND；tracing / sharing 实际只剩
+     * 前置段 = PRE（F 步裁决：描述性元数据必须如实，AROUND 会误导运行态目录 stages
+     * 与统计标签）。
+     */
+    @Test
+    void mergedPairPluginsCarryAccuratePhaseMetadata() {
+        PluginInstanceRegistry registry = new ServerAutoConfiguration()
+                .pluginInstanceRegistry(new SimpleMeterRegistry());
+
+        List<String> wrong = new ArrayList<>();
+        for (String id : List.of(BuiltinPluginConstants.CACHE,
+                BuiltinPluginConstants.LOGGING,
+                BuiltinPluginConstants.METRICS, BuiltinPluginConstants.LOGGING_KAFKA,
+                BuiltinPluginConstants.LOGGING_ES)) {
+            var instance = registry.find(id);
+            if (instance == null || !"AROUND".equals(instance.phase())) {
+                wrong.add(id + "=AROUND expected");
+            }
+        }
+        for (String id : List.of(BuiltinPluginConstants.SHARING, BuiltinPluginConstants.TRACING)) {
+            var instance = registry.find(id);
+            if (instance == null || !"PRE".equals(instance.phase())) {
+                wrong.add(id + "=PRE expected");
+            }
+        }
+        assertTrue(wrong.isEmpty(), "merged pair plugins must report accurate phase: " + wrong);
+    }
+
     @Test
     void pushingBlankOrMalformedConfigToEveryInstanceNeverThrows() {
         PluginInstanceRegistry registry = new ServerAutoConfiguration()
@@ -75,12 +131,12 @@ class PluginInstanceRegistryAssemblyTest {
         List<Plugin> rows = new ArrayList<>();
         for (int i = 0; i < REQUIRED_IDS.size(); i++) {
             rows.add(Plugin.builder().id((long) i).pluginId(REQUIRED_IDS.get(i))
-                    .pluginName("p" + i).pluginType("BUILTIN").pluginPhase("PRE")
+                    .pluginName("p" + i).pluginType("BUILTIN").pluginPhase("AROUND")
                     .scope("GLOBAL").status("ENABLED").sortOrder(i).config("{}").build());
         }
         // also feed a malformed config — applyPluginConfigs must fail-open per plugin
         rows.add(Plugin.builder().id(999L).pluginId(BuiltinPluginConstants.WAF)
-                .pluginName("bad").pluginType("BUILTIN").pluginPhase("PRE")
+                .pluginName("bad").pluginType("BUILTIN").pluginPhase("AROUND")
                 .scope("GLOBAL").status("ENABLED").sortOrder(0).config("{not-json").build());
 
         assertDoesNotThrow(() -> registry.applyPluginConfigs(rows));
@@ -94,8 +150,8 @@ class PluginInstanceRegistryAssemblyTest {
         var metrics = registry.find(BuiltinPluginConstants.METRICS);
         assertNotNull(metrics);
 
-        // a PRE phase instance — required so it can join the global PRE chain
-        assertEquals("PRE", metrics.phase());
+        // S23-B3 单链合并：单实例（AROUND）前置计 requests.total、洋葱后置段记 latency/errors
+        assertEquals("AROUND", metrics.phase());
     }
 
     /**

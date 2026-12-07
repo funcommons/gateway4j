@@ -1,6 +1,5 @@
 package fun.commons.gateway4j.plugin.builtins.logging;
 
-import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import org.junit.jupiter.api.Test;
@@ -16,21 +15,20 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S20-B3 覆盖率补齐：外部日志插件公共骨架（采样 / PRE 打点 / POST 组装 /
- * collectLog 异常吞并 / 客户端 IP 解析优先级）。
+ * S23-B3 单链合并：外部日志插件公共骨架（采样 / 启用判断 / 洋葱后置段组装 /
+ * collectLog 异常吞并 / 客户端 IP 解析优先级）。单实例一段洋葱：成功与失败都
+ * 采集（失败请求 status 取不到给 null）；旧 PRE/POST 双实例断言已随合并有意作废。
  */
 class AbstractExternalLoggingPluginTest {
 
     /** 收集型桩：记录 collectLog 入参，配置可编程。 */
     private static final class RecordingPlugin extends AbstractExternalLoggingPlugin {
-        final boolean post;
         ExternalLogConfig config;
         final List<Map<String, Object>> collected;
         boolean throwOnCollect;
 
-        RecordingPlugin(boolean post, ExternalLogConfig config, List<Map<String, Object>> collected) {
-            super(post ? "ext-post" : "ext-pre", "桩", post ? "POST" : "PRE", 0, post);
-            this.post = post;
+        RecordingPlugin(ExternalLogConfig config, List<Map<String, Object>> collected) {
+            super("ext", "桩", "AROUND", 0);
             this.config = config;
             this.collected = collected;
         }
@@ -61,19 +59,18 @@ class AbstractExternalLoggingPluginTest {
     @Test
     void disabledConfigPassesThroughWithoutCollect() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin plugin = new RecordingPlugin(true, config(false, null), sink);
+        RecordingPlugin plugin = new RecordingPlugin(config(false, null), sink);
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/x").build()).build();
 
         StepVerifier.create(plugin.execute(exchange, PASS_THROUGH)).verifyComplete();
         assertTrue(sink.isEmpty());
-        assertNull(exchange.getAttribute(GatewayConstants.REQUEST_START_TIME_KEY));
     }
 
     @Test
     void nullConfigPassesThrough() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin plugin = new RecordingPlugin(true, null, sink);
+        RecordingPlugin plugin = new RecordingPlugin(null, sink);
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/x").build()).build();
 
@@ -81,22 +78,11 @@ class AbstractExternalLoggingPluginTest {
         assertTrue(sink.isEmpty());
     }
 
+    /** 成功路径：完整日志数据（method/path/query/clientIp/UA/host/status/traceId/routeId）。 */
     @Test
-    void prePhaseStampsStartTimeAlwaysCollects() {
+    void successPathBuildsFullLogDataAndCollects() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin plugin = new RecordingPlugin(false, config(true, null), sink);
-        MockServerWebExchange exchange = MockServerWebExchange.builder(
-                MockServerHttpRequest.get("/x").build()).build();
-
-        StepVerifier.create(plugin.execute(exchange, PASS_THROUGH)).verifyComplete();
-        assertNotNull(exchange.getAttribute(GatewayConstants.REQUEST_START_TIME_KEY));
-        assertTrue(sink.isEmpty(), "PRE 阶段只打点不收集");
-    }
-
-    @Test
-    void postPhaseBuildsFullLogDataAndCollects() {
-        List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin plugin = new RecordingPlugin(true, config(true, null), sink);
+        RecordingPlugin plugin = new RecordingPlugin(config(true, null), sink);
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/api/x?a=1")
                         .header("User-Agent", "junit")
@@ -104,9 +90,8 @@ class AbstractExternalLoggingPluginTest {
                         .header("X-Forwarded-For", "9.9.9.9, 10.0.0.1")
                         .remoteAddress(new java.net.InetSocketAddress("127.0.0.1", 5000))
                         .build()).build();
-        exchange.getAttributes().put(GatewayConstants.REQUEST_START_TIME_KEY, System.nanoTime());
-        exchange.getAttributes().put(GatewayConstants.TRACE_ID_KEY, "tid-1");
-        exchange.getAttributes().put(GatewayConstants.ROUTE_ID_KEY, "r1");
+        exchange.getAttributes().put(fun.commons.gateway4j.common.constant.GatewayConstants.TRACE_ID_KEY, "tid-1");
+        exchange.getAttributes().put(fun.commons.gateway4j.common.constant.GatewayConstants.ROUTE_ID_KEY, "r1");
         exchange.getResponse().setStatusCode(HttpStatus.OK);
 
         StepVerifier.create(plugin.execute(exchange, PASS_THROUGH)).verifyComplete();
@@ -124,10 +109,27 @@ class AbstractExternalLoggingPluginTest {
         assertEquals("r1", log.get("routeId"));
     }
 
+    /** 失败路径也采集（洋葱 doOnError），且 status 取不到给 null、错误不吞。 */
+    @Test
+    void failurePathStillCollectsWithNullStatusAndPropagatesError() {
+        List<Map<String, Object>> sink = new java.util.ArrayList<>();
+        RecordingPlugin plugin = new RecordingPlugin(config(true, null), sink);
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/api/dead").build()).build();
+
+        StepVerifier.create(plugin.execute(exchange, ex -> Mono.error(new RuntimeException("connect refused"))))
+                .expectError(RuntimeException.class)
+                .verify();
+
+        assertEquals(1, sink.size(), "失败请求也要采集");
+        assertNull(sink.get(0).get("status"), "失败请求响应状态未渲染 → null");
+        assertEquals("GET", sink.get(0).get("method"));
+    }
+
     @Test
     void clientIpPrefersXRealIpThenRemoteThenUnknown() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin plugin = new RecordingPlugin(true, config(true, null), sink);
+        RecordingPlugin plugin = new RecordingPlugin(config(true, null), sink);
 
         MockServerWebExchange realIp = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/x").header("X-Real-IP", " 7.7.7.7 ").build()).build();
@@ -144,15 +146,12 @@ class AbstractExternalLoggingPluginTest {
                 MockServerHttpRequest.get("/x").build()).build();
         StepVerifier.create(plugin.execute(none, PASS_THROUGH)).verifyComplete();
         assertEquals("unknown", sink.get(2).get("clientIp"), "无任何地址线索 → unknown");
-
-        // 无 startTime 属性 → duration = -1
-        assertEquals(-1L, sink.get(2).get("durationMs"));
     }
 
     @Test
     void collectFailureIsSwallowedAndChainStillRuns() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin plugin = new RecordingPlugin(true, config(true, null), sink);
+        RecordingPlugin plugin = new RecordingPlugin(config(true, null), sink);
         plugin.throwOnCollect = true;
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/x").build()).build();
@@ -162,10 +161,10 @@ class AbstractExternalLoggingPluginTest {
     }
 
     @Test
-    void samplingZeroSkipsEverythingSamplingOneCollects() {
+    void samplingOneCollectsSamplingBoundary() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        // sampleRate=0.0 → 恒不采（0 不落入 (0,1) 开区间，直接收集——边界语义见实现）
-        RecordingPlugin always = new RecordingPlugin(true, config(true, 1.0), sink);
+        // sampleRate=1.0 → 恒采（1 不落入 (0,1) 开区间，直接收集——边界语义见实现）
+        RecordingPlugin always = new RecordingPlugin(config(true, 1.0), sink);
         MockServerWebExchange e1 = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/x").build()).build();
         StepVerifier.create(always.execute(e1, PASS_THROUGH)).verifyComplete();
@@ -175,10 +174,18 @@ class AbstractExternalLoggingPluginTest {
     @Test
     void samplingBelowOneNeverFailsTheChain() {
         List<Map<String, Object>> sink = new java.util.ArrayList<>();
-        RecordingPlugin sampled = new RecordingPlugin(true, config(true, 0.0001), sink);
+        RecordingPlugin sampled = new RecordingPlugin(config(true, 0.0001), sink);
         MockServerWebExchange exchange = MockServerWebExchange.builder(
                 MockServerHttpRequest.get("/x").build()).build();
         StepVerifier.create(sampled.execute(exchange, PASS_THROUGH)).verifyComplete();
         assertTrue(sink.size() <= 1, "采样下要么收集要么跳过，链路必须完成");
+    }
+
+    /** PluginConfig 入参未被骨架使用（子类各自持有配置），锚一下默认路径不炸。 */
+    @Test
+    void onConfigChangeDefaultsToNoop() {
+        List<Map<String, Object>> sink = new java.util.ArrayList<>();
+        RecordingPlugin plugin = new RecordingPlugin(config(true, null), sink);
+        assertDoesNotThrow(() -> plugin.onConfigChange(new PluginConfig("ext", "{}", 1)));
     }
 }

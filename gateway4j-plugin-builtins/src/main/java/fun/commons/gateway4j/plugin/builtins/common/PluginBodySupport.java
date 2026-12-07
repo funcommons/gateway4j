@@ -31,6 +31,12 @@ public final class PluginBodySupport {
     /**
      * 请求体重写公共骨架：join（限长）→ transformer → 无变化放行原请求；
      * 有变化则改写 Content-Length 并把新 body 放入 mapped_body 属性后放行 mutated exchange。
+     *
+     * <p><b>S23-B3 F 步修复（P1，同 LoggingPlugin）</b>：{@code chain.execute} 返回的
+     * {@code Mono<Void>} 是空值完成——{@code flatMap} 之后接 {@code switchIfEmpty} 会让
+     * 「无体兜底」在有体的<b>每次</b>成功委派后误触发（同一请求被转发两次：第二次用的
+     * 是体已耗尽的原 exchange）。修法：委派结果 {@code thenReturn(Boolean.TRUE)} 抬回
+     * 值信号，{@code then()} 收尾还原 Void 形态。</p>
      */
     public static Mono<Void> rewriteRequestBody(ServerWebExchange exchange, PluginChain chain,
                                                 Function<String, String> transformer, int maxBodySize) {
@@ -42,32 +48,49 @@ public final class PluginBodySupport {
                     String body = new String(bytes, StandardCharsets.UTF_8);
 
                     String modified = transformer.apply(body);
-                    if (modified.equals(body)) {
-                        return chain.execute(exchange);
-                    }
-
-                    byte[] modifiedBytes = modified.getBytes(StandardCharsets.UTF_8);
-                    DataBuffer outBuffer = new org.springframework.core.io.buffer.DefaultDataBufferFactory().wrap(modifiedBytes);
-
-                    ServerWebExchange mutated = exchange.mutate().request(builder -> {
-                        builder.headers(headers -> headers.setContentLength(modifiedBytes.length));
-                    }).build();
-
-                    mutated.getAttributes().put(MAPPED_BODY_ATTRIBUTE, Flux.just(outBuffer));
-                    return chain.execute(mutated);
+                    Mono<Void> delegated = chain.execute(modified.equals(body) ? exchange : rewriteTo(exchange, modifiedBytes(modified)));
+                    return delegated.thenReturn(Boolean.TRUE);
                 })
-                .switchIfEmpty(chain.execute(exchange));
+                .switchIfEmpty(Mono.defer(() -> chain.execute(exchange).thenReturn(Boolean.TRUE)))
+                .then();
+    }
+
+    private static byte[] modifiedBytes(String modified) {
+        return modified.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static ServerWebExchange rewriteTo(ServerWebExchange exchange, byte[] modifiedBytes) {
+        DataBuffer outBuffer = new org.springframework.core.io.buffer.DefaultDataBufferFactory().wrap(modifiedBytes);
+        ServerWebExchange mutated = exchange.mutate().request(builder -> {
+            builder.headers(headers -> headers.setContentLength(modifiedBytes.length));
+        }).build();
+        mutated.getAttributes().put(MAPPED_BODY_ATTRIBUTE, Flux.just(outBuffer));
+        return mutated;
     }
 
     /**
      * 响应体装饰公共骨架：聚合 Flux 体 → transformer → 重设 Content-Length → 包回 buffer。
      * 调用方（装饰器自身）用 {@code super.writeWith(…)} 写回结果，避免递归。
+     *
+     * <p><b>S23-B3 内存纪律</b>：每个<b>源</b> buffer 读完即 {@link DataBufferUtils#release}
+     * （源 buffer 是 Netty 池化内存——响应体改写 S23-B2 晚绑定桥起才真正生效，不释放等于
+     * 每请求泄漏）。release 先于 transformer 执行，transformer 抛错不泄漏源 buffer；
+     * 聚合被取消时经 doOnDiscard 钩子兜底释放。</p>
      */
     public static Mono<DataBuffer> transformResponseBody(Flux<? extends DataBuffer> body,
                                                          Function<String, String> transformer,
                                                          HttpHeaders headers) {
         return body.reduce(new StringBuilder(),
-                        (sb, buf) -> sb.append(buf.toString(StandardCharsets.UTF_8)))
+                        (sb, buf) -> {
+                            try {
+                                sb.append(buf.toString(StandardCharsets.UTF_8));
+                                return sb;
+                            } finally {
+                                DataBufferUtils.release(buf);
+                            }
+                        })
+                // 取消路径兜底：Reactor 丢弃在途元素时释放（doOnDiscard 经上游可见的 Context 生效）
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
                 .map(StringBuilder::toString)
                 .flatMap(bodyStr -> {
                     String modified = transformer.apply(bodyStr);

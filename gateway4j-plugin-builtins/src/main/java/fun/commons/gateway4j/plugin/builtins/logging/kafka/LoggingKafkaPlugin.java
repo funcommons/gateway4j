@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.plugin.builtins.logging.kafka;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
+import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import fun.commons.gateway4j.plugin.builtins.logging.AbstractExternalLoggingPlugin;
@@ -23,15 +24,9 @@ public class LoggingKafkaPlugin extends AbstractExternalLoggingPlugin {
     private volatile KafkaLogConfig config;
     private final AtomicReference<KafkaProducer<String, String>> producerRef = new AtomicReference<>();
 
+    /** S23-B3 单链合并：单实例（AROUND），成对的 logging-kafka-post 已删除。 */
     public LoggingKafkaPlugin() {
-        this(false);
-    }
-
-    public LoggingKafkaPlugin(boolean isPostPhase) {
-        super(isPostPhase ? BuiltinPluginConstants.LOGGING_KAFKA_POST : BuiltinPluginConstants.LOGGING_KAFKA,
-                isPostPhase ? "Kafka日志插件（后置）" : "Kafka日志插件",
-                isPostPhase ? "POST" : "PRE",
-                6, isPostPhase);
+        super(BuiltinPluginConstants.LOGGING_KAFKA, "Kafka日志插件", GatewayPlugin.PHASE_AROUND, 6);
     }
 
     @Override

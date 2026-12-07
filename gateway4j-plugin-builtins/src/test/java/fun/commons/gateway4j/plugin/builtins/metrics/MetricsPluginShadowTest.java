@@ -70,18 +70,16 @@ class MetricsPluginShadowTest {
     }
 
     @Test
-    void shadowPostInstanceRecordsNoLatencyAndNoErrors() {
-        MetricsPlugin post = new MetricsPlugin(true);
-        post.setMeterRegistry(meterRegistry);
-        post.onConfigChange(new PluginConfig("metrics-post",
+    void shadowRequestWithForwardFailureMarkerRecordsNoLatencyAndNoErrors() {
+        // S23-B3 单链合并：单实例（原「POST 实例」用例改由单实例 + 转发失败标记表达同语义）
+        plugin.onConfigChange(new PluginConfig("metrics",
                 "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}", 1));
 
         MockServerWebExchange exchange = shadowExchange("/e2e/eng/mx/one");
-        exchange.getAttributes().put("gw4j:metrics_start", System.nanoTime());
         exchange.getAttributes().put(MetricsPlugin.FORWARD_ERROR_ATTR, "AnnotatedConnectException");
         exchange.getResponse().setStatusCode(HttpStatus.BAD_GATEWAY);
 
-        StepVerifier.create(post.execute(exchange, passThroughChain())).verifyComplete();
+        StepVerifier.create(plugin.execute(exchange, passThroughChain())).verifyComplete();
 
         assertEquals(0, meterRegistry.find("gateway4j.request.latency").timers().size(),
                 "影子请求不得记时延");
