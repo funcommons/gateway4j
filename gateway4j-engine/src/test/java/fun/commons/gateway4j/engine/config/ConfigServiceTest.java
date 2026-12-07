@@ -45,7 +45,7 @@ class ConfigServiceTest {
     @Test
     void loadAllConfigPopulatesCaches() {
         routes.add(Route.builder().id(1L).routeType("BACKEND").path("/api/users").build());
-        plugins.add(Plugin.builder().id(1L).pluginId("security").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(1L).pluginId("security")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
 
         configService.loadAllConfig();
@@ -80,17 +80,17 @@ class ConfigServiceTest {
     @Test
     void getGlobalPluginsReturnsAllEnabledGlobalRowsSortedWithIdTieBreak() {
         // 同 sort_order=1 的两行：id 顺序与插入顺序故意相反 → 断言 id 兜底
-        plugins.add(Plugin.builder().id(22L).pluginId("second-by-id").pluginPhase("POST")
+        plugins.add(Plugin.builder().id(22L).pluginId("second-by-id")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
-        plugins.add(Plugin.builder().id(21L).pluginId("first-by-id").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(21L).pluginId("first-by-id")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
         // sort 0 严格在前
-        plugins.add(Plugin.builder().id(30L).pluginId("early").pluginPhase("AROUND")
+        plugins.add(Plugin.builder().id(30L).pluginId("early")
                 .scope("GLOBAL").status("ENABLED").sortOrder(0).build());
         // ROUTE 行与 DISABLED 行不进全局链（相位不影响）
-        plugins.add(Plugin.builder().id(31L).pluginId("route-row").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(31L).pluginId("route-row")
                 .scope("ROUTE").status("ENABLED").sortOrder(0).build());
-        plugins.add(Plugin.builder().id(32L).pluginId("disabled").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(32L).pluginId("disabled")
                 .scope("GLOBAL").status("DISABLED").sortOrder(0).build());
         configService.loadAllConfig();
 
@@ -116,10 +116,10 @@ class ConfigServiceTest {
                 .configVersion(3L).status("PUBLISHED").build());
         routes.add(Route.builder().id(2L).routeType("BACKEND").path("/b")
                 .configVersion(7L).status("PUBLISHED").build());
-        plugins.add(Plugin.builder().id(1L).pluginId("security").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(1L).pluginId("security")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).configVersion(5L).build());
         // null config_version tolerated (treated as 0)
-        plugins.add(Plugin.builder().id(2L).pluginId("metrics").pluginPhase("POST")
+        plugins.add(Plugin.builder().id(2L).pluginId("metrics")
                 .scope("GLOBAL").status("ENABLED").sortOrder(2).build());
 
         publishing.loadAllConfig();
@@ -241,13 +241,13 @@ class ConfigServiceTest {
         List<Plugin> pluginRows = List.of(
                 // 历史 seed 场景：GLOBAL 作用域插件同时被路由绑定（若不过滤会对命中路由双跑）
                 Plugin.builder().id(1L).pluginId("logging").pluginName("logging")
-                        .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                        .pluginType("BUILTIN").scope("GLOBAL")
                         .status("ENABLED").sortOrder(1).config("{}").build(),
                 Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
-                        .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                        .pluginType("BUILTIN").scope("ROUTE")
                         .status("ENABLED").sortOrder(1).config("{}").build(),
                 Plugin.builder().id(4L).pluginId("disabled").pluginName("disabled")
-                        .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                        .pluginType("BUILTIN").scope("ROUTE")
                         .status("DISABLED").sortOrder(2).config("{}").build());
         List<RoutePluginBinding> bindingRows = List.of(
                 RoutePluginBinding.builder().id(2L).routeId(7L).pluginId(1L).sortOrder(0).build(),
@@ -270,10 +270,10 @@ class ConfigServiceTest {
     void routeBoundRowsTieBreakByBindingIdAscending() {
         List<Plugin> pluginRows = List.of(
                 Plugin.builder().id(51L).pluginId("bind-second").pluginName("b2")
-                        .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                        .pluginType("BUILTIN").scope("ROUTE")
                         .status("ENABLED").sortOrder(1).config("{}").build(),
                 Plugin.builder().id(52L).pluginId("bind-first").pluginName("b1")
-                        .pluginType("BUILTIN").pluginPhase("POST").scope("ROUTE")
+                        .pluginType("BUILTIN").scope("ROUTE")
                         .status("ENABLED").sortOrder(1).config("{}").build());
         // 同 binding sort_order=1，binding id 大的（plugin 51）先插 → id 兜底后应排后
         List<RoutePluginBinding> bindingRows = List.of(
@@ -291,7 +291,7 @@ class ConfigServiceTest {
     @Test
     void routeBoundRowsForOtherRouteUnaffected() {
         List<Plugin> pluginRows = List.of(Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                .pluginType("BUILTIN").scope("ROUTE")
                 .status("ENABLED").sortOrder(1).config("{}").build());
         List<RoutePluginBinding> bindingRows = List.of(
                 RoutePluginBinding.builder().id(3L).routeId(8L).pluginId(3L).sortOrder(0).build());
@@ -403,7 +403,7 @@ class ConfigServiceTest {
         // 行为钉：刷新语义只由 loadAllConfig → refreshAll 显式驱动，不依赖任何
         // TTL 过期/时间推进（结构钉「无 expireAfterWrite」见 ConfigCacheNoTtlPinTest；
         // Caffeine Ticker 注入需给缓存类加构造参数，未做，说明见 ADR-021）。
-        plugins.add(Plugin.builder().id(1L).pluginId("logging").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(1L).pluginId("logging")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
         configService.loadAllConfig();
 
@@ -415,7 +415,7 @@ class ConfigServiceTest {
 
         // 换一行插件再显式 reload：立即生效，不等任何过期窗口
         plugins.clear();
-        plugins.add(Plugin.builder().id(2L).pluginId("logging2").pluginPhase("PRE")
+        plugins.add(Plugin.builder().id(2L).pluginId("logging2")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
         configService.loadAllConfig();
         assertEquals(1, configService.getGlobalPlugins().size());
@@ -451,7 +451,7 @@ class ConfigServiceTest {
         }, pluginSource, predicateSource, filterSource);
 
         routeSource.add(Route.builder().id(1L).routeType("BACKEND").path("/p1").build());
-        pluginSource.add(Plugin.builder().id(1L).pluginId("logging").pluginPhase("PRE")
+        pluginSource.add(Plugin.builder().id(1L).pluginId("logging")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
         predicateSource.add(predicateRow(1L, 1L, "Host=old.example.com", 0));
         filterSource.add(filterRow(1L, 1L, "AddRequestHeader=X-Old,1", 0));
@@ -459,7 +459,7 @@ class ConfigServiceTest {
 
         // 源侧四类配置各增一行（模拟推送与轮询都失联时的静默漂移）
         routeSource.add(Route.builder().id(2L).routeType("BACKEND").path("/p2").build());
-        pluginSource.add(Plugin.builder().id(2L).pluginId("metrics").pluginPhase("POST")
+        pluginSource.add(Plugin.builder().id(2L).pluginId("metrics")
                 .scope("GLOBAL").status("ENABLED").sortOrder(2).build());
         predicateSource.add(predicateRow(2L, 2L, "Host=new.example.com", 0));
         filterSource.add(filterRow(2L, 2L, "AddRequestHeader=X-New,1", 0));

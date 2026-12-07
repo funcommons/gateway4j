@@ -142,7 +142,7 @@ class PluginUploadServiceTest {
                 "file", "plugin.jar", "application/java-archive", new byte[0]);
         fun.commons.framework4j.web.ApiException e = assertThrows(
                 fun.commons.framework4j.web.ApiException.class,
-                () -> service.uploadJar(empty, "n", "p.id", "PRE", "ROUTE", "{}", null));
+                () -> service.uploadJar(empty, "n", "p.id", "ROUTE", "{}", null));
         assertEquals(10100, e.getCode());
         assertTrue(e.getMessage().contains("JAR 文件不能为空"), e.getMessage());
     }
@@ -154,7 +154,7 @@ class PluginUploadServiceTest {
                 new byte[(int) (50L * 1024 * 1024 + 1)]);
         fun.commons.framework4j.web.ApiException e = assertThrows(
                 fun.commons.framework4j.web.ApiException.class,
-                () -> service.uploadJar(big, "n", "p.id", "PRE", "ROUTE", "{}", null));
+                () -> service.uploadJar(big, "n", "p.id", "ROUTE", "{}", null));
         assertEquals(10100, e.getCode());
         assertTrue(e.getMessage().contains("50MB"), e.getMessage());
     }
@@ -165,7 +165,7 @@ class PluginUploadServiceTest {
                 "file", "plugin.txt", "text/plain", new byte[]{1, 2, 3});
         fun.commons.framework4j.web.ApiException e = assertThrows(
                 fun.commons.framework4j.web.ApiException.class,
-                () -> service.uploadJar(txt, "n", "p.id", "PRE", "ROUTE", "{}", null));
+                () -> service.uploadJar(txt, "n", "p.id", "ROUTE", "{}", null));
         assertEquals(10100, e.getCode());
         assertTrue(e.getMessage().contains("仅支持 .jar"), e.getMessage());
     }

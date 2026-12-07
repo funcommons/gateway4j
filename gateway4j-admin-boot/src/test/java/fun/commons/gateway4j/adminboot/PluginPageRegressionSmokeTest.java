@@ -93,7 +93,7 @@ class PluginPageRegressionSmokeTest {
     void pageQueryReturnsExactlyOneLimitSliceAndCorrectTotal() {
         seedMarkerPlugins(3);
 
-        Page<Plugin> page1 = pluginService.listPlugins(1, 2, null, null, null, null, MARKER);
+        Page<Plugin> page1 = pluginService.listPlugins(1, 2, null, null, null, MARKER);
         assertThat(page1.getTotal())
                 .as("keyword=%s 过滤后 total 必须等于种子行数（total 恒 0 = 拦截器漏挂）", MARKER)
                 .isEqualTo(3L);
@@ -104,7 +104,7 @@ class PluginPageRegressionSmokeTest {
                 .as("第 1 页应为 sort_order 升序前两行")
                 .containsExactly(MARKER + "-1", MARKER + "-2");
 
-        Page<Plugin> page2 = pluginService.listPlugins(2, 2, null, null, null, null, MARKER);
+        Page<Plugin> page2 = pluginService.listPlugins(2, 2, null, null, null, MARKER);
         assertThat(page2.getTotal())
                 .as("翻页后 total 仍须正确")
                 .isEqualTo(3L);
@@ -149,7 +149,6 @@ class PluginPageRegressionSmokeTest {
                     .pluginId(MARKER + "-" + i)
                     .pluginName("分页回归钉插件 " + i)
                     .pluginType("BUILTIN")
-                    .pluginPhase("PRE")
                     .scope("ROUTE")
                     .status("DISABLED")
                     .sortOrder(i)

@@ -49,7 +49,7 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
     }
 
     public Page<Plugin> listPlugins(int page, int pageSize, String pluginType,
-                                     String pluginPhase, String scope, String status, String keyword) {
+                                     String scope, String status, String keyword) {
         // P3-j 分页口径统一：尊重请求 pageSize，钳 [1,100]（下限防 0/负数，上限与
         // AuditLogService.MAX_PAGE_SIZE 同源；此前仅 Controller 钳上限，0/负数直达 MP 分页）。
         // S20-B3 AvoidReassigningParameters：钳制走局部变量
@@ -58,9 +58,7 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         if (pluginType != null) {
             wrapper.eq(Plugin::getPluginType, pluginType);
         }
-        if (pluginPhase != null) {
-            wrapper.eq(Plugin::getPluginPhase, pluginPhase);
-        }
+        // S23-B4a：plugin_phase 过滤参数删除（行模型去相位，旧客户端带该参数被 Spring 忽略）
         if (scope != null) {
             wrapper.eq(Plugin::getScope, scope);
         }
@@ -76,15 +74,16 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         return page(new Page<>(page, safePageSize), wrapper);
     }
 
-    public List<Plugin> listGlobalPlugins(String pluginPhase) {
-        LambdaQueryWrapper<Plugin> wrapper = new LambdaQueryWrapper<Plugin>()
+    /**
+     * 全局 ENABLED 插件行（S23-B4a 起无相位过滤）：执行的外→内序 = sort_order 升序、
+     * 同值按 id 升序兜底（与引擎 ConfigService 单链口径一致）。
+     */
+    public List<Plugin> listGlobalPlugins() {
+        return list(new LambdaQueryWrapper<Plugin>()
                 .eq(Plugin::getScope, "GLOBAL")
-                .eq(Plugin::getStatus, "ENABLED");
-        if (pluginPhase != null) {
-            wrapper.eq(Plugin::getPluginPhase, pluginPhase);
-        }
-        wrapper.orderByAsc(Plugin::getSortOrder);
-        return list(wrapper);
+                .eq(Plugin::getStatus, "ENABLED")
+                .orderByAsc(Plugin::getSortOrder)
+                .orderByAsc(Plugin::getId));
     }
 
     /**
@@ -103,7 +102,6 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         detail.put("plugin_name", plugin.getPluginName());
         detail.put("plugin_id", plugin.getPluginId());
         detail.put("plugin_type", plugin.getPluginType());
-        detail.put("plugin_phase", plugin.getPluginPhase());
         detail.put("scope", plugin.getScope());
         detail.put("status", plugin.getStatus());
         detail.put("sort_order", plugin.getSortOrder());
@@ -243,11 +241,16 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         return plugin;
     }
 
+    /**
+     * 全局插件拖拽排序（S23-B4a：单链一个 sort_order，plugin_phase 入参删除——
+     * 旧客户端带的 plugin_phase 由 Spring 忽略）。
+     */
     @Transactional
-    public void sortGlobalPlugins(String pluginPhase, List<Long> pluginIds) {
-        if (pluginPhase == null || pluginPhase.isEmpty()) {
-            // S20-B4：必填缺失 = 纯入参 → PARAM_MISSING(10101)
-            throw new ApiException(ApiCode.PARAM_MISSING, "plugin_phase 不能为空");
+    public void sortGlobalPlugins(List<Long> pluginIds) {
+        if (pluginIds == null || pluginIds.isEmpty()) {
+            // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，与 sortBindings 同口径
+            //（去 plugin_phase 必填校验后，缺 plugin_ids 的旧形态 body 不再 NPE 成 500）
+            throw new ApiException(ApiCode.PARAM_ERROR, "plugin_ids 不能为空");
         }
         int order = 0;
         for (Long id : pluginIds) {
@@ -275,9 +278,7 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         if (plugin.getPluginType() == null) {
             throw new ApiException(ApiCode.PARAM_MISSING, "插件类型不能为空");
         }
-        if (plugin.getPluginPhase() == null) {
-            throw new ApiException(ApiCode.PARAM_MISSING, "插件阶段不能为空");
-        }
+        // S23-B4a：阶段不再要求（行模型去相位，gw_plugin 无 plugin_phase 列）
         if ("GROUP".equals(plugin.getPluginType()) && (groupMemberIds == null || groupMemberIds.isEmpty())) {
             throw new ApiException(ApiCode.PARAM_ERROR, "分组插件必须包含至少一个成员");
         }

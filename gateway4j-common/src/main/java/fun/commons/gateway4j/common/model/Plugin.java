@@ -25,8 +25,6 @@ public class Plugin {
 
     private String pluginType;
 
-    private String pluginPhase;
-
     @Builder.Default
     private String scope = "ROUTE";
 

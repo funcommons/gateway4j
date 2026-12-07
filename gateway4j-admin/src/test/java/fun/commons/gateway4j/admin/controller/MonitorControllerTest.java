@@ -407,8 +407,9 @@ class MonitorControllerTest {
 
     // ==================== S14-B2：拓扑接口补插件链（global_chain + route_plugins） ====================
 
-    private static Plugin plugin(long id, String name, String phase, String scope, String status, int sortOrder) {
-        return Plugin.builder().id(id).pluginName(name).pluginPhase(phase)
+    private static Plugin plugin(long id, String name, String scope, String status, int sortOrder) {
+        // S23-B4a：行模型去相位，插件行无 plugin_phase
+        return Plugin.builder().id(id).pluginName(name)
                 .scope(scope).status(status).sortOrder(sortOrder).build();
     }
 
@@ -416,7 +417,7 @@ class MonitorControllerTest {
         return RoutePluginBinding.builder().id(id).routeId(routeId).pluginId(pluginId).sortOrder(sortOrder).build();
     }
 
-    /** ① 有链：GLOBAL/PRE 两条 + GLOBAL/POST 一条 + DISABLED 一条（不计）+ ROUTE 作用域一条（不进全局链）。 */
+    /** ① 有链：GLOBAL 三条（sort/id 排序成单链）+ DISABLED 一条（不计）+ ROUTE 作用域一条（不进全局链）。 */
     @Test
     void topologyGlobalChainOnlyEnabledGlobalPluginsSortedBySortOrder() {
         Route r1 = Route.builder().id(1L).routeName("dispatch").routeType("DISPATCH").build();
@@ -424,24 +425,23 @@ class MonitorControllerTest {
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1, r2));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
         when(pluginMapper.selectList(any())).thenReturn(List.of(
-                plugin(30L, "post-one", "POST", "GLOBAL", "ENABLED", 1),
-                plugin(12L, "pre-b", "PRE", "GLOBAL", "ENABLED", 2),
-                plugin(11L, "pre-a", "PRE", "GLOBAL", "ENABLED", 1),
-                plugin(13L, "pre-disabled", "PRE", "GLOBAL", "DISABLED", 0),
-                plugin(14L, "route-scope", "PRE", "ROUTE", "ENABLED", 0)));
+                plugin(30L, "post-one", "GLOBAL", "ENABLED", 1),
+                plugin(12L, "pre-b", "GLOBAL", "ENABLED", 2),
+                plugin(11L, "pre-a", "GLOBAL", "ENABLED", 1),
+                plugin(13L, "pre-disabled", "GLOBAL", "DISABLED", 0),
+                plugin(14L, "route-scope", "ROUTE", "ENABLED", 0)));
         when(bindingMapper.selectList(any())).thenReturn(List.of());
 
         Map<String, Object> result = controller.getTopology();
 
-        Map<?, ?> globalChain = (Map<?, ?>) result.get("global_chain");
-        assertEquals(List.of("pre-a", "pre-b"), globalChain.get("pre"), "只算 ENABLED 且按 sort_order 升序");
-        assertEquals(List.of("post-one"), globalChain.get("post"));
+        // S23-B4a：global_chain = 单链名字列表（外→内：sort_order 升序、同值 id 升序）
+        assertEquals(List.of("pre-a", "post-one", "pre-b"), result.get("global_chain"),
+                "只算 ENABLED GLOBAL 行且按 sort_order,id 升序");
         assertEquals(Boolean.FALSE, result.get("plugins_degraded"));
         assertFalse(result.containsKey("degraded_reason"));
         for (Object n : (List<?>) result.get("nodes")) {
             Map<?, ?> node = (Map<?, ?>) n;
-            assertEquals(Map.of("pre", List.of(), "post", List.of()),
-                    node.get("route_plugins"), "无绑定路由 route_plugins 键恒在且为空数组");
+            assertEquals(List.of(), node.get("route_plugins"), "无绑定路由 route_plugins 键恒在且为空数组");
         }
     }
 
@@ -452,26 +452,24 @@ class MonitorControllerTest {
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
         when(pluginMapper.selectList(any())).thenReturn(List.of(
-                plugin(21L, "second", "PRE", "GLOBAL", "ENABLED", 1),
-                plugin(20L, "first", "PRE", "GLOBAL", "ENABLED", 1)));
+                plugin(21L, "second", "GLOBAL", "ENABLED", 1),
+                plugin(20L, "first", "GLOBAL", "ENABLED", 1)));
         when(bindingMapper.selectList(any())).thenReturn(List.of());
 
-        Map<?, ?> globalChain = (Map<?, ?>) controller.getTopology().get("global_chain");
-
-        assertEquals(List.of("first", "second"), globalChain.get("pre"));
+        assertEquals(List.of("first", "second"), controller.getTopology().get("global_chain"));
     }
 
-    /** ② route_plugins：按 binding sort_order；phase 取插件行（POST 插件 binding sort=0 也进 post）；底层 DISABLED 不计；无绑定路由空数组。 */
+    /** ② route_plugins：按绑定序成单链名字列表（绑定 sort_order 升序）；底层 DISABLED 不计；无绑定路由空数组。 */
     @Test
-    void topologyRoutePluginsFollowBindingsWithPluginPhase() {
+    void topologyRoutePluginsFollowBindingOrder() {
         Route r1 = Route.builder().id(1L).routeName("r1").routeType("BACKEND").build();
         Route r2 = Route.builder().id(2L).routeName("r2").routeType("BACKEND").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1, r2));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
         when(pluginMapper.selectList(any())).thenReturn(List.of(
-                plugin(100L, "pre-plug", "PRE", "ROUTE", "ENABLED", 0),
-                plugin(101L, "post-plug", "POST", "ROUTE", "ENABLED", 0),
-                plugin(102L, "disabled-plug", "PRE", "ROUTE", "DISABLED", 0)));
+                plugin(100L, "pre-plug", "ROUTE", "ENABLED", 0),
+                plugin(101L, "post-plug", "ROUTE", "ENABLED", 0),
+                plugin(102L, "disabled-plug", "ROUTE", "DISABLED", 0)));
         when(bindingMapper.selectList(any())).thenReturn(List.of(
                 binding(1L, 1L, 101L, 0),
                 binding(2L, 1L, 100L, 1),
@@ -481,12 +479,11 @@ class MonitorControllerTest {
 
         List<?> nodes = (List<?>) result.get("nodes");
         Map<?, ?> node1 = (Map<?, ?>) nodes.get(0);
-        Map<?, ?> chain1 = (Map<?, ?>) node1.get("route_plugins");
-        assertEquals(List.of("pre-plug"), chain1.get("pre"));
-        assertEquals(List.of("post-plug"), chain1.get("post"), "phase 来自插件行，不是 binding 顺序决定归属");
+        assertEquals(List.of("post-plug", "pre-plug"), node1.get("route_plugins"),
+                "route_plugins = 绑定序名字列表（DISABLED 不计）");
         Map<?, ?> node2 = (Map<?, ?>) nodes.get(1);
-        assertEquals(Map.of("pre", List.of(), "post", List.of()), node2.get("route_plugins"),
-                "无绑定路由 route_plugins 为 {pre:[],post:[]}");
+        assertEquals(List.of(), node2.get("route_plugins"),
+                "无绑定路由 route_plugins 为空数组（键恒在）");
     }
 
     /** ③ 降级：插件查询抛异常 → global_chain=null + plugins_degraded=true，nodes/edges 照常，节点 route_plugins 空数组，既有 degraded 不受影响。 */
@@ -509,7 +506,7 @@ class MonitorControllerTest {
         assertEquals(Boolean.FALSE, result.get("degraded"), "既有 degraded 是指标降级语义，不受插件链影响");
         assertFalse(result.containsKey("degraded_reason"));
         for (Object n : (List<?>) result.get("nodes")) {
-            assertEquals(Map.of("pre", List.of(), "post", List.of()), ((Map<?, ?>) n).get("route_plugins"));
+            assertEquals(List.of(), ((Map<?, ?>) n).get("route_plugins"));
         }
     }
 }

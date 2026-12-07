@@ -34,18 +34,18 @@ public class PluginController {
         this.pluginUploadService = pluginUploadService;
     }
 
-    /** 修复 D8：统一 ApiResponse 信封（data.records / data.total）；修复 D6：keyword 过滤生效。 */
+    /** 修复 D8：统一 ApiResponse 信封（data.records / data.total）；修复 D6：keyword 过滤生效。
+     *  S23-B4a：plugin_phase 过滤参数删除——旧客户端带该 query 参数由 Spring 忽略（兼容）。 */
     @GetMapping
     public ApiResponse<Page<Plugin>> listPlugins(@RequestParam(defaultValue = "1") int page,
                                                  @RequestParam(name = "page_size", defaultValue = "20") int pageSize,
                                                  @RequestParam(name = "plugin_type", required = false) String pluginType,
-                                                 @RequestParam(name = "plugin_phase", required = false) String pluginPhase,
                                                  @RequestParam(required = false) String scope,
                                                  @RequestParam(required = false) String status,
                                                  @RequestParam(required = false) String keyword) {
         int safePageSize = Math.min(pageSize, 100); // S20-B3 AvoidReassigningParameters
         return ApiResponse.success(
-                pluginService.listPlugins(page, safePageSize, pluginType, pluginPhase, scope, status, keyword));
+                pluginService.listPlugins(page, safePageSize, pluginType, scope, status, keyword));
     }
 
     /** 插件详情（契约缺口修复：前端 plugins.ts getPlugin(id)，编辑页 Editor.vue 生产调用）。 */
@@ -58,11 +58,11 @@ public class PluginController {
     @PostMapping
     @Auditable(action = "CREATE_PLUGIN", targetType = "PLUGIN")
     public Plugin createPlugin(@RequestBody PluginCreateRequest request) {
+        // S23-B4a：plugin_phase 从请求体删除——旧客户端多带的 JSON 属性由 Jackson 默认忽略（兼容）
         Plugin plugin = Plugin.builder()
                 .pluginName(request.pluginName())
                 .pluginId(request.pluginId())
                 .pluginType(request.pluginType())
-                .pluginPhase(request.pluginPhase())
                 .scope(request.scope() != null ? request.scope() : "ROUTE")
                 .sortOrder(request.sortOrder() != null ? request.sortOrder() : 0)
                 .config(request.config() != null ? request.config() : "{}")
@@ -135,15 +135,17 @@ public class PluginController {
      */
     @Deprecated
     @GetMapping("/global")
-    public List<Plugin> listGlobalPlugins(@RequestParam(name = "plugin_phase", required = false) String pluginPhase) {
-        return pluginService.listGlobalPlugins(pluginPhase);
+    public List<Plugin> listGlobalPlugins() {
+        // S23-B4a：无相位过滤（旧客户端的 plugin_phase query 参数由 Spring 忽略）
+        return pluginService.listGlobalPlugins();
     }
 
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/global/sort")
     @Auditable(action = "SORT_GLOBAL_PLUGINS", targetType = "PLUGIN")
     public void sortGlobalPlugins(@RequestBody GlobalSortRequest request) {
-        pluginService.sortGlobalPlugins(request.pluginPhase(), request.pluginIds());
+        // S23-B4a：body 只认 plugin_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）
+        pluginService.sortGlobalPlugins(request.pluginIds());
     }
 
     @GetMapping("/builtin-types")
@@ -167,11 +169,11 @@ public class PluginController {
     public Plugin uploadJar(@RequestPart("file") MultipartFile file,
                             @RequestParam("plugin_name") String pluginName,
                             @RequestParam("plugin_id") String pluginId,
-                            @RequestParam("plugin_phase") String pluginPhase,
                             @RequestParam(value = "scope", required = false) String scope,
                             @RequestParam(value = "config", required = false) String config,
                             @RequestParam(value = "remark", required = false) String remark) {
-        return pluginUploadService.uploadJar(file, pluginName, pluginId, pluginPhase, scope, config, remark);
+        // S23-B4a：plugin_phase 表单参数删除——旧客户端多带的 multipart 字段由 Spring 忽略（兼容）
+        return pluginUploadService.uploadJar(file, pluginName, pluginId, scope, config, remark);
     }
 
     @PostMapping("/validate-groovy")
@@ -184,7 +186,6 @@ public class PluginController {
             String pluginName,
             String pluginId,
             String pluginType,
-            String pluginPhase,
             String scope,
             Integer sortOrder,
             String config,
@@ -201,8 +202,8 @@ public class PluginController {
             String scriptContent
     ) {}
 
+    /** S23-B4a：只留 plugin_ids（旧客户端的 plugin_phase 由 Jackson 忽略）。 */
     public record GlobalSortRequest(
-            String pluginPhase,
             List<Long> pluginIds
     ) {}
 

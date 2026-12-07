@@ -20,7 +20,7 @@ class PluginConfigCacheTest {
     @Test
     void putAndGet() {
         Plugin plugin = Plugin.builder().id(1L).pluginId("security").pluginType("BUILTIN")
-                .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").sortOrder(1).build();
+                .scope("GLOBAL").status("ENABLED").sortOrder(1).build();
         cache.putPlugin(plugin);
         assertEquals(plugin, cache.getPlugin(1L));
     }
@@ -37,11 +37,11 @@ class PluginConfigCacheTest {
     @Test
     void getGlobalPluginsReturnsEnabledGlobalRowsSortedWithIdTieBreak() {
         cache.refreshAll(List.of(
-                Plugin.builder().id(22L).pluginPhase("POST").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(21L).pluginPhase("PRE").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(30L).pluginPhase("AROUND").scope("GLOBAL").status("ENABLED").sortOrder(0).build(),
-                Plugin.builder().id(31L).pluginPhase("PRE").scope("ROUTE").status("ENABLED").sortOrder(0).build(),
-                Plugin.builder().id(32L).pluginPhase("PRE").scope("GLOBAL").status("DISABLED").sortOrder(0).build()
+                Plugin.builder().id(22L).scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
+                Plugin.builder().id(21L).scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
+                Plugin.builder().id(30L).scope("GLOBAL").status("ENABLED").sortOrder(0).build(),
+                Plugin.builder().id(31L).scope("ROUTE").status("ENABLED").sortOrder(0).build(),
+                Plugin.builder().id(32L).scope("GLOBAL").status("DISABLED").sortOrder(0).build()
         ));
         assertEquals(List.of(30L, 21L, 22L),
                 cache.getGlobalPlugins().stream().map(Plugin::getId).toList(),

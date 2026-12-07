@@ -82,7 +82,7 @@ class DispatchMeteringAttributionPinTest {
         List<RouteCondition> conditions = new ArrayList<>(List.of(headerV1));
         List<Plugin> plugins = new ArrayList<>();
         plugins.add(Plugin.builder().id(1L).pluginId("metrics").pluginName("指标采集插件")
-                .pluginType("BUILTIN").pluginPhase("AROUND").scope("GLOBAL")
+                .pluginType("BUILTIN").scope("GLOBAL")
                 .status("ENABLED").sortOrder(0).config("{}").build());
 
         RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());

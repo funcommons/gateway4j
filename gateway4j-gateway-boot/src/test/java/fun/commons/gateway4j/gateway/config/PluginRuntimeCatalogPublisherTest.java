@@ -22,13 +22,13 @@ class PluginRuntimeCatalogPublisherTest {
 
         List<Plugin> rows = List.of(
                 // already covered by the instance → must not duplicate
-                row("logging", "PRE", "ENABLED"),
+                row("logging", "ENABLED"),
                 // no instance → registered=false
-                row("key-auth", "PRE", "ENABLED"),
+                row("key-auth", "ENABLED"),
                 // disabled row without instance → not listed
-                row("jwt", "PRE", "DISABLED"),
+                row("jwt", "DISABLED"),
                 // malformed entry → skipped
-                row(null, "PRE", "ENABLED"));
+                row(null, "ENABLED"));
 
         List<Map<String, Object>> catalog =
                 PluginRuntimeCatalogPublisher.buildCatalog(registry.instances(), rows, 1_700_000_000_000L);
@@ -37,16 +37,20 @@ class PluginRuntimeCatalogPublisherTest {
         assertEquals("logging", catalog.get(0).get("plugin_id"));
         // S23-B3 单链合并：注册实例的 phase 元数据 = 实例 phase()（LoggingPlugin → AROUND）
         assertEquals("AROUND", catalog.get(0).get("phase"));
+        // S23-B4a：entry 增 stages（由 phase() 推导；AROUND = 前后都有）
+        assertEquals(List.of("PRE", "POST"), catalog.get(0).get("stages"));
         assertEquals(Boolean.TRUE, catalog.get(0).get("registered"));
         assertEquals(1_700_000_000_000L, catalog.get(0).get("updated_at"));
 
         assertEquals("key-auth", catalog.get(1).get("plugin_id"));
-        assertEquals("PRE", catalog.get(1).get("phase"));
+        // S23-B4a 行模型去相位：行无实例 → phase null / stages 空列表
+        assertNull(catalog.get(1).get("phase"));
+        assertEquals(List.of(), catalog.get(1).get("stages"));
         assertEquals(Boolean.FALSE, catalog.get(1).get("registered"));
         assertEquals(1_700_000_000_000L, catalog.get(1).get("updated_at"));
 
-        // contract field order for the admin side: plugin_id, phase, registered, updated_at
-        assertIterableEquals(List.of("plugin_id", "phase", "registered", "updated_at"),
+        // contract field order for the admin side: plugin_id, phase, stages, registered, updated_at
+        assertIterableEquals(List.of("plugin_id", "phase", "stages", "registered", "updated_at"),
                 new LinkedHashMap<>(catalog.get(0)).keySet());
     }
 
@@ -66,7 +70,7 @@ class PluginRuntimeCatalogPublisherTest {
         stats.record("logging", "日志插件", "PRE", fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats.Result.ERROR);
         // "key-auth" row never executes (unregistered) → zeroed stats in its entry
 
-        List<Plugin> rows = List.of(row("logging", "PRE", "ENABLED"), row("key-auth", "PRE", "ENABLED"));
+        List<Plugin> rows = List.of(row("logging", "ENABLED"), row("key-auth", "ENABLED"));
 
         // with stats: optional object present on every entry
         List<Map<String, Object>> withStats = PluginRuntimeCatalogPublisher.buildCatalog(
@@ -81,8 +85,8 @@ class PluginRuntimeCatalogPublisherTest {
         Map<?, ?> keyAuthStats = (Map<?, ?>) withStats.get(1).get("stats");
         assertEquals(0L, ((Number) keyAuthStats.get("executed")).longValue());
 
-        // contract field order: plugin_id, phase, registered, updated_at, stats(optional last)
-        assertIterableEquals(List.of("plugin_id", "phase", "registered", "updated_at", "stats"),
+        // contract field order: plugin_id, phase, stages, registered, updated_at, stats(optional last)
+        assertIterableEquals(List.of("plugin_id", "phase", "stages", "registered", "updated_at", "stats"),
                 new LinkedHashMap<>(loggingEntry).keySet());
 
         // without a stats holder the field is omitted entirely (admin tolerates absence)
@@ -114,7 +118,7 @@ class PluginRuntimeCatalogPublisherTest {
         PluginRuntimeCatalogPublisher publisher =
                 new PluginRuntimeCatalogPublisher(redisManager, registry, stats);
         publisher.onConfigLoaded(new fun.commons.gateway4j.engine.config.event.ConfigLoadedEvent(
-                this, List.of(row("logging", "PRE", "ENABLED")), 1L));
+                this, List.of(row("logging", "ENABLED")), 1L));
 
         org.mockito.ArgumentCaptor<String> json = org.mockito.ArgumentCaptor.forClass(String.class);
         org.mockito.Mockito.verify(valueOps).set(
@@ -128,8 +132,9 @@ class PluginRuntimeCatalogPublisherTest {
         assertEquals(1L, ((Number) loggingStats.get("executed")).longValue());
     }
 
-    private Plugin row(String pluginId, String phase, String status) {
+    /** S23-B4a：行模型去相位——夹具行不再携带（也不再有）plugin_phase。 */
+    private Plugin row(String pluginId, String status) {
         return Plugin.builder().id(1L).pluginId(pluginId).pluginName("n").pluginType("BUILTIN")
-                .pluginPhase(phase).scope("GLOBAL").status(status).sortOrder(1).config("{}").build();
+                .scope("GLOBAL").status(status).sortOrder(1).config("{}").build();
     }
 }

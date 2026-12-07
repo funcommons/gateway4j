@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -88,12 +89,12 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         List<Map<String, Object>> result = new ArrayList<>();
         for (RoutePluginBinding b : bindings) {
             Plugin p = pluginMap.get(b.getPluginId());
+            // S23-B4a：行模型去相位，行内不再有 plugin_phase（绑定序即执行序）
             result.add(Map.of(
                     "binding_id", String.valueOf(b.getId()),
                     "route_id", String.valueOf(b.getRouteId()),
                     "plugin_id", String.valueOf(b.getPluginId()),
                     "plugin_name", p != null ? p.getPluginName() : "",
-                    "plugin_phase", p != null ? p.getPluginPhase() : "",
                     "sort_order", b.getSortOrder(),
                     "binding_config", b.getBindingConfig() != null ? b.getBindingConfig() : "{}"
             ));
@@ -161,8 +162,12 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         publishRouteChange(routeId, "DELETE");
     }
 
+    /**
+     * 绑定拖拽排序（S23-B4a：单链一个 sort_order，plugin_phase 入参删除——旧客户端带的
+     * plugin_phase 由 Jackson 忽略；排序即执行序）。
+     */
     @Transactional
-    public void sortBindings(Long routeId, String pluginPhase, List<Long> bindingIds) {
+    public void sortBindings(Long routeId, List<Long> bindingIds) {
         if (bindingIds == null || bindingIds.isEmpty()) {
             // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
             throw new ApiException(ApiCode.PARAM_ERROR, "binding_ids 不能为空");
@@ -180,6 +185,12 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         publishRouteChange(routeId, "UPDATE");
     }
 
+    /**
+     * 路由插件链视图（S23-B4a 单链化）：{@code chain} 一条有序列表，顺序 = 执行的
+     * 外→内序——全局 ENABLED 行（sort_order 升序、同值 id 升序）在前，路由绑定行
+     * （绑定 sort_order 升序、同值 binding id 升序；仅 ROUTE 作用域且 ENABLED）在后，
+     * 终点是转发。{@code pre_chain} / {@code post_chain} 移除，行内无 plugin_phase。
+     */
     public Map<String, Object> getPluginChain(Long routeId) {
         Route route = routeService.getById(routeId);
         if (route == null) {
@@ -187,55 +198,33 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         }
         List<RoutePluginBinding> routeBindings = list(new LambdaQueryWrapper<RoutePluginBinding>()
                 .eq(RoutePluginBinding::getRouteId, routeId)
-                .orderByAsc(RoutePluginBinding::getSortOrder));
+                .orderByAsc(RoutePluginBinding::getSortOrder)
+                .orderByAsc(RoutePluginBinding::getId));
         List<Long> pluginIds = routeBindings.stream().map(RoutePluginBinding::getPluginId).toList();
         Map<Long, Plugin> routePluginMap = pluginIds.isEmpty() ? Map.of()
                 : pluginService.listByIds(pluginIds).stream()
                 .collect(Collectors.toMap(Plugin::getId, p -> p));
 
-        List<Plugin> globalPre = pluginService.listGlobalPlugins("PRE");
-        List<Plugin> globalPost = pluginService.listGlobalPlugins("POST");
-
-        List<Map<String, Object>> preChain = new ArrayList<>();
-        List<Map<String, Object>> postChain = new ArrayList<>();
-
-        for (Plugin p : globalPre) {
-            preChain.add(chainItem(p, null));
+        List<Map<String, Object>> chain = new ArrayList<>();
+        // ① 全局位：外→内（listGlobalPlugins 已按 sort_order,id 升序）
+        for (Plugin p : pluginService.listGlobalPlugins()) {
+            chain.add(chainItem(p, null));
         }
+        // ② 路由位：外→内（绑定序）；对齐 S14-B4 / S15-B4-1 引擎口径——GLOBAL 行不进
+        // 路由段（历史 GLOBAL 绑定行只经上方全局位出现一次，不双跑），非 ENABLED 不执行
         for (RoutePluginBinding b : routeBindings) {
             Plugin p = routePluginMap.get(b.getPluginId());
-            // S15-B4-1：路由段排除 scope=GLOBAL 的插件行（对齐 S14-B4 引擎口径
-            // ConfigService#getRouteBoundPluginRows 的 !"GLOBAL".equals(scope)）——
-            // 历史 GLOBAL 绑定行只经下方全局位出现一次，不再算进路由段
             if (p != null && !"GLOBAL".equals(p.getScope())
-                    && "PRE".equals(p.getPluginPhase()) && "ENABLED".equals(p.getStatus())) {
-                preChain.add(chainItem(p, b));
+                    && "ENABLED".equals(p.getStatus())) {
+                chain.add(chainItem(p, b));
             }
         }
 
-        List<RoutePluginBinding> postBindings = routeBindings.stream()
-                .filter(b -> {
-                    Plugin p = routePluginMap.get(b.getPluginId());
-                    // S15-B4-1：同上，GLOBAL 行不进 post 路由段
-                    return p != null && !"GLOBAL".equals(p.getScope())
-                            && "POST".equals(p.getPluginPhase()) && "ENABLED".equals(p.getStatus());
-                })
-                .sorted((a, b2) -> Integer.compare(b2.getSortOrder(), a.getSortOrder()))
-                .toList();
-        for (RoutePluginBinding b : postBindings) {
-            Plugin p = routePluginMap.get(b.getPluginId());
-            postChain.add(chainItem(p, b));
-        }
-        for (Plugin p : globalPost) {
-            postChain.add(chainItem(p, null));
-        }
-
-        return Map.of(
-                "route_id", String.valueOf(routeId),
-                "route_name", route.getRouteName(),
-                "pre_chain", preChain,
-                "post_chain", postChain
-        );
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("route_id", String.valueOf(routeId));
+        result.put("route_name", route.getRouteName());
+        result.put("chain", chain);
+        return result;
     }
 
     private Map<String, Object> chainItem(Plugin p, RoutePluginBinding b) {

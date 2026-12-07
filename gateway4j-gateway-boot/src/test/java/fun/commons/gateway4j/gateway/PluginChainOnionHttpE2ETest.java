@@ -211,11 +211,12 @@ class PluginChainOnionHttpE2ETest {
         configService.loadAllConfig();
     }
 
-    /** 插一行 GLOBAL ENABLED 插件行并重载配置（S23 中间态：plugin_phase 仍在库里，仅作元数据）。 */
-    private void seedGlobalPlugin(String pluginId, String phase, int sortOrder, String configJson) {
+    /** 插一行 GLOBAL ENABLED 插件行并重载配置（S23-B4a 起行模型无 plugin_phase 列）。 */
+    private void seedGlobalPlugin(String pluginId, int sortOrder, String configJson) {
+        // S23-B4a：plugin_phase 列已删——行模型去相位后 GLOBAL ENABLED 行只按 sort_order 进单链
         pluginMapper.insert(Plugin.builder()
                 .pluginId(pluginId).pluginName(pluginId).pluginType("BUILTIN")
-                .pluginPhase(phase).scope("GLOBAL").status("ENABLED")
+                .scope("GLOBAL").status("ENABLED")
                 .sortOrder(sortOrder).config(configJson).configVersion(1L).build());
         configService.loadAllConfig();
     }
@@ -228,7 +229,7 @@ class PluginChainOnionHttpE2ETest {
      */
     @Test
     void modifyResponseRewritesHeadersBodyAndContentLengthOnRealForward() {
-        seedGlobalPlugin("modify-response", "POST", 5,
+        seedGlobalPlugin("modify-response", 5,
                 "{\"addHeaders\":{\"X-Gw-Added\":\"1\"},"
                         + "\"removeHeaders\":[\"X-Drop-Me\"],"
                         + "\"addBodyKeys\":{\"gw-added\":\"yes\"}}");
@@ -263,7 +264,7 @@ class PluginChainOnionHttpE2ETest {
      */
     @Test
     void retryReplaysFailedForwardsAndFinallySucceeds() {
-        seedGlobalPlugin("retry", "PRE", 5,
+        seedGlobalPlugin("retry", 5,
                 "{\"retryCount\":2,\"strategy\":\"FIXED\",\"waitDurationMs\":200,"
                         + "\"retryStatusCodes\":[504]}");
 
@@ -312,8 +313,8 @@ class PluginChainOnionHttpE2ETest {
     void mockShortCircuitStillFeedsRequestsTotalAndLatencyTimer() throws InterruptedException {
         // 观测类插件必须排在短路插件外层（洋葱：外层后置段才能看到短路的完成信号）——
         // metrics sort 0 最外、mock 1 最内（S23-B3 合并后 metrics 单实例单行）
-        seedGlobalPlugin("metrics", "AROUND", 0, "{}");
-        seedGlobalPlugin("mock", "PRE", 1,
+        seedGlobalPlugin("metrics", 0, "{}");
+        seedGlobalPlugin("mock", 1,
                 "{\"statusCode\":200,\"contentType\":\"application/json\","
                         + "\"responseContent\":\"{\\\"mock\\\":true}\"}");
 
@@ -345,9 +346,9 @@ class PluginChainOnionHttpE2ETest {
      */
     @Test
     void twoResponseRewritePluginsStackTheirDecorators() {
-        seedGlobalPlugin("cryptor-response", "POST", 6,
+        seedGlobalPlugin("cryptor-response", 6,
                 "{\"secretKey\":\"1234567890123456\",\"encryptFields\":[\"$.secret\"]}");
-        seedGlobalPlugin("modify-response", "POST", 7,
+        seedGlobalPlugin("modify-response", 7,
                 "{\"addBodyKeys\":{\"secret\":\"hello\"}}");
 
         byte[] raw = client.get().uri("/onion/stack/ping").exchange()
@@ -371,7 +372,7 @@ class PluginChainOnionHttpE2ETest {
      */
     @Test
     void cacheServesSecondGetFromCacheIsolatesCredentialsAndSkipsPost() {
-        seedGlobalPlugin("cache", "AROUND", 1, "{\"ttlSeconds\":300}");
+        seedGlobalPlugin("cache", 1, "{\"ttlSeconds\":300}");
 
         // ① 匿名两连击：第一次 miss（上游 +1），第二次命中缓存（上游不再 +1、体一致）
         int hitsBefore = JSON_HITS.get();
@@ -423,7 +424,7 @@ class PluginChainOnionHttpE2ETest {
      */
     @Test
     void loggingWithRequestBodyCaptureStillForwardsTheBodyIntact() {
-        seedGlobalPlugin("logging", "AROUND", 1, "{\"logRequestBody\":true}");
+        seedGlobalPlugin("logging", 1, "{\"logRequestBody\":true}");
 
         String sentBody = "{\"user\":\"u\",\"password\":\"s3cret\"}";
         client.post().uri("/onion/log/echo")

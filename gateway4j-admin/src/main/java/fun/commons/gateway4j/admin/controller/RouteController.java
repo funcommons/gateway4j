@@ -475,7 +475,8 @@ public class RouteController {
     @PutMapping("/{id}/plugins/sort")
     @Auditable(action = "SORT_ROUTE_PLUGINS", targetType = "ROUTE", targetIdSpel = "#id")
     public void sortRoutePlugins(@PathVariable Long id, @RequestBody SortBindingsRequest request) {
-        routeBindingService.sortBindings(id, request.pluginPhase(), request.bindingIds());
+        // S23-B4a：body 只认 binding_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）
+        routeBindingService.sortBindings(id, request.bindingIds());
     }
 
     @GetMapping("/{id}/plugin-chain")
@@ -590,7 +591,8 @@ public class RouteController {
 
     public record UpdateBindingRequest(String bindingConfig, Integer sortOrder) {}
 
-    public record SortBindingsRequest(String pluginPhase, List<Long> bindingIds) {}
+    /** S23-B4a：只留 binding_ids（旧客户端的 plugin_phase 由 Jackson 忽略）。 */
+    public record SortBindingsRequest(List<Long> bindingIds) {}
 
     /** P2-4 流程档轻量：发布变更说明（可选——UI 侧必填，API 侧可选，兼容旧调用）。 */
     public record PublishRequest(String changeDescription) {}

@@ -49,8 +49,7 @@ class RouteSimulateServiceTest {
     void setUp() {
         service = new RouteSimulateService(routeService, conditionMapper, bindingMapper, pluginService,
                 routeScgService, predicateSupport, filterSupport);
-        lenient().when(pluginService.listGlobalPlugins("PRE")).thenReturn(List.of());
-        lenient().when(pluginService.listGlobalPlugins("POST")).thenReturn(List.of());
+        lenient().when(pluginService.listGlobalPlugins()).thenReturn(List.of());
         lenient().when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         lenient().when(routeService.getById(any())).thenReturn(null);
         lenient().when(routeScgService.loadDefinitionsByRoute(any())).thenReturn(Map.of());
@@ -826,9 +825,9 @@ class RouteSimulateServiceTest {
                 RoutePluginBinding.builder().id(2L).routeId(52L).pluginId(200L).sortOrder(0).build(),
                 RoutePluginBinding.builder().id(3L).routeId(52L).pluginId(300L).sortOrder(1).build()));
         when(pluginService.getById(200L)).thenReturn(Plugin.builder().id(200L).pluginName("b")
-                .pluginPhase("PRE").scope("ROUTE").status("ENABLED").build());
+                .scope("ROUTE").status("ENABLED").build());
         when(pluginService.getById(300L)).thenReturn(Plugin.builder().id(300L).pluginName("logging")
-                .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").build());
+                .scope("GLOBAL").status("ENABLED").build());
 
         Map<String, Object> result = service.simulate("/api/x", "GET",
                 Map.of("X-Version", "v2"), Map.of());
@@ -872,9 +871,9 @@ class RouteSimulateServiceTest {
                 RoutePluginBinding.builder().id(1L).routeId(60L).pluginId(400L).sortOrder(0).build(),
                 RoutePluginBinding.builder().id(2L).routeId(60L).pluginId(500L).sortOrder(1).build()));
         when(pluginService.getById(400L)).thenReturn(Plugin.builder().id(400L).pluginName("jwt")
-                .pluginPhase("PRE").scope("ROUTE").status("ENABLED").build());
+                .scope("ROUTE").status("ENABLED").build());
         when(pluginService.getById(500L)).thenReturn(Plugin.builder().id(500L).pluginName("logging")
-                .pluginPhase("PRE").scope("GLOBAL").status("ENABLED").build());
+                .scope("GLOBAL").status("ENABLED").build());
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 

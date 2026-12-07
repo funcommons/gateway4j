@@ -227,10 +227,11 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         for (RoutePluginBinding b : bindingsByRoute.getOrDefault(route.getId(), List.of())) {
             Plugin p = pluginMap.get(b.getPluginId());
             if (p != null) {
+                // S23-B4a：元素 = {plugin_id, plugin_name, status, sort_order}（去 plugin_phase，
+                // 绑定序即执行序）
                 Map<String, Object> ps = new LinkedHashMap<>();
                 ps.put("plugin_id", String.valueOf(p.getId()));
                 ps.put("plugin_name", p.getPluginName());
-                ps.put("plugin_phase", p.getPluginPhase());
                 // S17-U1 D-6：下发底层插件 status（ENABLED/DISABLED）——详情页「请求
                 // 链路」据此把已停用插件的节点灰显 + 标注「已停用，不执行」（引擎与
                 // 拓扑 TopologyChainService 均按 ENABLED 过滤，此前三处口径不一致）。

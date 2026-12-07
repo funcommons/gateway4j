@@ -412,8 +412,9 @@ class RouteControllerTest {
 
     @Test
     void sortRoutePlugins() {
-        controller.sortRoutePlugins(1L, new RouteController.SortBindingsRequest("PRE", List.of(9L, 8L)));
-        verify(routeBindingService).sortBindings(1L, "PRE", List.of(9L, 8L));
+        // S23-B4a：请求体只认 binding_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）
+        controller.sortRoutePlugins(1L, new RouteController.SortBindingsRequest(List.of(9L, 8L)));
+        verify(routeBindingService).sortBindings(1L, List.of(9L, 8L));
     }
 
     @Test

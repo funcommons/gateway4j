@@ -178,8 +178,9 @@ public class MonitorController {
      * （Redis 不可用）不再静默按 0——响应带 {@code degraded:true} + 中文一句话 reason，
      * 节点/边照常返回（尽量保留已拿到的部分数据）。
      *
-     * <p>S14-B2：顶层 {@code global_chain:{pre,post}}（GLOBAL+ENABLED 插件按 phase 分桶）
-     * + 每节点 {@code route_plugins:{pre,post}}（该路由绑定 ∧ 底层插件 ENABLED；键恒在）。
+     * <p>S14-B2 / S23-B4a：顶层 {@code global_chain} = 名字列表（GLOBAL+ENABLED 插件，
+     * 执行的外→内序）+ 每节点 {@code route_plugins} = 名字列表（该路由绑定 ∧ 底层插件
+     * ENABLED，绑定序；键恒在）。
      * 插件链数据由 {@link TopologyChainService} 提供（插件/绑定各一次查询）；读取失败 →
      * {@code global_chain=null} + {@code plugins_degraded:true} + 节点空链，拓扑其余部分
      * 照常。{@code plugins_degraded} 与既有 {@code degraded}（指标快照语义）互不相干。</p>

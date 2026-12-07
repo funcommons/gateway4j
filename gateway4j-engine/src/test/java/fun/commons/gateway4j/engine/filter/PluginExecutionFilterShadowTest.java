@@ -97,13 +97,13 @@ class PluginExecutionFilterShadowTest {
 
     private void seed() {
         plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                .pluginType("BUILTIN").scope("GLOBAL")
                 .status("ENABLED").sortOrder(5).config("{}").build());
         plugins.add(Plugin.builder().id(2L).pluginId("gpost").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("POST").scope("GLOBAL")
+                .pluginType("BUILTIN").scope("GLOBAL")
                 .status("ENABLED").sortOrder(5).config("{}").build());
         plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("r")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("ROUTE")
+                .pluginType("BUILTIN").scope("ROUTE")
                 .status("ENABLED").sortOrder(1).config("{}").build());
         bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(3L).sortOrder(1).build());
         routes.add(Route.builder().id(7L).routeName("r7").routeType("BACKEND")
@@ -236,11 +236,11 @@ class PluginExecutionFilterShadowTest {
 
         register("gpre", "PRE", "GLOBAL");
         plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                .pluginType("BUILTIN").scope("GLOBAL")
                 .status("ENABLED").sortOrder(1).config("{}").build());
         // 无运行实例的行：编排期记 skipped —— 影子请求同样不得记
         plugins.add(Plugin.builder().id(4L).pluginId("ghost").pluginName("ghost-name")
-                .pluginType("GROOVY").pluginPhase("PRE").scope("GLOBAL")
+                .pluginType("GROOVY").scope("GLOBAL")
                 .status("ENABLED").sortOrder(2).config("{}").build());
         seed();
         configService.loadAllConfig();

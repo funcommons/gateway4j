@@ -60,6 +60,26 @@ class DictServiceTest {
         assertTrue(result.stream().anyMatch(m -> "jwt".equals(m.get("value"))));
     }
 
+    /** S23-B4a：PLUGIN_PHASE 字典改名 PLUGIN_STAGE（PRE 前置 / POST 后置 / AROUND 前后置）。 */
+    @Test
+    void getDictPluginStageRenamedWithAroundValue() {
+        List<Map<String, String>> result = dictService.getDict("PLUGIN_STAGE");
+        assertEquals(3, result.size(), "PRE / POST / AROUND 三值");
+        assertEquals("PRE", result.get(0).get("value"));
+        assertEquals("前置阶段", result.get(0).get("label"));
+        assertEquals("POST", result.get(1).get("value"));
+        assertEquals("后置阶段", result.get(1).get("label"));
+        assertEquals("AROUND", result.get(2).get("value"));
+        assertEquals("前后置", result.get(2).get("label"));
+    }
+
+    /** S23-B4a：旧字典码 PLUGIN_PHASE 不再提供（改名非别名）。 */
+    @Test
+    void getDictLegacyPluginPhaseCodeIsGone() {
+        ApiException e = assertThrows(ApiException.class, () -> dictService.getDict("PLUGIN_PHASE"));
+        assertEquals(ApiCode.NOT_FOUND.getCode(), e.getCode());
+    }
+
     @Test
     void getDictUnknownThrows() {
         // D10：未知字典 → 语义化 404 资源不存在码，而非 500 系统繁忙

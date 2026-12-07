@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.gateway.config;
 
 import fun.commons.framework4j.redis.manager.MultiRedisManager;
+import fun.commons.gateway4j.common.constant.PluginStage;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.engine.config.event.ConfigLoadedEvent;
@@ -26,15 +27,19 @@ import java.util.Set;
  *
  * <p>Cross-agent contract (verbatim, do not rename): Redis key
  * {@code gateway4j:plugin:runtime}, value = JSON array string
- * {@code [{"plugin_id":"security","phase":"PRE","registered":true,"updated_at":epoch_ms,
- * "stats":{"executed":N,"skipped":N,"error":N}}, ...]}, overwrite-write, TTL 10
- * minutes as a safety net. The {@code stats} object is OPTIONAL (P1-2, cumulative
- * since this JVM loaded its config) — present when an execution-stats holder is
- * wired; the admin frontend tolerates its absence.</p>
+ * {@code [{"plugin_id":"security","phase":"PRE","stages":["PRE"],"registered":true,
+ * "updated_at":epoch_ms,"stats":{"executed":N,"skipped":N,"error":N}}, ...]},
+ * overwrite-write, TTL 10 minutes as a safety net. The {@code stats} object is
+ * OPTIONAL (P1-2, cumulative since this JVM loaded its config) — present when an
+ * execution-stats holder is wired; the admin frontend tolerates its absence.
+ * S23-B4a: {@code stages} (derived from {@code phase()} via
+ * {@code PluginStage.stagesOf}: PRE→[PRE] / POST→[POST] / AROUND→[PRE,POST]) joins
+ * the entry; {@code phase} stays for instances, rows without a runtime instance
+ * report {@code phase:null, stages:[]}.</p>
  *
  * <p>Catalog composition: every registered runtime instance (registered=true,
- * phase from the instance) first, then every ENABLED plugin row whose
- * plugin_id has no runtime instance (registered=false, phase from the row) —
+ * phase/stages from the instance) first, then every ENABLED plugin row whose
+ * plugin_id has no runtime instance (registered=false, phase null / stages empty) —
  * deduplicated by plugin_id. Entirely fail-open: any Redis error is logged and
  * swallowed, config reload must never depend on this side channel.</p>
  */
@@ -107,7 +112,8 @@ public class PluginRuntimeCatalogPublisher {
         List<Map<String, Object>> catalog = new ArrayList<>();
         for (Map.Entry<String, GatewayPlugin> e : instances.entrySet()) {
             if (seen.add(e.getKey())) {
-                catalog.add(entry(e.getKey(), e.getValue() != null ? e.getValue().phase() : null,
+                String phase = e.getValue() != null ? e.getValue().phase() : null;
+                catalog.add(entry(e.getKey(), phase, PluginStage.stagesOf(phase),
                         true, nowEpochMs, executionStats));
             }
         }
@@ -118,17 +124,21 @@ public class PluginRuntimeCatalogPublisher {
                         || !seen.add(row.getPluginId())) {
                     continue;
                 }
-                catalog.add(entry(row.getPluginId(), row.getPluginPhase(), false, nowEpochMs, executionStats));
+                // S23-B4a 行模型去相位：行里已无相位可读 → phase null / stages 空
+                catalog.add(entry(row.getPluginId(), null, List.of(),
+                        false, nowEpochMs, executionStats));
             }
         }
         return catalog;
     }
 
-    private static Map<String, Object> entry(String pluginId, String phase, boolean registered,
+    private static Map<String, Object> entry(String pluginId, String phase, List<String> stages,
+                                             boolean registered,
                                              long nowEpochMs, PluginExecutionStats executionStats) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("plugin_id", pluginId);
         entry.put("phase", phase);
+        entry.put("stages", stages);
         entry.put("registered", registered);
         entry.put("updated_at", nowEpochMs);
         if (executionStats != null) {

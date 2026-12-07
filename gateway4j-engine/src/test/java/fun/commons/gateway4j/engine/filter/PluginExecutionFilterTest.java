@@ -109,7 +109,7 @@ class PluginExecutionFilterTest {
 
     private Plugin row(long id, String pluginId, String phase, String scope, int sortOrder) {
         return Plugin.builder().id(id).pluginId(pluginId).pluginName(pluginId)
-                .pluginType("BUILTIN").pluginPhase(phase).scope(scope)
+                .pluginType("BUILTIN").scope(scope)
                 .status("ENABLED").sortOrder(sortOrder).config("{}").build();
     }
 
@@ -631,7 +631,7 @@ class PluginExecutionFilterTest {
             }
         });
         plugins.add(Plugin.builder().id(9L).pluginId("strict").pluginName("strict")
-                .pluginType("BUILTIN").pluginPhase("PRE").scope("GLOBAL")
+                .pluginType("BUILTIN").scope("GLOBAL")
                 .status("ENABLED").sortOrder(1).config("{\"on_error\":\"close\"}").build());
         load();
 

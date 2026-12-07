@@ -31,31 +31,31 @@ class PluginControllerTest {
     @Test
     void listPlugins() {
         Page<Plugin> page = new Page<>(1, 20);
-        when(pluginService.listPlugins(1, 20, null, null, null, null, null)).thenReturn(page);
+        when(pluginService.listPlugins(1, 20, null, null, null, null)).thenReturn(page);
 
-        var result = controller.listPlugins(1, 20, null, null, null, null, null);
+        var result = controller.listPlugins(1, 20, null, null, null, null);
         assertNotNull(result);
         assertEquals(0, result.getCode());
         assertEquals(page, result.getData());
-        verify(pluginService).listPlugins(1, 20, null, null, null, null, null);
+        verify(pluginService).listPlugins(1, 20, null, null, null, null);
     }
 
     @Test
     void listPluginsWithKeyword() {
         Page<Plugin> page = new Page<>(1, 20);
-        when(pluginService.listPlugins(1, 20, null, null, null, null, "rate")).thenReturn(page);
+        when(pluginService.listPlugins(1, 20, null, null, null, "rate")).thenReturn(page);
 
-        controller.listPlugins(1, 20, null, null, null, null, "rate");
-        verify(pluginService).listPlugins(1, 20, null, null, null, null, "rate");
+        controller.listPlugins(1, 20, null, null, null, "rate");
+        verify(pluginService).listPlugins(1, 20, null, null, null, "rate");
     }
 
     @Test
     void listPluginsPageSizeCappedAt100() {
         Page<Plugin> page = new Page<>(1, 100);
-        when(pluginService.listPlugins(1, 100, null, null, null, null, null)).thenReturn(page);
+        when(pluginService.listPlugins(1, 100, null, null, null, null)).thenReturn(page);
 
-        controller.listPlugins(1, 200, null, null, null, null, null);
-        verify(pluginService).listPlugins(1, 100, null, null, null, null, null);
+        controller.listPlugins(1, 200, null, null, null, null);
+        verify(pluginService).listPlugins(1, 100, null, null, null, null);
     }
 
     @Test
@@ -63,8 +63,9 @@ class PluginControllerTest {
         Plugin plugin = Plugin.builder().id(1L).pluginName("test").pluginId("test-id").build();
         when(pluginService.createPlugin(any(Plugin.class), any(), any())).thenReturn(plugin);
 
+        // S23-B4a：请求体去 plugin_phase（旧客户端多带的 JSON 属性由 Jackson 忽略）
         PluginController.PluginCreateRequest request = new PluginController.PluginCreateRequest(
-                "test", "test-id", "BUILTIN", "PRE", "ROUTE", 0, "{}", null, null, null);
+                "test", "test-id", "BUILTIN", "ROUTE", 0, "{}", null, null, null);
         Plugin result = controller.createPlugin(request);
         assertNotNull(result);
     }
@@ -177,19 +178,21 @@ class PluginControllerTest {
         assertEquals("DISABLED", result.getStatus());
     }
 
+    /** S23-B4a：/global 无参（相位过滤删除）；旧客户端的 plugin_phase query 参数被 Spring 忽略。 */
     @Test
     void listGlobalPlugins() {
-        when(pluginService.listGlobalPlugins("PRE")).thenReturn(List.of());
-        List<Plugin> result = controller.listGlobalPlugins("PRE");
+        when(pluginService.listGlobalPlugins()).thenReturn(List.of());
+        List<Plugin> result = controller.listGlobalPlugins();
         assertNotNull(result);
     }
 
+    /** S23-B4a：排序请求体只认 plugin_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）。 */
     @Test
     void sortGlobalPlugins() {
         PluginController.GlobalSortRequest request = new PluginController.GlobalSortRequest(
-                "PRE", List.of(1L, 2L));
+                List.of(1L, 2L));
         controller.sortGlobalPlugins(request);
-        verify(pluginService).sortGlobalPlugins("PRE", List.of(1L, 2L));
+        verify(pluginService).sortGlobalPlugins(List.of(1L, 2L));
     }
 
     @Test
@@ -223,12 +226,13 @@ class PluginControllerTest {
         MockMultipartFile file = new MockMultipartFile("file", "plugin.jar", "application/java-archive",
                 "fake-jar".getBytes());
         Plugin plugin = Plugin.builder().id(1L).pluginId("my-plugin").pluginType("JAR").build();
-        when(pluginUploadService.uploadJar(any(), eq("my-plugin"), eq("my-plugin"), eq("PRE"),
+        // S23-B4a：JAR 上传签名去 plugin_phase（旧客户端多带的 multipart 字段被 Spring 忽略）
+        when(pluginUploadService.uploadJar(any(), eq("my-plugin"), eq("my-plugin"),
                 isNull(), isNull(), isNull())).thenReturn(plugin);
 
-        Plugin result = controller.uploadJar(file, "my-plugin", "my-plugin", "PRE", null, null, null);
+        Plugin result = controller.uploadJar(file, "my-plugin", "my-plugin", null, null, null);
         assertEquals("JAR", result.getPluginType());
-        verify(pluginUploadService).uploadJar(any(), eq("my-plugin"), eq("my-plugin"), eq("PRE"),
+        verify(pluginUploadService).uploadJar(any(), eq("my-plugin"), eq("my-plugin"),
                 isNull(), isNull(), isNull());
     }
 

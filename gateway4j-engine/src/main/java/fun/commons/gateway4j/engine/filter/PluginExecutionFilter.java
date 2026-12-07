@@ -328,9 +328,12 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
                 log.debug("Plugin row {} (plugin_id={}, type={}) has no runtime instance, skipping",
                         row.getId(), row.getPluginId(), row.getPluginType());
                 if (executionStats != null) {
-                    // exchange-aware 守卫：影子请求的编排期 skipped 一并豁免
+                    // exchange-aware 守卫：影子请求的编排期 skipped 一并豁免。
+                    // S23-B4a：plugin_phase 列已删（行模型去相位），编排期 skipped 无相位
+                    // 可标 → null（Meter 的 phase 标签退化为 unknown）；链内执行仍由
+                    // FailSafePluginChainRunner 以实例 phase() 打标。
                     executionStats.record(exchange, row.getPluginId(), row.getPluginName(),
-                            row.getPluginPhase(), PluginExecutionStats.Result.SKIPPED);
+                            null, PluginExecutionStats.Result.SKIPPED);
                 }
                 continue;
             }

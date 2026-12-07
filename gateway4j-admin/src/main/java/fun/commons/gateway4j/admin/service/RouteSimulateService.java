@@ -811,9 +811,11 @@ public class RouteSimulateService {
         }
 
         Map<String, Object> plugins = new LinkedHashMap<>();
-        plugins.put("global_pre", pluginSummaries(pluginService.listGlobalPlugins("PRE")));
+        // S23-B4a 最小改动（仅去 plugin_phase 键 + 编译通过）：相位已删，三段桶的
+        // 全局行全部落 global_pre、global_post 置空——改单链有序列表 + stages 归 S23-B4b
+        plugins.put("global_pre", pluginSummaries(pluginService.listGlobalPlugins()));
         plugins.put("route", routePlugins);
-        plugins.put("global_post", pluginSummaries(pluginService.listGlobalPlugins("POST")));
+        plugins.put("global_post", new ArrayList<>());
         return plugins;
     }
 
@@ -833,7 +835,6 @@ public class RouteSimulateService {
             item.put("plugin_id", binding.getPluginId() != null ? String.valueOf(binding.getPluginId()) : null);
             item.put("plugin_name", plugin != null ? plugin.getPluginName() : null);
             item.put("plugin_type", plugin != null ? plugin.getPluginType() : null);
-            item.put("plugin_phase", plugin != null ? plugin.getPluginPhase() : null);
             item.put("plugin_status", plugin != null ? plugin.getStatus() : null);
             item.put("sort_order", binding.getSortOrder());
             item.put("binding_config", binding.getBindingConfig());
@@ -854,7 +855,6 @@ public class RouteSimulateService {
             item.put("plugin_name", plugin.getPluginName());
             item.put("plugin_id", plugin.getPluginId());
             item.put("plugin_type", plugin.getPluginType());
-            item.put("plugin_phase", plugin.getPluginPhase());
             item.put("sort_order", plugin.getSortOrder());
             result.add(item);
         }

@@ -34,13 +34,13 @@ class DynamicPluginLoaderTest {
 
     private static Plugin groovyRow(long id, String pluginId, String status) {
         return Plugin.builder().id(id).pluginId(pluginId).pluginName(pluginId)
-                .pluginType("GROOVY").pluginPhase("PRE").scope("GLOBAL")
+                .pluginType("GROOVY").scope("GLOBAL")
                 .status(status).sortOrder(0).config("{}").configVersion(1L).build();
     }
 
     private static Plugin jarPluginRow(long id, String pluginId) {
         return Plugin.builder().id(id).pluginId(pluginId).pluginName(pluginId)
-                .pluginType("JAR").pluginPhase("PRE").scope("ROUTE")
+                .pluginType("JAR").scope("ROUTE")
                 .status("ENABLED").sortOrder(0).config("{}").build();
     }
 
@@ -315,7 +315,7 @@ class DynamicPluginLoaderTest {
                 List::of, List::of, Duration.ofMillis(1000));
 
         Plugin webhook = Plugin.builder().id(5L).pluginId("webhook.x").pluginName("w")
-                .pluginType("WEBHOOK").pluginPhase("PRE").scope("GLOBAL")
+                .pluginType("WEBHOOK").scope("GLOBAL")
                 .status("ENABLED").sortOrder(0).config("{}").build();
         loader.onConfigLoaded(new ConfigLoadedEvent(this, List.of(webhook), 0L));
         assertEquals(0, loader.activeCount(), "非 GROOVY/JAR 类型不装载");

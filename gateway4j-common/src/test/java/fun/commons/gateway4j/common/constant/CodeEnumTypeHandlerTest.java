@@ -30,9 +30,10 @@ class CodeEnumTypeHandlerTest {
 
     @Test
     void worksWithAllCodeEnums() {
-        CodeEnumTypeHandler<PluginPhase> phaseHandler = new CodeEnumTypeHandler<>(PluginPhase.class);
-        assertEquals(PluginPhase.PRE, phaseHandler.fromCodeString("PRE"));
-        assertEquals(PluginPhase.POST, phaseHandler.fromCodeString("POST"));
+        // S23-B4a：PluginPhase 已删，换 PluginStage（PRE/POST/AROUND）
+        CodeEnumTypeHandler<PluginStage> stageHandler = new CodeEnumTypeHandler<>(PluginStage.class);
+        assertEquals(PluginStage.PRE, stageHandler.fromCodeString("PRE"));
+        assertEquals(PluginStage.AROUND, stageHandler.fromCodeString("AROUND"));
 
         CodeEnumTypeHandler<ConditionOperator> opHandler = new CodeEnumTypeHandler<>(ConditionOperator.class);
         assertEquals(ConditionOperator.EQ, opHandler.fromCodeString("EQ"));

@@ -834,7 +834,7 @@ class RouteServiceTest {
         when(bindingMapper.selectList(any())).thenReturn(List.of(
                 RoutePluginBinding.builder().id(90L).routeId(1L).pluginId(5L).sortOrder(1).build()));
         when(pluginService.listByIds(List.of(5L))).thenReturn(List.of(
-                Plugin.builder().id(5L).pluginName("keyauth").pluginPhase("PRE")
+                Plugin.builder().id(5L).pluginName("keyauth")
                         .status("DISABLED").build()));
 
         List<Map<String, Object>> tree = routeService.listRouteTree(null, null, null, null, null);

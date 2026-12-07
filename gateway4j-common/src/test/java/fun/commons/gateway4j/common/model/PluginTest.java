@@ -32,12 +32,12 @@ class PluginTest {
 
     @Test
     void builderWithAllFields() {
+        // S23-B4a：plugin_phase 字段已删（一行一个插件、一个 sort_order）
         Plugin plugin = Plugin.builder()
                 .id(100L)
                 .pluginName("安全插件")
                 .pluginId("security")
                 .pluginType("BUILTIN")
-                .pluginPhase("PRE")
                 .scope("GLOBAL")
                 .status("ENABLED")
                 .sortOrder(1)

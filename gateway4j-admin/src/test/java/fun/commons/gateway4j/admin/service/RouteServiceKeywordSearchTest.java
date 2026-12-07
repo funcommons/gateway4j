@@ -199,7 +199,6 @@ class RouteServiceKeywordSearchTest {
         Plugin plugin = new Plugin();
         plugin.setId(7L);
         plugin.setPluginName("jwt-auth");
-        plugin.setPluginPhase("GLOBAL_PRE");
         when(pluginService.listByIds(any())).thenReturn(List.of(plugin));
 
         List<Map<String, Object>> result = routeService.listRouteTree(null, null, "pay-child", null, null);

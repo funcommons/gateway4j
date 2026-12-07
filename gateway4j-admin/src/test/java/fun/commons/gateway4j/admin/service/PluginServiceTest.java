@@ -56,7 +56,7 @@ class PluginServiceTest {
 
         testPlugin = Plugin.builder()
                 .id(1L).pluginName("test-plugin").pluginId("test-plugin-id")
-                .pluginType("BUILTIN").pluginPhase("PRE")
+                .pluginType("BUILTIN")
                 .scope("ROUTE").status("DISABLED").sortOrder(0).config("{}")
                 .build();
     }
@@ -136,16 +136,30 @@ class PluginServiceTest {
         assertEquals("插件名称不能为空", e.getMessage());
     }
 
-    /** S20-B4：插件类型/阶段缺失同落 PARAM_MISSING(10101)。 */
+    /** S20-B4：插件类型缺失落 PARAM_MISSING(10101)。 */
     @Test
-    void createPluginWithoutTypeAndPhaseThrows() {
-        Plugin noType = Plugin.builder().pluginName("n").pluginId("n-id").pluginPhase("PRE").build();
+    void createPluginWithoutTypeThrows() {
+        Plugin noType = Plugin.builder().pluginName("n").pluginId("n-id").build();
         assertEquals(10101, assertThrows(fun.commons.framework4j.web.ApiException.class,
                 () -> pluginService.createPlugin(noType, null, null)).getCode());
+    }
+
+    /**
+     * S23-B4a：行模型去相位——创建不再要求阶段（gw_plugin.plugin_phase 列已删），
+     * 不带任何阶段字段的插件照常落库。
+     */
+    @Test
+    void createPluginWithoutPhaseSucceeds() {
+        when(pluginMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+        when(pluginMapper.insert(any(Plugin.class))).thenAnswer(invocation -> {
+            Plugin p = invocation.getArgument(0);
+            p.setId(1L);
+            return 1;
+        });
 
         Plugin noPhase = Plugin.builder().pluginName("n").pluginId("n-id").pluginType("JAR").build();
-        assertEquals(10101, assertThrows(fun.commons.framework4j.web.ApiException.class,
-                () -> pluginService.createPlugin(noPhase, null, null)).getCode());
+        assertNotNull(pluginService.createPlugin(noPhase, null, null));
+        verify(pluginMapper).insert(noPhase);
     }
 
     @Test
@@ -261,6 +275,7 @@ class PluginServiceTest {
         assertEquals("插件已处于禁用状态", e.getMessage());
     }
 
+    /** S23-B4a：排序新签名 sortGlobalPlugins(pluginIds)——单链一个 sort_order，无相位分段。 */
     @Test
     void sortGlobalPlugins() {
         Plugin p1 = Plugin.builder().id(1L).scope("GLOBAL").sortOrder(0).build();
@@ -270,28 +285,38 @@ class PluginServiceTest {
         when(pluginMapper.selectById(2L)).thenReturn(p2);
         when(pluginMapper.updateById(any(Plugin.class))).thenReturn(1);
 
-        pluginService.sortGlobalPlugins("PRE", List.of(2L, 1L));
+        pluginService.sortGlobalPlugins(List.of(2L, 1L));
 
         assertEquals(0, p2.getSortOrder());
         assertEquals(1, p1.getSortOrder());
         verify(pluginMapper, times(2)).updateById(any(Plugin.class));
     }
 
+    /**
+     * S23-B4a：去 plugin_phase 必填校验后，缺 plugin_ids 的 body 不允许 NPE 成 500——
+     * 与 sortBindings 同口径落 PARAM_ERROR(10100)（此前「{plugin_phase 仅剩}」形态走
+     * 10101，现为 10100；语义化入参校验而非 NPE 兜底）。
+     */
     @Test
-    void sortGlobalPluginsWithoutPhaseThrows() {
-        // S20-B4：必填缺失 → PARAM_MISSING(10101)
-        fun.commons.framework4j.web.ApiException e = assertThrows(
+    void sortGlobalPluginsRejectsNullOrBlankIds() {
+        fun.commons.framework4j.web.ApiException nullIds = assertThrows(
                 fun.commons.framework4j.web.ApiException.class,
-                () -> pluginService.sortGlobalPlugins(null, List.of(1L)));
-        assertEquals(10101, e.getCode());
-        assertEquals("plugin_phase 不能为空", e.getMessage());
+                () -> pluginService.sortGlobalPlugins(null));
+        assertEquals(10100, nullIds.getCode());
+        assertTrue(nullIds.getMessage().contains("plugin_ids"), nullIds.getMessage());
+
+        fun.commons.framework4j.web.ApiException emptyIds = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> pluginService.sortGlobalPlugins(List.of()));
+        assertEquals(10100, emptyIds.getCode());
+        verify(pluginMapper, never()).updateById(any(Plugin.class));
     }
 
     @Test
     void getPluginDetailReturnsGroovyScriptContent() {
         // T0 契约缺口：GET /v1/plugins/{id} 须带 GROOVY 的 script_content
         Plugin groovyPlugin = Plugin.builder().id(7L).pluginName("g").pluginId("g-id")
-                .pluginType("GROOVY").pluginPhase("PRE").config("{}").build();
+                .pluginType("GROOVY").config("{}").build();
         when(pluginMapper.selectById(7L)).thenReturn(groovyPlugin);
         when(groovyMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(
                 fun.commons.gateway4j.common.model.PluginGroovy.builder()
@@ -301,6 +326,8 @@ class PluginServiceTest {
 
         assertEquals("g", detail.get("plugin_name"));
         assertEquals("def x = 1", detail.get("script_content"));
+        // S23-B4a：行模型去相位——详情里不再有 plugin_phase 键
+        assertFalse(detail.containsKey("plugin_phase"), "实际: " + detail.keySet());
     }
 
     @Test
@@ -503,7 +530,7 @@ class PluginServiceTest {
     void listPluginsRespectsRequestedPageSize() {
         // FW-V 实播回归：pageSize=1 必须精确生效（与 UserService/AuditLogService 口径对齐，
         // 不再吃隐式下限）
-        pluginService.listPlugins(1, 1, null, null, null, null, null);
+        pluginService.listPlugins(1, 1, null, null, null, null);
 
         ArgumentCaptor<Page<Plugin>> pageCaptor = ArgumentCaptor.forClass(Page.class);
         verify(pluginMapper).selectPage(pageCaptor.capture(), any(LambdaQueryWrapper.class));
@@ -514,8 +541,8 @@ class PluginServiceTest {
     @SuppressWarnings("unchecked")
     void listPluginsClampsPageSizeToLowerBound() {
         // 防 0/负数：0 与负值钳到 1（避免 MP size=0 跳过分页 / LIMIT 负数 SQL 异常）
-        pluginService.listPlugins(1, 0, null, null, null, null, null);
-        pluginService.listPlugins(1, -5, null, null, null, null, null);
+        pluginService.listPlugins(1, 0, null, null, null, null);
+        pluginService.listPlugins(1, -5, null, null, null, null);
 
         ArgumentCaptor<Page<Plugin>> pageCaptor = ArgumentCaptor.forClass(Page.class);
         verify(pluginMapper, times(2)).selectPage(pageCaptor.capture(), any(LambdaQueryWrapper.class));
@@ -527,7 +554,7 @@ class PluginServiceTest {
     @SuppressWarnings("unchecked")
     void listPluginsClampsPageSizeToUpperBound() {
         // 上限与 AuditLogService.MAX_PAGE_SIZE（100）对齐：服务层兜底，超限钳到 100
-        pluginService.listPlugins(1, 500, null, null, null, null, null);
+        pluginService.listPlugins(1, 500, null, null, null, null);
 
         ArgumentCaptor<Page<Plugin>> pageCaptor = ArgumentCaptor.forClass(Page.class);
         verify(pluginMapper).selectPage(pageCaptor.capture(), any(LambdaQueryWrapper.class));
@@ -555,7 +582,7 @@ class PluginServiceTest {
     @SuppressWarnings("unchecked")
     void listPluginsFiltersByPluginType() {
         // pluginType=BUILTIN 只返回 BUILTIN：wrapper 必须带 plugin_type 列等值条件
-        pluginService.listPlugins(1, 20, "BUILTIN", null, null, null, null);
+        pluginService.listPlugins(1, 20, "BUILTIN", null, null, null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
@@ -565,40 +592,51 @@ class PluginServiceTest {
         assertFalse(sql.contains("plugin_phase"), "未传 pluginPhase 不应混入 plugin_phase 条件，实际: " + sql);
     }
 
+    /**
+     * S23-B4a：全局列表新口径（listGlobalPlugins 无参）——wrapper 必须带
+     * scope=GLOBAL ∧ status=ENABLED 等值条件 + 排序（sort_order 升序、id 升序兜底 =
+     * 执行的外→内序）；plugin_phase 过滤已随行模型去相位删除。
+     */
     @Test
     @SuppressWarnings("unchecked")
-    void listPluginsFiltersByPluginPhase() {
-        // pluginPhase=POST 只返回 POST：wrapper 必须带 plugin_phase 列等值条件
-        pluginService.listPlugins(1, 20, null, "POST", null, null, null);
+    void listGlobalPluginsFiltersEnabledGlobalAndOrdersBySortThenId() {
+        pluginService.listGlobalPlugins();
 
-        LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
+        ArgumentCaptor<LambdaQueryWrapper<Plugin>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(pluginMapper).selectList(captor.capture());
+
+        LambdaQueryWrapper<Plugin> wrapper = captor.getValue();
         String sql = sqlSegmentOf(wrapper);
-        assertTrue(sql.contains("plugin_phase"), "wrapper 应含 plugin_phase 条件，实际: " + sql);
-        assertTrue(wrapper.getParamNameValuePairs().containsValue("POST"),
-                "plugin_phase 条件实参应为 POST，实际: " + wrapper.getParamNameValuePairs());
-        assertFalse(sql.contains("plugin_type"), "未传 pluginType 不应混入 plugin_type 条件，实际: " + sql);
+        assertTrue(sql.contains("scope") && sql.contains("status"),
+                "wrapper 应含 scope=GLOBAL 与 status=ENABLED 条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("GLOBAL")
+                        && wrapper.getParamNameValuePairs().containsValue("ENABLED"),
+                "实参应为 GLOBAL/ENABLED，实际: " + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("sort_order") && sql.contains("id ASC"),
+                "排序 = sort_order 升序、id 升序兜底（外→内序），实际: " + sql);
+        assertFalse(sql.contains("plugin_phase"), "相位过滤已删除，实际: " + sql);
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void listPluginsCombinesTypeAndPhaseFilters() {
+    void listPluginsCombinesTypeAndScopeFilters() {
         // 两者叠加：两个条件同时进 wrapper（AND），缺一即退回「掺杂」缺陷形态
-        pluginService.listPlugins(1, 20, "BUILTIN", "POST", null, null, null);
+        pluginService.listPlugins(1, 20, "BUILTIN", "ROUTE", null, null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
-        assertTrue(sql.contains("plugin_type") && sql.contains("plugin_phase"),
-                "叠加筛选应同时含 plugin_type 与 plugin_phase 条件，实际: " + sql);
+        assertTrue(sql.contains("plugin_type") && sql.contains("scope"),
+                "叠加筛选应同时含 plugin_type 与 scope 条件，实际: " + sql);
         assertTrue(wrapper.getParamNameValuePairs().containsValue("BUILTIN")
-                        && wrapper.getParamNameValuePairs().containsValue("POST"),
-                "两条件实参应为 BUILTIN/POST，实际: " + wrapper.getParamNameValuePairs());
+                        && wrapper.getParamNameValuePairs().containsValue("ROUTE"),
+                "两条件实参应为 BUILTIN/ROUTE，实际: " + wrapper.getParamNameValuePairs());
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void listPluginsWithoutFiltersReturnsAll() {
         // 不带参数返回全部：除排序外不应有任何列条件（防「缺省也带隐藏过滤」回归）
-        pluginService.listPlugins(1, 20, null, null, null, null, null);
+        pluginService.listPlugins(1, 20, null, null, null, null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
@@ -616,7 +654,7 @@ class PluginServiceTest {
     @SuppressWarnings("unchecked")
     void listPluginsFiltersByScopeAndStatus() {
         // scope/status 过滤不回归（单词参数不受 S14-B6 缺陷影响，钉住防删）
-        pluginService.listPlugins(1, 20, null, null, "GLOBAL", "ENABLED", null);
+        pluginService.listPlugins(1, 20, null, "GLOBAL", "ENABLED", null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
@@ -631,7 +669,7 @@ class PluginServiceTest {
     @SuppressWarnings("unchecked")
     void listPluginsKeywordLikesNameOrId() {
         // 修复 D6 回归钉：keyword 对 plugin_name / plugin_id 模糊匹配（OR）
-        pluginService.listPlugins(1, 20, null, null, null, null, "rate");
+        pluginService.listPlugins(1, 20, null, null, null, "rate");
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
@@ -647,7 +685,7 @@ class PluginServiceTest {
     @SuppressWarnings("unchecked")
     void listPluginsBlankKeywordAddsNoCondition() {
         // 空串 keyword 不进 wrapper（修复 D6 的 !keyword.isEmpty() 分支）
-        pluginService.listPlugins(1, 20, null, null, null, null, "");
+        pluginService.listPlugins(1, 20, null, null, null, "");
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);

@@ -44,7 +44,7 @@ public class PluginUploadService {
 
     @Transactional
     public Plugin uploadJar(MultipartFile file, String pluginName, String pluginId,
-                            String pluginPhase, String scope, String config, String remark) {
+                            String scope, String config, String remark) {
         if (file == null || file.isEmpty()) {
             // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
             throw new ApiException(ApiCode.PARAM_ERROR, "JAR 文件不能为空");
@@ -82,7 +82,6 @@ public class PluginUploadService {
                     .pluginName(pluginName)
                     .pluginId(pluginId)
                     .pluginType("JAR")
-                    .pluginPhase(pluginPhase)
                     .scope(scope != null ? scope : "ROUTE")
                     .config(config != null ? config : "{}")
                     .remark(remark)
