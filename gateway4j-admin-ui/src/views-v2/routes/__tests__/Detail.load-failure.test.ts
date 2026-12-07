@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   fetchTrafficSummary: vi.fn(),
   fetchRouteTimeseries: vi.fn(),
   listAuditLogs: vi.fn(),
+  listBuiltinTypes: vi.fn(),
   hasPermission: vi.fn(() => true),
   hasAnyPermission: vi.fn(() => true),
   canEdit: vi.fn(() => true)
@@ -39,6 +40,8 @@ vi.mock('@/api/v2', () => ({
   fetchRouteTimeseries: mocks.fetchRouteTimeseries
 }))
 vi.mock('@/api/misc', () => ({ listAuditLogs: mocks.listAuditLogs }))
+// S23-U2：链路节点阶段徽章数据源（目录 stages）
+vi.mock('@/api/plugins', () => ({ listBuiltinTypes: mocks.listBuiltinTypes }))
 vi.mock('@/composables/usePermission', () => ({
   usePermission: () => ({
     hasPermission: mocks.hasPermission,

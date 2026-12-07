@@ -449,7 +449,10 @@
         </div>
       </div>
 
-      <!-- plugin chain: resident read-only preview, NOT a tab (contract: three sections only) -->
+      <!-- plugin chain: resident read-only preview, NOT a tab (contract: three sections only).
+           S23-U2: plugin-chain is ONE ordered list (chain order = outer-to-inner execution);
+           S23-U4: stage badges come from the entry's inline stages (plugin_id is a row PK,
+           the builtin catalog is keyed by type id — joining it can never match). -->
       <div class="ref-chain" data-testid="ref-chain">
         <div class="ref-chain-h"><b>{{ t('v2.edit.chainTitle') }}</b></div>
         <p v-if="chain.length === 0" class="ref-chain-empty" data-testid="ref-chain-empty">{{ t('v2.edit.chainEmpty') }}</p>
@@ -462,7 +465,7 @@
           >
             <span class="ref-chain-idx">{{ i + 1 }}</span>
             <span class="ref-chain-name">{{ p.plugin_name || p.plugin_id }}</span>
-            <span class="ref-chain-phase">{{ p.phase }}</span>
+            <span v-if="stageBadgeOf(p)" class="ref-chain-stage" :data-testid="`ref-chain-stage-${i}`">{{ stageBadgeOf(p) }}</span>
           </li>
         </ol>
       </div>
@@ -592,8 +595,10 @@ import {
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getRoute, listRoutes, updateRoute, validateRoute, listBindings, getPluginChain } from '@/api/routes'
 // S13-U7-C：类型 import 不进运行时 mock 面（RouteEditForm.test.ts 的 @/api/routes 白名单不变）
-import type { ScgCapabilities } from '@/api/routes'
+import type { ScgCapabilities, PluginChainEntry } from '@/api/routes'
+// S13-U7-C：类型 import 不进运行时 mock 面（RouteEditForm.test.ts 的 @/api/plugins 白名单不变）
 import { listBuiltinTypes } from '@/api/plugins'
+import { stageBadgeText } from '@/utils/pluginStages'
 import { BusinessError, mapFieldErrors } from '@/api/http'
 import ScgDefinitionRows from './ScgDefinitionRows.vue'
 import { SCG_FILTER_CATALOG, SCG_PREDICATE_CATALOG } from './scgCatalog'
@@ -673,10 +678,19 @@ function blankForm(): EditForm {
 const form = ref<EditForm>(blankForm())
 const conditions = ref<EditCondition[]>([])
 const bindings = ref<EditBinding[]>([])
-const chain = ref<Array<{ plugin_id: string; plugin_name: string; phase: string }>>([])
+// S23-U2（契约 §16.6）：plugin-chain 单列表（执行外→内序），元素 = PluginChainEntry
+const chain = ref<PluginChainEntry[]>([])
 const parentOptions = ref<SelectOpt[]>([])
 const routeRows = ref<Array<{ id: string; route_name: string }>>([])
 const pluginOptions = ref<SelectOpt[]>([])
+/**
+ * S23-U4：链路预览阶段徽章读链项内联 stages（S23-B6 起下发）——plugin_id 是插件行主键，
+ * 拿它查 builtin-types 目录（按类型 id 键入）永远 miss；无 stages（旧后端 / 自定义插件）
+ * → null（不渲染徽章位，缺口不造数，?? [] 兜底不抛错）。
+ */
+function stageBadgeOf(p: PluginChainEntry): string | null {
+  return stageBadgeText(p.stages ?? [], t)
+}
 const expectedVersion = ref('')
 const formEnvironment = ref(DEFAULT_ENV)
 const initialEnvironment = ref(DEFAULT_ENV)
@@ -911,13 +925,16 @@ async function load() {
     secondary = t('v2.edit.bindingsLoadFailed')
   }
   if (chainRes.status === 'fulfilled') {
-    const c = (chainRes.value ?? {}) as { pre_chain?: Record<string, unknown>[]; post_chain?: Record<string, unknown>[] }
-    const pre = Array.isArray(c.pre_chain) ? c.pre_chain : []
-    const post = Array.isArray(c.post_chain) ? c.post_chain : []
-    chain.value = [...pre, ...post].map((p, i) => ({
+    // S23-U2：单列表原样入列（返回序 = 执行外→内序，不再 pre/post 拼接）；容错旧后端空形状。
+    // S23-U4：stages 原样透传（旧后端缺失 → undefined，徽章位不渲染）
+    const list = Array.isArray(chainRes.value?.chain) ? chainRes.value!.chain : []
+    chain.value = list.map((p) => ({
       plugin_id: String(p.plugin_id ?? ''),
       plugin_name: String(p.plugin_name ?? ''),
-      phase: i < pre.length ? 'PRE' : 'POST'
+      scope: String(p.scope ?? ''),
+      sort_order: p.sort_order,
+      binding_config: p.binding_config,
+      stages: p.stages
     }))
   } else {
     chain.value = []
@@ -926,6 +943,7 @@ async function load() {
   secondaryError.value = secondary
 
   if (typesRes.status === 'fulfilled') {
+    // S23-U4：目录唯一消费者 = 绑定弹窗 pluginOptions（链路预览徽章已改读链项内联 stages）
     const list = (Array.isArray(typesRes.value) ? typesRes.value : []) as unknown as Record<string, unknown>[]
     pluginOptions.value = list.map((p) => ({ value: String(p.plugin_id ?? ''), label: String(p.plugin_name ?? p.plugin_id ?? '') }))
   } else {
@@ -1447,7 +1465,14 @@ function moveBinding(index: number, dir: -1 | 1) {
 .ref-chain-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--app-text-secondary); }
 .ref-chain-idx { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--app-primary, var(--el-color-primary)) 12%, transparent); font-size: 11px; color: var(--app-text-primary); }
 .ref-chain-name { font-weight: 600; color: var(--app-text-primary); }
-.ref-chain-phase { font-size: 11px; color: var(--app-text-tertiary); }
+/* S23-U4：链项内联 stages 阶段徽章（顶替原相位文本位；token only） */
+.ref-chain-stage {
+  padding: 1px 8px; font-size: 11px; font-weight: 600;
+  color: var(--app-primary, var(--el-color-primary));
+  background: color-mix(in srgb, var(--app-primary, var(--el-color-primary)) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-primary, var(--el-color-primary)) 30%, transparent);
+  border-radius: var(--app-radius-sm, 6px);
+}
 .ref-actions { display: flex; flex-direction: column; gap: 8px; }
 .ref-actions-row { display: flex; justify-content: flex-end; gap: 8px; }
 .ref-toast-mirror { font-size: 12px; color: var(--app-text-tertiary); }

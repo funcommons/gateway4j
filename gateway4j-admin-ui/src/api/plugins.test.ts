@@ -39,12 +39,30 @@ describe('plugins api — list', () => {
   })
 
   // P4f C2：listGlobalPlugins 用例随 api/plugins.ts 同步拆除（旧树 Global.vue 摘除）
-  it('sortGlobalPlugins -> PUT /v1/plugins/global/sort', async () => {
-    await api.sortGlobalPlugins('POST', ['a', 'b'])
+  // S23-U1（契约 §16.6 线上契约表）：单链化后全局排序 body 恰为 { plugin_ids }
+  it('sortGlobalPlugins -> PUT /v1/plugins/global/sort with { plugin_ids }（body 键集恰为 plugin_ids）', async () => {
+    await api.sortGlobalPlugins(['a', 'b'])
+    expect(mocks.put).toHaveBeenCalledTimes(1)
     expect(mocks.put).toHaveBeenCalledWith('/v1/plugins/global/sort', {
-      plugin_phase: 'POST',
       plugin_ids: ['a', 'b']
     })
+    const body = mocks.put.mock.calls[0][1] as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(['plugin_ids'])
+  })
+
+  // S23-U2（契约 §16.6 线上契约表）：相位过滤参数随入参签名一并删除；
+  // query 键集恰等断言把「不再发送该参」一并钉死（多出任何键即红）
+  it('S23-U2: listPlugins query 键集恰为 page/page_size + 显式筛选（相位过滤参数不存在于签名）', async () => {
+    await api.listPlugins({
+      page: 1,
+      pageSize: 20,
+      pluginType: 'GROOVY',
+      scope: 'GLOBAL',
+      status: 'ENABLED'
+    })
+    const [, opts] = mocks.get.mock.calls[0]
+    // toEqual 忽略 undefined 值键：多出的「已定义」键（含相位过滤参数）即红
+    expect(opts.params).toEqual({ page: 1, page_size: 20, plugin_type: 'GROOVY', scope: 'GLOBAL', status: 'ENABLED' })
   })
 })
 

@@ -137,7 +137,10 @@
              S13-U2: the strip itself is extracted into RouteChainStrip.vue.
              S13-U7: real order (request-direction SCG filters run before every plugin,
              response-direction after every plugin) + clickable nodes (activeKey/@select,
-             detail row dtl-node-detail below; the dtl-chain-* DOM contract stays). -->
+             detail row dtl-node-detail below; the dtl-chain-* DOM contract stays).
+             S23-U2: plugins render as ONE ordered chain (binding sort_order asc, all before
+             the forward node — no pre/post grouping); the node detail stage row is an
+             item-inline stages badge (dtl-node-stage, S23-U4). -->
         <div class="dtl-card" data-testid="dtl-chain">
           <div class="dtl-card-h"><b>{{ t('v2.detail.chainTitle') }}</b></div>
           <RouteChainStrip :nodes="chainNodes" testid-prefix="dtl-chain" :active-key="activeNodeKey" @select="onChainSelect" />
@@ -145,7 +148,9 @@
           <div v-if="nodeDetailRows.length" class="dtl-node-detail" data-testid="dtl-node-detail">
             <div v-for="(row, i) in nodeDetailRows" :key="i" class="dtl-node-detail-row">
               <span v-if="row.label" class="dtl-node-detail-label">{{ row.label }}</span>
-              <span class="dtl-node-detail-val dtl-mono">{{ row.value }}</span>
+              <!-- S23-U4: stage badge (item-inline stages); no stages (old backend / custom plugin) renders no stage row -->
+              <span v-if="row.stage" class="dtl-node-stage" data-testid="dtl-node-stage">{{ row.value }}</span>
+              <span v-else class="dtl-node-detail-val dtl-mono">{{ row.value }}</span>
             </div>
           </div>
         </div>
@@ -365,6 +370,7 @@ import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus, getRoute } from '@/api/routes'
 import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus, RouteDetail, ScgShadowWarning } from '@/api/routes'
+import { stageBadgeText } from '@/utils/pluginStages'
 import RouteEditForm from './RouteEditForm.vue'
 import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
 import { catalogEntry } from './scgCatalog'
@@ -687,15 +693,12 @@ const responseP95 = computed(() => {
  * S13-U2：条带本体抽为 RouteChainStrip（./RouteChainStrip.vue），此处只产出节点数据。
  * S13-U7 真实顺序：请求方向 SCG 过滤器先于一切插件（SCG order 1..n < PluginExecutionFilter
  * 10020），响应方向晚于一切插件（PluginResponseDecorationBridgeFilter=-2 / NettyWriteResponse
- * Filter=-1 在 write 阶段）→ client › match › filter-{行号}… › plugin(PRE)… › forward ›
- * plugin(POST)… › upstream › resp-filter-{行号}… › response。dur 位「—」占位与 responseP95
+ * Filter=-1 在 write 阶段）。
+ * S23-U2 单链：插件不再按相位拆前/后两组 —— 树节点 plugins[]（绑定 sort_order 升序 = 执行的
+ * 外→内序）整体排在 forward 之前 → client › match › filter-{行号}… › plugin(绑定序)… ›
+ * forward › upstream › resp-filter-{行号}… › response。dur 位「—」占位与 responseP95
  * 原样保留（Detail V4 契约不回退）。
  */
-
-/** 树节点插件 phase：真实后端 PRE|POST（PluginPhase），旧 fixture 兼容 ROUTE_PRE/ROUTE_POST —— 以尾词归组 */
-function isPostPhase(phase: unknown): boolean {
-  return String(phase ?? '').toUpperCase().endsWith('POST')
-}
 
 /**
  * S17-U1 D-6：已停用插件（底层插件行 status='DISABLED'）——拓扑与引擎都按 ENABLED 过滤
@@ -706,9 +709,6 @@ function isPostPhase(phase: unknown): boolean {
 function isPluginDisabled(p: { status?: string }): boolean {
   return String(p.status ?? '') === 'DISABLED'
 }
-
-const prePlugins = computed(() => sortedPlugins.value.filter((p) => !isPostPhase(p.plugin_phase)))
-const postPlugins = computed(() => sortedPlugins.value.filter((p) => isPostPhase(p.plugin_phase)))
 
 /** 该路由的 SCG 过滤器定义串（树节点优先，详情端点回退；按 sort_order 下发） */
 const scgFilterDefs = computed(() =>
@@ -765,13 +765,11 @@ const chainNodes = computed<RouteChainNode[]>(() => {
       tone: 'is-filter'
     })
   }
-  for (const p of prePlugins.value) {
+  // S23-U2 单链：全部绑定插件按 sort_order 升序（= 执行外→内序）排在转发之前
+  for (const p of sortedPlugins.value) {
     list.push(pluginNode(p))
   }
   list.push({ key: 'forward', label: t('v2.detail.chainForward'), sub: '', icon: 'ri-arrow-right-up-line', tone: 'is-forward' })
-  for (const p of postPlugins.value) {
-    list.push(pluginNode(p))
-  }
   // DISPATCH 无 upstream_url：只留标签（侦察结论 ②，绝不渲染「N 实例」）
   list.push({
     key: 'upstream',
@@ -809,10 +807,12 @@ function onChainSelect(key: string) {
   activeNodeKey.value = activeNodeKey.value === key ? '' : key
 }
 
-/** 详情行模型：label 空 = 纯文本行（定义串/说明句）；非空 = 键值行（插件名称/ID/阶段等） */
+/** 详情行模型：label 空 = 纯文本行（定义串/说明句）；非空 = 键值行（插件名称/ID 等）；
+ *  stage=true = 阶段徽章行（S23-U4：树节点项内联 stages，渲染 dtl-node-stage 徽章位） */
 interface NodeDetailRow {
   label: string
   value: string
+  stage?: boolean
 }
 
 const nodeDetailRows = computed<NodeDetailRow[]>(() => {
@@ -850,9 +850,12 @@ const nodeDetailRows = computed<NodeDetailRow[]>(() => {
     if (!p) return []
     const rows: NodeDetailRow[] = [
       { label: t('v2.detail.pluginNodeName'), value: p.plugin_name || p.plugin_id },
-      { label: t('v2.detail.pluginNodeId'), value: String(p.plugin_id) },
-      { label: t('v2.detail.pluginNodePhase'), value: isPostPhase(p.plugin_phase) ? t('v2.detail.phasePost') : t('v2.detail.phasePre') }
+      { label: t('v2.detail.pluginNodeId'), value: String(p.plugin_id) }
     ]
+    // S23-U4：阶段徽章读树节点项内联 stages（plugin_id 是行主键，查 builtin-types 目录
+    // 永远 miss）；无 stages（旧后端 / 自定义插件）不出阶段行（缺口不造数，?? [] 兜底不抛错）
+    const stage = stageBadgeText(p.stages ?? [], t)
+    if (stage) rows.push({ label: t('v2.detail.pluginNodeStage'), value: stage, stage: true })
     // S17-U1 D-6：停用插件的详情行如实说明（与链路节点标注同口径）
     if (isPluginDisabled(p)) rows.push({ label: '', value: t('v2.detail.chainDisabledTip') })
     return rows
@@ -1252,6 +1255,16 @@ function formatTime(v: string | number | null | undefined): string {
 .dtl-node-detail-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .dtl-node-detail-label { flex: none; color: var(--app-text-secondary); }
 .dtl-node-detail-val { color: var(--app-text); word-break: break-all; }
+/* S23-U4：节点阶段徽章（树节点项内联 stages；token only，与 FcTag 徽章观感一致的小 chip） */
+.dtl-node-stage {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11px; font-weight: 600;
+  color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-primary) 30%, transparent);
+  border-radius: var(--app-radius-sm);
+}
 
 /* S13-U7-A：路由定义卡（三组；chip 等宽原文，方向标签小字前置） */
 .dtl-scg-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 6px 0; }

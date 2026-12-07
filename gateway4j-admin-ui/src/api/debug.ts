@@ -89,7 +89,8 @@ export interface DebugSimulate {
     /** 命中的后置路由摘要（routeSummary 形状）；无可用目标 → null */
     resolved_target?: SimulateRouteSummary | null
   }
-  plugins: { global_pre: unknown[]; route: unknown[]; global_post: unknown[] }
+  /** S23-U3（契约 §16.6）：单链有序列表，顺序 = 执行外→内（全局行在前、路由绑定行在后，后端已排好）；前端原序直用，不拼桶不重排 */
+  plugins: SimulatePluginItem[]
   /** 仅 BACKEND 命中且已注册时下发；DISPATCH/未命中/未注册 → null */
   forward_preview?: SimulateForwardPreview | null
   /** 顶层冗余：与 forward_preview.skipped_filters 同值（后端双写） */
@@ -99,6 +100,26 @@ export interface DebugSimulate {
 
 /** 直连 simulate 的返回 = 同一形状（裸 Map） */
 export type RouteSimulateResult = DebugSimulate
+
+/**
+ * S23-U2（契约 §16.6 线上契约表）：模拟 / 调试链路项。
+ * 相位字段（S23 起删除）不复存在；stages = 目录阶段数组（["PRE"] / ["POST"] / ["PRE","POST"]），
+ * 自定义 JAR / Groovy / GROUP 与旧后端缺省 → 空 / undefined（前端不渲染徽章）。
+ */
+export interface SimulatePluginItem {
+  /** 全局位行主键（Long→String 契约）；路由绑定项无 id */
+  id?: string | null
+  plugin_id?: string | null
+  plugin_name?: string | null
+  plugin_type?: string | null
+  stages?: string[]
+  /** 底层插件行状态（仅路由绑定项下发；停用项前端按原样展示，模拟链路不含停用行） */
+  plugin_status?: string
+  sort_order?: number | string
+  binding_config?: string
+  bound_route_id?: string
+  bound_route_name?: string
+}
 
 /** 路由摘要（route.route / dispatch.resolved_target 同形） */
 export interface SimulateRouteSummary {

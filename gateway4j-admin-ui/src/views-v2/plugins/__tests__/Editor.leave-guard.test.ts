@@ -80,7 +80,7 @@ const stub = { template: '<div />' }
 function makeRow() {
   return {
     id: '7001', plugin_id: 'my-plugin', plugin_name: '插件甲', plugin_type: 'GROOVY',
-    plugin_phase: 'PRE', scope: 'ROUTE', status: 'ENABLED', sort_order: 3,
+    scope: 'ROUTE', status: 'ENABLED', sort_order: 3,
     config: '{"limit":10}', remark: '', script_content: 'def x = 1', group_member_ids: []
   }
 }

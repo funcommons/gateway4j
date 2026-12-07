@@ -1,6 +1,11 @@
 <template>
   <div ref="pageEl" class="ped-page" data-testid="ped-page">
-    <h1 class="ped-title">{{ isEdit ? t('v2.plugins.editTitle') : t('v2.plugins.createTitle') }}</h1>
+    <!-- S23-U2: read-only stage badge next to the title for BUILTIN types (catalog stages derived;
+         custom plugins / catalog misses render nothing) -->
+    <h1 class="ped-title">
+      {{ isEdit ? t('v2.plugins.editTitle') : t('v2.plugins.createTitle') }}
+      <FcTag v-if="titleStageBadge" color="primary" size="sm" :data-testid="`ped-stage-${form.plugin_id}`">{{ titleStageBadge }}</FcTag>
+    </h1>
 
     <!-- Load failed: i18n headline + raw server message; tabs stay unmounted -->
     <div v-if="loadError" class="hint-banner is-error ped-banner" data-testid="ped-load-error" role="alert">
@@ -31,11 +36,6 @@
             <div class="ped-field">
               <span class="ped-label">{{ t('v2.plugins.fieldType') }}</span>
               <FcSegmented v-model="form.plugin_type" :options="typeOpts" :disabled="isEdit" data-testid="ped-f-type" />
-            </div>
-            <div class="ped-field">
-              <span class="ped-label">{{ t('v2.plugins.fieldPhase') }}</span>
-              <FcSegmented v-model="form.plugin_phase" :options="phaseOpts" data-testid="ped-f-phase" />
-              <p v-if="errors.plugin_phase" class="ped-err" data-testid="ped-err-plugin_phase" role="alert">{{ errors.plugin_phase }}</p>
             </div>
             <div class="ped-field">
               <span class="ped-label">{{ t('v2.plugins.fieldScope') }}</span>
@@ -304,11 +304,12 @@ import { useI18n } from 'vue-i18n'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
-  FcButton, FcDropZone, FcIcon, FcInput, FcSectionCard, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, toast
+  FcButton, FcDropZone, FcIcon, FcInput, FcSectionCard, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, FcTag, toast
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
-import { createPlugin, getPlugin, getBuiltinSchema, listPlugins, updatePlugin, validateGroovy, type PluginItem } from '@/api/plugins'
+import { createPlugin, getPlugin, getBuiltinSchema, listBuiltinTypes, listPlugins, updatePlugin, validateGroovy, type BuiltinTypeMeta, type PluginItem } from '@/api/plugins'
+import { stageBadgeText } from '@/utils/pluginStages'
 import { BusinessError, mapFieldErrors } from '@/api/http'
 
 const { t } = useI18n()
@@ -361,7 +362,6 @@ interface EditorForm {
   plugin_name: string
   plugin_id: string
   plugin_type: string
-  plugin_phase: string
   scope: string
   config: string
   script_content: string
@@ -385,7 +385,6 @@ function blankForm(): EditorForm {
     plugin_name: '',
     plugin_id: '',
     plugin_type: TYPE_SET.has(qt) ? qt : 'GROOVY',
-    plugin_phase: 'PRE',
     scope: 'ROUTE',
     config: '{}',
     script_content: '',
@@ -616,10 +615,14 @@ const typeOpts = computed(() => [
   { value: 'GROOVY', label: t('v2.plugins.typeGroovy') },
   { value: 'GROUP', label: t('v2.plugins.typeGroup') }
 ])
-const phaseOpts = computed(() => [
-  { value: 'PRE', label: t('v2.plugins.phasePre') },
-  { value: 'POST', label: t('v2.plugins.phasePost') }
-])
+// ── S23-U2：标题处只读阶段徽章（目录 stages 派生；BUILTIN 且目录可查才渲染）────
+const builtinTypes = ref<BuiltinTypeMeta[]>([])
+const titleStageBadge = computed(() => {
+  if (form.value.plugin_type !== 'BUILTIN') return null
+  const item = builtinTypes.value.find((b) => b.plugin_id === form.value.plugin_id)
+  return stageBadgeText(item?.stages, t)
+})
+
 const scopeOpts = computed(() => [
   { value: 'ROUTE', label: t('v2.plugins.scopeRoute') },
   { value: 'GLOBAL', label: t('v2.plugins.scopeGlobal') }
@@ -652,7 +655,6 @@ function applyRow(row: PluginRow) {
     plugin_name: String(row.plugin_name ?? ''),
     plugin_id: String(row.plugin_id ?? ''),
     plugin_type: TYPE_SET.has(type) ? type : 'GROOVY',
-    plugin_phase: row.plugin_phase === 'POST' ? 'POST' : 'PRE',
     scope: row.scope === 'GLOBAL' ? 'GLOBAL' : 'ROUTE',
     config: typeof row.config === 'string' ? row.config : JSON.stringify(row.config ?? {}),
     script_content: String(row.script_content ?? ''),
@@ -764,9 +766,20 @@ watch(routeParam, () => {
   void load()
 })
 
+/** S23-U2：目录（标题阶段徽章数据源）；失败静默 → 无徽章（缺口不造数） */
+async function loadBuiltinTypes() {
+  try {
+    const list = await listBuiltinTypes()
+    builtinTypes.value = Array.isArray(list) ? list : []
+  } catch {
+    builtinTypes.value = []
+  }
+}
+
 onMounted(() => {
   void load()
   void loadMemberOptions()
+  void loadBuiltinTypes()
   window.addEventListener('beforeunload', onWindowBeforeUnload)
 })
 
@@ -785,7 +798,6 @@ function validateAll(): boolean {
     else if (!NAME_RE.test(f.plugin_name)) errs.plugin_name = t('v2.plugins.namePattern')
     if (!f.plugin_id) errs.plugin_id = t('v2.plugins.idRequired')
   }
-  if (!f.plugin_phase) errs.plugin_phase = t('v2.plugins.phaseRequired')
   if (f.config && f.config.trim()) {
     try {
       JSON.parse(f.config)
@@ -802,7 +814,6 @@ function validateAll(): boolean {
 // ── payload 组装（edit 不回传禁改字段 name/id/type —— JSON 与 FormData 一并）─
 function buildJsonEditPayload(f: EditorForm): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    plugin_phase: f.plugin_phase,
     scope: f.scope,
     config: f.config,
     sort_order: Number(f.sort_order),
@@ -820,7 +831,6 @@ function buildJarForm(f: EditorForm, includeIdentity: boolean): FormData {
     fd.append('plugin_id', f.plugin_id)
     fd.append('plugin_type', f.plugin_type)
   }
-  fd.append('plugin_phase', f.plugin_phase)
   fd.append('scope', f.scope)
   fd.append('config', f.config)
   fd.append('sort_order', String(Number(f.sort_order)))
@@ -862,7 +872,6 @@ async function save() {
           plugin_name: f.plugin_name,
           plugin_id: f.plugin_id,
           plugin_type: f.plugin_type,
-          plugin_phase: f.plugin_phase,
           scope: f.scope,
           config: f.config,
           sort_order: Number(f.sort_order),

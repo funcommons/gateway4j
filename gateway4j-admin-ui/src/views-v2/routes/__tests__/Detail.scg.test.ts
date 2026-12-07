@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => ({
   fetchTrafficSummary: vi.fn(),
   fetchRouteTimeseries: vi.fn(),
   listAuditLogs: vi.fn(),
+  listBuiltinTypes: vi.fn(),
   hasPermission: vi.fn(() => true),
   hasAnyPermission: vi.fn(() => true),
   canEdit: vi.fn(() => true)
@@ -70,6 +71,9 @@ vi.mock('@/api/v2', () => ({
   fetchRouteTimeseries: mocks.fetchRouteTimeseries
 }))
 vi.mock('@/api/misc', () => ({ listAuditLogs: mocks.listAuditLogs }))
+// S23-U4：Detail 本体已不查目录（徽章读项内联 stages）——mock 仅为组件树可能挂载的
+// RouteEditForm 依赖保留
+vi.mock('@/api/plugins', () => ({ listBuiltinTypes: mocks.listBuiltinTypes }))
 vi.mock('@/composables/usePermission', () => ({
   usePermission: () => ({
     hasPermission: mocks.hasPermission,
@@ -115,9 +119,9 @@ function scgNode(id: string, over: Record<string, unknown> = {}) {
       'AddResponseHeader=X-Trace, abc'    // 行 2：响应方向
     ],
     plugins: [
-      { plugin_id: 'p2', plugin_name: 'rate-limit', plugin_phase: 'PRE', sort_order: 2 },
-      { plugin_id: 'p1', plugin_name: 'signature', plugin_phase: 'PRE', sort_order: 1 },
-      { plugin_id: 'p9', plugin_name: 'audit', plugin_phase: 'POST', sort_order: 0 }
+      { plugin_id: 'p2', plugin_name: 'rate-limit', sort_order: 2 },
+      { plugin_id: 'p1', plugin_name: 'signature', sort_order: 1, stages: ['PRE'] },
+      { plugin_id: 'p9', plugin_name: 'audit', sort_order: 0 }
     ],
     ...over
   })
@@ -204,6 +208,13 @@ beforeEach(() => {
     ],
     total: 2, size: 5, current: 1, pages: 1
   })
+  // S23-U4：目录不再是阶段徽章数据源（组件不查目录，徽章读树节点项内联 stages）——
+  // mock 仅为组件树可能挂载的 RouteEditForm 依赖保留；键故意用目录型 id（signature/cache），
+  // 不匹配树节点行主键（p1/p2/p9）：旧「拿项 plugin_id 查目录」join 若回潮，徽章用例立刻红
+  mocks.listBuiltinTypes.mockReset().mockResolvedValue([
+    { plugin_id: 'signature', plugin_name: 'signature', stages: ['PRE'], description: '', config_schema: {} },
+    { plugin_id: 'cache', plugin_name: '缓存插件', stages: ['PRE', 'POST'], description: '', config_schema: {} }
+  ])
   mocks.canEdit.mockReturnValue(true)
 })
 
@@ -214,7 +225,7 @@ const KEYS = [
   'filterDirRequest', 'filterDirResponse', 'filterDirTerminal',
   'shadowSummary', 'nodeClientDesc', 'nodeForwardDesc', 'nodeResponseDesc',
   'nodeUpstreamAddr', 'nodeNoPredicates', 'nodeClickTip',
-  'pluginNodeName', 'pluginNodeId', 'pluginNodePhase', 'phasePre', 'phasePost',
+  'pluginNodeName', 'pluginNodeId', 'pluginNodeStage',
   'metaErrorTitle'
 ].map((k) => `v2.detail.${k}`)
 
@@ -300,8 +311,8 @@ describe('S13-U7-A — 路由定义卡 dtl-scg（谓词/过滤器/元数据三�
 
 // ── B 链路条真实顺序 + 节点可点 ────────────────────────────────────────────
 
-describe('S13-U7-B — 链路条真实顺序（侦察事实 1：SCG 过滤器先于/晚于一切插件）', () => {
-  it('client › match › filter-0 › filter-1(终止) › plugin-p1 › plugin-p2(PRE) › forward › plugin-p9(POST) › upstream › resp-filter-2 › response', async () => {
+describe('S13-U7-B — 链路条真实顺序（S23-U2 单链：SCG 请求过滤器先于一切插件、响应方向晚于一切插件；插件全部在转发前按绑定序）', () => {
+  it('S23-U2③: client › match › filter-0 › filter-1(终止) › plugin-p9(0) › plugin-p1(1) › plugin-p2(2) › forward › upstream › resp-filter-2 › response —— 绑定 sort_order 升序 = 执行外→内序，插件不再按相位拆前/后两组', async () => {
     const { wrapper } = await factory()
     const nodes = wrapper.findAll('[data-testid^="dtl-chain-node-"]')
     expect(nodes.map((n) => n.attributes('data-testid'))).toEqual([
@@ -309,10 +320,10 @@ describe('S13-U7-B — 链路条真实顺序（侦察事实 1：SCG 过滤器先
       'dtl-chain-node-match',
       'dtl-chain-node-filter-0',
       'dtl-chain-node-filter-1',
+      'dtl-chain-node-plugin-p9',
       'dtl-chain-node-plugin-p1',
       'dtl-chain-node-plugin-p2',
       'dtl-chain-node-forward',
-      'dtl-chain-node-plugin-p9',
       'dtl-chain-node-upstream',
       'dtl-chain-node-resp-filter-2',
       'dtl-chain-node-response'
@@ -321,12 +332,12 @@ describe('S13-U7-B — 链路条真实顺序（侦察事实 1：SCG 过滤器先
     expect(byTestid(wrapper, 'dtl-chain-node-resp-filter-2').text()).toContain('AddResponseHeader')
   })
 
-  it('无 SCG 过滤器时不出 filter 节点；dur 位「—」占位与响应节点 P95 原样保留（Detail V4 契约不回退）', async () => {
+  it('无 SCG 过滤器时不出 filter 节点；dur 位「—」占位与响应节点 P95 原样保留（Detail V4 契约不回退）；全部插件在 forward 前（S23-U2 单链）', async () => {
     mocks.listRoutes.mockResolvedValue([makeNode('r1', {
       path: '/api/user/**',
       plugins: [
-        { plugin_id: 'p1', plugin_name: 'signature', plugin_phase: 'PRE', sort_order: 1 },
-        { plugin_id: 'p9', plugin_name: 'audit', plugin_phase: 'POST', sort_order: 0 }
+        { plugin_id: 'p1', plugin_name: 'signature', sort_order: 1 },
+        { plugin_id: 'p9', plugin_name: 'audit', sort_order: 0 }
       ]
     })])
     const { wrapper } = await factory()
@@ -335,10 +346,10 @@ describe('S13-U7-B — 链路条真实顺序（侦察事实 1：SCG 过滤器先
     const durs = wrapper.findAll('[data-testid^="dtl-chain-dur-"]')
     for (const dur of durs) expect(dur.text()).toContain('—')
     expect(byTestid(wrapper, 'dtl-chain-node-response').text()).toContain('P95 31 ms')
-    // PRE 在 forward 前、POST 在 forward 后
+    // 单链：绑定序 p9(0) → p1(1)，全部在 forward 前
     const order = wrapper.findAll('[data-testid^="dtl-chain-node-"]').map((n) => n.attributes('data-testid'))
+    expect(order.indexOf('dtl-chain-node-plugin-p9')).toBeLessThan(order.indexOf('dtl-chain-node-plugin-p1'))
     expect(order.indexOf('dtl-chain-node-plugin-p1')).toBeLessThan(order.indexOf('dtl-chain-node-forward'))
-    expect(order.indexOf('dtl-chain-node-plugin-p9')).toBeGreaterThan(order.indexOf('dtl-chain-node-forward'))
   })
 })
 
@@ -376,7 +387,7 @@ describe('S13-U7-B — 节点可点：is-active + dtl-node-detail（再点取消
     expect(detail.text()).toContain('Method=GET,POST')
   })
 
-  it('点 client / forward / response → 一句说明；点 plugin-p1 → 名称+id+阶段', async () => {
+  it('点 client / forward / response → 一句说明；点 plugin-p1 → 名称+id+项内联 stages 阶段徽章（S23-U4）', async () => {
     const { wrapper } = await factory()
     await byTestid(wrapper, 'dtl-chain-node-client').trigger('click')
     await flushPromises()
@@ -395,7 +406,10 @@ describe('S13-U7-B — 节点可点：is-active + dtl-node-detail（再点取消
     const detail = byTestid(wrapper, 'dtl-node-detail')
     expect(detail.text()).toContain('signature')
     expect(detail.text()).toContain('p1')
-    expect(detail.text()).toContain(t('v2.detail.phasePre'))
+    // S23-U4：阶段行读项内联 stages（fixture p1 带 stages=['PRE']），不再查目录
+    const stage = byTestid(wrapper, 'dtl-node-stage')
+    expect(stage.exists()).toBe(true)
+    expect(stage.text()).toBe(t('v2.chain.stagePre'))
   })
 
   it('点 upstream → 详情行含上游地址；切换节点 = 选中迁移（同时仅一个 is-active）', async () => {

@@ -28,8 +28,8 @@
  * save() 前置 validateAll()：任一字段不过 → 阻断 + 对应 ped-err-<prop> 错误条渲染；全过 → 清空。
  * - plugin_name：必填 + /^[a-zA-Z0-9_]{2,50}$/（2-50 位字母数字下划线，旧规则原样随迁）
  * - plugin_id：必填
- * - plugin_phase：必填（Segmented 缺省 PRE，理论上不可空 —— 规则保留兜底）
  * - config：非空时必须 JSON.parse 可过（空/空白合法，缺省 '{}'）
+ * （S23-U2：相位字段随行模型去相位整体删除；BUILTIN 类型在标题处按目录 stages 出只读阶段徽章）
  * - sort_order：1-9999 之外报 sortOrderRange（夹取靠 FcInputNumber :min=1 :max=9999，源码断言钉死）
  * 后端字段错误注入：updatePlugin/createPlugin reject 的 BusinessError.errors 经
  * mapFieldErrors（@/api/http）→ 逐 prop 渲染到同一 ped-err-<prop> 位（后端原文，不走 i18n）。
@@ -45,10 +45,12 @@
  *
  * ── i18n key 全表（v2.plugins.* 新树，zh/en 同步加，铁律 6；43 个；不引用旧 plugin.* 树）──
  * tabBasic / tabGroovy / tabJar / tabGroup
- * fieldName / fieldId / fieldType / fieldPhase / fieldScope / fieldConfig / fieldSortOrder /
+ * fieldName / fieldId / fieldType / fieldScope / fieldConfig / fieldSortOrder /
  *   fieldRemark / fieldScript / fieldJar / fieldGroupMembers
- * typeBuiltin / typeJar / typeGroovy / typeGroup / phasePre / phasePost / scopeRoute / scopeGlobal
- * nameRequired / namePattern / idRequired / phaseRequired / configJsonInvalid / sortOrderRange /
+ * typeBuiltin / typeJar / typeGroovy / typeGroup / scopeRoute / scopeGlobal
+ *   （S23-U2：fieldPhase / phasePre / phasePost / phaseRequired 四键随相位字段删除；
+ *    标题阶段徽章三词复用 v2.chain.stagePre/stagePost/stageAround）
+ * nameRequired / namePattern / idRequired / configJsonInvalid / sortOrderRange /
  *   jarRequired / jarSizeExceeded / scriptRequired / scriptSizeExceeded / validateFailed /
  *   groovyValid / groovyInvalid
  * createTitle / editTitle / loadFailed / saveFailed / saveSuccess / jarSelected / unsavedChanges
@@ -62,15 +64,18 @@
  *   测试按 .fc-tab 内文案定位（LayoutV2.test.ts findNavItem 先例）。tab 集 = basic 恒在 +
  *   groovy/jar/group 按 plugin_type 条件渲染（BASIC 恒为初始激活 tab）。
  * ped-f-name / ped-f-plugin-id（input 本体，attrs 透传）；edit 模式两者 disabled
- * ped-f-type / ped-f-phase / ped-f-scope（FcSegmented 根 role=radiogroup；disabled 时根含
- *   is-disabled 类且点击选项无效果。edit 模式：type/scope disabled（F 步修正），phase 可改）
+ * ped-f-type / ped-f-scope（FcSegmented 根 role=radiogroup；disabled 时根含
+ *   is-disabled 类且点击选项无效果。edit 模式：type/scope disabled（F 步修正）。
+ *   S23-U2：相位字段删除，ped-f-phase 退场）
+ * ped-stage-<plugin_id>（S23-U2：标题处只读阶段徽章 —— BUILTIN 且目录 stages 可查时渲染，
+ *   文案 = v2.chain.stage*；自定义 / 目录缺失不渲染）
  * ped-f-config（textarea 本体，maxlength=10000）—— OPT-5 起该形态由封装编辑器 FcCodeEditor
  *   接管（CodeMirror 6，动态 import 懒加载）：config 断言走 configArea/configVal 双形态
  *   助手（cde-content 优先、ped-f-config 过渡回退），组件以 cdeStub 拦截（见文件中段
  *   vi.mock 注释），迁移全程本套件语义零改动；接线 fs 契约在 Editor.code-editor.test.ts
  * ped-f-sort-order（FcInputNumber 内 input；:min=1 :max=9999 夹取）
  * ped-f-remark（textarea 本体，maxlength=200）
- * ped-err-<prop>（字段错误条，prop ∈ plugin_name|plugin_id|plugin_phase|config|sort_order；
+ * ped-err-<prop>（字段错误条，prop ∈ plugin_name|plugin_id|config|sort_order；
  *   无错不渲染；客户端文案走 v2.plugins.*，后端字段错误显示原文）
  * ped-f-script（Groovy textarea 本体，maxlength=65536）
  * ped-groovy-validate（校验钮）/ ped-groovy-result（结果条；无结果不渲染）
@@ -185,7 +190,6 @@ type RowOver = {
   plugin_id?: string
   plugin_name?: string
   plugin_type?: 'BUILTIN' | 'JAR' | 'GROOVY' | 'GROUP'
-  plugin_phase?: 'PRE' | 'POST'
   scope?: 'GLOBAL' | 'ROUTE'
   config?: string
   script_content?: string
@@ -201,7 +205,6 @@ function makeRow(over: RowOver = {}) {
     plugin_id: over.plugin_id ?? 'my-plugin',
     plugin_name: over.plugin_name ?? '我的插件',
     plugin_type: over.plugin_type ?? 'GROOVY',
-    plugin_phase: over.plugin_phase ?? 'PRE',
     scope: over.scope ?? 'ROUTE',
     status: 'ENABLED',
     sort_order: over.sort_order ?? 3,
@@ -275,6 +278,15 @@ const needSeg = (w: VueWrapper<any>, tid: string, label: string) => {
 
 const EDIT_ROW = makeRow()
 
+/** S23-U2：目录目录（stages 三态各一枚 + EDIT_ROW 的 GROOVY 行不在目录 = 无徽章） */
+function builtinTypes() {
+  return [
+    { plugin_id: 'rate-limit', plugin_name: '限流插件', stages: ['PRE'], description: '', config_schema: {} },
+    { plugin_id: 'cache', plugin_name: '缓存插件', stages: ['PRE', 'POST'], description: '', config_schema: {} },
+    { plugin_id: 'modify-response', plugin_name: '响应改写', stages: ['POST'], description: '', config_schema: {} }
+  ]
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
   mocks.getPlugin.mockReset().mockImplementation(() => Promise.resolve({ ...EDIT_ROW }))
@@ -284,6 +296,7 @@ beforeEach(() => {
   mocks.validateConfig.mockReset().mockResolvedValue({ is_valid: true })
   mocks.validateGroovy.mockReset().mockResolvedValue({ is_valid: true })
   mocks.getBuiltinSchema.mockReset().mockResolvedValue({})
+  mocks.listBuiltinTypes.mockReset().mockImplementation(() => Promise.resolve(builtinTypes()))
   mocks.listPlugins.mockReset().mockImplementation(() => Promise.resolve({
     records: memberRows().map((r) => ({ ...r })), total: 2, size: 200, current: 1, pages: 1
   }))
@@ -295,10 +308,10 @@ beforeEach(() => {
 // ── i18n ──────────────────────────────────────────────────────────────────
 const KEYS = [
   'tabBasic', 'tabGroovy', 'tabJar', 'tabGroup',
-  'fieldName', 'fieldId', 'fieldType', 'fieldPhase', 'fieldScope', 'fieldConfig', 'fieldSortOrder',
+  'fieldName', 'fieldId', 'fieldType', 'fieldScope', 'fieldConfig', 'fieldSortOrder',
   'fieldRemark', 'fieldScript', 'fieldJar', 'fieldGroupMembers',
-  'typeBuiltin', 'typeJar', 'typeGroovy', 'typeGroup', 'phasePre', 'phasePost', 'scopeRoute', 'scopeGlobal',
-  'nameRequired', 'namePattern', 'idRequired', 'phaseRequired', 'configJsonInvalid', 'sortOrderRange',
+  'typeBuiltin', 'typeJar', 'typeGroovy', 'typeGroup', 'scopeRoute', 'scopeGlobal',
+  'nameRequired', 'namePattern', 'idRequired', 'configJsonInvalid', 'sortOrderRange',
   'jarRequired', 'jarSizeExceeded', 'scriptRequired', 'scriptSizeExceeded', 'validateFailed',
   'groovyValid', 'groovyInvalid',
   'createTitle', 'editTitle', 'loadFailed', 'saveFailed', 'saveSuccess', 'jarSelected', 'unsavedChanges'
@@ -328,8 +341,36 @@ describe('P4a-1 — 模式判定（new 保留字 / 行主键 edit）', () => {
     expect(findTab(wrapper, 'jar')).toBeUndefined()
     expect(findTab(wrapper, 'group')).toBeUndefined()
     expect(segOption(wrapper, 'ped-f-type', t('v2.plugins.typeGroovy'))?.attributes('aria-checked')).toBe('true')
-    expect(segOption(wrapper, 'ped-f-phase', t('v2.plugins.phasePre'))?.attributes('aria-checked')).toBe('true')
     expect(segOption(wrapper, 'ped-f-scope', t('v2.plugins.scopeRoute'))?.attributes('aria-checked')).toBe('true')
+    // S23-U2：相位字段退场（ped-f-phase 不渲染）；GROOVY 自定义 → 标题无阶段徽章
+    expect(one(wrapper, 'ped-f-phase').exists()).toBe(false)
+    expect(one(wrapper, 'ped-stage-my-plugin').exists()).toBe(false)
+  })
+
+  it('S23-U2②: 相位字段全退场（ped-f-phase 不渲染，create 与 edit 一致）；编辑 BUILTIN 行标题按目录 stages 出只读阶段徽章', async () => {
+    const { wrapper } = await factory({ id: '7001' })
+    expect(one(wrapper, 'ped-f-phase').exists()).toBe(false)
+    // 内置类型标题徽章：BUILTIN 行（plugin_id=rate-limit，目录 stages=['PRE']）
+    mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'BUILTIN', plugin_id: 'rate-limit', config: '{}' })))
+    const { wrapper: w2 } = await factory({ id: '7001' })
+    const badge = one(w2, 'ped-stage-rate-limit')
+    expect(badge.exists(), 'BUILTIN 行标题需出阶段徽章 ped-stage-rate-limit').toBe(true)
+    expect(badge.text()).toBe(t('v2.chain.stagePre'))
+  })
+
+  it('S23-U2②: 标题阶段徽章三态（目录 stages=[PRE,POST]→前后 / [POST]→后置）；自定义 GROOVY / 目录缺失不渲染', async () => {
+    mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'BUILTIN', plugin_id: 'cache', config: '{}' })))
+    const around = await factory({ id: '7001' })
+    expect(one(around.wrapper, 'ped-stage-cache').text()).toBe(t('v2.chain.stageAround'))
+
+    mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'BUILTIN', plugin_id: 'modify-response', config: '{}' })))
+    const post = await factory({ id: '7001' })
+    expect(one(post.wrapper, 'ped-stage-modify-response').text()).toBe(t('v2.chain.stagePost'))
+
+    mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'BUILTIN', plugin_id: 'no-such-type', config: '{}' })))
+    const missing = await factory({ id: '7001' })
+    expect(one(missing.wrapper, 'ped-stage-no-such-type').exists()).toBe(false)
+    expect(one(missing.wrapper, 'ped-stage-').exists()).toBe(false)
   })
 
   it("'/v2/plugins/editor/new'（保留字）等同 create：getPlugin 不调", async () => {
@@ -339,7 +380,7 @@ describe('P4a-1 — 模式判定（new 保留字 / 行主键 edit）', () => {
     expect(inputVal(wrapper, 'ped-f-name')).toBe('')
   })
 
-  it('edit 模式：getPlugin(行主键 7001) 回填 name/id/type/phase/scope/config/sort_order/remark/script_content', async () => {
+  it('edit 模式：getPlugin(行主键 7001) 回填 name/id/type/scope/config/sort_order/remark/script_content（S23-U2：无相位回填）', async () => {
     const { wrapper } = await factory({ id: '7001' })
     expect(mocks.getPlugin).toHaveBeenCalledTimes(1)
     expect(mocks.getPlugin).toHaveBeenCalledWith('7001')
@@ -376,8 +417,8 @@ describe('P4a-1 — edit 模式 name/id/type 禁改（disabled）', () => {
     expect(typeSeg.classes().some((c) => c.includes('is-disabled')), 'type Segmented 需带 is-disabled').toBe(true)
     await needSeg(wrapper, 'ped-f-type', t('v2.plugins.typeJar')).trigger('click')
     expect(segOption(wrapper, 'ped-f-type', t('v2.plugins.typeGroovy'))?.attributes('aria-checked')).toBe('true')
-    // phase 仍可改；scope 随 F 步修正加入禁改（PATCH 对 scope 变更静默忽略，可改即欺骗）
-    expect(one(wrapper, 'ped-f-phase').classes().some((c) => c.includes('is-disabled'))).toBe(false)
+    // scope 随 F 步修正加入禁改（PATCH 对 scope 变更静默忽略，可改即欺骗）；S23-U2：相位字段已删除
+    expect(one(wrapper, 'ped-f-phase').exists()).toBe(false)
     expect(one(wrapper, 'ped-f-scope').classes().some((c) => c.includes('is-disabled'))).toBe(true)
   })
 })
@@ -572,7 +613,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(mocks.createPlugin).not.toHaveBeenCalled()
   })
 
-  it('create JAR 已选文件 → createPlugin(FormData)：含 plugin_name/plugin_id/plugin_type/plugin_phase/scope/config/sort_order/jar_file', async () => {
+  it('create JAR 已选文件 → createPlugin(FormData)：含 plugin_name/plugin_id/plugin_type/scope/config/sort_order/jar_file（S23-U2：body 无相位）', async () => {
     const { wrapper } = await factory({ type: 'JAR' })
     await inputOf(wrapper, 'ped-f-name').setValue('my_plugin')
     await inputOf(wrapper, 'ped-f-plugin-id').setValue('my-plugin')
@@ -586,7 +627,6 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(fd.get('plugin_name')).toBe('my_plugin')
     expect(fd.get('plugin_id')).toBe('my-plugin')
     expect(fd.get('plugin_type')).toBe('JAR')
-    expect(fd.get('plugin_phase')).toBe('PRE')
     expect(fd.get('scope')).toBe('ROUTE')
     expect(fd.get('config')).toBe('{}')
     expect(fd.get('sort_order')).toBe('1')
@@ -610,7 +650,6 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(fd.get('plugin_id')).toBeNull()
     expect(fd.get('plugin_name')).toBeNull()
     expect(fd.get('plugin_type')).toBeNull()
-    expect(fd.get('plugin_phase')).toBe('PRE')
     expect(mocks.createPlugin).not.toHaveBeenCalled()
   })
 
@@ -624,7 +663,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(mocks.updatePlugin.mock.calls[0][0]).toBe('7001')
     const payload = mocks.updatePlugin.mock.calls[0][1] as Record<string, unknown>
     expect(payload).not.toBeInstanceOf(FormData)
-    expect(Object.keys(payload).sort()).toEqual(['config', 'plugin_phase', 'remark', 'scope', 'sort_order'])
+    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'scope', 'sort_order'])
   })
 })
 
@@ -675,7 +714,6 @@ describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updateP
       plugin_name: 'my_plugin',
       plugin_id: 'my-plugin',
       plugin_type: 'GROOVY',
-      plugin_phase: 'PRE',
       scope: 'ROUTE',
       config: '{"a":1}',
       sort_order: 1,
@@ -694,7 +732,7 @@ describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updateP
     expect(mocks.updatePlugin).toHaveBeenCalledTimes(1)
     expect(mocks.updatePlugin.mock.calls[0][0]).toBe('7001')
     const payload = mocks.updatePlugin.mock.calls[0][1] as Record<string, unknown>
-    expect(Object.keys(payload).sort()).toEqual(['config', 'plugin_phase', 'remark', 'scope', 'script_content', 'sort_order'])
+    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'scope', 'script_content', 'sort_order'])
     expect(payload.remark).toBe('改过的备注')
     expect(mocks.toast.success).toHaveBeenCalledWith(t('v2.plugins.saveSuccess'))
     // 停留本页 + 重拉（旧语义随迁）

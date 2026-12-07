@@ -110,7 +110,7 @@ function makeTraffic(routeId: string, over: Record<string, unknown> = {}) {
     upstream: { reachable: true, latency_ms: 8 }, source: 'prometheus', quantile_fallback: false, ...over
   }
 }
-const PLUGINS = ['签名校验', '请求限流', '链路追踪', '敏感字段脱敏'].map((n, i) => ({ plugin_id: `p${i}`, plugin_name: n, plugin_phase: 'PRE', sort_order: i }))
+const PLUGINS = ['签名校验', '请求限流', '链路追踪', '敏感字段脱敏'].map((n, i) => ({ plugin_id: `p${i}`, plugin_name: n, sort_order: i }))
 
 function defaultNodes() {
   return [

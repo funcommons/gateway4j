@@ -125,7 +125,6 @@ function makePlugin(id: string, pluginId: string, pluginName: string) {
     plugin_id: pluginId,
     plugin_name: pluginName,
     plugin_type: 'BUILTIN',
-    plugin_phase: 'PRE',
     scope: 'GLOBAL',
     status: 'ENABLED',
     sort_order: 0,

@@ -30,13 +30,15 @@
  * truncated 文案「响应体超过 64KB 已截断」；否则一律不渲染 dbg-truncated。
  * （恰为 65536 的未截断响应会误报 —— 概率可忽略，且契约要求「仅当超长」即此口径。）
  *
- * ── simulate 结构映射裁决（RouteSimulateService.simulate 源码为权威）──────────
+ * ── simulate 结构映射裁决（契约 §16.6 线上契约表「模拟 / 调试链路」行为权威）────
  * simulate 段原样内嵌：matched:boolean；route{id,route_name,route_type,path,upstream_url}|null；
  * evaluated[]（逐路由 {route_id,route_name,route_type,matched,path_matched,reason}）；
- * dispatch?（仅 DISPATCH 命中时的条件求值 trace）；plugins{global_pre,route,global_post}
- * （三段数组，元素为插件摘要）；request{path,method}。
+ * dispatch?（仅 DISPATCH 命中时的条件求值 trace）；plugins:[…]（S23-U3：单链有序列表，
+ * 项 = 插件摘要 + stages 数组、无相位字段；顺序 = 执行外→内：全局行在前、路由绑定行在后，
+ * 前端不拼桶、不按 sort_order 重排）；request{path,method}。
  * 预测命中卡消费：matched=true → dbg-sim-route-name/dbg-sim-route-path + dbg-sim-plugins
- * 三段【计数】（只数量，无任何耗时）；matched=false → dbg-sim-unmatched（simUnmatched 文案）。
+ * 单链计数 + dbg-sim-chain 逐项列表（S23-U3：单条有序链 = 后端数组原序，每项目录
+ * stages 徽章，只数量无耗时）；matched=false → dbg-sim-unmatched（simUnmatched 文案）。
  * evaluated/dispatch 明细 S11b 不展开（原型 09 无此面板，留 S 后续按需）。
  *
  * ── API mock 面（vi.mock 全量导出 = 页面允许的 import 面，Chain 头注同款固化）──
@@ -94,7 +96,11 @@
  * dbg-simulate（预测命中卡）
  * dbg-sim-route-name / dbg-sim-route-path（命中路由名/路径 = simulate.route）
  * dbg-sim-unmatched（matched=false → simUnmatched 文案；命中卡字段退场）
- * dbg-sim-plugins（simPlugins + 三段计数（N·N·N 形态即可），无任何耗时文案）
+ * dbg-sim-plugins（simPlugins + 单链总数计数，无任何耗时文案）
+ * dbg-sim-chain / dbg-sim-chain-item-{n} / dbg-sim-chain-stage-{n}（S23-U3：模拟链路单条
+ *   有序列表 = 后端 plugins 数组原序（外→内执行序；前端不拼三桶、不按 sort_order 重排；
+ *   过渡期旧后端回三段桶对象 → 契约不做兼容：非数组按空链显示、不抛错）；每项 = 序号 +
+ *   名字 + 目录 stages 徽章（v2.debug.stage* 三词），stages 空/缺失不渲染徽章位）
  * dbg-timeline（两段阶段时间线容器；子节点 [data-testid^="dbg-phase"] 恰 2 个；首发送前不渲染）
  * dbg-phase-sim（phaseSimulate + phaseSimHint 文案；不得含 ms 耗时数字）
  * dbg-phase-fwd（phaseForward + phaseForwardHint + latency_ms 数值）
@@ -251,14 +257,16 @@ function makeSimulate(over: Record<string, unknown> = {}) {
       { route_id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', matched: true, path_matched: true, reason: 'path 匹配且排序最前（命中）' },
       { route_id: '5002', route_name: '订单服务', route_type: 'BACKEND', matched: false, path_matched: false, reason: 'path 不匹配：路由 /api/o/** vs 请求 /api/u/1' }
     ],
-    plugins: {
-      global_pre: [{ id: '81', plugin_id: 'sign', plugin_name: '签名校验', plugin_type: 'BUILTIN', plugin_phase: 'PRE', sort_order: 1 }],
-      route: [
-        { plugin_id: '82', plugin_name: '路由JWT校验', plugin_type: 'BUILTIN', plugin_phase: 'PRE', plugin_status: 'ENABLED', sort_order: 1, binding_config: '{}', bound_route_id: '5001', bound_route_name: '用户服务分发' },
-        { plugin_id: '83', plugin_name: '路由日志采样', plugin_type: 'BUILTIN', plugin_phase: 'POST', plugin_status: 'ENABLED', sort_order: 2, binding_config: '{}', bound_route_id: '5001', bound_route_name: '用户服务分发' }
-      ],
-      global_post: [{ id: '85', plugin_id: 'logging', plugin_name: '日志采样', plugin_type: 'BUILTIN', plugin_phase: 'POST', sort_order: 1 }]
-    },
+    // S23-U3：单链有序列表（外→内 = 全局行在前、路由绑定行在后）；项 stages：内置 → 目录
+    // stages（自定义 Groovy → 空数组不渲染徽章）。全局行与绑定行的 sort_order 各自从 1 起
+    // —— 若前端擅自按 sort_order 全局重排会得到 [sign, jwt, logging, groovy]，与数组序
+    // [sign, jwt, groovy, logging] 不符：数组序断言即「前端不排序」的钉子。
+    plugins: [
+      { id: '81', plugin_id: 'sign', plugin_name: '签名校验', plugin_type: 'BUILTIN', stages: ['PRE'], sort_order: 1 },
+      { plugin_id: '82', plugin_name: '路由JWT校验', plugin_type: 'BUILTIN', stages: ['PRE'], plugin_status: 'ENABLED', sort_order: 1, binding_config: '{}', bound_route_id: '5001', bound_route_name: '用户服务分发' },
+      { plugin_id: '83', plugin_name: '路由日志采样', plugin_type: 'GROOVY', stages: [], plugin_status: 'ENABLED', sort_order: 2, binding_config: '{}', bound_route_id: '5001', bound_route_name: '用户服务分发' },
+      { id: '85', plugin_id: 'logging', plugin_name: '日志采样', plugin_type: 'BUILTIN', stages: ['PRE', 'POST'], sort_order: 1 }
+    ],
     request: { path: '/api/u/1', method: 'POST' },
     ...over
   }
@@ -332,6 +340,7 @@ const KEYS = ['warning', 'warningTitle', 'formTitle', 'method', 'path', 'pathPla
   'headers', 'query', 'keyPlaceholder', 'valuePlaceholder', 'body', 'bodyPlaceholder', 'addRow',
   'routePickerLabel', 'routeSearchPlaceholder', 'routeSelectEmpty', 'routeClear', 'routeLoadFailed',
   'send', 'sending', 'readonly', 'simulateTitle', 'simMatched', 'simUnmatched', 'simPlugins',
+  'stagePre', 'stagePost', 'stageAround',
   'timelineTitle', 'phaseSimulate', 'phaseSimHint', 'phaseForward', 'phaseForwardHint',
   'responseTitle', 'status', 'latency', 'respHeaders', 'respBody', 'truncated', 'emptyBody',
   'historyTitle', 'historyEmpty', 'historyHint', 'errRouteNotPublished', 'errGatewayUnreachable',
@@ -690,7 +699,7 @@ describe('响应查看器 — status 徽色 / latency / headers / body / 截断�
 
 // ── 预测命中卡（simulate 段）──────────────────────────────────────────────
 describe('预测命中卡 — simulate 结构映射（头注映射裁决）', () => {
-  it('matched=true：命中卡含 simulateTitle/simMatched + 路由名/路径 + 插件链三段计数（无耗时）', async () => {
+  it('matched=true：命中卡含 simulateTitle/simMatched + 路由名/路径 + 插件链单链总数（无耗时）', async () => {
     const { wrapper } = await factory()
     // S17-U2 D-9：回放必选路由（factory 缺省 ?mode=replay；无路由发送被 D-9 拦下）
     await selectRoute(wrapper, '5001')
@@ -702,11 +711,68 @@ describe('预测命中卡 — simulate 结构映射（头注映射裁决）', ()
     expect(card.text()).toContain(t('v2.debug.simMatched'))
     expect(one(wrapper, 'dbg-sim-route-name').text()).toContain('用户服务分发')
     expect(one(wrapper, 'dbg-sim-route-path').text()).toContain('/api/u/**')
+    // S23-U3: 单链总数 = 后端 plugins 数组长度（4；无任何前端拼接）
     const plugins = one(wrapper, 'dbg-sim-plugins')
     expect(plugins.text()).toContain(t('v2.debug.simPlugins'))
-    // 三段计数 1·2·1（global_pre·route·global_post），只数量无耗时文案
-    expect(plugins.text()).toMatch(/1/)
-    expect(plugins.text()).toMatch(/2/)
+    expect(plugins.text()).toContain('4')
+  })
+
+  it('S23-U3①③: 模拟链路单条有序链 dbg-sim-chain —— DOM 序 = 后端 plugins 数组原序（外→内执行序；前端不拼桶、不按 sort_order 重排）；每项出目录 stages 徽章（三态），stages 空/缺失不渲染徽章位', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
+    await one(wrapper, 'dbg-path').setValue('/api/u/1')
+    await send(wrapper)
+    const chain = one(wrapper, 'dbg-sim-chain')
+    expect(chain.exists(), 'S23-U3 需渲染单条有序链 dbg-sim-chain').toBe(true)
+    const items = wrapper.findAll('[data-testid^="dbg-sim-chain-item-"]')
+    expect(items).toHaveLength(4)
+    // 数组原序（非 sort_order 序）：items[2]=路由日志采样(sort_order 2) 在 items[3]=日志采样(sort_order 1) 前
+    // —— 前端若擅自重排会得到 [sign, jwt, logging, groovy]，此断言即红
+    expect(items[0].text()).toContain('签名校验')
+    expect(items[1].text()).toContain('路由JWT校验')
+    expect(items[2].text()).toContain('路由日志采样')
+    expect(items[3].text()).toContain('日志采样')
+    // 目录 stages 徽章三态（v2.debug.stage* 三词）；stages=[] 的自定义项无徽章位
+    expect(one(wrapper, 'dbg-sim-chain-stage-0').text()).toBe(t('v2.debug.stagePre'))
+    expect(one(wrapper, 'dbg-sim-chain-stage-1').text()).toBe(t('v2.debug.stagePre'))
+    expect(one(wrapper, 'dbg-sim-chain-stage-2').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-sim-chain-stage-3').text()).toBe(t('v2.debug.stageAround'))
+  })
+
+  it('S23-U3②: 过渡期旧后端仍回三段桶对象 → 契约不做兼容：非数组 plugins 按空链显示（dbg-sim-chain 退场、计数 0），不抛错不拼接', async () => {
+    mocks.debugReplay.mockResolvedValue(makeReplay({
+      simulate: makeSimulate({
+        plugins: {
+          global_pre: [{ id: '81', plugin_id: 'sign', plugin_name: '签名校验', plugin_type: 'BUILTIN', stages: ['PRE'], sort_order: 1 }],
+          route: [],
+          global_post: []
+        }
+      })
+    }))
+    const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
+    await one(wrapper, 'dbg-path').setValue('/api/u/1')
+    await send(wrapper)
+    // 命中卡其余区块照常（旧形状只影响链区块，页面不崩）
+    expect(one(wrapper, 'dbg-simulate').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-sim-route-name').text()).toContain('用户服务分发')
+    // 不做三桶兼容拼接：链空 + 计数 0
+    expect(one(wrapper, 'dbg-sim-chain').exists(), '非数组 plugins → 空链（不拼 global_pre/route/global_post）').toBe(false)
+    expect(wrapper.findAll('[data-testid^="dbg-sim-chain-item-"]').length).toBe(0)
+    expect(one(wrapper, 'dbg-sim-plugins').text()).toContain('0')
+  })
+
+  it('S23-U3②: plugins 缺失（老快照）→ 同口径空链不抛错', async () => {
+    mocks.debugReplay.mockResolvedValue(makeReplay({
+      simulate: makeSimulate({ plugins: undefined })
+    }))
+    const { wrapper } = await factory()
+    await selectRoute(wrapper, '5001')
+    await one(wrapper, 'dbg-path').setValue('/api/u/1')
+    await send(wrapper)
+    expect(one(wrapper, 'dbg-simulate').exists()).toBe(true)
+    expect(one(wrapper, 'dbg-sim-chain').exists()).toBe(false)
+    expect(one(wrapper, 'dbg-sim-plugins').text()).toContain('0')
   })
 
   it('matched=false：dbg-sim-unmatched（simUnmatched 文案）渲染，命中路由字段退场', async () => {

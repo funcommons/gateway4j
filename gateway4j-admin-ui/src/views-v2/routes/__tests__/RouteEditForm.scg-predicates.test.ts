@@ -178,7 +178,7 @@ beforeEach(() => {
   mocks.updateRoute.mockReset().mockResolvedValue(makeRoute('r1'))
   mocks.validateRoute.mockReset().mockResolvedValue({})
   mocks.listBindings.mockReset().mockResolvedValue([])
-  mocks.getPluginChain.mockReset().mockResolvedValue({ pre_chain: [], post_chain: [] })
+  mocks.getPluginChain.mockReset().mockResolvedValue({ route_id: 'r1', route_name: 'x', chain: [] })
   mocks.listBuiltinTypes.mockReset().mockResolvedValue([
     { plugin_id: 'p1', plugin_name: 'rate-limit' }
   ])

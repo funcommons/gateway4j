@@ -69,7 +69,7 @@ const stub = { template: '<div />' }
 function makePlugin(id: string, over: Record<string, unknown> = {}) {
   return {
     id, plugin_id: `pid-${id}`, plugin_name: `plug_${id}`, plugin_type: 'GROOVY',
-    plugin_phase: 'PRE', scope: 'GLOBAL', status: 'ENABLED', sort_order: 0, config: '{}', ...over
+    scope: 'GLOBAL', status: 'ENABLED', sort_order: 0, config: '{}', ...over
   }
 }
 function makeRouteNode(id: string, over: Record<string, unknown> = {}) {

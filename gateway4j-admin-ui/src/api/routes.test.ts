@@ -180,17 +180,33 @@ describe('routes api — plugin bindings', () => {
     expect(mocks.del).toHaveBeenCalledWith('/v1/routes/r1/plugins/b1')
   })
 
-  it('sortRoutePlugins -> PUT /v1/routes/:id/plugins/sort with phase + ids', async () => {
-    await api.sortRoutePlugins('r1', 'PRE', ['b1', 'b2'])
+  // S23-U1（契约 §16.6 线上契约表）：单链化后绑定排序 body 恰为 { binding_ids }
+  it('sortRoutePlugins -> PUT /v1/routes/:id/plugins/sort with { binding_ids }（body 键集恰为 binding_ids）', async () => {
+    await api.sortRoutePlugins('r1', ['b1', 'b2'])
+    expect(mocks.put).toHaveBeenCalledTimes(1)
     expect(mocks.put).toHaveBeenCalledWith('/v1/routes/r1/plugins/sort', {
-      plugin_phase: 'PRE',
       binding_ids: ['b1', 'b2']
     })
+    const body = mocks.put.mock.calls[0][1] as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(['binding_ids'])
   })
 
-  it('getPluginChain -> GET /v1/routes/:id/plugin-chain', async () => {
-    await api.getPluginChain('r1')
+  it('getPluginChain -> GET /v1/routes/:id/plugin-chain（S23-U2 契约形状：route_id/route_name/chain 单列表，chain 元素五键）', async () => {
+    mocks.get.mockResolvedValueOnce({
+      route_id: 'r1',
+      route_name: 'user_service',
+      chain: [
+        { plugin_id: 'p1', plugin_name: 'rate-limit', scope: 'GLOBAL', sort_order: 1, binding_config: '{}' }
+      ]
+    })
+    const res = await api.getPluginChain('r1')
     expect(mocks.get).toHaveBeenCalledWith('/v1/routes/r1/plugin-chain')
+    // 单列表形状（外→内执行序）；不再有 pre/post 双链
+    expect(res.route_id).toBe('r1')
+    expect(res.route_name).toBe('user_service')
+    expect(Array.isArray(res.chain)).toBe(true)
+    expect(Object.keys(res.chain[0]).sort())
+      .toEqual(['binding_config', 'plugin_id', 'plugin_name', 'scope', 'sort_order'])
   })
 })
 

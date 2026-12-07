@@ -47,15 +47,13 @@ export interface TopologyNode {
    * undefined，前端按已发布处理（节点零变化）。草稿节点降饱和 + 「草稿」角标的数据源。
    */
   route_status?: string
-  /** S14-U2：该路由绑定的启用插件名（旧版后端不下发 → undefined，前端按空处理） */
-  route_plugins?: TopologyRoutePlugins | null
+  /**
+   * S14-U2：该路由绑定的启用插件名（旧版后端不下发 → undefined，前端按空处理）。
+   * S23-U2（契约 §16.6 线上契约表）：单列表 string[]，顺序 = 执行的外→内序（原 {pre, post} 双桶移除）。
+   */
+  route_plugins?: string[] | null
 }
 export interface TopologyEdge { source_id: string; target_id: string; condition: string }
-
-/** S14-U2：路由节点绑定的启用插件名（后端 S14-B2 下发；旧版后端不下发 → undefined，前端按空处理） */
-export interface TopologyRoutePlugins { pre: string[]; post: string[] }
-/** S14-U2：全局插件链（scope=GLOBAL ∧ status=ENABLED，按 plugin_phase 分桶） */
-export interface TopologyGlobalChain { pre: string[]; post: string[] }
 
 export function getRouteMetrics(id: string, timeRange = '1h', granularity = '1m') {
   return envelope<{ route_id: string; data_points: RouteMetricsPoint[] }>(
@@ -67,8 +65,11 @@ export function getTopology() {
   return envelope<{
     nodes: TopologyNode[]
     edges: TopologyEdge[]
-    /** S14-U2 全局插件链；null 且 plugins_degraded=true = 插件数据不可用（旧版后端缺省 → undefined） */
-    global_chain?: TopologyGlobalChain | null
+    /**
+     * S14-U2 全局插件链；null 且 plugins_degraded=true = 插件数据不可用（旧版后端缺省 → undefined）。
+     * S23-U2（契约 §16.6）：string[] 单列表（外→内名字序），原 {pre, post} 双桶移除。
+     */
+    global_chain?: string[] | null
     plugins_degraded?: boolean
   }>(http.get('/v1/monitor/topology'))
 }

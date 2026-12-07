@@ -24,15 +24,23 @@ export interface RouteNode {
   plugins: Array<{
     plugin_id: string
     plugin_name: string
-    plugin_phase: string
     sort_order: number
     /**
      * S17-U1 D-6：底层插件行状态（'ENABLED' | 'DISABLED'）。详情页「请求链路」据此把
      * 已停用绑定的插件节点灰显 + 标注「已停用，不执行」（不排除）。
-     * 【后端待补字段】RouteService.toTreeNode 现只下发 plugin_id/plugin_name/plugin_phase/
+     * 【后端待补字段】RouteService.toTreeNode 现只下发 plugin_id/plugin_name/
      * sort_order；旧后端缺失 → undefined，前端按启用处理（不灰显），兼容存量部署。
+     * S23-U2（契约 §16.6）：元素 = {plugin_id, plugin_name, status, sort_order}，
+     * 无相位字段；绑定 sort_order 升序 = 执行的外→内序。
      */
     status?: string
+    /**
+     * S23-U4（契约 §16.6，S23-B6 起下发）：阶段内联（内置 → ["PRE"]/["POST"]/
+     * ["PRE","POST"]，自定义 → []）。plugin_id 是插件行主键，拿它查 builtin-types
+     * 目录（按类型 id 键入）永远 miss —— 阶段徽章只读本字段；旧后端缺失 → undefined
+     * （运行时 ?? [] 兜底），徽章不渲染、不抛错。
+     */
+    stages?: string[]
   }>
   children: RouteNode[]
 }
@@ -261,11 +269,38 @@ export function updateBinding(routeId: string, bindingId: string, payload: { bin
 export function unbindPlugin(routeId: string, bindingId: string) {
   return envelope(http.delete(`/v1/routes/${routeId}/plugins/${bindingId}`))
 }
-export function sortRoutePlugins(routeId: string, pluginPhase: string, bindingIds: string[]) {
-  return envelope(http.put(`/v1/routes/${routeId}/plugins/sort`, { plugin_phase: pluginPhase, binding_ids: bindingIds }))
+/** S23-U1（契约 §16.6 线上契约表）：单链化后绑定排序不再带相位，body 仅 { binding_ids } */
+export function sortRoutePlugins(routeId: string, bindingIds: string[]) {
+  return envelope(http.put(`/v1/routes/${routeId}/plugins/sort`, { binding_ids: bindingIds }))
 }
+/**
+ * S23-U2（契约 §16.6 线上契约表）：GET /v1/routes/{id}/plugin-chain 的 data。
+ * chain = 单条有序链（顺序 = 执行的外→内序：全局行在前、路由绑定行在后，各自 sort_order 升序）；
+ * 旧 pre_chain / post_chain 双链形状移除。
+ */
+export interface PluginChainEntry {
+  plugin_id: string
+  plugin_name: string
+  scope: string
+  sort_order?: number
+  binding_config?: string
+  /**
+   * S23-U4（契约 §16.6，S23-B6 起下发）：阶段内联（内置 → ["PRE"]/["POST"]/
+   * ["PRE","POST"]，自定义 → []）。plugin_id 是插件行主键，拿它查 builtin-types
+   * 目录（按类型 id 键入）永远 miss —— 阶段徽章只读本字段；旧后端缺失 → undefined
+   * （运行时 ?? [] 兜底），徽章不渲染、不抛错。
+   */
+  stages?: string[]
+}
+
+export interface PluginChain {
+  route_id: string
+  route_name: string
+  chain: PluginChainEntry[]
+}
+
 export function getPluginChain(routeId: string) {
-  return envelope<{ pre_chain: any[]; post_chain: any[] }>(http.get(`/v1/routes/${routeId}/plugin-chain`))
+  return envelope<PluginChain>(http.get(`/v1/routes/${routeId}/plugin-chain`))
 }
 
 export interface RoutePackage {

@@ -88,7 +88,7 @@ const t = (key: string) => String(dig(zhCN, key))
 function makePlugin(id: string, over: Record<string, unknown> = {}) {
   return {
     id, plugin_id: `pid-${id}`, plugin_name: `plug_${id}`, plugin_type: 'GROOVY',
-    plugin_phase: 'PRE', scope: 'GLOBAL', status: 'ENABLED', sort_order: 0, config: '{}', ...over
+    scope: 'GLOBAL', status: 'ENABLED', sort_order: 0, config: '{}', ...over
   }
 }
 
@@ -150,7 +150,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   mocks.listPlugins.mockReset().mockImplementation((params?: { scope?: string }) =>
     params?.scope === 'GLOBAL'
-      ? Promise.resolve(pageOf([makePlugin('sign', { plugin_phase: 'PRE' })]))
+      ? Promise.resolve(pageOf([makePlugin('sign')]))
       : Promise.resolve(pageOf([makePlugin('81')]))
   )
   mocks.listBuiltinTypes.mockReset().mockResolvedValue([])
@@ -178,8 +178,9 @@ describe('S13-U3-B — SCG 细条存在与位置（首/尾泳道之外）', () =
     const res = need(wrapper, 'chn-scg-res', '响应方向细条')
     const scroll = need(wrapper, 'chn-scroll', '横滚容器')
     const children = Array.from((scroll.element as HTMLElement).children)
-    const grid = children.find((el) => el.querySelector('[data-testid="chn-lane-pre-global"]')) as HTMLElement
-    expect(grid, '五泳道 grid 是 chn-scroll 中间子元素').toBeDefined()
+    // S23-U1：单链三泳道，全局泳道根 testid = chn-lane-global（旧 chn-lane-pre-global 退场）
+    const grid = children.find((el) => el.querySelector('[data-testid="chn-lane-global"]')) as HTMLElement
+    expect(grid, '泳道 grid 是 chn-scroll 中间子元素').toBeDefined()
     expect(children.indexOf(req.element)).toBeLessThan(children.indexOf(grid))
     expect(children.indexOf(res.element)).toBeGreaterThan(children.indexOf(grid))
     // 请求方向文案钉住引擎事实（先于所有插件 / 晚于所有插件）

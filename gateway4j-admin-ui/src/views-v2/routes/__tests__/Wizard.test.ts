@@ -90,9 +90,10 @@ const dig = (obj: unknown, dotPath: string) => dotPath.split('.').reduce<any>((a
 const t = (key: string) => String(dig(zhCN, key))
 
 // 3 个 ROUTE+ENABLED 可选；GLOBAL（继承不进 chips）与 DISABLED（不进 chips）各 1 个用于过滤断言
-const plug = (pid: string, name: string, scope = 'ROUTE', status = 'ENABLED', phase = 'PRE') =>
-  ({ id: pid, plugin_id: pid, plugin_name: name, plugin_type: 'BUILTIN', plugin_phase: phase, scope, status, sort_order: 0, config: '{}' })
-const ROUTE_PLUGINS = [plug('p0', '签名校验'), plug('p1', '请求限流'), plug('p2', '链路追踪', 'ROUTE', 'ENABLED', 'POST'), plug('g0', '全局幂等', 'GLOBAL'), plug('p9', '停用插件', 'ROUTE', 'DISABLED')]
+// S23-U2：行模型无相位字段（原 phase 入参随相位删除）
+const plug = (pid: string, name: string, scope = 'ROUTE', status = 'ENABLED') =>
+  ({ id: pid, plugin_id: pid, plugin_name: name, plugin_type: 'BUILTIN', scope, status, sort_order: 0, config: '{}' })
+const ROUTE_PLUGINS = [plug('p0', '签名校验'), plug('p1', '请求限流'), plug('p2', '链路追踪'), plug('g0', '全局幂等', 'GLOBAL'), plug('p9', '停用插件', 'ROUTE', 'DISABLED')]
 
 // S13-U10 追改：目标候选夹具——BACKEND×default 两条 + DISPATCH 一条 + 非 default 环境一条
 // （候选必须排除后两者；id 对齐种子 user_service=-101）

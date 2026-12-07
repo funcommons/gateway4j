@@ -45,7 +45,6 @@ describe('PluginDynamicForm — template renders config_schema.properties, not t
     mocked.mockResolvedValue({
       plugin_id: 'rate-limit',
       plugin_name: 'Rate Limit',
-      plugin_phase: 'PRE',
       description: 'Rate limiter',
       config_schema: {
         properties: {

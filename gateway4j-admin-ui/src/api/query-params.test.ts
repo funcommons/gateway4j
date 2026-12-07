@@ -56,12 +56,11 @@ describe('api/plugins.listPlugins — query params must be snake_case (API contr
     expect(opts.params).not.toHaveProperty('pageSize')
   })
 
-  it('sends plugin_type, plugin_phase as snake_case (not camelCase)', async () => {
+  it('sends plugin_type as snake_case (not camelCase); S23-U2: no phase filter param at all', async () => {
     await pluginsApi.listPlugins({
       page: 1,
       pageSize: 20,
       pluginType: 'GROOVY',
-      pluginPhase: 'PRE',
       scope: 'GLOBAL',
       status: 'ENABLED'
     })
@@ -70,11 +69,10 @@ describe('api/plugins.listPlugins — query params must be snake_case (API contr
       page: 1,
       page_size: 20,
       plugin_type: 'GROOVY',
-      plugin_phase: 'PRE',
       scope: 'GLOBAL',
       status: 'ENABLED'
     })
     expect(opts.params).not.toHaveProperty('pluginType')
-    expect(opts.params).not.toHaveProperty('pluginPhase')
+    // S23-U2：相位过滤参数退场 —— 上方 toEqual 全键集等值已钉死无多余键
   })
 })

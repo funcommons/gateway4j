@@ -205,10 +205,26 @@
           <p v-else class="dbg-sim-unmatched" data-testid="dbg-sim-unmatched" role="status">
             {{ t('v2.debug.simUnmatched') }}
           </p>
+          <!-- S23-U3: simulated chain = ONE ordered list (backend plugins array order =
+               outer-to-inner execution; no client-side bucket merge or re-sort); each item
+               carries a catalog stages badge (v2.debug.stage* words); empty/missing stages
+               render no badge slot; non-array (legacy bucket shape) → empty chain, no throw -->
           <p class="dbg-sim-plugins" data-testid="dbg-sim-plugins">
             <span>{{ t('v2.debug.simPlugins') }}</span>
-            <span class="dbg-sim-counts">{{ simCounts }}</span>
+            <span class="dbg-sim-counts">{{ simChainItems.length }}</span>
           </p>
+          <ol v-if="simChainItems.length" class="dbg-sim-chain" data-testid="dbg-sim-chain">
+            <li
+              v-for="(p, i) in simChainItems"
+              :key="`${p.plugin_id ?? p.id ?? 'x'}-${i}`"
+              class="dbg-sim-chain-item"
+              :data-testid="`dbg-sim-chain-item-${i}`"
+            >
+              <span class="dbg-sim-chain-idx">{{ i + 1 }}</span>
+              <span class="dbg-sim-chain-name">{{ p.plugin_name || p.plugin_id }}</span>
+              <span v-if="simStageBadge(p.stages)" class="dbg-sim-chain-stage" :data-testid="`dbg-sim-chain-stage-${i}`">{{ simStageBadge(p.stages) }}</span>
+            </li>
+          </ol>
 
           <!-- 逐路由真值表（引擎顺序；行 = dbg-truth-{route_id|candidate}，行头可点展开/收起） -->
           <div class="dbg-truth" data-testid="dbg-truth">
@@ -388,7 +404,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSection, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
-import { debugReplay, type DebugReplayPayload, type DebugReplayResult, type DebugSimulate, type RouteCandidate, type RouteSimulatePayload, type SimulateEvaluatedRoute } from '@/api/debug'
+import { debugReplay, type DebugReplayPayload, type DebugReplayResult, type DebugSimulate, type RouteCandidate, type RouteSimulatePayload, type SimulateEvaluatedRoute, type SimulatePluginItem } from '@/api/debug'
 import { listRoutes, type RouteNode } from '@/api/routes'
 import { BusinessError } from '@/api/http'
 import { usePermission } from '@/composables/usePermission'
@@ -813,11 +829,23 @@ const dispatchTarget = computed(() => {
   const target = sim.value?.dispatch?.resolved_target
   return target && typeof target === 'object' ? target : null
 })
-const simCounts = computed(() => {
+// ── S23-U3：模拟链路单条有序链（后端 plugins 数组原序 = 执行外→内）+ 目录 stages 徽章 ──
+/** 契约不做兼容：非数组（过渡期旧后端的三段桶对象 / 老快照缺失）→ 空链不抛错，不拼桶不重排 */
+const simChainItems = computed<SimulatePluginItem[]>(() => {
   const p = sim.value?.plugins
-  const n = (x: unknown) => (Array.isArray(x) ? x.length : 0)
-  return `${n(p?.global_pre)}·${n(p?.route)}·${n(p?.global_post)}`
+  return Array.isArray(p) ? p : []
 })
+
+/** 目录 stages → 徽章文案（["PRE"]前置 / ["POST"]后置 / 双向前后）；空/缺失/形态异常 → null 不渲染。
+ *  徽章三词走 v2.debug.*（裁决⑧：本页 i18n 只用 v2.debug 树，不复用 v2.chain.*） */
+function simStageBadge(stages: unknown): string | null {
+  if (!Array.isArray(stages) || stages.length === 0) return null
+  const hasPre = stages.includes('PRE')
+  const hasPost = stages.includes('POST')
+  if (!hasPre && !hasPost) return null
+  if (hasPre && hasPost) return t('v2.debug.stageAround')
+  return hasPre ? t('v2.debug.stagePre') : t('v2.debug.stagePost')
+}
 
 // ── 真值表（行缺省只展开赢家与候选；手动展开/收起记 override，赢家态随结果刷新）──
 /** 候选胶囊文案（'：' 在 script 侧拼装，模板不落裸文本） */
@@ -1133,6 +1161,29 @@ async function clearHistory() {
 .dbg-sim-upstream {
   display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 12.5px; color: var(--app-text-secondary);
   b { color: var(--app-text); font-weight: 600; }
+}
+/* S23-U2：模拟链路单条有序链（序号 + 名字 + 目录 stages 徽章；token only） */
+.dbg-sim-chain {
+  margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.dbg-sim-chain-item {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--app-text-secondary);
+}
+.dbg-sim-chain-idx {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 50%; font-size: 11px;
+  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  color: var(--app-text);
+}
+.dbg-sim-chain-name { font-weight: 600; color: var(--app-text); }
+.dbg-sim-chain-stage {
+  flex: none; padding: 1px 8px; font-size: 11px; font-weight: 600;
+  color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-primary) 30%, transparent);
+  border-radius: var(--app-radius-sm);
 }
 .dbg-truth, .dbg-forward { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px dashed var(--app-border-extra-light); }
 .dbg-truth-row {

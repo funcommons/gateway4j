@@ -418,11 +418,10 @@ export default {
       nodeGateway: 'Gateway cluster',
       // S14-U2 topology plugin-chain node (kept strictly in sync with zh-CN)
       nodeChain: 'Plugin chain (global)',
-      chainPre: 'Pre {n}',
-      chainPost: 'Post {n}',
+      // S23-U2: single-list chain body (chainPre/chainPost two-line + postTag retired with the phase model)
+      chainCount: 'Plugins {n}',
       chainDegraded: 'Plugin chain unavailable',
       routePlugins: 'Route plugins',
-      postTag: 'Post',
       chainAria: 'View the global plugin chain',
       nodeDispatch: 'Dispatch',
       nodeBackend: 'Backend',
@@ -818,9 +817,9 @@ export default {
       nodeNoPredicates: 'No other predicates',
       pluginNodeName: 'Name',
       pluginNodeId: 'ID',
-      pluginNodePhase: 'Phase',
-      phasePre: 'Pre',
-      phasePost: 'Post',
+      // S23-U2: stage row is a catalog-stages badge (pluginNodePhase + Pre/Post retired;
+      // the three badge words reuse v2.chain.stagePre/stagePost/stageAround)
+      pluginNodeStage: 'Stage',
       editDisabledTip: 'Published routes cannot be modified — take the route offline first'
     },
     // S9a: flow canvas (v2.canvas.* keys kept strictly in sync with zh-CN)
@@ -902,27 +901,35 @@ export default {
     // S10a: plugin chain (v2.chain.* kept strictly in sync with zh-CN; lanes = execution order, no invented metrics.
     // 48 keys through S10b/P4a-1/S13-U1; S13-U3 adds 4 SCG lane strip keys = 52;
     // S14-1 adds 13 plugin chain scope isolation keys = 65; marketInstall/marketInstalled keys kept
-    // (the market install button is removed from the page; legacy KEYS it.each still depends on them))
+    // (the market install button is removed from the page; legacy KEYS it.each still depends on them));
+    // S23-U1 single chain: lanePre*/lanePost* keys removed, laneGlobal/laneRoute/onionHint/
+    // stagePre/stagePost/stageAround added; S23-U4 dangling-binding fallback: deletedPlugin added
     chain: {
       routesLoadFailed: 'Failed to load the route list',
-      subtitle: 'Requests pass through each hop in order: global pre → route pre → forward → route post → global post. Drag to reorder; toggles apply instantly.',
+      subtitle: 'A single chain passes through every hop: global plugins → route plugins → forward. Drag to reorder; toggles apply instantly.',
       scopeGlobal: 'Global',
       scopeRoute: 'Route-level',
       routeScopeWip: 'Route-level plugin chain editing is not available yet.',
       routePickerLabel: 'Select a route',
       routeSearchPlaceholder: 'Search routes by name or path',
       routeSelectEmpty: 'Select a route to view its plugin chain',
-      routeJoinHint: 'The route chain joins inside the global frame: route pre runs after global pre, route post runs before the global POST chain, and execution returns to the global POST chain.',
+      routeJoinHint: 'Route plugins join after the global plugins: the request passes global plugins first, then route plugins, before forwarding; the response returns in the opposite order.',
       badgeRoute: 'Route binding',
-      lanePreGlobal: 'Global pre',
-      lanePreRoute: 'Route pre',
+      // S23-U1 single-chain three lanes: global plugins (always) → route plugins (route view only) → forward
+      laneGlobal: 'Global plugins',
+      laneRoute: 'Route plugins',
       laneForward: 'Forward',
-      lanePostRoute: 'Route post',
-      lanePostGlobal: 'Global post',
+      // S23-U1 single-chain onion hint (above the lane diagram) + card stage badges (from catalog stages)
+      onionHint: 'Requests flow top-down through the chain and return bottom-up: plugins earlier in the chain handle the request first and the response last; a plugin that does not call downstream (a cache hit, an auth rejection) returns immediately.',
+      stagePre: 'Pre',
+      stagePost: 'Post',
+      stageAround: 'Around',
       forwardCore: 'Gateway core',
       forwardNotPluggable: 'Not pluggable',
       badgeGlobal: 'Global',
       disabledLabel: 'Disabled',
+      // S23-U4: dangling binding (underlying plugin row physically deleted) card-name placeholder ({id} = gw_plugin row PK)
+      deletedPlugin: 'Deleted plugin (#{id})',
       addFromMarket: 'Add from market',
       marketTitle: 'Plugin market',
       marketBuiltin: 'Built-in',
@@ -974,7 +981,7 @@ export default {
       pickAdd: 'Add',
       pickAdded: 'Added',
       installedTag: 'Installed',
-      pickerEmpty: 'No built-in plugins available for this phase',
+      pickerEmpty: 'No built-in plugins available to add',
       pickGlobalTag: 'Global',
       pickGlobalNote: 'Already applies to all routes; no binding needed',
       pickRouteTag: 'Route-level plugin',
@@ -992,7 +999,6 @@ export default {
       fieldName: 'Plugin name',
       fieldId: 'Plugin ID',
       fieldType: 'Plugin type',
-      fieldPhase: 'Phase',
       fieldScope: 'Scope',
       fieldConfig: 'Config JSON',
       fieldSortOrder: 'Sort order',
@@ -1004,14 +1010,11 @@ export default {
       typeJar: 'JAR package',
       typeGroovy: 'Groovy',
       typeGroup: 'Group',
-      phasePre: 'Pre',
-      phasePost: 'Post',
       scopeRoute: 'Route-level',
       scopeGlobal: 'Global',
       nameRequired: 'Enter a plugin name',
       namePattern: 'Plugin name must be 2-50 letters, digits or underscores',
       idRequired: 'Enter a plugin ID',
-      phaseRequired: 'Select a phase',
       configJsonInvalid: 'Config must be valid JSON',
       sortOrderRange: 'Sort order must be between 1 and 9999',
       jarRequired: 'Upload a JAR package first',
@@ -1047,7 +1050,7 @@ export default {
       colName: 'Name',
       colId: 'ID',
       colType: 'Type',
-      colPhase: 'Phase',
+      colStage: 'Stage',
       colScope: 'Scope',
       colStatus: 'Status',
       colActions: 'Actions',
@@ -1234,7 +1237,12 @@ export default {
       simulateTitle: 'Match prediction (static)',
       simMatched: 'Predicted match',
       simUnmatched: 'Per the current route table, this request matches no route',
-      simPlugins: 'Predicted plugin chain (global pre · route · global post)',
+      simPlugins: 'Predicted plugin chain',
+      // S23-U2: three stage-badge words for simulate chain items (kept in the v2.debug tree
+      // per the page's i18n rule; same words as v2.chain.stage*)
+      stagePre: 'Pre',
+      stagePost: 'Post',
+      stageAround: 'Around',
       timelineTitle: 'Phase timeline',
       phaseSimulate: 'Prediction phase',
       phaseSimHint: 'Static prediction of path matching and chain assembly; sends nothing and carries no timing data',

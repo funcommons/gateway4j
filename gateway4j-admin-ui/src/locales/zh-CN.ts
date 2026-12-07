@@ -415,11 +415,10 @@ export default {
       nodeGateway: '网关集群',
       // S14-U2 拓扑插件链节点（与 en-US 严格同步）
       nodeChain: '插件链（全局）',
-      chainPre: '前置 {n}',
-      chainPost: '后置 {n}',
+      // S23-U2：单列表链正文（原 chainPre/chainPost 两行 + postTag 小标随相位退场）
+      chainCount: '插件 {n}',
       chainDegraded: '插件链不可用',
       routePlugins: '路由插件',
-      postTag: '后置',
       chainAria: '查看全局插件链',
       nodeDispatch: '分发',
       nodeBackend: '后置',
@@ -813,9 +812,9 @@ export default {
       nodeNoPredicates: '无其他谓词',
       pluginNodeName: '名称',
       pluginNodeId: 'ID',
-      pluginNodePhase: '阶段',
-      phasePre: '前置',
-      phasePost: '后置',
+      // S23-U2：阶段行改目录 stages 徽章（原 pluginNodePhase + 前置/后置两键退场；
+      // 徽章三词复用 v2.chain.stagePre/stagePost/stageAround）
+      pluginNodeStage: '阶段',
       editDisabledTip: '已发布路由不可修改，请先下线'
     },
     // S9a：流程编排画布（v2.canvas.* 26 key，与 en-US 严格同步）
@@ -897,27 +896,35 @@ export default {
     // S10a：插件链编排（v2.chain.*，与 en-US 严格同步；泳道=执行顺序，缺口不造数。
     // 48 key 至 S10b/P4a-1/S13-U1；S13-U3 起另补泳道 SCG 细条 4 key = 52；
     // S14-1 起插件链作用域隔离另补 13 key = 65；marketInstall/marketInstalled 键保留
-    // （页面已拆安装钮，仅存量 KEYS it.each 依赖））
+    // （页面已拆安装钮，仅存量 KEYS it.each 依赖）；S23-U1 单链化：去 lanePre*/lanePost* 四键，
+    // 增 laneGlobal/laneRoute/onionHint/stagePre/stagePost/stageAround 六键；
+    // S23-U4 悬空绑定兜底另补 deletedPlugin 一键）
     chain: {
       routesLoadFailed: '路由清单加载失败',
-      subtitle: '请求按「全局前置 → 路由前置 → 转发 → 路由后置 → 全局后置」顺序穿过每一环 —— 拖 ⠿ 调顺序，开关即时启停',
+      subtitle: '一条链穿过每一环：全局插件 → 路由插件 → 转发 —— 拖 ⠿ 调顺序，开关即时启停',
       scopeGlobal: '全局',
       scopeRoute: '路由级',
       routeScopeWip: '路由级插件链编排尚未开放，敬请期待',
       routePickerLabel: '选择路由',
       routeSearchPlaceholder: '搜索路由名称或路径',
       routeSelectEmpty: '请选择一个路由，查看它的插件链',
-      routeJoinHint: '路由级链嵌在全局帧内执行：路由前置接在全局前置之后，路由后置先于全局后置执行，执行完回到全局后置链',
+      routeJoinHint: '路由级链接在全局插件之后：请求先穿过全局插件、再穿过路由插件到达转发，响应按相反顺序返回',
       badgeRoute: '路由绑定',
-      lanePreGlobal: '全局前置',
-      lanePreRoute: '路由前置',
+      // S23-U1 单链三泳道：全局插件（恒渲染）→ 路由插件（仅路由视图）→ 转发
+      laneGlobal: '全局插件',
+      laneRoute: '路由插件',
       laneForward: '转发',
-      lanePostRoute: '路由后置',
-      lanePostGlobal: '全局后置',
+      // S23-U1 单链洋葱一句话（泳道图上方）+ 卡片阶段徽章（目录 stages 派生）
+      onionHint: '请求自上而下流经链路、自下而上返回：排在前面的插件先处理请求、后处理响应；不调用下游的插件（如缓存命中、鉴权拒绝）会直接返回。',
+      stagePre: '前置',
+      stagePost: '后置',
+      stageAround: '前后',
       forwardCore: '网关核心',
       forwardNotPluggable: '不可插拔',
       badgeGlobal: '全局',
       disabledLabel: '已停用',
+      // S23-U4：悬空绑定（底层插件行已物理删除）绑定卡名占位（{id} = gw_plugin 行主键）
+      deletedPlugin: '已删除插件 (#{id})',
       addFromMarket: '从市场添加',
       marketTitle: '插件市场',
       marketBuiltin: '内置',
@@ -969,7 +976,7 @@ export default {
       pickAdd: '添加',
       pickAdded: '已添加',
       installedTag: '已安装',
-      pickerEmpty: '该阶段暂无可添加的内置插件',
+      pickerEmpty: '暂无可添加的内置插件',
       pickGlobalTag: '全局生效',
       pickGlobalNote: '已对所有路由生效，无需绑定',
       pickRouteTag: '路由级插件',
@@ -987,7 +994,6 @@ export default {
       fieldName: '插件名称',
       fieldId: '插件标识',
       fieldType: '插件类型',
-      fieldPhase: '执行阶段',
       fieldScope: '作用域',
       fieldConfig: '配置 JSON',
       fieldSortOrder: '排序号',
@@ -999,14 +1005,11 @@ export default {
       typeJar: 'JAR 包',
       typeGroovy: 'Groovy',
       typeGroup: '分组',
-      phasePre: '前置',
-      phasePost: '后置',
       scopeRoute: '路由级',
       scopeGlobal: '全局',
       nameRequired: '请输入插件名称',
       namePattern: '插件名称需为 2-50 位字母、数字或下划线',
       idRequired: '请输入插件标识',
-      phaseRequired: '请选择执行阶段',
       configJsonInvalid: '配置必须是合法的 JSON',
       sortOrderRange: '排序号需在 1-9999 之间',
       jarRequired: '请先上传 JAR 包',
@@ -1042,7 +1045,7 @@ export default {
       colName: '名称',
       colId: '标识',
       colType: '类型',
-      colPhase: '阶段',
+      colStage: '阶段',
       colScope: '作用域',
       colStatus: '状态',
       colActions: '操作',
@@ -1229,7 +1232,11 @@ export default {
       simulateTitle: '命中预测（静态）',
       simMatched: '预测命中',
       simUnmatched: '按当前路由表预测：该请求不会被任何路由命中',
-      simPlugins: '预测插件链（全局前置·路由·全局后置）',
+      simPlugins: '预测插件链',
+      // S23-U2：模拟链路项阶段徽章三词（裁决⑧：本页 i18n 只用 v2.debug 树，与 v2.chain.stage* 同词）
+      stagePre: '前置',
+      stagePost: '后置',
+      stageAround: '前后',
       timelineTitle: '阶段时间线',
       phaseSimulate: '预测段',
       phaseSimHint: '路径匹配与插件链组装的静态预测，不发请求、无耗时数据',

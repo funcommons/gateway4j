@@ -22,7 +22,8 @@
  *   【无截断标记字段】—— 前端截断语义裁决见 DebugConsole.test.ts 头注。
  * - simulate 段 = RouteSimulateService.simulate 原样内嵌：
  *   { matched, route{id,route_name,route_type,path,upstream_url}|null, evaluated[],
- *     dispatch?(仅 DISPATCH 命中), plugins{global_pre,route,global_post}, request{path,method} }。
+ *     dispatch?(仅 DISPATCH 命中), plugins:[…]（S23-U3 单链有序列表，外→内）,
+ *     request{path,method} }。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -73,7 +74,7 @@ function replayData() {
       evaluated: [
         { route_id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', matched: true, path_matched: true, reason: 'path 匹配且排序最前（命中）' }
       ],
-      plugins: { global_pre: [], route: [], global_post: [] },
+      plugins: [],
       request: { path: '/api/users/1', method: 'POST' }
     },
     status: 200,

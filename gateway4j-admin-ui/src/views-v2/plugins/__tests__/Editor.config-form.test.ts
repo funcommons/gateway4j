@@ -124,7 +124,6 @@ function makeRow(over: Record<string, unknown> = {}) {
     plugin_id: 'rate-limit',
     plugin_name: '限流插件',
     plugin_type: 'BUILTIN',
-    plugin_phase: 'PRE',
     scope: 'ROUTE',
     status: 'ENABLED',
     sort_order: 3,

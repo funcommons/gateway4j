@@ -126,11 +126,8 @@ function makeFullSimulate(over: Record<string, unknown> = {}) {
       }
     ],
     dispatch: undefined,
-    plugins: {
-      global_pre: [{ id: '81', plugin_id: 'sign', plugin_name: '签名校验' }],
-      route: [],
-      global_post: []
-    },
+    // S23-U3：plugins = 单链有序列表（外→内；前端原序直用）
+    plugins: [{ id: '81', plugin_id: 'sign', plugin_name: '签名校验' }],
     forward_preview: {
       target_url: 'http://10.0.0.12:9002/api/o/1',
       applied_filters: ['StripPrefix=1'],
@@ -151,7 +148,7 @@ function makeReplay(over: { simulate?: Record<string, unknown> } & Record<string
       evaluated: [
         { route_id: '5001', route_name: '用户服务分发', route_type: 'DISPATCH', matched: true, path_matched: true, reason: 'path 匹配且排序最前（命中）' }
       ],
-      plugins: { global_pre: [], route: [], global_post: [] },
+      plugins: [],
       request: { path: '/api/u/1', method: 'GET' }
     },
     status: 200,

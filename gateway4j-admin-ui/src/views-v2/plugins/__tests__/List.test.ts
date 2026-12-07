@@ -14,7 +14,7 @@
  * List.uninstalled → UNINSTALLED = pending 徽标 + 无启用钮 + status 筛选含 UNINSTALLED
  * List.grouped → 双视图切换 + 按 plugin_type 聚类 + 计数
  * List.navigation-await → 编辑跳转 await router.push（行为化断言收编）
- * List.enum-i18n → 类型/阶段/作用域一律 i18n 文案，不渲染原文枚举
+ * List.enum-i18n → 类型/作用域/状态一律 i18n 文案，不渲染原文枚举（S23-U2：阶段列改目录 stages 徽章）
  *
  * ── v2 语义差异裁决（相对旧页六处，C 按此实现）────────────────────────────────
  * ① 编辑跳 v2 编辑器：/v2/plugins/editor/{行主键}（旧为 /plugins/{id}/edit 旧页）；
@@ -34,19 +34,21 @@
  *    都不渲染（错误态不是空态）；动作错误条独立共存（plg-action-error），动作失败不清列表。
  * ⑥ i18n 全部进 v2.plugins.* 新树（不引用 plugin.* / common.* 旧树）。
  *
- * ── API mock 面（vi.mock('@/api/plugins') 导出全成员；页面允许的 import 面 = 4 成员）──
- * 允许：listPlugins / enablePlugin / disablePlugin / deletePlugin（源码断言钉死 import 块）。
+ * ── API mock 面（vi.mock('@/api/plugins') 导出全成员；页面允许的 import 面 = 5 成员）──
+ * 允许：listPlugins / enablePlugin / disablePlugin / deletePlugin / listBuiltinTypes
+ *   （源码断言钉死 import 块）。
  * 禁用名单（import 即契约违规，源码断言拦截）：listGlobalPlugins（P4a 裁决随拆旧废弃）/
  *   sortGlobalPlugins（Chain 页职责）/ getPlugin / updatePlugin / createPlugin /
- *   validateConfig / validateGroovy / getBuiltinSchema / listBuiltinTypes / getRuntimeStatus
- *   （编辑器与 Chain 页职责）。
+ *   validateConfig / validateGroovy / getBuiltinSchema / getRuntimeStatus
+ *   （编辑器与 Chain 页职责）。S23-U2 例外：listBuiltinTypes 解禁 —— 阶段徽章列的
+ *   数据源就是目录 stages（BUILTIN 行按 plugin_id join；JAR/Groovy/GROUP 无徽章渲染「—」）。
  * 另 mock：@/composables/useFcConfirm（confirm）、@/composables/usePermission（canEdit）、
  *   '@/components' 仅替换 toast（importOriginal 保真其余 SDK 组件，Editor.test.ts 先例）。
  *   useDebounce 走真实实现（@/composables），防抖由 fake timers 行为化验证，不 mock。
  *
  * ── i18n key 全表（v2.plugins.* 树延续，zh/en 同步加，铁律 6；28 个新 key）────────
  * searchPlaceholder / filterAll / tableView / groupedView /
- * colName / colId / colType / colPhase / colScope / colStatus / colActions /
+ * colName / colId / colType / colStage / colScope / colStatus / colActions /
  * statusEnabled / statusDisabled / statusUninstalled /
  * create / edit / enable / disable / delete /
  * enableSuccess / disableSuccess / deleteSuccess /
@@ -74,7 +76,8 @@
  * plg-name-<id> / plg-pid-<id>（名称 / 业务标识单元格）
  * plg-type-<id>（FcTag：BUILTIN=primary / JAR=warning / GROOVY=success / GROUP=brand
  *   —— 旧 'info' 不在 FcTag 色板内，取 brand 为最近档，T 裁决；未知类型 = gray）
- * plg-phase-<id> / plg-scope-<id>（i18n 文案单元格）
+ * plg-stage-<id>（S23-U2 阶段徽章单元格：BUILTIN 行按目录 stages 出「前置/后置/前后」徽章，
+ *   JAR/Groovy/GROUP 与目录缺失 → 「—」） / plg-scope-<id>（i18n 文案单元格）
  * plg-status-<id>（FcStatusBadge 根：ENABLED=tone-success+dot / DISABLED=tone-neutral 无 dot /
  *   UNINSTALLED=tone-pending 无 dot）
  * plg-act-edit-<id> / plg-act-enable-<id> / plg-act-disable-<id> / plg-act-delete-<id>
@@ -179,12 +182,12 @@ type RowOver = {
   plugin_id?: string
   plugin_name?: string
   plugin_type?: 'BUILTIN' | 'JAR' | 'GROOVY' | 'GROUP'
-  plugin_phase?: 'PRE' | 'POST'
   scope?: 'GLOBAL' | 'ROUTE'
   status?: 'ENABLED' | 'DISABLED' | 'UNINSTALLED'
 }
 
-/** listPlugins 行：行主键 7001 ≠ plugin_id 'my-plugin'（错位防错参）；
+/** listPlugins 行（S23-U2：行模型无相位字段，阶段一律查目录 stages）：
+ *  行主键 7001 ≠ plugin_id 'my-plugin'（错位防错参）；
  *  7002 带 instance_id='inst-9x'（启停删回退优先级锁 —— 头注裁决①） */
 function makeRow(over: RowOver = {}) {
   return {
@@ -193,7 +196,6 @@ function makeRow(over: RowOver = {}) {
     plugin_name: over.plugin_name ?? '我的插件',
     plugin_id: over.plugin_id ?? 'my-plugin',
     plugin_type: over.plugin_type ?? ('GROOVY' as const),
-    plugin_phase: over.plugin_phase ?? ('PRE' as const),
     scope: over.scope ?? ('ROUTE' as const),
     status: over.status ?? ('ENABLED' as const),
     sort_order: 3,
@@ -202,14 +204,23 @@ function makeRow(over: RowOver = {}) {
   }
 }
 
-/** 默认三行：7001 ENABLED/GROOVY/PRE/ROUTE · 7002 DISABLED/JAR/POST/GLOBAL(+instance_id) ·
- *  7003 UNINSTALLED/BUILTIN/PRE/GLOBAL */
+/** BuiltinTypeMeta 目录（S23：stages 数组）；三态各一枚 + 与行 fixture 对应的 builtin-x */
+function builtinTypes() {
+  return [
+    { plugin_id: 'builtin-x', plugin_name: '内置丙', stages: ['PRE'], description: '', config_schema: {} },
+    { plugin_id: 'builtin-post', plugin_name: '内置后', stages: ['POST'], description: '', config_schema: {} },
+    { plugin_id: 'builtin-around', plugin_name: '内置双', stages: ['PRE', 'POST'], description: '', config_schema: {} }
+  ]
+}
+
+/** 默认三行：7001 ENABLED/GROOVY/ROUTE · 7002 DISABLED/JAR/GLOBAL(+instance_id) ·
+ *  7003 UNINSTALLED/BUILTIN(builtin-x)/GLOBAL */
 function defaultRows() {
   return [
     makeRow(),
     makeRow({
       id: '7002', instance_id: 'inst-9x', plugin_name: '插件乙', plugin_id: 'other-jar',
-      plugin_type: 'JAR', plugin_phase: 'POST', scope: 'GLOBAL', status: 'DISABLED'
+      plugin_type: 'JAR', scope: 'GLOBAL', status: 'DISABLED'
     }),
     makeRow({
       id: '7003', plugin_name: '插件丙', plugin_id: 'builtin-x',
@@ -265,6 +276,7 @@ const lastCall = () => {
 beforeEach(() => {
   setActivePinia(createPinia())
   mocks.listPlugins.mockReset().mockImplementation(() => Promise.resolve(pageOf(defaultRows())))
+  mocks.listBuiltinTypes.mockReset().mockImplementation(() => Promise.resolve(builtinTypes()))
   mocks.enablePlugin.mockReset().mockResolvedValue({})
   mocks.disablePlugin.mockReset().mockResolvedValue({})
   mocks.deletePlugin.mockReset().mockResolvedValue({})
@@ -276,7 +288,7 @@ beforeEach(() => {
 // ── i18n ──────────────────────────────────────────────────────────────────
 const KEYS = [
   'searchPlaceholder', 'filterAll', 'tableView', 'groupedView',
-  'colName', 'colId', 'colType', 'colPhase', 'colScope', 'colStatus', 'colActions',
+  'colName', 'colId', 'colType', 'colStage', 'colScope', 'colStatus', 'colActions',
   'statusEnabled', 'statusDisabled', 'statusUninstalled',
   'create', 'edit', 'enable', 'disable', 'delete',
   'enableSuccess', 'disableSuccess', 'deleteSuccess',
@@ -422,12 +434,12 @@ describe('P4a-2 — type/status/scope 筛选透传（query 参数断言）', () 
 
 // ── 表格列 ────────────────────────────────────────────────────────────────
 describe('P4a-2 — 表格列（语义化 <table> 七列）', () => {
-  it('列头顺序钉死：名称/标识/类型/阶段/作用域/状态/操作', async () => {
+  it('列头顺序钉死：名称/标识/类型/阶段/作用域/状态/操作（阶段列头 = colStage）', async () => {
     const { wrapper } = await factory()
     const heads = wrapper.findAll('[data-testid="plg-table-view"] thead th')
     expect(heads.map((h) => h.text())).toEqual([
       t('v2.plugins.colName'), t('v2.plugins.colId'), t('v2.plugins.colType'),
-      t('v2.plugins.colPhase'), t('v2.plugins.colScope'), t('v2.plugins.colStatus'),
+      t('v2.plugins.colStage'), t('v2.plugins.colScope'), t('v2.plugins.colStatus'),
       t('v2.plugins.colActions')
     ])
   })
@@ -460,12 +472,50 @@ describe('P4a-2 — 表格列（语义化 <table> 七列）', () => {
     expect(badge.classes().includes('has-dot'), `${status} dot=${withDot}`).toBe(withDot)
   })
 
-  it('phase/scope 列走 i18n 文案（PRE→前置 / POST→后置 / ROUTE→路由级 / GLOBAL→全局）', async () => {
+  // ── S23-U2：阶段徽章列（目录 stages 派生；阶段三词复用 v2.chain.stage* 键）──────
+  it.each([
+    ['PRE', 'stagePre'],
+    ['POST', 'stagePost'],
+    ['PRE+POST', 'stageAround']
+  ])('BUILTIN 行目录 stages=%s → plg-stage 徽章 = v2.chain.%s（S23-U2 单链阶段三态）', async (stages, key) => {
+    mocks.listPlugins.mockImplementation(() =>
+      Promise.resolve(pageOf([makeRow({
+        id: '7100', plugin_type: 'BUILTIN', plugin_id: 'builtin-x', scope: 'GLOBAL'
+      })])))
+    mocks.listBuiltinTypes.mockResolvedValue([
+      { plugin_id: 'builtin-x', plugin_name: '内置丙', stages: stages.split('+'), description: '', config_schema: {} }
+    ])
     const { wrapper } = await factory()
-    expect(need(wrapper, 'plg-phase-7001', '7001 阶段').text()).toBe(t('v2.plugins.phasePre'))
+    const badge = need(wrapper, 'plg-stage-7100', `stages=${stages} 行阶段徽章`)
+    expect(badge.text()).toBe(t(`v2.chain.${key}`))
+  })
+
+  it('自定义插件（JAR/Groovy）与目录缺失的 BUILTIN → plg-stage 渲染「—」（缺口不造数）', async () => {
+    mocks.listPlugins.mockImplementation(() =>
+      Promise.resolve(pageOf([
+        makeRow({ id: '7101' }), // GROOVY 自定义（不在目录）
+        makeRow({ id: '7102', plugin_type: 'JAR', plugin_id: 'other-jar', scope: 'GLOBAL', status: 'DISABLED' }),
+        makeRow({ id: '7103', plugin_type: 'BUILTIN', plugin_id: 'no-such-type', scope: 'GLOBAL', status: 'UNINSTALLED' })
+      ])))
+    const { wrapper } = await factory()
+    expect(need(wrapper, 'plg-stage-7101', 'Groovy 行阶段位').text()).toBe('—')
+    expect(need(wrapper, 'plg-stage-7102', 'JAR 行阶段位').text()).toBe('—')
+    expect(need(wrapper, 'plg-stage-7103', '目录缺失 BUILTIN 行阶段位').text()).toBe('—')
+  })
+
+  it('默认三行：7003（BUILTIN/builtin-x）出「前置」徽章、7001/7002 自定义为「—」；scope 列 i18n 照旧', async () => {
+    const { wrapper } = await factory()
+    expect(need(wrapper, 'plg-stage-7003', '7003 阶段徽章').text()).toBe(t('v2.chain.stagePre'))
+    expect(need(wrapper, 'plg-stage-7001', '7001 阶段位').text()).toBe('—')
     expect(need(wrapper, 'plg-scope-7001', '7001 作用域').text()).toBe(t('v2.plugins.scopeRoute'))
-    expect(need(wrapper, 'plg-phase-7002', '7002 阶段').text()).toBe(t('v2.plugins.phasePost'))
     expect(need(wrapper, 'plg-scope-7002', '7002 作用域').text()).toBe(t('v2.plugins.scopeGlobal'))
+  })
+
+  it('S23-U2：listPlugins 请求参数恰为 page/pageSize/pluginType（toEqual 忽略 undefined 键，任何多余已定义键即红）', async () => {
+    const { wrapper } = await factory()
+    await needSeg(wrapper, 'plg-f-type', t('v2.plugins.typeBuiltin')).trigger('click')
+    await flushPromises()
+    expect(lastCall()).toEqual({ page: 1, pageSize: 20, pluginType: 'BUILTIN' })
   })
 })
 
@@ -790,14 +840,14 @@ describe('P4a-2 — SDK-only 源码契约（S9a 先例）', () => {
     expect(readTemplate()).not.toMatch(/[一-鿿　-〿！-～]/)
   })
 
-  it("import 面钉死：@/api/plugins 仅 listPlugins/enablePlugin/disablePlugin/deletePlugin（P4a 裁决：listGlobalPlugins 随拆旧废弃）", () => {
+  it("import 面钉死：@/api/plugins 仅 listPlugins/enablePlugin/disablePlugin/deletePlugin/listBuiltinTypes（S23-U2：目录 stages 是阶段徽章列数据源；listGlobalPlugins 随拆旧废弃）", () => {
     const importBlock = readSource().match(/import\s*\{[^}]*\}\s*from\s*'@\/api\/plugins'/)?.[0] ?? ''
     expect(importBlock, '页面需从 @/api/plugins 具名导入').toBeTruthy()
-    for (const allowed of ['listPlugins', 'enablePlugin', 'disablePlugin', 'deletePlugin']) {
+    for (const allowed of ['listPlugins', 'enablePlugin', 'disablePlugin', 'deletePlugin', 'listBuiltinTypes']) {
       expect(importBlock).toContain(allowed)
     }
     for (const banned of [
-      'listGlobalPlugins', 'sortGlobalPlugins', 'getRuntimeStatus', 'listBuiltinTypes',
+      'listGlobalPlugins', 'sortGlobalPlugins', 'getRuntimeStatus',
       'getBuiltinSchema', 'validateConfig', 'validateGroovy', 'getPlugin', 'updatePlugin', 'createPlugin'
     ]) {
       expect(importBlock, `禁用成员 ${banned} 出现在 import 面（页面职责越界）`).not.toContain(banned)

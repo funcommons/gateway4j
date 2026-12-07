@@ -101,6 +101,7 @@ const mocks = vi.hoisted(() => ({
   fetchTrafficSummary: vi.fn(),
   fetchRouteTimeseries: vi.fn(),
   listAuditLogs: vi.fn(),
+  listBuiltinTypes: vi.fn(),
   hasPermission: vi.fn(() => true),
   hasAnyPermission: vi.fn(() => true),
   canEdit: vi.fn(() => true)
@@ -117,6 +118,11 @@ vi.mock('@/api/v2', () => ({
 }))
 vi.mock('@/api/misc', () => ({
   listAuditLogs: mocks.listAuditLogs
+}))
+// S23-U4：Detail 本体已不查目录（徽章读视图项内联 stages）——mock 仅为组件树可能挂载的
+// RouteEditForm 依赖保留；beforeEach 的目录键与树节点行主键刻意错开，防旧 join 回潮
+vi.mock('@/api/plugins', () => ({
+  listBuiltinTypes: mocks.listBuiltinTypes
 }))
 vi.mock('@/composables/usePermission', () => ({
   usePermission: () => ({
@@ -160,15 +166,17 @@ function makeNode(id: string, over: Record<string, unknown> = {}) {
   }
 }
 
-/** 默认路由树：r1 为 DISPATCH（带 2 后置子路由 + 2 插件，plugins 故意乱序验证 sort_order 排序） */
+/** 默认路由树：r1 为 DISPATCH（带 2 后置子路由 + 2 插件，plugins 故意乱序验证 sort_order 排序）。
+ *  S23-U4：plugins[] 元素内联 stages（B6 契约：plugin_id = 行主键，徽章读项内 stages）——
+ *  p1 带 ["PRE","POST"]（双向徽章）、p2 不带（旧后端形态 → 无徽章不抛错）。 */
 function defaultNodes() {
   return [
     makeNode('r1', {
       route_name: 'user_service', route_type: 'DISPATCH', path: '/api/user/**',
       upstream_url: '', status: 'PUBLISHED', environment: 'prod',
       plugins: [
-        { plugin_id: 'p2', plugin_name: 'rate-limit', plugin_phase: 'ROUTE_PRE', sort_order: 2 },
-        { plugin_id: 'p1', plugin_name: 'signature', plugin_phase: 'ROUTE_PRE', sort_order: 1 }
+        { plugin_id: 'p2', plugin_name: 'rate-limit', sort_order: 2 },
+        { plugin_id: 'p1', plugin_name: 'signature', sort_order: 1, stages: ['PRE', 'POST'] }
       ],
       children: [
         makeNode('c1', { route_name: 'user_canary', path: '/api/user/canary/**' }),
@@ -276,6 +284,13 @@ beforeEach(() => {
   mocks.fetchTrafficSummary.mockReset().mockResolvedValue([makeTraffic('r1')])
   mocks.fetchRouteTimeseries.mockReset().mockResolvedValue(makeTimeseries('prometheus'))
   mocks.listAuditLogs.mockReset().mockResolvedValue(defaultAuditPage())
+  // S23-U4：目录不再是阶段徽章数据源（组件不查目录，徽章读视图项内联 stages）——
+  // mock 仅为组件树可能挂载的 RouteEditForm 依赖保留；键故意用目录型 id（signature/cache），
+  // 不匹配树节点行主键（p1/p2）：旧「拿项 plugin_id 查目录」join 若回潮，S23-U4 用例立刻红
+  mocks.listBuiltinTypes.mockReset().mockResolvedValue([
+    { plugin_id: 'signature', plugin_name: 'signature', stages: ['PRE'], description: '', config_schema: {} },
+    { plugin_id: 'cache', plugin_name: '缓存插件', stages: ['PRE', 'POST'], description: '', config_schema: {} }
+  ])
   mocks.canEdit.mockReturnValue(true)
 })
 
@@ -360,8 +375,8 @@ describe('V3 — 路由不存在（DecisionTree 口径：BusinessError 双收 10
 
 // ── V4 链路时间线 ─────────────────────────────────────────────────────────
 
-describe('V4 — 请求链路时间线（静态预览，侦察结论 ②）', () => {
-  it('节点序列 客户端→匹配(path)→插件链(p1→p2 按 sort_order)→转发→上游→响应，标签走 t()', async () => {
+describe('V4 — 请求链路时间线（静态预览，S23-U2 起单条有序链）', () => {
+  it('S23-U2③: 单链一次渲染 —— 客户端→匹配(path)→全部插件按绑定 sort_order 升序（p1→p2，fixture 故意乱序）→转发→上游→响应；插件节点只出现在转发前（不再拆前/后两组）', async () => {
     const { wrapper } = await factory()
     const chain = byTestid(wrapper, 'dtl-chain')
     expect(chain.exists()).toBe(true)
@@ -380,6 +395,49 @@ describe('V4 — 请求链路时间线（静态预览，侦察结论 ②）', ()
     expect(byTestid(wrapper, 'dtl-chain-node-forward').text()).toContain(t('v2.detail.chainForward'))
     expect(byTestid(wrapper, 'dtl-chain-node-upstream').text()).toContain(t('v2.detail.chainUpstream'))
     expect(byTestid(wrapper, 'dtl-chain-node-response').text()).toContain(t('v2.detail.chainResponse'))
+  })
+
+  it('S23-U2③: 每个绑定的 sort_order 决定单链位置 —— sort_order 反转后 DOM 序随之反转（绑定序 = 执行外→内序）', async () => {
+    mocks.listRoutes.mockResolvedValue([
+      makeNode('r1', {
+        route_name: 'user_service', route_type: 'BACKEND', path: '/api/user/**', upstream_url: 'http://10.0.0.11:9001',
+        plugins: [
+          { plugin_id: 'p1', plugin_name: 'signature', sort_order: 2 },
+          { plugin_id: 'p2', plugin_name: 'rate-limit', sort_order: 1 }
+        ]
+      })
+    ])
+    const { wrapper } = await factory()
+    const nodes = wrapper.findAll('[data-testid^="dtl-chain-node-"]')
+    expect(nodes.map((n) => n.attributes('data-testid'))).toEqual([
+      'dtl-chain-node-client', 'dtl-chain-node-match',
+      'dtl-chain-node-plugin-p2', 'dtl-chain-node-plugin-p1',
+      'dtl-chain-node-forward', 'dtl-chain-node-upstream', 'dtl-chain-node-response'
+    ])
+  })
+
+  it('S23-U4①: 阶段徽章读视图项内联 stages —— 项带 stages:["PRE","POST"] 出 dtl-node-stage「前后」；项无 stages（旧后端）无徽章不抛错；不再查目录', async () => {
+    const { wrapper } = await factory()
+    await byTestid(wrapper, 'dtl-chain-node-plugin-p1').trigger('click')
+    await flushPromises()
+    let detail = byTestid(wrapper, 'dtl-node-detail')
+    expect(detail.exists()).toBe(true)
+    expect(detail.text()).toContain('signature')
+    expect(detail.text()).toContain(t('v2.detail.pluginNodeName'))
+    const stage = byTestid(wrapper, 'dtl-node-stage')
+    expect(stage.exists(), '项内 stages=["PRE","POST"] 需出阶段徽章位').toBe(true)
+    expect(stage.text()).toBe(t('v2.chain.stageAround'))
+
+    // 项无 stages（旧后端未内联）→ 详情行不含阶段徽章位、不抛错
+    await byTestid(wrapper, 'dtl-chain-node-plugin-p1').trigger('click') // 取消选中
+    await byTestid(wrapper, 'dtl-chain-node-plugin-p2').trigger('click')
+    await flushPromises()
+    detail = byTestid(wrapper, 'dtl-node-detail')
+    expect(detail.text()).toContain('rate-limit')
+    expect(byTestid(wrapper, 'dtl-node-stage').exists()).toBe(false)
+
+    // S23-U4：plugin_id 是行主键、目录按类型 id 键入，拿它查目录永远 miss —— 前端不再自行 join
+    expect(mocks.listBuiltinTypes).not.toHaveBeenCalled()
   })
 
   it('分段耗时无数据源 → dur 位渲染 — 或不渲染（绝不造数）；不出现「N 实例」（单上游语义）', async () => {
@@ -714,14 +772,14 @@ describe('V17 — P4c-2 源码契约：编辑钮不再跳旧画布 + 嵌入 Rout
 // 后端补字段由 mvn 线在 RouteService.toTreeNode 顺带）。
 /** r1 带两个 PRE 插件；p1 的 status 可控（undefined = 旧后端形状），p2 恒 ENABLED */
 function s17NodesWithPluginStatus(p1Status: string | undefined) {
-  const p1: Record<string, unknown> = { plugin_id: 'p1', plugin_name: 'signature', plugin_phase: 'ROUTE_PRE', sort_order: 1 }
+  const p1: Record<string, unknown> = { plugin_id: 'p1', plugin_name: 'signature', sort_order: 1 }
   if (p1Status !== undefined) p1.status = p1Status
   return [
     makeNode('r1', {
       route_name: 'user_service', route_type: 'DISPATCH', path: '/api/user/**', upstream_url: '',
       plugins: [
         p1,
-        { plugin_id: 'p2', plugin_name: 'rate-limit', plugin_phase: 'ROUTE_PRE', sort_order: 2, status: 'ENABLED' }
+        { plugin_id: 'p2', plugin_name: 'rate-limit', sort_order: 2, status: 'ENABLED' }
       ]
     })
   ]

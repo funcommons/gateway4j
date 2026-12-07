@@ -77,7 +77,8 @@
  *   ref-binding-edit-{id} / ref-binding-remove-{id} / ref-binding-up-{id} /
  *   ref-binding-down-{id} / ref-binding-max（20 上限提示；启停语义不设，禁臆造）
  * chain 只读段: ref-chain（常驻，非 Tab）/ ref-chain-row-{n}（n=0 起，DOM 序 =
- *   pre_chain+post_chain）/ ref-chain-empty；区内禁任何可编辑位
+ *   plugin-chain 的 chain 单列表 = 执行外→内序；S23-U2 起另出 ref-chain-stage-{n} 目录阶段徽章，
+ *   目录外插件无徽章）/ ref-chain-empty；区内禁任何可编辑位
  * 动作/反馈: ref-action-save / ref-action-cancel（canEdit=false → save 不渲染 +
  *   ref-readonly-hint）/ ref-dirty-banner / ref-conflict-bar / ref-conflict-refresh /
  *   ref-save-error / ref-toast-success / ref-toast-error（行为断言走 toast mock，DOM
@@ -241,10 +242,18 @@ function defaultBindings() {
   ]
 }
 
+// S23-U2（契约 §16.6 线上契约表）：GET /v1/routes/{id}/plugin-chain = 单列表，
+// {route_id, route_name, chain:[{plugin_id, plugin_name, scope, sort_order, binding_config, stages}]}，
+// 顺序 = 执行的外→内序。S23-U4：plugin_id = 行主键，阶段徽章读项内联 stages——
+// p1 带 ["PRE"]（前置徽章）、p9 不带（旧后端形态 → 无徽章）
 function defaultChain() {
   return {
-    pre_chain: [{ plugin_id: 'p1', plugin_name: 'rate-limit' }],
-    post_chain: [{ plugin_id: 'p9', plugin_name: 'audit' }]
+    route_id: 'r1',
+    route_name: 'user_service',
+    chain: [
+      { plugin_id: 'p1', plugin_name: 'rate-limit', scope: 'GLOBAL', sort_order: 1, binding_config: '{}', stages: ['PRE'] },
+      { plugin_id: 'p9', plugin_name: 'audit', scope: 'ROUTE', sort_order: 2, binding_config: '{"k":"v"}' }
+    ]
   }
 }
 
@@ -296,9 +305,12 @@ beforeEach(() => {
   mocks.listBindings.mockReset().mockResolvedValue(defaultBindings())
   mocks.getPluginChain.mockReset().mockResolvedValue(defaultChain())
   mocks.listBuiltinTypes.mockReset().mockResolvedValue([
-    { plugin_id: 'p1', plugin_name: 'rate-limit' },
-    { plugin_id: 'p2', plugin_name: 'signature' },
-    { plugin_id: 'p3', plugin_name: 'groovy-demo' }
+    // S23-U4：目录仅剩绑定弹窗 pluginOptions 一个消费者（链路预览徽章读链项内联 stages）——
+    // 键故意用目录型 id（rate-limit/signature/groovy-demo），不匹配链项行主键（p1/p9）：
+    // 旧「拿项 plugin_id 查目录」join 若回潮，ref-chain-stage 用例立刻红
+    { plugin_id: 'rate-limit', plugin_name: 'rate-limit', stages: ['PRE'] },
+    { plugin_id: 'signature', plugin_name: 'signature', stages: ['PRE'] },
+    { plugin_id: 'groovy-demo', plugin_name: 'groovy-demo', stages: [] }
   ])
   mocks.mapFieldErrors.mockReset().mockReturnValue({})
   mocks.fcConfirm.mockReset().mockResolvedValue(true)
@@ -693,16 +705,33 @@ describe('chain — 只读预览常驻段', () => {
     expect(need(wrapper, 'ref-chain', 'chain 常驻段').exists()).toBe(true)
   })
 
-  it('行序 = pre_chain+post_chain 拼接（DOM 序即链路序）：row-0 rate-limit、row-1 audit', async () => {
+  it('S23-U4: 行序 = plugin-chain 的 chain 单列表（DOM 序即执行外→内序）：row-0 rate-limit、row-1 audit；阶段徽章按项内 stages（row-0 前置）、项无 stages 无徽章', async () => {
     const { wrapper } = await factory('r1')
     const rows = wrapper.findAll('[data-testid^="ref-chain-row-"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('rate-limit')
     expect(rows[1].text()).toContain('audit')
+    // 链项内联 stages（defaultChain：p1 带 ["PRE"]；p9 不带 = 旧后端形态 → 无徽章不抛错）
+    expect(need(wrapper, 'ref-chain-stage-0', 'row-0 阶段徽章位').text()).toBe(t('v2.chain.stagePre'))
+    expect(one(wrapper, 'ref-chain-stage-1').exists()).toBe(false)
+  })
+
+  it('S23-U4: 阶段徽章读项内 stages —— 项带 ["PRE","POST"] 出「前后」徽章；目录不再是徽章数据源（行主键查目录永远 miss）', async () => {
+    mocks.getPluginChain.mockResolvedValue({
+      route_id: 'r1',
+      route_name: 'user_service',
+      chain: [
+        { plugin_id: 'p1', plugin_name: 'cache', scope: 'GLOBAL', sort_order: 1, binding_config: '{}', stages: ['PRE', 'POST'] },
+        { plugin_id: 'p9', plugin_name: 'legacy-no-stages', scope: 'ROUTE', sort_order: 2, binding_config: '{}' }
+      ]
+    })
+    const { wrapper } = await factory('r1')
+    expect(need(wrapper, 'ref-chain-stage-0', '双向徽章位').text()).toBe(t('v2.chain.stageAround'))
+    expect(one(wrapper, 'ref-chain-stage-1').exists()).toBe(false)
   })
 
   it('空链 → ref-chain-empty；只读断言：ref-chain 内无 input/textarea/button 可编辑位', async () => {
-    mocks.getPluginChain.mockResolvedValue({ pre_chain: [], post_chain: [] })
+    mocks.getPluginChain.mockResolvedValue({ route_id: 'r1', route_name: 'user_service', chain: [] })
     const { wrapper } = await factory('r1')
     const chainEl = need(wrapper, 'ref-chain', 'chain 段')
     expect(need(wrapper, 'ref-chain-empty', '空态').exists()).toBe(true)

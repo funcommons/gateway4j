@@ -505,7 +505,7 @@ function simResult(over: Record<string, unknown> = {}): RouteSimulateResult {
     matched: false,
     route: null,
     evaluated: [],
-    plugins: { global_pre: [], route: [], global_post: [] },
+    plugins: [], // S23-U3：单链有序列表（List 的「谁会接」只消费 route/dispatch，形状仅随类型走）
     request: { path: '/api/user/1', method: 'GET' },
     ...over
   } as RouteSimulateResult
@@ -590,7 +590,7 @@ describe('S13-U8-E 谁会接这个 URL', () => {
   it('V 实播修复① 真实返回形状端到端：真 routeSimulate + 真 envelope（仅桩 http.post）→ matched=false 渲染 lst-who-none', async () => {
     // 后端真身（RouteSimulateService.simulate，裸 Map 无信封；evaluated 每项带
     // predicates/filters/registered/note）——2026-11-27 实拍 POST /nothing/here：
-    // {"matched":false,"route":null,"evaluated":[…],"plugins":{…},"request":{…}}
+    // {"matched":false,"route":null,"evaluated":[…],"plugins":[…],"request":{…}}（S23-U3 单链）
     mocks.httpPost.mockResolvedValue({
       matched: false,
       route: null,
@@ -606,7 +606,7 @@ describe('S13-U8-E 谁会接这个 URL', () => {
           note: 'DISPATCH 条件未命中'
         }
       ],
-      plugins: { global_pre: [], route: [], global_post: [] },
+      plugins: [],
       request: { path: '/nothing/here', method: 'POST' }
     })
     mocks.routeSimulate.mockImplementation((payload) => {

@@ -54,7 +54,7 @@
                 <th scope="col">{{ t('v2.plugins.colName') }}</th>
                 <th scope="col">{{ t('v2.plugins.colId') }}</th>
                 <th scope="col">{{ t('v2.plugins.colType') }}</th>
-                <th scope="col">{{ t('v2.plugins.colPhase') }}</th>
+                <th scope="col">{{ t('v2.plugins.colStage') }}</th>
                 <th scope="col">{{ t('v2.plugins.colScope') }}</th>
                 <th scope="col">{{ t('v2.plugins.colStatus') }}</th>
                 <th scope="col" class="plg-col-actions">{{ t('v2.plugins.colActions') }}</th>
@@ -69,7 +69,12 @@
                     {{ typeLabel(row.plugin_type) }}
                   </FcTag>
                 </td>
-                <td :data-testid="`plg-phase-${row.id}`">{{ phaseLabel(row.plugin_phase) }}</td>
+                <td :data-testid="`plg-stage-${row.id}`">
+                  <!-- S23-U2: stage badge from the builtin catalog stages; custom/unknown types and
+                       catalog misses render the em dash placeholder (no invented data) -->
+                  <FcTag v-if="stageBadgeOf(row)" color="primary" size="sm">{{ stageBadgeOf(row) }}</FcTag>
+                  <template v-else>{{ EM_DASH }}</template>
+                </td>
                 <td :data-testid="`plg-scope-${row.id}`">{{ scopeLabel(row.scope) }}</td>
                 <td>
                   <FcStatusBadge :data-testid="`plg-status-${row.id}`" v-bind="statusBadge(row)" />
@@ -188,7 +193,8 @@ import {
   FcSection, FcFilterBar, FcFilterBarDivider, FcInput, FcSegmented, FcTag, FcStatusBadge,
   FcButton, FcIcon, FcPagination, FcEmpty, FcSkeleton, toast
 } from '@/components'
-import { listPlugins, enablePlugin, disablePlugin, deletePlugin, type PluginItem } from '@/api/plugins'
+import { listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, deletePlugin, type PluginItem, type BuiltinTypeMeta } from '@/api/plugins'
+import { stageBadgeText } from '@/utils/pluginStages'
 
 /** 列表行：PluginItem + 实例 id（启停删回退键）+ UNINSTALLED 态（旧 List.vue 等价口径） */
 type PluginRow = Omit<PluginItem, 'status'> & {
@@ -240,6 +246,8 @@ const scopeOpts = computed(() => [
   { value: 'ROUTE', label: t('v2.plugins.scopeRoute') }
 ])
 
+/** S23-U2：阶段位缺省占位（目录缺失 / 自定义插件）；走插值避开 no-raw-text（Debug.vue 同口径） */
+const EM_DASH = '—'
 const TYPE_COLORS: Record<string, 'primary' | 'warning' | 'success' | 'brand'> = {
   BUILTIN: 'primary', JAR: 'warning', GROOVY: 'success', GROUP: 'brand'
 }
@@ -253,9 +261,12 @@ const TYPE_KEYS: Record<string, string> = {
 function typeLabel(type: string) {
   return TYPE_KEYS[type] ? t(TYPE_KEYS[type]) : type
 }
-const PHASE_KEYS: Record<string, string> = { PRE: 'v2.plugins.phasePre', POST: 'v2.plugins.phasePost' }
-function phaseLabel(phase: string) {
-  return PHASE_KEYS[phase] ? t(PHASE_KEYS[phase]) : phase
+// ── S23-U2：阶段徽章列（目录 stages 派生；三词复用 v2.chain.stage*）──────────
+const builtinTypes = ref<BuiltinTypeMeta[]>([])
+const stagesByPluginId = computed(() => new Map(builtinTypes.value.map((b) => [b.plugin_id, b.stages])))
+/** BUILTIN 行按 plugin_id 查目录 stages；JAR/Groovy/GROUP 无目录项 → 「—」（null 不渲染徽章） */
+function stageBadgeOf(row: PluginRow): string | null {
+  return stageBadgeText(stagesByPluginId.value.get(row.plugin_id), t)
 }
 const SCOPE_KEYS: Record<string, string> = { ROUTE: 'v2.plugins.scopeRoute', GLOBAL: 'v2.plugins.scopeGlobal' }
 function scopeLabel(scope: string) {
@@ -315,6 +326,16 @@ async function reload(withKeyword?: string) {
   }
 }
 
+/** 目录（阶段徽章数据源）：失败静默 → 徽章列全「—」（缺口不造数，不拖垮列表主流程） */
+async function loadBuiltinTypes() {
+  try {
+    const list = await listBuiltinTypes()
+    builtinTypes.value = Array.isArray(list) ? list : []
+  } catch {
+    builtinTypes.value = []
+  }
+}
+
 /**
  * 筛选/搜索变更：页码归 1 + 重拉。
  * keyword 只随搜索路径下发；翻页重拉不携带 keyword（挂起中的搜索词不随翻页发出
@@ -335,6 +356,7 @@ watch([page, pageSize], () => {
   if (!suppressPageReload) void reload()
 }, { flush: 'sync' })
 void reload()
+void loadBuiltinTypes()
 
 /**
  * 分页 total 兜底：服务端 total 是上一页快照，改每页条数瞬间 pageCount 可能缩到

@@ -65,15 +65,13 @@
                   <span v-if="n.typeLabel" class="tn-type">{{ n.typeLabel }}</span>
                 </div>
                 <div v-if="n.meta" class="tn-meta">{{ n.meta }}</div>
-                <!-- S14-U2：插件链节点正文 —— 全局链两行（title=全名单悬停可见）/ 降级一行 -->
+                <!-- S14-U2 / S23-U2: chain node body — one line for the single list (title = full
+                     names on hover) / one degraded line -->
                 <template v-if="n.kind === 'chain'">
                   <div v-if="pluginsDegraded" class="tn-chain-degraded" data-testid="topo-chain-degraded">
                     {{ t('v2.overview.chainDegraded') }}
                   </div>
-                  <template v-else>
-                    <div class="tn-chain-line" data-testid="topo-chain-pre" :title="chainPreTitle">{{ chainPreText }}</div>
-                    <div class="tn-chain-line" data-testid="topo-chain-post" :title="chainPostTitle">{{ chainPostText }}</div>
-                  </template>
+                  <div v-else class="tn-chain-line" data-testid="topo-chain-line" :title="chainTitle">{{ chainText }}</div>
                 </template>
                 <div v-if="n.showStats" class="tn-stats">
                   <span>{{ t('v2.overview.metricQps') }} <b data-testid="topo-qps">{{ n.qpsText }}</b></span>
@@ -85,13 +83,11 @@
                   <span>{{ t('v2.overview.nodeUpstream') }}</span>
                   <span v-if="upMs(n.up)" class="tn-up-ms">{{ upMs(n.up) }}</span>
                 </div>
-                <!-- S14-U2：路由节点绑定插件行 —— route_plugins 任一非空才渲染（高度 +22），后置 chip 带「后置」小标 -->
+                <!-- S14-U2 / S23-U2: route node bound plugins row — single-list chips (array order =
+                     outer-to-inner execution); rendered only when non-empty (+22 height) -->
                 <div v-if="n.plugins" class="tn-plugins" :data-testid="`topo-route-plugins-${n.eid}`">
                   <span class="tn-plugins-lb">{{ t('v2.overview.routePlugins') }}</span>
-                  <span v-for="p in n.plugins.pre" :key="p" class="tn-chip" :title="p">{{ p }}</span>
-                  <span v-for="p in n.plugins.post" :key="`post-${p}`" class="tn-chip is-post" :title="p">
-                    {{ p }}<i class="tn-chip-tag" :title="t('v2.overview.postTag')">{{ t('v2.overview.postTag') }}</i>
-                  </span>
+                  <span v-for="p in n.plugins" :key="p" class="tn-chip" :title="p">{{ p }}</span>
                 </div>
               </div>
               </div>
@@ -187,7 +183,7 @@ import { FcIcon, FcSection } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUpstream } from '@/api/v2'
-import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type TopologyGlobalChain, type AuditLogItem } from '@/api/misc'
+import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type AuditLogItem } from '@/api/misc'
 import { withTransientRetry } from '@/api/http'
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 
@@ -206,7 +202,8 @@ const topoNodes = ref<TopologyNode[]>([])
 const topoEdges = ref<TopologyEdge[]>([])
 const topoFailed = ref(false)
 // S14-U2：全局插件链 + 插件降级位（旧版后端不下发 → null/false，链节点按「前置 0 / 后置 0」渲染不崩）
-const chainInfo = ref<TopologyGlobalChain | null>(null)
+/** S23-U2（契约 §16.6）：global_chain = string[] 单列表（外→内名字序） */
+const chainInfo = ref<string[] | null>(null)
 const pluginsDegraded = ref(false)
 const events = ref<AuditLogItem[]>([])
 const eventsFailed = ref(false)
@@ -407,19 +404,16 @@ function fmtTime(v: string | number): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-// ── S14-U2：全局插件链节点正文（前置/后置各一行：数量 + 前 3 个名字，悬停 title=全名单）──
-const chainPreNames = computed(() => chainInfo.value?.pre ?? [])
-const chainPostNames = computed(() => chainInfo.value?.post ?? [])
-/** 「前置 N」/「后置 N」+ 前 3 个名字 › 连接；超 3 个末尾加 …；N=0 只显示数量（缺省按空处理不崩） */
-function chainLine(names: string[], key: string): string {
-  const label = t(key, { n: names.length })
+// ── S14-U2 / S23-U2：全局插件链节点正文（单列表一行：「插件 N」+ 前 3 个名字，悬停 title=全名单）──
+const chainNames = computed(() => (Array.isArray(chainInfo.value) ? chainInfo.value : []))
+/** 「插件 N」+ 前 3 个名字 › 连接；超 3 个末尾加 …；N=0 只显示数量（缺省按空处理不崩） */
+const chainText = computed(() => {
+  const names = chainNames.value
+  const label = t('v2.overview.chainCount', { n: names.length })
   if (!names.length) return label
   return `${label}：${names.slice(0, 3).join(' › ')}${names.length > 3 ? '…' : ''}`
-}
-const chainPreText = computed(() => chainLine(chainPreNames.value, 'v2.overview.chainPre'))
-const chainPostText = computed(() => chainLine(chainPostNames.value, 'v2.overview.chainPost'))
-const chainPreTitle = computed(() => chainPreNames.value.join(' › '))
-const chainPostTitle = computed(() => chainPostNames.value.join(' › '))
+})
+const chainTitle = computed(() => chainNames.value.join(' › '))
 
 // ── 拓扑布局：固定 client/gateway/chain + 动态节点分层（列=拓扑深度，行=同层序号）──
 interface LaidNode {
@@ -435,8 +429,8 @@ interface LaidNode {
   qpsText: string
   p95Text: string
   up: RouteTrafficUpstream | null
-  /** S14-U2：路由绑定插件名（route_plugins 任一非空才有行）；固定节点与全空路由为 null 不渲染 */
-  plugins: { pre: string[]; post: string[] } | null
+  /** S14-U2：路由绑定插件名（S23-U2 单列表 string[]；route_plugins 任一非空才有行）；固定节点与全空路由为 null 不渲染 */
+  plugins: string[] | null
   /** S17-U3 S-10：草稿路由（topology.route_status==='DRAFT'，可选字段旧后端缺省 → false）
    *  —— 节点降饱和 + 「草稿」角标；草稿未注册到网关，画成同样执行节点会误导 */
   draft: boolean
@@ -498,10 +492,9 @@ const nodes = computed<LaidNode[]>(() => {
     const kind = isDispatch ? 'dispatch' : 'backend'
     const s = trafficById.get(raw.id)
     const up = s?.upstream ?? null
-    // S14-U2：路由绑定插件（旧后端 route_plugins 缺省/键缺 → 按空，两行全空不渲染行不涨高）
-    const rpPre = Array.isArray(raw.route_plugins?.pre) ? raw.route_plugins!.pre : []
-    const rpPost = Array.isArray(raw.route_plugins?.post) ? raw.route_plugins!.post : []
-    const hasPlugins = rpPre.length > 0 || rpPost.length > 0
+    // S14-U2 / S23-U2：路由绑定插件（旧后端 route_plugins 缺省 → 按空，全空不渲染行不涨高）
+    const rp = Array.isArray(raw.route_plugins) ? raw.route_plugins : []
+    const hasPlugins = rp.length > 0
     laid.push({
       key: isDispatch ? `dispatch-${raw.id}` : `backend-${raw.id}`, eid: raw.id, kind, routeId: raw.id,
       name: raw.name || s?.route_name || raw.id,
@@ -512,7 +505,7 @@ const nodes = computed<LaidNode[]>(() => {
       qpsText: formatQps(s),
       p95Text: formatMs(toNum(s?.p95_latency_ms)),
       up,
-      plugins: hasPlugins ? { pre: rpPre, post: rpPost } : null,
+      plugins: hasPlugins ? rp : null,
       // S17-U3 S-10：草稿视觉态（route_status 为后端待补可选字段；status 是流量健康位勿混用）
       draft: String((raw as { route_status?: unknown }).route_status ?? '') === 'DRAFT',
       x: colX(depthOf(raw.id)),
@@ -923,15 +916,6 @@ const edges = computed<LaidEdge[]>(() => {
   color: var(--app-text-secondary); background: var(--app-bg-muted);
   border-radius: var(--app-radius-full);
   overflow: hidden; text-overflow: ellipsis;
-
-  &.is-post {
-    color: color-mix(in srgb, var(--ov-violet) 60%, var(--app-text));
-    background: color-mix(in srgb, var(--ov-violet) 10%, transparent);
-  }
-}
-.tn-chip-tag {
-  flex: none; font-style: normal; font-size: 9.5px;
-  color: color-mix(in srgb, var(--ov-violet) 70%, var(--app-text));
 }
 .topo-dot {
   flex: none;

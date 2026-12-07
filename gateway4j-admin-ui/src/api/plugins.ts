@@ -13,7 +13,7 @@ export interface PluginItem {
   plugin_name: string
   plugin_id: string
   plugin_type: 'BUILTIN' | 'JAR' | 'GROOVY' | 'GROUP'
-  plugin_phase: 'PRE' | 'POST'
+  /** S23-U2（契约 §16.6）：行模型去相位，gw_plugin 行不再有相位字段；阶段看 BuiltinTypeMeta.stages */
   scope: 'GLOBAL' | 'ROUTE'
   status: 'ENABLED' | 'DISABLED'
   sort_order: number
@@ -24,24 +24,27 @@ export interface PluginItem {
 export interface BuiltinTypeMeta {
   plugin_id: string
   plugin_name: string
-  plugin_phase: string
+  /** S23-U1：插件阶段数组（["PRE"] 前置 / ["POST"] 后置 / ["PRE","POST"] 前后）；运行态目录下发 */
+  stages: Array<'PRE' | 'POST'>
   description: string
   config_schema: any
   category?: string
 }
 
-export function listPlugins(params: { page: number; pageSize: number; keyword?: string; pluginType?: string; pluginPhase?: string; scope?: string; status?: string }) {
-  const { page, pageSize, keyword, pluginType, pluginPhase, ...rest } = params
+// S23-U2（契约 §16.6 线上契约表）：相位过滤参数后端已忽略，入参签名一并删除
+export function listPlugins(params: { page: number; pageSize: number; keyword?: string; pluginType?: string; scope?: string; status?: string }) {
+  const { page, pageSize, keyword, pluginType, ...rest } = params
   return envelope<Page<PluginItem>>(http.get('/v1/plugins', {
-    params: { page, page_size: pageSize, keyword, plugin_type: pluginType, plugin_phase: pluginPhase, ...rest }
+    params: { page, page_size: pageSize, keyword, plugin_type: pluginType, ...rest }
   }))
 }
 
 // P4f C2：listGlobalPlugins 已随旧树 plugins/Global.vue 拆除（P4a 裁决「随拆旧废弃」）；
 // sortGlobalPlugins 为 v2 插件链（Chain.vue）共享，保留。
 
-export function sortGlobalPlugins(pluginPhase: string, pluginIds: string[]) {
-  return http.put('/v1/plugins/global/sort', { plugin_phase: pluginPhase, plugin_ids: pluginIds })
+/** S23-U1（契约 §16.6 线上契约表）：单链化后排序不再带相位，body 仅 { plugin_ids } */
+export function sortGlobalPlugins(pluginIds: string[]) {
+  return http.put('/v1/plugins/global/sort', { plugin_ids: pluginIds })
 }
 
 export function createPlugin(payload: Partial<PluginItem> & { group_member_ids?: string[]; script_content?: string } | FormData) {
