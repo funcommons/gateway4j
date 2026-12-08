@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
@@ -129,37 +128,6 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
             row.setInSharedChain(sharedByPlugin.getOrDefault(row.getId(), Boolean.FALSE));
             row.setRouteCount(routeCountByPlugin.getOrDefault(row.getId(), 0));
         }
-    }
-
-    /**
-     * 共享段位置的 ENABLED 定义（S24-B2a <b>过渡实现</b>，链视图 / 拓扑 / 模拟三个
-     * 消费者由 B3 换掉；Deprecated 端点 {@code GET /v1/plugins/global} 与它们的取数
-     * 在本票保证编译且语义不劣化）：有共享段位置（route_id IS NULL 活绑定）的定义行，
-     * 按位置 sort_order 升序、绑定 id 升序（执行的外→内序）。
-     */
-    public List<Plugin> listGlobalPlugins() {
-        List<RoutePluginBinding> positions = bindingMapper.selectList(new LambdaQueryWrapper<RoutePluginBinding>()
-                .isNull(RoutePluginBinding::getRouteId)
-                .orderByAsc(RoutePluginBinding::getSortOrder)
-                .orderByAsc(RoutePluginBinding::getId));
-        if (positions.isEmpty()) {
-            return List.of();
-        }
-        List<Long> ids = positions.stream()
-                .map(RoutePluginBinding::getPluginId)
-                .filter(java.util.Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, Plugin> byId = ids.isEmpty() ? Map.of()
-                : listByIds(ids).stream().collect(Collectors.toMap(Plugin::getId, p -> p, (a, b) -> a));
-        List<Plugin> result = new ArrayList<>(positions.size());
-        for (RoutePluginBinding position : positions) {
-            Plugin row = byId.get(position.getPluginId());
-            if (row != null && "ENABLED".equals(row.getStatus())) {
-                result.add(row);
-            }
-        }
-        return result;
     }
 
     /**
@@ -321,7 +289,9 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
 
     // S24-B2b：共享段排序实现（原过渡版 sortGlobalPlugins）已迁
     // SharedChainService#sortByPluginIds——Deprecated 别名端点改调新服务并补发
-    // GLOBAL_PLUGIN 事件，本类不再承载位置写操作；listGlobalPlugins 仍为 B3 前过渡。
+    // GLOBAL_PLUGIN 事件，本类不再承载位置写操作。S24-B3：过渡版的「共享段取
+    // ENABLED 定义」读方法亦已删，共享段取数收口在 SharedChainService#listPlacements
+    //（链视图 / 模拟已迁，拓扑自 B2a 起直查绑定表）。
 
     /**
      * 创建字段校验。S20-B4 错误码卫生：纯入参校验不再借 CONFIG_SYNC_FAILED(10605)——

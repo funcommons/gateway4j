@@ -34,6 +34,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     private final ApplicationEventPublisher eventPublisher;
     /** S23-B6：链项 stages 的目录来源（内置 → 目录口径，其余 []）。 */
     private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
+    /** S24-B3：共享段「位置 + 定义」来源（取数收口在 B2b 的共享段服务）。 */
+    private final SharedChainService sharedChainService;
 
     /** 旧两参构造：保留给既有直构调用方，eventPublisher 为 null 时不发布事件。 */
     public RouteBindingService(RouteService routeService, PluginService pluginService) {
@@ -46,14 +48,24 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         this(routeService, pluginService, eventPublisher, new BuiltinPluginTypeRegistry());
     }
 
-    @Autowired
+    /** 旧四参构造：保留给既有直构调用方（测试桩），共享段服务直构（同一 pluginService）。 */
     public RouteBindingService(RouteService routeService, PluginService pluginService,
                                ApplicationEventPublisher eventPublisher,
                                BuiltinPluginTypeRegistry builtinPluginTypeRegistry) {
+        this(routeService, pluginService, eventPublisher, builtinPluginTypeRegistry,
+                new SharedChainService(pluginService, eventPublisher, builtinPluginTypeRegistry));
+    }
+
+    @Autowired
+    public RouteBindingService(RouteService routeService, PluginService pluginService,
+                               ApplicationEventPublisher eventPublisher,
+                               BuiltinPluginTypeRegistry builtinPluginTypeRegistry,
+                               SharedChainService sharedChainService) {
         this.routeService = routeService;
         this.pluginService = pluginService;
         this.eventPublisher = eventPublisher;
         this.builtinPluginTypeRegistry = builtinPluginTypeRegistry;
+        this.sharedChainService = sharedChainService;
     }
 
     /**
@@ -145,7 +157,18 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 .sortOrder(maxOrder + 1)
                 .bindingConfig(config)
                 .build();
-        save(binding);
+        try {
+            save(binding);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // S24-B3 A2 并发双绑钉（SharedChainService#placePlugin 同款修法）：两个请求
+            // 同时把同一定义绑到同一路由，双方的「段内最大序」读数都可能在对方提交前完成
+            // ——竞态输家落库撞 uk_binding_route_plugin。翻成 STATE_CONFLICT(10402) 与
+            // 业务语义同码，不让 DuplicateKeyException 落 framework4j 通用
+            // DataAccessExceptionAdvice（码泛化、文案不知所云）。事务回滚，save 失败不发事件。
+            // S20-B3 PreserveStackTrace：ApiException 无 cause 构造器，initCause 保链
+            throw (ApiException) new ApiException(ApiCode.STATE_CONFLICT, "该插件已绑定该路由")
+                    .initCause(e);
+        }
         // S23-B1：绑定变更触达网关（bind → CREATE）
         publishRouteChange(routeId, "CREATE");
         return binding;
@@ -207,13 +230,20 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     }
 
     /**
-     * 路由插件链视图（S23-B4a 单链化）：{@code chain} 一条有序列表，顺序 = 执行的
-     * 外→内序——全局 ENABLED 行（sort_order 升序、同值 id 升序）在前，路由绑定行
-     * （绑定 sort_order 升序、同值 binding id 升序；仅 ROUTE 作用域且 ENABLED）在后，
-     * 终点是转发。{@code pre_chain} / {@code post_chain} 移除，行内无 plugin_phase。
-     * <p>S23-B6（E1b 实播打回补丁）：项内 {@code plugin_id} 是插件行主键（数值串，
-     * 既有口径不动），阶段徽章所需口径内联为 {@code stages}（内置 → 目录 stages，
-     * JAR / Groovy / 目录未收录 → []），前端不再拿行主键查 builtin-types 目录。</p>
+     * 路由插件链视图（S24-B3 位置模型装配，契约 §16.7「GET /v1/routes/{id}/plugin-chain」
+     * 行）：{@code chain} = 有效链——共享段位置（route_id IS NULL、定义 ENABLED，位置
+     * sort 升序 / 绑定 id 升序）<b>去掉被本路由覆盖的</b>（定义在本路由的路由段里有位置）
+     * 在前，路由段位置（本路由、定义 ENABLED，sort 升序 / id 升序）在后，终点是转发。
+     * 顶层 {@code overridden} = 被本路由同名路由段位置覆盖掉的共享段位置（按共享段序，
+     * 带 sort_order 便于前端在共享段原位渲染）；{@code route_id} / {@code route_name} /
+     * {@code chain} 三键形状不变。
+     * <p>覆盖规则（ADR-023 目标模型 3，与引擎 composeChain 同口径）：一条链里一个定义
+     * 只出一个生效位置——路由段有该定义的位置就用它（配置与位置都以路由段为准），没有
+     * 才用共享段的。悬空位置（定义行已删）两段都跳过；DISABLED 定义不进链。</p>
+     * <p>项 = {@code {plugin_id(定义行主键串), plugin_name, scope, sort_order(位置的),
+     * binding_config, effective_config, stages}}——scope 只表示位置所在段（共享段
+     * GLOBAL / 路由段 ROUTE）；effective_config = 定义 config ‖ 位置覆盖配置
+     * （{@link EffectiveConfigs#merge}）。S23-B6 的 stages 内联口径不变。</p>
      */
     public Map<String, Object> getPluginChain(Long routeId) {
         Route route = routeService.getById(routeId);
@@ -229,15 +259,35 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 : pluginService.listByIds(pluginIds).stream()
                 .collect(Collectors.toMap(Plugin::getId, p -> p));
 
+        // 路由段已有的定义行 id（覆盖判定键：与本路由路由段位置同名定义的共享段位置被覆盖）
+        java.util.Set<Long> routeSegmentDefinitionIds = routeBindings.stream()
+                .map(RoutePluginBinding::getPluginId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+
         List<Map<String, Object>> chain = new ArrayList<>();
-        // ① 共享段：外→内（过渡 listGlobalPlugins 已按位置 sort_order、binding id 升序）
-        for (Plugin p : pluginService.listGlobalPlugins()) {
-            chain.add(chainItem(p, null));
+        List<Map<String, Object>> overridden = new ArrayList<>();
+        // ① 共享段：外→内（listPlacements 已按位置 sort 升序、绑定 id 升序，悬空已剔）
+        for (SharedChainService.SharedPlacement placement : sharedChainService.listPlacements()) {
+            Plugin p = placement.definition();
+            if (!"ENABLED".equals(p.getStatus())) {
+                continue; // DISABLED 定义不进链（总开关在定义行）
+            }
+            if (routeSegmentDefinitionIds.contains(p.getId())) {
+                // 被本路由覆盖：共享段位置不进 chain，改列 overridden（按共享段序）
+                RoutePluginBinding position = placement.position();
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("plugin_id", String.valueOf(p.getId()));
+                item.put("plugin_name", p.getPluginName());
+                item.put("binding_id", String.valueOf(position.getId()));
+                item.put("sort_order", position.getSortOrder());
+                overridden.add(item);
+                continue;
+            }
+            chain.add(chainItem(p, placement.position()));
         }
-        // ② 路由段：外→内（绑定序）；S24 行 = 定义——任何绑定都是合法路由段位置
-        //（「GLOBAL 行不进路由段」的防线随作用域退场删除；同一定义两段并存时引擎
-        // composeChain 覆盖规则只执行路由段那份，视图的 overridden 标记由 B3 收口），
-        // 非 ENABLED 不执行
+        // ② 路由段：外→内（绑定序）；任何绑定都是合法路由段位置，悬空（定义行已删）
+        // 与 DISABLED 不进链
         for (RoutePluginBinding b : routeBindings) {
             Plugin p = routePluginMap.get(b.getPluginId());
             if (p != null && "ENABLED".equals(p.getStatus())) {
@@ -249,21 +299,26 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         result.put("route_id", String.valueOf(routeId));
         result.put("route_name", route.getRouteName());
         result.put("chain", chain);
+        result.put("overridden", overridden);
         return result;
     }
 
     /**
-     * 链条目（S24-B2a 过渡口径）：{@code scope} 键改表「位置所在段」——GLOBAL = 共享段
-     * （b == null）/ ROUTE = 路由段；共享段条目的 sort_order 随行级列删除暂为 null
-     * （B3 重做链视图时换位置序与 effective_config）。LinkedHashMap 承 null 值。
+     * 链条目（S24-B3 位置模型）：scope 只表示位置所在段——共享段（route_id IS NULL）
+     * = GLOBAL / 路由段 = ROUTE；sort_order = 位置的 sort_order（两段都有）；新增
+     * effective_config = 定义 config ‖ 位置覆盖配置浅合并。LinkedHashMap 承 null 值。
      */
-    private Map<String, Object> chainItem(Plugin p, RoutePluginBinding b) {
+    private Map<String, Object> chainItem(Plugin p, RoutePluginBinding position) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("plugin_id", String.valueOf(p.getId()));
         item.put("plugin_name", p.getPluginName());
-        item.put("scope", b == null ? "GLOBAL" : "ROUTE");
-        item.put("sort_order", b != null ? b.getSortOrder() : null);
-        item.put("binding_config", b != null ? (b.getBindingConfig() != null ? b.getBindingConfig() : "{}") : "{}");
+        item.put("scope", position.getRouteId() == null ? "GLOBAL" : "ROUTE");
+        item.put("sort_order", position.getSortOrder());
+        String bindingConfig = position.getBindingConfig() != null ? position.getBindingConfig() : "{}";
+        item.put("binding_config", bindingConfig);
+        // S24-B3：生效配置 = 定义配置 ‖ 位置覆盖配置（B1 的 EffectiveConfigs；定义悬空时
+        // merge(null, override) 退化为位置覆盖配置）
+        item.put("effective_config", EffectiveConfigs.merge(p.getConfig(), position.getBindingConfig()));
         // S23-B6：stages 内联（目录内存查表，与模拟链路同口径）——前端不再拿
         // 行主键串查 builtin-types 目录（永远 miss，阶段徽章从不渲染）
         item.put("stages", builtinPluginTypeRegistry.stagesOf(p));

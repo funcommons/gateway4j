@@ -64,12 +64,19 @@ public record RoutePackage(
     ) {}
 
     /**
-     * {@code plugin_phase} 显式豁免（S23-B4b 导入兼容）：行模型去相位（gw_plugin 无
-     * plugin_phase 列）后，旧工具 / 第三方按行模型导出的包里 plugins[] 项可能多带
-     * {@code plugin_phase}——守卫的严格解析（FAIL_ON_UNKNOWN_PROPERTIES，ADR-006）
-     * 只对该键放行（绑定后导入逻辑不读、等效忽略），其余未知字段仍整单拒收。
+     * {@code plugin_phase} / {@code scope} 显式豁免（S23-B4b + S24-B3 导入兼容）：
+     * 行模型去相位（gw_plugin 无 plugin_phase 列）与作用域退场（gw_plugin 无 scope
+     * 列）后，旧工具 / 第三方按行模型导出的包里 plugins[] 项可能多带这两个<b>行级
+     * 旧键</b>——守卫的严格解析（FAIL_ON_UNKNOWN_PROPERTIES，ADR-006）只对它们放行
+     * （绑定后导入逻辑不读、等效忽略），其余未知字段仍整单拒收。
+     *
+     * <p><b>注意 {@code sort_order} 不在豁免表</b>：它不是「行级旧键」而是 PluginNode
+     * 的活字段（绑定段顺序，路由段语义不变，契约同表「不变（路由段语义）」）——
+     * snake_case 命名策略下豁免表匹配的是外部名 {@code sort_order}，把它列进来会
+     * 把活字段一并忽略（包内绑定序全部丢失、退化为位置序）。票面原文「扩成
+     * {@code plugin_phase, scope, sort_order}」按此证据收窄为两键，见 B3 报告分叉节。</p>
      */
-    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"plugin_phase"})
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"plugin_phase", "scope"})
     public record PluginNode(
             String pluginId,
             String bindingConfig,

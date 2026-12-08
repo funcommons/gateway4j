@@ -37,6 +37,7 @@ class RouteSimulateServiceTest {
     @Mock private RouteConditionMapper conditionMapper;
     @Mock private RoutePluginBindingMapper bindingMapper;
     @Mock private PluginService pluginService;
+    @Mock private SharedChainService sharedChainService;
     @Mock private RouteScgService routeScgService;
 
     /** SCG 部分用真实支持类（与引擎装配同一份语义），禁 mock。 */
@@ -48,11 +49,18 @@ class RouteSimulateServiceTest {
     @BeforeEach
     void setUp() {
         service = new RouteSimulateService(routeService, conditionMapper, bindingMapper, pluginService,
-                routeScgService, predicateSupport, filterSupport, new BuiltinPluginTypeRegistry());
-        lenient().when(pluginService.listGlobalPlugins()).thenReturn(List.of());
+                routeScgService, predicateSupport, filterSupport, new BuiltinPluginTypeRegistry(),
+                sharedChainService);
+        lenient().when(sharedChainService.listPlacements()).thenReturn(List.of());
         lenient().when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         lenient().when(routeService.getById(any())).thenReturn(null);
         lenient().when(routeScgService.loadDefinitionsByRoute(any())).thenReturn(Map.of());
+    }
+
+    /** 共享段位置（route_id IS NULL）。 */
+    private static RoutePluginBinding sharedPosition(long id, long pluginId, int sortOrder, String bindingConfig) {
+        return RoutePluginBinding.builder().id(id).routeId(null).pluginId(pluginId)
+                .sortOrder(sortOrder).bindingConfig(bindingConfig).build();
     }
 
     private void publish(Route... routes) {
@@ -791,11 +799,13 @@ class RouteSimulateServiceTest {
     }
 
     // ===== S14-B4：模拟器 plugins 与引擎 compose 同口径 =====
-    // ===== S23-B4b：plugins 改单链有序列表（全局行在前、绑定在后），项带 stages =====
+    // ===== S23-B4b：plugins 改单链有序列表（共享段在前、路由段在后），项带 stages =====
+    // ===== S24-B3：共享段项带 binding_id / binding_config / effective_config + 顶层
+    //       overridden（覆盖规则与 plugin-chain 一致） =====
 
     /**
      * 单链形状钉：plugins = 有序列表，无 global_pre / route / global_post 桶键、
-     * 项无 plugin_phase；顺序 = 执行的外→内序 = 全局行在前、路由绑定行在后；
+     * 项无 plugin_phase；顺序 = 执行的外→内序 = 共享段位置在前、路由段位置在后；
      * 项带 stages（内置类型 → 目录口径；JAR / Groovy / GROUP 自定义 → 空数组，
      * 前端不画阶段徽章）。
      */
@@ -803,12 +813,14 @@ class RouteSimulateServiceTest {
     void pluginsIsSingleChainOrderedListWithStages() {
         publish(Route.builder().id(60L).routeName("api").routeType("BACKEND")
                 .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
-        // 全局 2 行（mock 给定顺序即 service 输出顺序——listGlobalPlugins 的 SQL 排序自保证）
-        when(pluginService.listGlobalPlugins()).thenReturn(List.of(
-                Plugin.builder().id(2L).pluginId("logging").pluginName("日志插件")
-                        .pluginType("BUILTIN").status("ENABLED").build(),
-                Plugin.builder().id(3L).pluginId("metrics").pluginName("指标采集插件")
-                        .pluginType("BUILTIN").status("ENABLED").build()));
+        // 共享段 2 个位置（mock 给定顺序即 service 输出顺序——listPlacements 的 SQL 排序自保证）
+        Plugin logging = Plugin.builder().id(2L).pluginId("logging").pluginName("日志插件")
+                .pluginType("BUILTIN").status("ENABLED").config("{}").build();
+        Plugin metrics = Plugin.builder().id(3L).pluginId("metrics").pluginName("指标采集插件")
+                .pluginType("BUILTIN").status("ENABLED").config("{}").build();
+        when(sharedChainService.listPlacements()).thenReturn(List.of(
+                new SharedChainService.SharedPlacement(sharedPosition(100L, 2L, 0, "{}"), logging),
+                new SharedChainService.SharedPlacement(sharedPosition(101L, 3L, 1, "{}"), metrics)));
         // 路由 60 绑定 2 行：1 内置 + 1 Groovy 自定义
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
                 RoutePluginBinding.builder().id(1L).routeId(60L).pluginId(400L).sortOrder(0)
@@ -816,9 +828,9 @@ class RouteSimulateServiceTest {
                 RoutePluginBinding.builder().id(2L).routeId(60L).pluginId(401L).sortOrder(1)
                         .bindingConfig("{\"script\":\"x\"}").build()));
         when(pluginService.getById(400L)).thenReturn(Plugin.builder().id(400L).pluginId("jwt")
-                .pluginName("JWT插件").pluginType("BUILTIN").status("ENABLED").build());
+                .pluginName("JWT插件").pluginType("BUILTIN").status("ENABLED").config("{}").build());
         when(pluginService.getById(401L)).thenReturn(Plugin.builder().id(401L).pluginId("cust_groovy")
-                .pluginName("自定义脚本").pluginType("GROOVY").status("ENABLED").build());
+                .pluginName("自定义脚本").pluginType("GROOVY").status("ENABLED").config("{}").build());
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
@@ -826,8 +838,8 @@ class RouteSimulateServiceTest {
         Object pluginsObj = result.get("plugins");
         assertInstanceOf(List.class, pluginsObj, "plugins 必须是单链有序列表（三段桶键移除）");
         List<?> plugins = (List<?>) pluginsObj;
-        assertEquals(4, plugins.size(), "全局 2 行 + 绑定 2 行，一条链");
-        // 外→内序：全局行在前（plugin_id = 字符串类型 id），路由绑定行在后
+        assertEquals(4, plugins.size(), "共享段 2 位置 + 绑定 2 行，一条链");
+        // 外→内序：共享段行在前（plugin_id = 字符串类型 id），路由绑定行在后
         // （绑定行 plugin_id = 数值主键串，既有口径不动）
         assertEquals("logging", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
         assertEquals("metrics", ((Map<?, ?>) plugins.get(1)).get("plugin_id"));
@@ -845,20 +857,116 @@ class RouteSimulateServiceTest {
         assertEquals(List.of("PRE"), ((Map<?, ?>) plugins.get(2)).get("stages"));
         assertEquals(List.of(), ((Map<?, ?>) plugins.get(3)).get("stages"),
                 "自定义插件无 stages（前端不显示徽章）");
-        // 恰等键集钉（F 步补强）：全局行 / 绑定行的键一个不少、一个不多——
-        // 旧三段桶口径里全局行（pluginSummaries）无 plugin_status，单链契约
-        //（§16.6 链路项）两种行都带 plugin_status，改动若再增删键在此红
+        // 恰等键集钉（S24-B3 更新）：共享段行加 binding_id / binding_config /
+        // effective_config，绑定行加 effective_config——一个不少、一个不多
         assertEquals(java.util.Set.of("id", "plugin_name", "plugin_id", "plugin_type",
-                        "plugin_status", "sort_order", "stages"),
-                ((Map<?, ?>) plugins.get(0)).keySet(), "全局行键集恰等");
+                        "plugin_status", "sort_order", "binding_id", "binding_config",
+                        "effective_config", "stages"),
+                ((Map<?, ?>) plugins.get(0)).keySet(), "共享段行键集恰等");
         assertEquals(java.util.Set.of("plugin_id", "plugin_name", "plugin_type", "plugin_status",
-                        "sort_order", "binding_config", "bound_route_id", "bound_route_name", "stages"),
+                        "sort_order", "binding_config", "effective_config",
+                        "bound_route_id", "bound_route_name", "stages"),
                 ((Map<?, ?>) plugins.get(2)).keySet(), "绑定行键集恰等");
-        // 项内既有字段不动：全局行带 id、绑定行带 binding_config / bound_route_*
-        assertNotNull(((Map<?, ?>) plugins.get(0)).get("id"), "全局行既有 id 键");
+        // 共享段行既有字段不动 + 新键取值：id / 位置序 sort_order / binding_id /
+        // 位置覆盖配置 / 生效配置
+        assertEquals("2", ((Map<?, ?>) plugins.get(0)).get("id"), "共享段行既有 id 键（定义行主键串）");
+        assertEquals(0, ((Map<?, ?>) plugins.get(0)).get("sort_order"), "共享段行 sort_order = 位置的");
+        assertEquals("100", ((Map<?, ?>) plugins.get(0)).get("binding_id"), "binding_id = 共享段位置行主键串");
+        assertEquals("{}", ((Map<?, ?>) plugins.get(0)).get("binding_config"));
+        assertEquals("{}", ((Map<?, ?>) plugins.get(0)).get("effective_config"));
+        // 绑定行既有字段不动 + 生效配置
         assertEquals("{}", ((Map<?, ?>) plugins.get(2)).get("binding_config"));
+        assertEquals("{}", ((Map<?, ?>) plugins.get(2)).get("effective_config"));
         assertEquals("60", ((Map<?, ?>) plugins.get(2)).get("bound_route_id"));
         assertEquals("api", ((Map<?, ?>) plugins.get(2)).get("bound_route_name"));
+        // 顶层 overridden 键恒在（本例无覆盖 → 空数组）
+        assertNotNull(result.get("overridden"), "overridden 键恒在");
+        assertTrue(((List<?>) result.get("overridden")).isEmpty());
+        // 生效配置合并钉：定义 {"limit":10} ‖ 位置 {"limit":20} → {"limit":20}
+        Plugin limited = Plugin.builder().id(4L).pluginId("rate-limiter").pluginName("限流")
+                .pluginType("BUILTIN").status("ENABLED").config("{\"limit\":10,\"window\":60}").build();
+        when(sharedChainService.listPlacements()).thenReturn(List.of(
+                new SharedChainService.SharedPlacement(sharedPosition(102L, 4L, 0, "{\"limit\":20}"), limited)));
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+
+        Map<String, Object> merged = service.simulate("/api/x", "GET", Map.of(), Map.of());
+        List<?> mergedPlugins = (List<?>) merged.get("plugins");
+        assertEquals(1, mergedPlugins.size());
+        assertEquals("{\"limit\":20,\"window\":60}", ((Map<?, ?>) mergedPlugins.get(0)).get("effective_config"),
+                "共享段行 effective_config = 定义 ‖ 位置覆盖（同名键位置覆盖，紧凑 JSON）");
+    }
+
+    /**
+     * S24-B3 覆盖规则钉（与 plugin-chain 同口径）：匹配路由的路由段里有同名定义 →
+     * 共享段项不出现，改列顶层 overridden（含 binding_id / sort_order）；
+     * 未被覆盖的共享段项照常进 plugins。
+     */
+    @Test
+    void simulateMovesCoveredSharedItemsToOverridden() {
+        publish(Route.builder().id(60L).routeName("api").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
+        Plugin logging = Plugin.builder().id(5L).pluginId("logging").pluginName("日志插件")
+                .pluginType("BUILTIN").status("ENABLED").config("{}").build();
+        Plugin tracing = Plugin.builder().id(6L).pluginId("tracing").pluginName("追踪")
+                .pluginType("BUILTIN").status("ENABLED").config("{}").build();
+        // 共享段：logging（会被本路由覆盖）+ tracing（不覆盖）
+        when(sharedChainService.listPlacements()).thenReturn(List.of(
+                new SharedChainService.SharedPlacement(sharedPosition(100L, 5L, 0, "{}"), logging),
+                new SharedChainService.SharedPlacement(sharedPosition(101L, 6L, 1, "{}"), tracing)));
+        // 路由 60 的路由段位置：logging 的覆盖位置
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RoutePluginBinding.builder().id(9L).routeId(60L).pluginId(5L).sortOrder(0)
+                        .bindingConfig("{\"level\":\"debug\"}").build()));
+        when(pluginService.getById(5L)).thenReturn(logging);
+
+        Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
+
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(2, plugins.size(), "chain = 共享段 tracing + 路由段 logging（共享段 logging 不出现）");
+        assertEquals("tracing", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
+        assertEquals("5", ((Map<?, ?>) plugins.get(1)).get("plugin_id"), "生效位置 = 路由段（配置以路由段为准）");
+        assertEquals("{\"level\":\"debug\"}", ((Map<?, ?>) plugins.get(1)).get("binding_config"));
+
+        List<?> overridden = (List<?>) result.get("overridden");
+        assertEquals(1, overridden.size(), "被覆盖的共享段位置列进顶层 overridden");
+        Map<?, ?> ov = (Map<?, ?>) overridden.get(0);
+        assertEquals(java.util.Set.of("plugin_id", "plugin_name", "binding_id", "sort_order"), ov.keySet(),
+                "overridden 项恰等键集（同 plugin-chain）");
+        assertEquals("5", ov.get("plugin_id"));
+        assertEquals("日志插件", ov.get("plugin_name"));
+        assertEquals("100", ov.get("binding_id"));
+        assertEquals(0, ov.get("sort_order"));
+    }
+
+    /** DISPATCH 赢家：覆盖口径取「解析到的目标子路由」的路由段（与绑定段同一路由）。 */
+    @Test
+    void dispatchCoverageUsesResolvedTargetRoutePositions() {
+        Route dispatch = Route.builder().id(50L).routeName("dispatch").routeType("DISPATCH")
+                .path("/api/**").sortOrder(0).build();
+        Route v1 = Route.builder().id(51L).routeName("v1").routeType("BACKEND")
+                .path("/api/**").upstreamUrl("http://v1:1").sortOrder(0).build();
+        publish(dispatch, v1);
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RouteCondition.builder().routeId(50L).targetRouteId(51L)
+                        .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
+                        .conditionValue("v1").priority(0).build()));
+        Plugin logging = Plugin.builder().id(5L).pluginId("logging").pluginName("日志插件")
+                .pluginType("BUILTIN").status("ENABLED").config("{}").build();
+        // 共享段 logging 在共享段；解析目标 v1 的路由段也有 logging → 覆盖
+        when(sharedChainService.listPlacements()).thenReturn(List.of(
+                new SharedChainService.SharedPlacement(sharedPosition(100L, 5L, 0, "{}"), logging)));
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                RoutePluginBinding.builder().id(9L).routeId(51L).pluginId(5L).sortOrder(0)
+                        .bindingConfig("{}").build()));
+        when(pluginService.getById(5L)).thenReturn(logging);
+
+        Map<String, Object> result = service.simulate("/api/x", "GET",
+                Map.of("X-Version", "v1"), Map.of());
+
+        List<?> plugins = (List<?>) result.get("plugins");
+        assertEquals(1, plugins.size(), "DISPATCH 取目标子路由的路由段 → 共享段 logging 被覆盖不出现");
+        assertEquals("5", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
+        assertEquals(1, ((List<?>) result.get("overridden")).size(), "overridden 照常列出被覆盖的共享段位置");
     }
 
     /**
@@ -894,9 +1002,10 @@ class RouteSimulateServiceTest {
     void builtinRowWithUnknownTypeIdYieldsEmptyStages() {
         publish(Route.builder().id(61L).routeName("api").routeType("BACKEND")
                 .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
-        when(pluginService.listGlobalPlugins()).thenReturn(List.of(
-                Plugin.builder().id(9L).pluginId("legacy-post").pluginName("遗留行")
-                        .pluginType("BUILTIN").status("ENABLED").build()));
+        when(sharedChainService.listPlacements()).thenReturn(List.of(
+                new SharedChainService.SharedPlacement(sharedPosition(100L, 9L, 0, "{}"),
+                        Plugin.builder().id(9L).pluginId("legacy-post").pluginName("遗留行")
+                                .pluginType("BUILTIN").status("ENABLED").build())));
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 

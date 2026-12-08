@@ -40,4 +40,21 @@ public final class BindingConfigs {
         }
         throw new ApiException(ApiCode.PARAM_ERROR, "binding_config 必须是 JSON 对象");
     }
+
+    /**
+     * 不抛错判定形态（导入包逐条校验专用，S24-B3 A2）：null = 未携带（缺省 {}）或
+     * 合法 JSON 对象 → true；数组 / 标量 / 非法 JSON → false。处置（记入导入 errors
+     * 并跳过该条）由调用方决定，避免「逐条宽松、整包严格」两套口径各写一份解析。
+     */
+    public static boolean isObjectOrNull(String bindingConfig) {
+        if (bindingConfig == null) {
+            return true;
+        }
+        try {
+            JsonNode node = JsonUtils.mapper().readTree(bindingConfig);
+            return node != null && node.isObject();
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

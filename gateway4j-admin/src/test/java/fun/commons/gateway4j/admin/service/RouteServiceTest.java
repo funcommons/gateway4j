@@ -116,6 +116,39 @@ class RouteServiceTest {
         verify(conditionMapper, never()).insert(any(RouteCondition.class));
     }
 
+    // ------------------------------------------------------------------
+    // S24-B3 A2（B2b 遗留）：路由创建 / 更新直插绑定前对每个 bindings[].binding_config
+    // 走 BindingConfigs.requireObject（必须是 JSON 对象，非对象 → PARAM_ERROR 10100），
+    // 且校验在任何写库之前（零写库）——与共享段 / 绑定端点同口径收口。
+    // ------------------------------------------------------------------
+
+    /** 创建路径：任一 binding_config 非对象 → 10100，零写库（不建路由、不插绑定）。 */
+    @Test
+    void createRouteWithBindingsRejectsNonObjectBindingConfig() {
+        fun.commons.framework4j.web.ApiException ex = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRouteWithBindings(testRoute, null, List.of(
+                        new RouteService.BindingInput(3L, "{\"ok\":1}"),
+                        new RouteService.BindingInput(4L, "[1,2]"))));
+        assertEquals(10100, ex.getCode());
+        assertTrue(ex.getMessage().contains("binding_config"), ex.getMessage());
+        verify(routeMapper, never()).insert(any(Route.class));
+        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+    }
+
+    /** 更新路径：任一 binding_config 非对象 → 10100，零写库（不改路由、不删不插绑定）。 */
+    @Test
+    void updateRouteWithBindingsRejectsNonObjectBindingConfig() {
+        fun.commons.framework4j.web.ApiException ex = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.updateRouteWithBindings(testRoute, null, List.of(
+                        new RouteService.BindingInput(3L, "not-json"))));
+        assertEquals(10100, ex.getCode());
+        verify(routeMapper, never()).updateById(any(Route.class));
+        verify(bindingMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+    }
+
     @Test
     void createRouteWithConditions() {
         when(routeMapper.insert(any(Route.class))).thenAnswer(invocation -> {

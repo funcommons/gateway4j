@@ -200,12 +200,12 @@ class PluginControllerTest {
         assertEquals("DISABLED", result.getStatus());
     }
 
-    /** S24-B2b：/global（Deprecated 别名）返回 global-chain 的 chain 列表（不再返回 List&lt;Plugin&gt;）。 */
+    /** S24-B2b：/global（Deprecated 别名）返回 global-chain 的 chain 列表（不再返回 List&lt;Plugin&gt;）。S24-B3 方法改名 listGlobalChainAlias（过渡取数读方法已删）。 */
     @Test
-    void listGlobalPlugins() {
+    void listGlobalChainAlias() {
         List<Map<String, Object>> chain = List.of(Map.of("binding_id", "100"));
         when(sharedChainService.listChain()).thenReturn(chain);
-        List<Map<String, Object>> result = controller.listGlobalPlugins();
+        List<Map<String, Object>> result = controller.listGlobalChainAlias();
         assertEquals(chain, result, "别名端点透传 global-chain 的 chain");
         verify(sharedChainService).listChain();
     }

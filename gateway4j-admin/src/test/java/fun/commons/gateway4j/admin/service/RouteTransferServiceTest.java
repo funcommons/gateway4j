@@ -178,6 +178,42 @@ class RouteTransferServiceTest {
         verify(routeService).save(any(Route.class));
     }
 
+    /**
+     * S24-B3 A2：导入包 bindings[].binding_config 必须是 JSON 对象——非对象<b>不整包失败</b>：
+     * 该条记入既有 errors 列表并跳过（不插绑定行），其余插件条目照常落。
+     */
+    @Test
+    void importSkipsNonObjectBindingConfigPerItemNotWholePackage() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/a", "http://a:8080", 0, null, List.of(),
+                List.of(new RoutePackage.PluginNode("jwt", "[1,2]", 0),
+                        new RoutePackage.PluginNode("logging", "{\"ok\":1}", 1)),
+                List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+        when(routeService.save(any(Route.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Route.class).setId(100L);
+            return true;
+        });
+        Plugin jwt = Plugin.builder().id(3L).pluginId("jwt").build();
+        Plugin logging = Plugin.builder().id(4L).pluginId("logging").build();
+        when(pluginMapper.selectList(null)).thenReturn(List.of(jwt, logging));
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "SKIP");
+
+        assertEquals(1, result.get("created"), "包本身照常导入（非整包失败）");
+        List<?> errors = (List<?>) result.get("errors");
+        assertEquals(1, errors.size(), "非对象 binding_config 恰好一条节点级错误");
+        assertTrue(String.valueOf(errors.get(0)).contains("binding_config"),
+                "错误文案指明 binding_config: " + errors.get(0));
+        org.mockito.ArgumentCaptor<RoutePluginBinding> cap =
+                org.mockito.ArgumentCaptor.forClass(RoutePluginBinding.class);
+        verify(bindingMapper, times(1)).insert(cap.capture());
+        assertEquals(4L, cap.getValue().getPluginId(), "只落 binding_config 合法的那条");
+        assertEquals("{\"ok\":1}", cap.getValue().getBindingConfig());
+    }
+
     @Test
     void importSkipsExistingWithSkipStrategy() {
         RoutePackage.RouteNode node = new RoutePackage.RouteNode(

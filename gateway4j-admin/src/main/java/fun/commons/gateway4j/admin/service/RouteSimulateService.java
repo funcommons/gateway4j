@@ -90,6 +90,8 @@ public class RouteSimulateService {
     private final ScgRouteFilterSupport filterSupport;
     /** S23-B4b：链路项 stages 的目录来源（内置类型 → 目录口径）。 */
     private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
+    /** S24-B3：共享段「位置 + 定义」来源（取数收口在 B2b 的共享段服务）。 */
+    private final SharedChainService sharedChainService;
     private final RouteConditionMatcher conditionMatcher = new RouteConditionMatcher();
 
     public RouteSimulateService(RouteService routeService,
@@ -99,7 +101,8 @@ public class RouteSimulateService {
                                 RouteScgService routeScgService,
                                 ScgRoutePredicateSupport predicateSupport,
                                 ScgRouteFilterSupport filterSupport,
-                                BuiltinPluginTypeRegistry builtinPluginTypeRegistry) {
+                                BuiltinPluginTypeRegistry builtinPluginTypeRegistry,
+                                SharedChainService sharedChainService) {
         this.routeService = routeService;
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
@@ -108,6 +111,7 @@ public class RouteSimulateService {
         this.predicateSupport = predicateSupport;
         this.filterSupport = filterSupport;
         this.builtinPluginTypeRegistry = builtinPluginTypeRegistry;
+        this.sharedChainService = sharedChainService;
     }
 
     /** 未保存草稿候选（S13-B4）：按顶层路由参与引擎排序；上游取自身或 routeId 指向路由的 upstream_url。 */
@@ -204,7 +208,12 @@ public class RouteSimulateService {
                 resolvedDispatchTarget = resolution.targetRoute();
             }
         }
-        result.put("plugins", collectPlugins(matched, candidateRoute == matched, resolvedDispatchTarget)); // NOPMD CompareObjectsWithEquals 候选同一性判断
+        // S24-B3：plugins 单列表（共享段在前、路由段在后）+ 顶层 overridden（被本路由
+        // 覆盖的共享段位置，与 plugin-chain 同口径）
+        RouteSimulateService.ChainPreview preview =
+                collectPlugins(matched, candidateRoute == matched, resolvedDispatchTarget); // NOPMD CompareObjectsWithEquals 候选同一性判断
+        result.put("plugins", preview.plugins());
+        result.put("overridden", preview.overridden());
         Map<String, Object> forwardPreview = null;
         List<String> skippedFilters = List.of();
         if (matched != null && matchedPlan != null && TYPE_BACKEND.equals(matched.getRouteType())
@@ -789,9 +798,20 @@ public class RouteSimulateService {
     }
 
     /**
-     * 插件链装配预览（S23-B4b 与引擎 {@code PluginExecutionFilter#compose} 同口径的
-     * <b>单链有序列表</b>，外→内序）：共享段（过渡 listGlobalPlugins：有共享段位置的
-     * ENABLED 定义，位置序）在前，路由绑定行（绑定 sort_order 升序、同值 binding id
+     * 链路装配预览结果（S24-B3）：plugins 单链 + overridden（被覆盖的共享段位置）。
+     *
+     * @param plugins   单链有序列表（共享段未被覆盖项在前、路由段在后）
+     * @param overridden 被路由段同名定义覆盖掉的共享段位置（plugin-chain 同形状：
+     *                   {@code plugin_id/plugin_name/binding_id/sort_order}）
+     */
+    private record ChainPreview(List<Map<String, Object>> plugins,
+                                List<Map<String, Object>> overridden) {
+    }
+
+    /**
+     * 插件链装配预览（S24-B3 与引擎 {@code PluginExecutionFilter#compose} 同口径的
+     * <b>单链有序列表</b>，外→内序）：共享段位置（listPlacements：位置序、悬空已剔，
+     * 只取 ENABLED 定义）在前，路由段位置（绑定 sort_order 升序、同值 binding id
      * 升序）在后，终点是转发。
      *
      * <ul>
@@ -799,68 +819,97 @@ public class RouteSimulateService {
      *   <li>DISPATCH 赢家 → 引擎把 {@code ROUTE_ID_KEY} 置为<b>解析到的目标子路由</b>
      *       id（DispatchRoutingFilter#forward），插件链只装该子路由的绑定；未解析出
      *       目标时引擎 404、插件链不执行 → 绑定段为空；</li>
-     *   <li>S24-B2a：无作用域排除——绑定即路由段位置；同一定义两段并存时预览各列一条
-     *       （执行不双跑由引擎覆盖规则保证，overridden B3 收口）。</li>
+     *   <li>S24-B3 覆盖规则（与 plugin-chain / 引擎 composeChain 同口径）：匹配路由的
+     *       路由段里有同名定义 → 共享段项不出现、列进顶层 overridden；DISPATCH 取
+     *       目标子路由的路由段（与绑定段同一路由）。</li>
      * </ul>
      *
      * <p>项内字段：共享段 = {@code id/plugin_name/plugin_id/plugin_type/plugin_status/
-     * sort_order(暂 null)/stages}，绑定行 = {@code plugin_id/plugin_name/plugin_type/
-     * plugin_status/sort_order/binding_config/bound_route_id/bound_route_name/stages}；
-     * {@code stages} 内置类型 → 目录口径（{@link BuiltinPluginTypeRegistry}），JAR /
-     * Groovy / GROUP 等自定义 → 空数组（前端不画阶段徽章）。候选草稿无绑定 → 绑定段为空。</p>
+     * sort_order(位置的)/binding_id/binding_config/effective_config/stages}，绑定行 =
+     * {@code plugin_id/plugin_name/plugin_type/plugin_status/sort_order/binding_config/
+     * effective_config/bound_route_id/bound_route_name/stages}；{@code stages} 内置类型
+     * → 目录口径（{@link BuiltinPluginTypeRegistry}），JAR / Groovy / GROUP 等自定义
+     * → 空数组（前端不画阶段徽章）。候选草稿无绑定 → 绑定段为空。</p>
      */
-    private List<Map<String, Object>> collectPlugins(Route matched, boolean candidate, Route dispatchTarget) {
+    private ChainPreview collectPlugins(Route matched, boolean candidate, Route dispatchTarget) {
         List<Map<String, Object>> chain = new ArrayList<>();
-        // 共享段在前（执行的外→内序：过渡 listGlobalPlugins 已按位置序给出）
-        for (Plugin plugin : pluginService.listGlobalPlugins()) {
+        List<Map<String, Object>> overridden = new ArrayList<>();
+        // 覆盖判定与绑定段同一路由：BACKEND = 匹配路由；DISPATCH = 解析目标子路由；
+        // 候选草稿无路由段 → 无覆盖
+        Route bindingRoute = null;
+        if (matched != null && !candidate && matched.getId() != null) {
+            bindingRoute = TYPE_DISPATCH.equals(matched.getRouteType()) ? dispatchTarget : matched;
+        }
+        List<RoutePluginBinding> routeBindings = bindingRoute == null ? List.of()
+                : bindingMapper.selectList(new LambdaQueryWrapper<RoutePluginBinding>()
+                        .eq(RoutePluginBinding::getRouteId, bindingRoute.getId())
+                        .orderByAsc(RoutePluginBinding::getSortOrder)
+                        .orderByAsc(RoutePluginBinding::getId));
+        java.util.Set<Long> routeSegmentDefinitionIds = new java.util.HashSet<>();
+        for (RoutePluginBinding binding : routeBindings) {
+            if (binding.getPluginId() != null) {
+                routeSegmentDefinitionIds.add(binding.getPluginId());
+            }
+        }
+        // 共享段在前（执行的外→内序：listPlacements 已按位置序给出，悬空已剔）
+        for (SharedChainService.SharedPlacement placement : sharedChainService.listPlacements()) {
+            Plugin plugin = placement.definition();
+            if (!"ENABLED".equals(plugin.getStatus())) {
+                continue; // DISABLED 定义不进链（与引擎装配一致）
+            }
+            if (routeSegmentDefinitionIds.contains(plugin.getId())) {
+                // 被本路由覆盖：共享段项不出现，列进 overridden（按共享段序）
+                RoutePluginBinding position = placement.position();
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("plugin_id", String.valueOf(plugin.getId()));
+                item.put("plugin_name", plugin.getPluginName());
+                item.put("binding_id", String.valueOf(position.getId()));
+                item.put("sort_order", position.getSortOrder());
+                overridden.add(item);
+                continue;
+            }
+            RoutePluginBinding position = placement.position();
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", String.valueOf(plugin.getId()));
             item.put("plugin_name", plugin.getPluginName());
             item.put("plugin_id", plugin.getPluginId());
             item.put("plugin_type", plugin.getPluginType());
             item.put("plugin_status", plugin.getStatus());
-            // S24-B2a：行级 sort_order 已删，共享段条目暂无位置序可带（B3 换共享段位置
-            // 取数时补 binding sort_order / binding_config / effective_config）
-            item.put("sort_order", null);
+            item.put("sort_order", position.getSortOrder());
+            item.put("binding_id", String.valueOf(position.getId()));
+            String bindingConfig = position.getBindingConfig() != null ? position.getBindingConfig() : "{}";
+            item.put("binding_config", bindingConfig);
+            item.put("effective_config",
+                    fun.commons.gateway4j.engine.plugin.chain.EffectiveConfigs.merge(
+                            plugin.getConfig(), position.getBindingConfig()));
             item.put("stages", stagesOf(plugin));
             chain.add(item);
         }
         // 路由绑定行在后（含 DISPATCH 解析目标子路由的绑定）
-        if (matched != null && !candidate && matched.getId() != null) {
-            if (TYPE_DISPATCH.equals(matched.getRouteType())) {
-                if (dispatchTarget != null) {
-                    appendRouteBindings(dispatchTarget, chain);
-                }
-            } else {
-                appendRouteBindings(matched, chain);
-            }
+        for (RoutePluginBinding binding : routeBindings) {
+            appendRouteBinding(bindingRoute, binding, chain);
         }
-        return chain;
+        return new ChainPreview(chain, overridden);
     }
 
-    private void appendRouteBindings(Route route, List<Map<String, Object>> out) {
-        for (RoutePluginBinding binding : bindingMapper.selectList(
-                new LambdaQueryWrapper<RoutePluginBinding>()
-                        .eq(RoutePluginBinding::getRouteId, route.getId())
-                        .orderByAsc(RoutePluginBinding::getSortOrder)
-                        .orderByAsc(RoutePluginBinding::getId))) {
-            Plugin plugin = binding.getPluginId() == null ? null
-                    : pluginService.getById(binding.getPluginId());
-            // S24-B2a：「GLOBAL 作用域行不进路由位」的防线随作用域退场删除——任何绑定
-            // 都是合法路由段位置；定义共享段 + 路由段并存时两段各列一条，执行不双跑由
-            // 引擎 composeChain 覆盖规则保证（overridden 标记 B3 收口）
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("plugin_id", binding.getPluginId() != null ? String.valueOf(binding.getPluginId()) : null);
-            item.put("plugin_name", plugin != null ? plugin.getPluginName() : null);
-            item.put("plugin_type", plugin != null ? plugin.getPluginType() : null);
-            item.put("plugin_status", plugin != null ? plugin.getStatus() : null);
-            item.put("sort_order", binding.getSortOrder());
-            item.put("binding_config", binding.getBindingConfig());
-            item.put("bound_route_id", String.valueOf(route.getId()));
-            item.put("bound_route_name", route.getRouteName());
-            item.put("stages", stagesOf(plugin));
-            out.add(item);
-        }
+    private void appendRouteBinding(Route route, RoutePluginBinding binding, List<Map<String, Object>> out) {
+        Plugin plugin = binding.getPluginId() == null ? null
+                : pluginService.getById(binding.getPluginId());
+        // S24-B2a：任何绑定都是合法路由段位置；S24-B3：行新增 effective_config
+        //（= 定义 config ‖ binding_config 浅合并；定义悬空时退化为位置覆盖配置）
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("plugin_id", binding.getPluginId() != null ? String.valueOf(binding.getPluginId()) : null);
+        item.put("plugin_name", plugin != null ? plugin.getPluginName() : null);
+        item.put("plugin_type", plugin != null ? plugin.getPluginType() : null);
+        item.put("plugin_status", plugin != null ? plugin.getStatus() : null);
+        item.put("sort_order", binding.getSortOrder());
+        item.put("binding_config", binding.getBindingConfig());
+        item.put("effective_config", fun.commons.gateway4j.engine.plugin.chain.EffectiveConfigs.merge(
+                plugin != null ? plugin.getConfig() : null, binding.getBindingConfig()));
+        item.put("bound_route_id", String.valueOf(route.getId()));
+        item.put("bound_route_name", route.getRouteName());
+        item.put("stages", stagesOf(plugin));
+        out.add(item);
     }
 
     /**

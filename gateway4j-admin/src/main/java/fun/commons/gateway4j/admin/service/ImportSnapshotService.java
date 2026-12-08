@@ -80,7 +80,25 @@ public class ImportSnapshotService {
 
     // ==================== 快照 JSON 结构（内部格式，JsonUtils 序列化） ====================
 
-    public record SnapshotPackage(String version, Long exportedAt, List<SnapshotRoute> routes) {}
+    /**
+     * S24-B3（版本 1.2）：追加顶层可选 {@code shared_chain}——共享段位置
+     * （route_id IS NULL）整体入快照；旧快照（1.1 及更早，无该字段）反序列化为
+     * null = 「共享段不在快照管辖内」（回滚时原样不动）。旧 3 参构造为存量调用方
+     * 兼容入口：shared_chain 缺省 = 无（旧快照语义）。
+     */
+    public record SnapshotPackage(String version, Long exportedAt, List<SnapshotRoute> routes,
+                                  List<SnapshotSharedPlacement> sharedChain) {
+        /** 旧 3 参构造（存量调用方兼容）：shared_chain 缺省 = 无（旧快照语义）。 */
+        public SnapshotPackage(String version, Long exportedAt, List<SnapshotRoute> routes) {
+            this(version, exportedAt, routes, null);
+        }
+    }
+
+    /**
+     * 共享段位置（S24-B3）：定义行主键 + 位置覆盖配置 + 段内顺序（与路由段
+     * {@link SnapshotBinding} 同构，只是 route_id 恒 null 不携带）。
+     */
+    public record SnapshotSharedPlacement(Long pluginId, String bindingConfig, Integer sortOrder) {}
 
     /**
      * S13-B2：追加 predicates/filters/metadata 三个组件（record 追加，旧快照 JSON 缺
@@ -129,10 +147,24 @@ public class ImportSnapshotService {
         for (RouteCondition c : conditionMapper.selectList(null)) {
             condByRoute.computeIfAbsent(c.getRouteId(), k -> new ArrayList<>()).add(c);
         }
+        // S24-B3 位置模型：绑定表 = 位置表——route_id IS NULL 的行是共享段位置（不属
+        // 任何路由，入顶层 shared_chain），其余按路由分组进各路由的 bindings。
+        // selectList(null) 一次查询承载两路（组内按 sort 升序、id 升序重排，禁依赖 DB 返回序）
+        List<RoutePluginBinding> allBindings = bindingMapper.selectList(null);
         Map<Long, List<RoutePluginBinding>> bindByRoute = new HashMap<>();
-        for (RoutePluginBinding b : bindingMapper.selectList(null)) {
-            bindByRoute.computeIfAbsent(b.getRouteId(), k -> new ArrayList<>()).add(b);
+        List<RoutePluginBinding> sharedPositions = new ArrayList<>();
+        for (RoutePluginBinding b : allBindings) {
+            if (b.getRouteId() == null) {
+                sharedPositions.add(b);
+            } else {
+                bindByRoute.computeIfAbsent(b.getRouteId(), k -> new ArrayList<>()).add(b);
+            }
         }
+        sharedPositions.sort(java.util.Comparator
+                .comparing(RoutePluginBinding::getSortOrder,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(RoutePluginBinding::getId,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
         // S13-B2：SCG 谓词/过滤器整表批量装载（恰好两条 IN 查询，禁 N+1）
         Map<Long, RouteScgService.ScgDefinitions> scgByRoute =
                 routeScgService.loadDefinitionsByRoute(nameById.keySet());
@@ -159,7 +191,15 @@ public class ImportSnapshotService {
                     conds, binds, scg.predicates(), scg.filters(), r.getMetadata()));
         }
 
-        SnapshotPackage pkg = new SnapshotPackage("1.1", System.currentTimeMillis(), nodes);
+        // S24-B3：共享段位置整体入快照（定义不入快照——回滚时按 pluginId 校验存在性，
+        // 与路由段绑定同口径）
+        List<SnapshotSharedPlacement> sharedChain = new ArrayList<>(sharedPositions.size());
+        for (RoutePluginBinding b : sharedPositions) {
+            sharedChain.add(new SnapshotSharedPlacement(b.getPluginId(), b.getBindingConfig(),
+                    b.getSortOrder()));
+        }
+
+        SnapshotPackage pkg = new SnapshotPackage("1.2", System.currentTimeMillis(), nodes, sharedChain);
         ImportSnapshot snapshot = ImportSnapshot.builder()
                 .snapshotData(JsonUtils.toCompactJson(pkg))
                 .routeCount(routes.size())
@@ -204,7 +244,13 @@ public class ImportSnapshotService {
 
         long currentRoutes = current.size();
         long currentConditions = nz(conditionMapper.selectCount(null));
-        long currentBindings = nz(bindingMapper.selectCount(null));
+        // S24-B3：bindings 只算路由段位置（route_id IS NOT NULL）；共享段位置单列
+        boolean hasSharedChain = pkg != null && pkg.sharedChain() != null;
+        long currentBindings = nz(bindingMapper.selectCount(new LambdaQueryWrapper<RoutePluginBinding>()
+                .isNotNull(RoutePluginBinding::getRouteId)));
+        long currentShared = hasSharedChain ? nz(bindingMapper.selectCount(
+                new LambdaQueryWrapper<RoutePluginBinding>()
+                        .isNull(RoutePluginBinding::getRouteId))) : 0L;
         long currentCanvases = nz(canvasMapper.selectCount(null));
         long currentScg = routeScgService.countDefinitions();
 
@@ -219,14 +265,19 @@ public class ImportSnapshotService {
         currentCounts.put("routes", currentRoutes);
         currentCounts.put("conditions", currentConditions);
         currentCounts.put("bindings", currentBindings);
+        currentCounts.put("shared_chain", currentShared);
         currentCounts.put("canvases", currentCanvases);
         currentCounts.put("scg_definitions", currentScg);
         result.put("current_counts", currentCounts);
 
-        // 将删 = 回滚会硬删清空的六张表现状
+        // 将删 = 回滚会硬删清空的六张表现状（旧快照不动共享段 → shared_chain 记 0）
         result.put("will_delete", currentCounts);
         Map<String, Object> willRestore = new LinkedHashMap<>();
         willRestore.put("routes", all.size());
+        // S24-B3 回滚规则预览：快照带 shared_chain → 共享段整体替换（will_restore =
+        // 快照携带数）；旧快照不带 → 共享段原样不动（untouched=true、数量 null）
+        willRestore.put("shared_chain", hasSharedChain ? pkg.sharedChain().size() : null);
+        willRestore.put("shared_chain_untouched", !hasSharedChain);
         result.put("will_restore", willRestore);
 
         Map<String, Object> diff = new LinkedHashMap<>();
@@ -263,7 +314,14 @@ public class ImportSnapshotService {
         // 级联清空当前路由数据（物理删除：逻辑删除会让 route_name 唯一索引外的
         // 历史数据堆积，且回滚语义即“恢复到快照时点”）。S13-B2：谓词/filter 两表
         // 同样全表硬删——路由重建为新 id，旧 id 行若只逻辑删会以活行永久留库成孤儿。
-        bindingMapper.deleteAllHard();
+        // S24-B3 位置模型：绑定表按段拆删——只硬删路由段位置；共享段位置（route_id
+        // IS NULL）仅当快照带 shared_chain（整体替换语义）时一并硬删并按快照重建，
+        // 旧快照（不带）时共享段原样不动（回滚管辖范围 = 路由 + 路由段）。
+        boolean hasSharedChain = pkg != null && pkg.sharedChain() != null;
+        bindingMapper.deleteRouteSegmentHard();
+        if (hasSharedChain) {
+            bindingMapper.deleteSharedSegmentHard();
+        }
         conditionMapper.deleteAllHard();
         canvasMapper.deleteAllHard();
         routeMapper.deleteAllHard();
@@ -302,17 +360,48 @@ public class ImportSnapshotService {
 
         // 恢复条件 + 绑定
         Map<Long, Plugin> pluginById = new HashMap<>();
-        List<Long> pluginIds = all.stream()
-                .filter(sr -> sr.bindings() != null)
-                .flatMap(sr -> sr.bindings().stream())
-                .map(SnapshotBinding::pluginId)
-                .filter(java.util.Objects::nonNull)
-                .distinct()
-                .toList();
-        if (!pluginIds.isEmpty()) {
-            for (Plugin p : pluginMapper.selectByIds(pluginIds)) {
+        List<Long> pluginIds = new ArrayList<>();
+        for (SnapshotRoute sr : all) {
+            if (sr.bindings() != null) {
+                for (SnapshotBinding b : sr.bindings()) {
+                    if (b.pluginId() != null) {
+                        pluginIds.add(b.pluginId());
+                    }
+                }
+            }
+        }
+        // S24-B3：共享段位置的定义同样要查存在性（定义已删的位置跳过不重建）
+        List<SnapshotSharedPlacement> sharedChain = hasSharedChain ? pkg.sharedChain() : List.of();
+        for (SnapshotSharedPlacement sp : sharedChain) {
+            if (sp.pluginId() != null) {
+                pluginIds.add(sp.pluginId());
+            }
+        }
+        List<Long> distinctPluginIds = pluginIds.stream().distinct().toList();
+        if (!distinctPluginIds.isEmpty()) {
+            for (Plugin p : pluginMapper.selectByIds(distinctPluginIds)) {
                 pluginById.put(p.getId(), p);
             }
+        }
+
+        // 恢复共享段位置（S24-B3，仅快照带 shared_chain 时）：整体替换——上文已硬删
+        // 共享段，这里按快照序（sort 升序已由建快照保证）重建；定义不存在的悬空位置
+        // 跳过（与路由段绑定同口径）。完成后发恰好一条 GLOBAL_PLUGIN/UPDATE 事件
+        //（changedType=global-plugin → 网关全量重载；事务回滚则 AFTER_COMMIT 不广播）。
+        for (SnapshotSharedPlacement sp : sharedChain) {
+            if (sp.pluginId() == null || !pluginById.containsKey(sp.pluginId())) {
+                continue; // 插件已不存在，位置无法恢复
+            }
+            bindingMapper.insert(RoutePluginBinding.builder()
+                    .routeId(null)
+                    .pluginId(sp.pluginId())
+                    .sortOrder(sp.sortOrder() != null ? sp.sortOrder() : 0)
+                    .bindingConfig(sp.bindingConfig() != null ? sp.bindingConfig() : "{}")
+                    .build());
+        }
+        if (hasSharedChain) {
+            eventPublisher.publishEvent(
+                    new ConfigChangeEvent(this, "GLOBAL_PLUGIN", null, null, "UPDATE"));
         }
         for (SnapshotRoute sr : all) {
             Long routeId = idByName.get(sr.routeName());

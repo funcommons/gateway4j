@@ -380,6 +380,15 @@ public class RouteTransferService {
                         "message", "插件不存在: " + p.pluginId()));
                 continue;
             }
+            // S24-B3 A2：binding_config 必须是 JSON 对象（与共享段 / 绑定端点 /
+            // 路由创建更新同口径 BindingConfigs）——导入不整包失败：
+            // 该条记入既有 errors 列表并跳过（不插绑定行），其余条目照常落
+            if (!BindingConfigs.isObjectOrNull(p.bindingConfig())) {
+                errors.add(Map.of("route_name", node.routeName(),
+                        "message", "插件 " + p.pluginId()
+                                + " 的 binding_config 必须是 JSON 对象（该条已跳过）"));
+                continue;
+            }
             // S20-B3 AssignmentInOperand：序号自增移出构建器链表达式（原 order++ 在三元内）
             Integer sortOrder = p.sortOrder() != null ? p.sortOrder() : order;
             if (p.sortOrder() == null) {
@@ -511,6 +520,13 @@ public class RouteTransferService {
                 for (RoutePackage.PluginNode p : node.plugins()) {
                     if (findPluginByPid(p.pluginId()) == null && !missingPlugins.contains(p.pluginId())) {
                         missingPlugins.add(p.pluginId());
+                    }
+                    // S24-B3 A2 逐条校验点：binding_config 非对象在预检里同样标出
+                    //（与 missing_plugins 同一不对称口径——预检标 invalid 供用户修正，
+                    // 正式导入侧该条记 errors 并跳过、不整包失败）
+                    if (!BindingConfigs.isObjectOrNull(p.bindingConfig())) {
+                        invalidDefinitions.add(label + ": 插件 " + p.pluginId()
+                                + " 的 binding_config 必须是 JSON 对象（导入时该条将跳过）");
                     }
                 }
             }

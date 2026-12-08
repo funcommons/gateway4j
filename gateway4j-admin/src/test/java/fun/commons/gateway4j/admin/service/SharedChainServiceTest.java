@@ -153,6 +153,33 @@ class SharedChainServiceTest {
         assertTrue(sharedChainService.listChain().isEmpty());
     }
 
+    /**
+     * S24-B3：取数收口方法 {@code listPlacements()}（链视图 / 模拟链路的共享段来源）——
+     * 返回「位置 + 定义」对：位置序（sort_order 升序、绑定 id 升序）、悬空位置剔除、
+     * <b>含 DISABLED 定义</b>（消费方自行决定是否按 ENABLED 过滤：链视图 / 模拟剔，
+     * global-chain 列表不剔）。
+     */
+    @Test
+    void listPlacementsReturnsPositionAndDefinitionPairsSkippingDangling() {
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                shared(100L, 3L, 0, "{}"),
+                shared(101L, 99L, 1, "{}"),   // 定义行已删 → 悬空，剔除
+                shared(102L, 4L, 2, "{\"limit\":20}")));
+        Plugin enabled = Plugin.builder().id(3L).pluginName("logging").status("ENABLED").config("{}").build();
+        Plugin disabled = Plugin.builder().id(4L).pluginName("rate-limiter").status("DISABLED")
+                .config("{\"limit\":10}").build();
+        when(pluginService.listByIds(any())).thenReturn(List.of(enabled, disabled));
+
+        List<SharedChainService.SharedPlacement> placements = sharedChainService.listPlacements();
+
+        assertEquals(2, placements.size(), "悬空位置剔除；DISABLED 定义保留（含开关语义，消费方过滤）");
+        assertEquals(100L, placements.get(0).position().getId());
+        assertSame(enabled, placements.get(0).definition());
+        assertEquals(102L, placements.get(1).position().getId());
+        assertSame(disabled, placements.get(1).definition());
+        assertEquals("{\"limit\":20}", placements.get(1).position().getBindingConfig());
+    }
+
     // ------------------------------------------------------------------
     // POST /v1/plugins/global-chain：放置（增）
     // ------------------------------------------------------------------

@@ -64,15 +64,28 @@ public class SharedChainService extends ServiceImpl<RoutePluginBindingMapper, Ro
     }
 
     /**
-     * 共享段列表（{@code GET /v1/plugins/global-chain}）：位置行按 sort_order 升序、
-     * 绑定 id 升序（执行的外→内序），<b>含 DISABLED 定义</b>（总开关在定义行，位置照列，
-     * 引擎装配期跳过）；定义行已删除（物理 / 逻辑）的悬空位置跳过。
-     * <p>item 形状（契约）：{@code {binding_id, route_id(null), plugin_id(定义行主键),
-     * plugin_name, plugin_type, plugin_status, sort_order, binding_config,
-     * effective_config, stages}}；{@code effective_config = EffectiveConfigs.merge(
-     * 定义.config, binding_config)}（B1 产物直接复用）。</p>
+     * 共享段「位置 + 定义」对（S24-B3 取数收口）：链视图（RouteBindingService）与模拟
+     * 链路（RouteSimulateService）的共享段来源都走 {@link #listPlacements()}，item /
+     * 覆盖折叠各自组装，取数只有这一份。
+     *
+     * <p><b>包私有</b>：消费方（两个视图服务 + 各自单测）与本服务同包
+     * {@code fun.commons.gateway4j.admin.service}；持有的 {@code Plugin} /
+     * {@code RoutePluginBinding} 是可变实体，类型不出包即不构成暴露面
+     *（SpotBugs EI_EXPOSE_REP 只盯 public 类的访问器），无需豁免条目。</p>
+     *
+     * @param position 位置行（route_id IS NULL 的绑定行，含 sort_order 与覆盖配置）
+     * @param definition 定义行（非 null：悬空位置已剔）
      */
-    public List<Map<String, Object>> listChain() {
+    record SharedPlacement(RoutePluginBinding position, Plugin definition) {
+    }
+
+    /**
+     * 共享段「位置 + 定义」列表（取数收口，S24-B3）：位置行按 sort_order 升序、绑定 id
+     * 升序（执行的外→内序）；定义行已删除（物理 / 逻辑）的悬空位置跳过；<b>含 DISABLED
+     * 定义</b>——总开关在定义行，是否按 ENABLED 过滤由消费方决定（global-chain 列表
+     * 照列，链视图 / 模拟 / 拓扑只取 ENABLED）。
+     */
+    public List<SharedPlacement> listPlacements() {
         List<RoutePluginBinding> positions = list(new LambdaQueryWrapper<RoutePluginBinding>()
                 .isNull(RoutePluginBinding::getRouteId)
                 .orderByAsc(RoutePluginBinding::getSortOrder)
@@ -88,14 +101,31 @@ public class SharedChainService extends ServiceImpl<RoutePluginBindingMapper, Ro
         Map<Long, Plugin> byRowId = pluginRowIds.isEmpty() ? Map.of()
                 : pluginService.listByIds(pluginRowIds).stream()
                 .collect(Collectors.toMap(Plugin::getId, p -> p, (a, b) -> a));
-        List<Map<String, Object>> chain = new ArrayList<>(positions.size());
+        List<SharedPlacement> placements = new ArrayList<>(positions.size());
         for (RoutePluginBinding position : positions) {
             Plugin definition = byRowId.get(position.getPluginId());
             if (definition == null) {
                 // 悬空位置：定义行已删（历史遗留 / 外部清理），不进共享段
                 continue;
             }
-            chain.add(itemOf(definition, position));
+            placements.add(new SharedPlacement(position, definition));
+        }
+        return placements;
+    }
+
+    /**
+     * 共享段列表（{@code GET /v1/plugins/global-chain}）：位置行按 sort_order 升序、
+     * 绑定 id 升序（执行的外→内序），<b>含 DISABLED 定义</b>（总开关在定义行，位置照列，
+     * 引擎装配期跳过）；定义行已删除（物理 / 逻辑）的悬空位置跳过。
+     * <p>item 形状（契约）：{@code {binding_id, route_id(null), plugin_id(定义行主键),
+     * plugin_name, plugin_type, plugin_status, sort_order, binding_config,
+     * effective_config, stages}}；{@code effective_config = EffectiveConfigs.merge(
+     * 定义.config, binding_config)}（B1 产物直接复用）。</p>
+     */
+    public List<Map<String, Object>> listChain() {
+        List<Map<String, Object>> chain = new ArrayList<>();
+        for (SharedPlacement placement : listPlacements()) {
+            chain.add(itemOf(placement.definition(), placement.position()));
         }
         return chain;
     }

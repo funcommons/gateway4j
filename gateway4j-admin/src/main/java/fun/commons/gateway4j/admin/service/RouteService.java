@@ -275,6 +275,22 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
 
     public record BindingInput(Long pluginId, String bindingConfig) {}
 
+    /**
+     * 直插绑定前的 binding_config 逐条校验（S24-B3 A2，B2b 遗留收口）：与共享段端点 /
+     * 绑定端点共用 {@link BindingConfigs#requireObject} 口径——必须为 JSON 对象（非法
+     * JSON / 数组 / 标量 → PARAM_ERROR 10100）。在两个「直插绑定」写路径
+     * （create / updateRouteWithBindings，后者是删旧插新的整体替换）的任何写库之前
+     * 调用，坏入参零写库。
+     */
+    private static void validateBindingConfigs(List<BindingInput> bindings) {
+        if (bindings == null) {
+            return;
+        }
+        for (BindingInput bi : bindings) {
+            BindingConfigs.requireObject(bi.bindingConfig());
+        }
+    }
+
     @Transactional
     public Route createRoute(Route route, List<RouteCondition> conditions, List<Long> pluginIds) {
         List<BindingInput> bindings = pluginIds == null ? null
@@ -286,6 +302,10 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     public Route createRouteWithBindings(Route route, List<RouteCondition> conditions, List<BindingInput> bindings) {
         // S18-B2：入库前对 upstream_url 做出站黑名单检查（link-local/云元数据 → 10100）
         upstreamPolicy.check(route.getUpstreamUrl());
+        // S24-B3 A2（B2b 遗留收口）：直插绑定前对每个 binding_config 走与共享段 /
+        // 绑定端点同一口径的 JSON 对象校验（非对象 → 10100，零写库——校验在任何
+        // insert 之前，不让坏配置落到半建状态）
+        validateBindingConfigs(bindings);
         validateRequiredFields(route, conditions);
         // P2-2 多环境：缺省落 default；非法值在入库前拒绝（白名单 ^[a-z0-9_-]{1,20}$）
         route.setEnvironment(normalizeEnvironment(route.getEnvironment()));
@@ -327,6 +347,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     public void updateRouteWithBindings(Route route, List<RouteCondition> conditions, List<BindingInput> bindings) {
         // S18-B2：PATCH 改 upstream_url 同样过出站黑名单（未携带 upstream 时 null 不拦）
         upstreamPolicy.check(route.getUpstreamUrl());
+        // S24-B3 A2：同创建路径——直插绑定（本方法是删旧插新的整体替换）前先校验
+        // 全部 binding_config（非对象 → 10100，零写库，防「删完旧绑定才炸」的半替换态）
+        validateBindingConfigs(bindings);
         Route existing = getById(route.getId());
         if (existing == null) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);

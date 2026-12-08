@@ -600,35 +600,6 @@ class PluginServiceTest {
         assertFalse(sql.contains("plugin_phase"), "未传 pluginPhase 不应混入 plugin_phase 条件，实际: " + sql);
     }
 
-    /**
-     * S24-B2a：listGlobalPlugins 过渡实现（B3 换掉）——返回「有共享段位置（route_id
-     * IS NULL 活绑定）的 ENABLED 定义」，按位置 sort_order 升序、绑定 id 升序（链视图 /
-     * 拓扑 / 模拟三消费者的取数口径；行级 scope 过滤不复存在）。
-     */
-    @Test
-    void listGlobalPluginsReturnsSharedChainPositionsOfEnabledDefinitions() {
-        fun.commons.gateway4j.common.model.RoutePluginBinding p1 =
-                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
-                        .id(201L).routeId(null).pluginId(5L).sortOrder(2).build();
-        fun.commons.gateway4j.common.model.RoutePluginBinding p2 =
-                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
-                        .id(202L).routeId(null).pluginId(6L).sortOrder(1).build();
-        fun.commons.gateway4j.common.model.RoutePluginBinding p3 =
-                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
-                        .id(203L).routeId(null).pluginId(7L).sortOrder(0).build();
-        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(p3, p2, p1));
-        Plugin e5 = Plugin.builder().id(5L).pluginId("five").status("ENABLED").build();
-        Plugin e6 = Plugin.builder().id(6L).pluginId("six").status("ENABLED").build();
-        Plugin e7 = Plugin.builder().id(7L).pluginId("seven").status("DISABLED").build();
-        when(pluginMapper.selectByIds(anyList())).thenReturn(List.of(e5, e6, e7));
-
-        List<Plugin> result = pluginService.listGlobalPlugins();
-
-        verify(bindingMapper).selectList(any(LambdaQueryWrapper.class));
-        assertEquals(List.of(6L, 5L), result.stream().map(Plugin::getId).toList(),
-                "共享段位置序（sort_order 升序、binding id 兜底）且只含 ENABLED 定义（7 禁用被剔）");
-    }
-
     @Test
     @SuppressWarnings("unchecked")
     void listPluginsCombinesTypeAndPlacementFilters() {

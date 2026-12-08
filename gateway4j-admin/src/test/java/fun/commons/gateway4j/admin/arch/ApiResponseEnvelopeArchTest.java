@@ -115,7 +115,7 @@ class ApiResponseEnvelopeArchTest {
         put("PluginController#deletePlugin", "待转信封：删除插件 void（成功即空）");
         put("PluginController#enablePlugin", "待转信封：启用插件返回裸 Plugin 对象");
         put("PluginController#disablePlugin", "待转信封：禁用插件返回裸 Plugin 对象");
-        put("PluginController#listGlobalPlugins", "待转信封：全局插件列表裸 List");
+        put("PluginController#listGlobalChainAlias", "待转信封：全局插件别名列表裸 List（S24-B3 方法改名，端点 /global 不变）");
         put("PluginController#sortGlobalPlugins", "待转信封：全局插件排序 void");
         put("PluginController#listBuiltinTypes", "待转信封：内置插件类型裸 List");
         put("PluginController#getBuiltinSchema", "待转信封：内置插件 schema 裸 Map");
