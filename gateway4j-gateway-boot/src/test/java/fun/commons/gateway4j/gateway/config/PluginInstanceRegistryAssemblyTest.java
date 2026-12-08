@@ -159,12 +159,12 @@ class PluginInstanceRegistryAssemblyTest {
         for (int i = 0; i < REQUIRED_IDS.size(); i++) {
             rows.add(Plugin.builder().id((long) i).pluginId(REQUIRED_IDS.get(i))
                     .pluginName("p" + i).pluginType("BUILTIN")
-                    .scope("GLOBAL").status("ENABLED").sortOrder(i).config("{}").build());
+                    .status("ENABLED").config("{}").build());
         }
         // also feed a malformed config — applyPluginConfigs must fail-open per plugin
         rows.add(Plugin.builder().id(999L).pluginId(BuiltinPluginConstants.WAF)
                 .pluginName("bad").pluginType("BUILTIN")
-                .scope("GLOBAL").status("ENABLED").sortOrder(0).config("{not-json").build());
+                .status("ENABLED").config("{not-json").build());
 
         assertDoesNotThrow(() -> registry.applyPluginConfigs(rows));
     }

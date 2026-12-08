@@ -122,32 +122,33 @@ class RouteBindingServiceTest {
     }
 
     /**
-     * S14-B4：GLOBAL 作用域插件对所有路由生效（引擎全局位已执行），再绑定到路由
-     * 会对命中路由双跑——bindPlugin 必须拒绝。
-     * <p>S20-B1 错误码卫生：不再借 CONFIG_SYNC_FAILED(10605)「配置同步失败」，
-     * 改落 framework4j {@link ApiCode#BUSINESS_RULE_ERROR}(10106) 业务规则段
-     * （「全局插件无需绑定」是业务规则拒绝，非同步失败）。</p>
+     * S24-B2a（C 方案既定行为提前落地，只为编译；「bind 规则实际由本票落地」）：
+     * 「全局插件无需绑定」拒绝删除——行 = 定义后任何定义都可绑到路由，binding_config
+     * 即覆盖配置；共享段 + 路由段的重复执行由引擎 composeChain 的覆盖规则防（路由段
+     * 优先，S14-B4 病根在位置模型下不再存在）。
      */
     @Test
-    void bindPluginRejectsGlobalScopePlugin() {
+    void bindPluginAcceptsAnyDefinitionBindingConfigIsOverride() {
         when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
         when(pluginService.getById(5L)).thenReturn(Plugin.builder().id(5L).pluginName("logging")
-                .scope("GLOBAL").status("ENABLED").build());
+                .status("ENABLED").build());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.insert(any(RoutePluginBinding.class))).thenAnswer(inv -> {
+            inv.getArgument(0, RoutePluginBinding.class).setId(11L);
+            return 1;
+        });
 
-        ApiException ex = assertThrows(ApiException.class,
-                () -> bindingService.bindPlugin(1L, 5L, "{}"));
-
-        assertEquals(10106, ex.getCode(), "错误码 = BUSINESS_RULE_ERROR(10106)");
-        assertTrue(ex.getMessage().contains("无需绑定"), "message 应含『无需绑定』，实际: " + ex.getMessage());
-        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+        RoutePluginBinding result = assertDoesNotThrow(() -> bindingService.bindPlugin(1L, 5L, "{}"));
+        assertEquals(11L, result.getId(), "任何定义都可绑（无 GLOBAL 拒绝）");
+        verify(bindingMapper).insert(any(RoutePluginBinding.class));
     }
 
-    /** 既有 ROUTE 作用域绑定零改动：显式 scope=ROUTE 的插件照常可绑。 */
+    /** 绑定照常保存（行 = 定义后绑定即路由段位置，binding_config = 位置覆盖配置）。 */
     @Test
-    void bindPluginRouteScopeExplicitStillSaves() {
+    void bindPluginStillSaves() {
         when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
         when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L)
-                .scope("ROUTE").status("ENABLED").build());
+                .status("ENABLED").build());
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         when(bindingMapper.insert(any(RoutePluginBinding.class))).thenAnswer(inv -> {
             inv.getArgument(0, RoutePluginBinding.class).setId(10L);
@@ -219,7 +220,7 @@ class RouteBindingServiceTest {
     @Test
     void bindPluginPublishesExactlyOneConfigChangeEvent() {
         when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).configVersion(3L).build());
-        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L).scope("ROUTE").build());
+        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L).build());
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         when(bindingMapper.insert(any(RoutePluginBinding.class))).thenReturn(1);
 
@@ -415,8 +416,8 @@ class RouteBindingServiceTest {
         RoutePluginBinding b2 = RoutePluginBinding.builder().id(10L).routeId(1L).pluginId(4L).sortOrder(1).build();
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(b1, b2));
         when(pluginService.listByIds(any())).thenReturn(List.of(
-                Plugin.builder().id(3L).pluginName("jwt").scope("ROUTE").status("ENABLED").build(),
-                Plugin.builder().id(4L).pluginName("logging").scope("ROUTE").status("ENABLED").build()));
+                Plugin.builder().id(3L).pluginName("jwt").status("ENABLED").build(),
+                Plugin.builder().id(4L).pluginName("logging").status("ENABLED").build()));
         when(pluginService.listGlobalPlugins()).thenReturn(List.of());
 
         Map<String, Object> result = bindingService.getPluginChain(1L);
@@ -425,15 +426,17 @@ class RouteBindingServiceTest {
         assertFalse(result.containsKey("pre_chain"), "pre_chain 已移除，实际键: " + result.keySet());
         assertFalse(result.containsKey("post_chain"), "post_chain 已移除，实际键: " + result.keySet());
         List<?> chain = (List<?>) result.get("chain");
-        assertEquals(2, chain.size(), "单链 = 路由绑定两条（全局位本例为空）");
+        assertEquals(2, chain.size(), "单链 = 路由绑定两条（共享段本例为空）");
     }
 
     /**
-     * S23-B4a 单链顺序 = 执行的外→内序：全局 ENABLED 行（sort_order 升序、同值 id 升序）
+     * S23-B4a 单链顺序 = 执行的外→内序：共享段位置（过渡 listGlobalPlugins 给定的位置序）
      * 在前，路由绑定行（绑定 sort_order 升序、同值 binding id 升序）在后。
+     * S24-B2a：scope 键改表「位置所在段」（GLOBAL = 共享段 / ROUTE = 路由段）；
+     * 共享段条目的 sort_order 随行级 sort_order 删除暂为 null（B3 重做链视图）。
      */
     @Test
-    void getPluginChainOrdersGlobalRowsFirstThenBindings() {
+    void getPluginChainOrdersSharedSegmentFirstThenBindings() {
         when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).routeName("r1").build());
         // 绑定 sort_order 相同 → 按 binding id 升序兜底；该兜底由 SQL wrapper 的
         // orderByAsc(sort_order).orderByAsc(id) 承担（mapper 桩按 DB 返回序给数）
@@ -441,25 +444,25 @@ class RouteBindingServiceTest {
         RoutePluginBinding b20 = RoutePluginBinding.builder().id(20L).routeId(1L).pluginId(4L).sortOrder(1).build();
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(b19, b20));
         when(pluginService.listByIds(any())).thenReturn(List.of(
-                Plugin.builder().id(3L).pluginName("jwt").scope("ROUTE").status("ENABLED").build(),
-                Plugin.builder().id(4L).pluginName("logging").scope("ROUTE").status("ENABLED").build()));
-        // 全局位：sort_order 0 的 tracing 在最前；同 sort 0 的 id 兜底（5 < 6）
+                Plugin.builder().id(3L).pluginName("jwt").status("ENABLED").build(),
+                Plugin.builder().id(4L).pluginName("logging").status("ENABLED").build()));
+        // 共享段：过渡 listGlobalPlugins 给定顺序即输出顺序（位置序自保证）
         when(pluginService.listGlobalPlugins()).thenReturn(List.of(
-                Plugin.builder().id(5L).pluginName("tracing").scope("GLOBAL")
-                        .status("ENABLED").sortOrder(0).build(),
-                Plugin.builder().id(6L).pluginName("sharing").scope("GLOBAL")
-                        .status("ENABLED").sortOrder(0).build()));
+                Plugin.builder().id(5L).pluginName("tracing").status("ENABLED").build(),
+                Plugin.builder().id(6L).pluginName("sharing").status("ENABLED").build()));
 
         Map<String, Object> result = bindingService.getPluginChain(1L);
         List<?> chain = (List<?>) result.get("chain");
         assertEquals(4, chain.size());
-        assertEquals("5", ((Map<?, ?>) chain.get(0)).get("plugin_id"), "全局行在前（外→内）");
+        assertEquals("5", ((Map<?, ?>) chain.get(0)).get("plugin_id"), "共享段在前（外→内）");
         assertEquals("6", ((Map<?, ?>) chain.get(1)).get("plugin_id"));
         assertEquals("3", ((Map<?, ?>) chain.get(2)).get("plugin_id"), "绑定行在后，同序按 binding id 兜底");
         assertEquals("4", ((Map<?, ?>) chain.get(3)).get("plugin_id"));
-        // 全局条目 scope=GLOBAL / binding_config 恒 {}；绑定条目带 scope 与绑定配置
+        // 共享段条目 scope=GLOBAL（段语义）/ binding_config 恒 {}；绑定条目 scope=ROUTE
         assertEquals("GLOBAL", ((Map<?, ?>) chain.get(0)).get("scope"));
         assertEquals("{}", ((Map<?, ?>) chain.get(0)).get("binding_config"));
+        assertNull(((Map<?, ?>) chain.get(0)).get("sort_order"),
+                "共享段条目 sort_order 暂 null（行级 sort_order 已删，B3 换位置序）");
         assertEquals("ROUTE", ((Map<?, ?>) chain.get(2)).get("scope"));
         assertEquals(1, ((Map<?, ?>) chain.get(2)).get("sort_order"));
     }
@@ -484,15 +487,15 @@ class RouteBindingServiceTest {
                 .thenReturn(List.of(builtinBinding, groovyBinding));
         when(pluginService.listByIds(any())).thenReturn(List.of(
                 Plugin.builder().id(3L).pluginId("logging").pluginName("日志插件")
-                        .pluginType("BUILTIN").scope("ROUTE").status("ENABLED").build(),
+                        .pluginType("BUILTIN").status("ENABLED").build(),
                 Plugin.builder().id(4L).pluginId("my-flow").pluginName("自定义脚本")
-                        .pluginType("GROOVY").scope("ROUTE").status("ENABLED").build()));
-        // 全局位：目录收录的内置行 + 目录未收录的历史内置行 → 目录口径 / []
+                        .pluginType("GROOVY").status("ENABLED").build()));
+        // 共享段：目录收录的内置行 + 目录未收录的历史内置行 → 目录口径 / []
         when(pluginService.listGlobalPlugins()).thenReturn(List.of(
                 Plugin.builder().id(5L).pluginId("tracing").pluginName("追踪")
-                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(0).build(),
+                        .pluginType("BUILTIN").status("ENABLED").build(),
                 Plugin.builder().id(6L).pluginId("legacy-x").pluginName("历史内置")
-                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(1).build()));
+                        .pluginType("BUILTIN").status("ENABLED").build()));
 
         Map<String, Object> result = bindingService.getPluginChain(1L);
         List<?> chain = (List<?>) result.get("chain");
@@ -515,69 +518,42 @@ class RouteBindingServiceTest {
     }
 
     // ------------------------------------------------------------------
-    // S15-B4-1：链视图路由段排除 scope=GLOBAL 的插件行（对齐 S14-B4 引擎口径
-    // ConfigService#getRouteBoundPluginRows 的 !"GLOBAL".equals(scope)）——S14-B4
-    // 之前 API 允许绑 GLOBAL 行，历史绑定行不应再出现在路由段（会对命中路由双跑）。
-    // S23-B4a 后结构无 global 段：全局行经 listGlobalPlugins 只出现一次。
+    // S24-B2a：「GLOBAL 行不可绑」的防线已撤（C 方案）——绑到任何定义的绑定都是
+    // 合法路由段位置。同一定义既有共享段位置、又有本路由路由段位置时，过渡视图
+    // 两段各出一条；引擎侧由 composeChain 覆盖规则保证只执行路由段那份（不双跑），
+    // 「overridden 标记 + 有效链视图」由 B3 收口。
     // ------------------------------------------------------------------
 
-    /** ROUTE 绑定 + 历史 GLOBAL 绑定 → 路由段只含 ROUTE 那条；该 GLOBAL 行
-     * 只经全局位出现一次（不携带历史绑定的 binding_config）。 */
+    /** 同一定义共享段 + 路由段并存：过渡视图两段各出一条（覆盖规则在引擎侧）。 */
     @Test
-    void getPluginChainExcludesHistoricalGlobalBinding() {
+    void getPluginChainListsSharedAndRoutePositionsSideBySide() {
         when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).routeName("r1").build());
         RoutePluginBinding routeBinding =
                 RoutePluginBinding.builder().id(9L).routeId(1L).pluginId(3L).sortOrder(0)
                         .bindingConfig("{\"rewrite\":\"/v2\"}").build();
-        // S14-B4 之前的历史遗留：GLOBAL 插件被绑到路由
-        RoutePluginBinding historicalGlobalBinding =
+        RoutePluginBinding anotherRouteBinding =
                 RoutePluginBinding.builder().id(11L).routeId(1L).pluginId(5L).sortOrder(1)
                         .bindingConfig("{\"legacy\":true}").build();
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class)))
-                .thenReturn(List.of(routeBinding, historicalGlobalBinding));
+                .thenReturn(List.of(routeBinding, anotherRouteBinding));
         when(pluginService.listByIds(any())).thenReturn(List.of(
-                Plugin.builder().id(3L).pluginName("jwt").scope("ROUTE")
-                        .status("ENABLED").build(),
-                Plugin.builder().id(5L).pluginName("logging").scope("GLOBAL")
-                        .status("ENABLED").sortOrder(1).build()));
-        // 现行全局位：同一插件以全局行出现（无历史绑定配置）
+                Plugin.builder().id(3L).pluginName("jwt").status("ENABLED").build(),
+                Plugin.builder().id(5L).pluginName("logging").status("ENABLED").build()));
+        // 共享段：logging 也在共享段（同一定义两个位置并存）
         when(pluginService.listGlobalPlugins()).thenReturn(List.of(
-                Plugin.builder().id(5L).pluginName("logging").scope("GLOBAL")
-                        .status("ENABLED").sortOrder(1).build()));
+                Plugin.builder().id(5L).pluginName("logging").status("ENABLED").build()));
 
         Map<String, Object> result = bindingService.getPluginChain(1L);
         List<?> chain = (List<?>) result.get("chain");
-        assertEquals(2, chain.size(),
-                "chain = 全局位 logging（1 次）+ 路由位 jwt；历史 GLOBAL 绑定不得再算一条");
-        Map<?, ?> first = (Map<?, ?>) chain.get(0);
-        Map<?, ?> second = (Map<?, ?>) chain.get(1);
-        assertEquals("5", first.get("plugin_id"), "全局位在前：logging");
-        assertEquals("{}", first.get("binding_config"), "全局位的条目不带历史绑定配置");
-        assertEquals("3", second.get("plugin_id"), "路由位在后：jwt");
-        assertEquals("{\"rewrite\":\"/v2\"}", second.get("binding_config"));
-    }
-
-    /** 历史 GLOBAL 绑定行不会把 GLOBAL 插件再算进路由段（即使全局位该插件未启用）。 */
-    @Test
-    void getPluginChainExcludesHistoricalGlobalBindingWhenGlobalRowAbsent() {
-        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).routeName("r1").build());
-        RoutePluginBinding routeBinding =
-                RoutePluginBinding.builder().id(10L).routeId(1L).pluginId(4L).sortOrder(0).build();
-        RoutePluginBinding historicalGlobalBinding =
-                RoutePluginBinding.builder().id(12L).routeId(1L).pluginId(6L).sortOrder(1).build();
-        when(bindingMapper.selectList(any(LambdaQueryWrapper.class)))
-                .thenReturn(List.of(routeBinding, historicalGlobalBinding));
-        when(pluginService.listByIds(any())).thenReturn(List.of(
-                Plugin.builder().id(4L).pluginName("metrics").scope("ROUTE")
-                        .status("ENABLED").build(),
-                Plugin.builder().id(6L).pluginName("audit").scope("GLOBAL")
-                        .status("ENABLED").build()));
-        when(pluginService.listGlobalPlugins()).thenReturn(List.of());
-
-        Map<String, Object> result = bindingService.getPluginChain(1L);
-        List<?> chain = (List<?>) result.get("chain");
-        assertEquals(1, chain.size(), "路由段只含 ROUTE 绑定那条（GLOBAL 行未在全局位）");
-        assertEquals("4", ((Map<?, ?>) chain.get(0)).get("plugin_id"));
+        assertEquals(3, chain.size(),
+                "chain = 共享段 logging + 路由段 jwt + 路由段 logging（过渡视图不做覆盖折叠，B3 加 overridden）");
+        assertEquals("5", ((Map<?, ?>) chain.get(0)).get("plugin_id"), "共享段在前：logging");
+        assertEquals("{}", ((Map<?, ?>) chain.get(0)).get("binding_config"), "共享段条目 binding_config 恒 {}");
+        assertEquals("3", ((Map<?, ?>) chain.get(1)).get("plugin_id"), "路由段按绑定序：jwt");
+        assertEquals("{\"rewrite\":\"/v2\"}", ((Map<?, ?>) chain.get(1)).get("binding_config"));
+        assertEquals("5", ((Map<?, ?>) chain.get(2)).get("plugin_id"), "路由段第二条：logging 的覆盖位置");
+        assertEquals("{\"legacy\":true}", ((Map<?, ?>) chain.get(2)).get("binding_config"));
+        assertEquals("ROUTE", ((Map<?, ?>) chain.get(2)).get("scope"));
     }
 
     /** 停用插件的绑定行不进链（视图口径与引擎装配一致：只列 ENABLED）。 */
@@ -588,8 +564,8 @@ class RouteBindingServiceTest {
         RoutePluginBinding disabled = RoutePluginBinding.builder().id(10L).routeId(1L).pluginId(4L).sortOrder(1).build();
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(enabled, disabled));
         when(pluginService.listByIds(any())).thenReturn(List.of(
-                Plugin.builder().id(3L).pluginName("jwt").scope("ROUTE").status("ENABLED").build(),
-                Plugin.builder().id(4L).pluginName("logging").scope("ROUTE").status("DISABLED").build()));
+                Plugin.builder().id(3L).pluginName("jwt").status("ENABLED").build(),
+                Plugin.builder().id(4L).pluginName("logging").status("DISABLED").build()));
         when(pluginService.listGlobalPlugins()).thenReturn(List.of());
 
         Map<String, Object> result = bindingService.getPluginChain(1L);

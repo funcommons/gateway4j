@@ -40,6 +40,26 @@ class PluginControllerTest {
         verify(pluginService).listPlugins(1, 20, null, null, null, null);
     }
 
+    /** S24-B2a：placement 过滤参数原样透传（SHARED / ROUTE / NONE 由 service 翻译成子查询）。 */
+    @Test
+    void listPluginsPassesPlacementThrough() {
+        Page<Plugin> page = new Page<>(1, 20);
+        when(pluginService.listPlugins(1, 20, null, "SHARED", null, null)).thenReturn(page);
+
+        controller.listPlugins(1, 20, null, "SHARED", null, null);
+        verify(pluginService).listPlugins(1, 20, null, "SHARED", null, null);
+    }
+
+    /** S24-B2a：placement 其它值 → 10100（SHARED / ROUTE / NONE 三态白名单）。 */
+    @Test
+    void listPluginsRejectsUnknownPlacementWith10100() {
+        ApiException e = assertThrows(ApiException.class,
+                () -> controller.listPlugins(1, 20, null, "GLOBAL", null, null));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("placement"), e.getMessage());
+        verify(pluginService, never()).listPlugins(anyInt(), anyInt(), any(), any(), any(), any());
+    }
+
     @Test
     void listPluginsWithKeyword() {
         Page<Plugin> page = new Page<>(1, 20);
@@ -58,14 +78,14 @@ class PluginControllerTest {
         verify(pluginService).listPlugins(1, 100, null, null, null, null);
     }
 
+    /** S24-B2a：创建请求无 scope / sort_order（旧客户端多带的 JSON 属性由 Jackson 忽略）。 */
     @Test
     void createPlugin() {
         Plugin plugin = Plugin.builder().id(1L).pluginName("test").pluginId("test-id").build();
         when(pluginService.createPlugin(any(Plugin.class), any(), any())).thenReturn(plugin);
 
-        // S23-B4a：请求体去 plugin_phase（旧客户端多带的 JSON 属性由 Jackson 忽略）
         PluginController.PluginCreateRequest request = new PluginController.PluginCreateRequest(
-                "test", "test-id", "BUILTIN", "ROUTE", 0, "{}", null, null, null);
+                "test", "test-id", "BUILTIN", "{}", null, null, null);
         Plugin result = controller.createPlugin(request);
         assertNotNull(result);
     }
@@ -89,11 +109,13 @@ class PluginControllerTest {
      * S18-B7 打回：全空 PATCH（camelCase body 不绑全局 snake_case 契约时表现等价于
      * 「一个字段都没带」）此前会一路打到 updateById，全 null 更新在库上崩出
      * 500/10001「系统繁忙」。必须 10100 + 可读文案，且零写库。
+     * S24-B2a：sort_order 不再是可更新字段——旧客户端「只带 sort_order」的 PATCH
+     * body（其余属性 Jackson 忽略）绑定出的就是全 null record，走同一条 10100 拒绝。
      */
     @Test
     void updatePluginWithNoFieldsIsRejected10100WithoutWrite() {
         PluginController.PluginUpdateRequest request = new PluginController.PluginUpdateRequest(
-                null, null, null, null, null);
+                null, null, null, null);
         ApiException e = assertThrows(ApiException.class, () -> controller.updatePlugin(1L, request));
         assertEquals(10100, e.getCode());
         assertTrue(e.getMessage().contains("至少提供一个字段"), e.getMessage());
@@ -106,7 +128,7 @@ class PluginControllerTest {
         when(pluginService.getById(1L)).thenReturn(existing);
 
         PluginController.PluginUpdateRequest request = new PluginController.PluginUpdateRequest(
-                "new-name", null, null, null, null);
+                "new-name", null, null, null);
         Plugin result = controller.updatePlugin(1L, request);
         verify(pluginService).updatePlugin(any(Plugin.class), eq(null));
     }
@@ -118,27 +140,27 @@ class PluginControllerTest {
         when(pluginService.getById(1L)).thenReturn(existing);
 
         PluginController.PluginUpdateRequest request = new PluginController.PluginUpdateRequest(
-                null, null, null, null, "def y = 2");
+                null, null, null, "def y = 2");
         controller.updatePlugin(1L, request);
         verify(pluginService).updatePlugin(any(Plugin.class), eq("def y = 2"));
     }
 
     /**
      * S18-B7 部分更新语义：PATCH 只带 remark 时，未带的字段一律不得写库——
-     * new Plugin() 会注入 Lombok @Builder.Default（status=DISABLED、scope=ROUTE、
-     * sort_order=0、config="{}"、config_version=0），MyBatis-Plus null-skip 挡不住
-     * 非 null 默认值 → 只改备注会把 ENABLED 插件静默翻成 DISABLED。未带字段必须为
-     * null 交给 updateById 跳过（与 RouteController PATCH 同款抵消手法）。
+     * new Plugin() 会注入 Lombok @Builder.Default（status=DISABLED、config="{}"、
+     * config_version=0），MyBatis-Plus null-skip 挡不住非 null 默认值 → 只改备注会把
+     * ENABLED 插件静默翻成 DISABLED。未带字段必须为 null 交给 updateById 跳过
+     * （与 RouteController PATCH 同款抵消手法）。S24-B2a：scope / sort_order 已随列删除。
      */
     @Test
     void updatePluginWithOnlyRemarkLeavesEveryOtherFieldUntouched() {
         Plugin existing = Plugin.builder().id(1L).pluginName("g")
-                .scope("GLOBAL").status("ENABLED").sortOrder(3).config("{\"k\":1}")
+                .status("ENABLED").config("{\"k\":1}")
                 .configVersion(7L).build();
         when(pluginService.getById(1L)).thenReturn(existing);
 
         PluginController.PluginUpdateRequest request = new PluginController.PluginUpdateRequest(
-                null, null, null, "只改备注", null);
+                null, null, "只改备注", null);
         controller.updatePlugin(1L, request);
 
         org.mockito.ArgumentCaptor<Plugin> captor = org.mockito.ArgumentCaptor.forClass(Plugin.class);
@@ -147,9 +169,7 @@ class PluginControllerTest {
         assertEquals(1L, patched.getId());
         assertEquals("只改备注", patched.getRemark(), "携带的 remark 照常更新");
         assertNull(patched.getStatus(), "未带 status 不得写库（不得被 @Builder.Default 翻成 DISABLED）");
-        assertNull(patched.getScope(), "未带 scope 不得写库");
         assertNull(patched.getConfig(), "未带 config 不得写库");
-        assertNull(patched.getSortOrder(), "未带 sort_order 不得写库");
         assertNull(patched.getConfigVersion(), "未带 config_version 不得写库");
         assertNull(patched.getPluginName(), "未带 plugin_name 不得写库");
     }
@@ -178,7 +198,7 @@ class PluginControllerTest {
         assertEquals("DISABLED", result.getStatus());
     }
 
-    /** S23-B4a：/global 无参（相位过滤删除）；旧客户端的 plugin_phase query 参数被 Spring 忽略。 */
+    /** S24-B2a：/global（Deprecated）签名不动，仍调过渡版 listGlobalPlugins。 */
     @Test
     void listGlobalPlugins() {
         when(pluginService.listGlobalPlugins()).thenReturn(List.of());
@@ -186,7 +206,7 @@ class PluginControllerTest {
         assertNotNull(result);
     }
 
-    /** S23-B4a：排序请求体只认 plugin_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）。 */
+    /** S24-B2a：/global/sort（Deprecated）body 只认 plugin_ids（B2b 换 global-chain/sort）。 */
     @Test
     void sortGlobalPlugins() {
         PluginController.GlobalSortRequest request = new PluginController.GlobalSortRequest(
@@ -221,19 +241,19 @@ class PluginControllerTest {
         verify(builtinPluginTypeService).validateConfig("jwt", "{}");
     }
 
+    /** S24-B2a：upload-jar 去 scope 表单参数（旧客户端多带的 multipart 字段由 Spring 忽略）。 */
     @Test
     void uploadJar() {
         MockMultipartFile file = new MockMultipartFile("file", "plugin.jar", "application/java-archive",
                 "fake-jar".getBytes());
         Plugin plugin = Plugin.builder().id(1L).pluginId("my-plugin").pluginType("JAR").build();
-        // S23-B4a：JAR 上传签名去 plugin_phase（旧客户端多带的 multipart 字段被 Spring 忽略）
         when(pluginUploadService.uploadJar(any(), eq("my-plugin"), eq("my-plugin"),
-                isNull(), isNull(), isNull())).thenReturn(plugin);
+                isNull(), isNull())).thenReturn(plugin);
 
-        Plugin result = controller.uploadJar(file, "my-plugin", "my-plugin", null, null, null);
+        Plugin result = controller.uploadJar(file, "my-plugin", "my-plugin", null, null);
         assertEquals("JAR", result.getPluginType());
         verify(pluginUploadService).uploadJar(any(), eq("my-plugin"), eq("my-plugin"),
-                isNull(), isNull(), isNull());
+                isNull(), isNull());
     }
 
     @Test

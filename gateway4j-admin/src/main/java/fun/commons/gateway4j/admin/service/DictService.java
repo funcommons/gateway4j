@@ -27,9 +27,10 @@ public class DictService {
             case "PLUGIN_TYPE" -> ofEnum(PluginType.values(), Map.of(
                     "BUILTIN", "内置插件", "JAR", "JAR 插件", "GROOVY", "Groovy 脚本插件", "GROUP", "分组插件"));
             // S23-B4a：PLUGIN_PHASE 字典改名 PLUGIN_STAGE（阶段为描述性元数据，AROUND=前后都有）
+            // S24-B2a：PLUGIN_SCOPE 字典随 PluginScope 枚举删除（位置模型：无作用域概念，
+            // 未知字典走 default 的 404 分支）
             case "PLUGIN_STAGE" -> ofEnum(PluginStage.values(), Map.of(
                     "PRE", "前置阶段", "POST", "后置阶段", "AROUND", "前后置"));
-            case "PLUGIN_SCOPE" -> ofEnum(PluginScope.values(), Map.of("GLOBAL", "全局作用域", "ROUTE", "路由作用域"));
             case "PLUGIN_STATUS" -> ofEnum(PluginStatus.values(), Map.of("ENABLED", "已启用", "DISABLED", "已禁用"));
             case "COND_TYPE" -> ofEnum(ConditionType.values(), Map.ofEntries(
                     Map.entry("HEADER", "请求头条件"), Map.entry("PATH", "路径条件"),

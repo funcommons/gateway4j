@@ -122,12 +122,10 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         if (plugin == null) {
             throw new BusinessException(ErrorCode.PLUGIN_NOT_FOUND);
         }
-        // S14-B4 绑定到 GLOBAL 行双跑修复：全局插件对所有路由生效（引擎全局位已执行），
-        // 再绑定到路由会对命中路由执行两次——绑定入口直接拒绝（既有绑定/解绑/排序零改动）。
-        // S20-B1 错误码卫生：业务规则拒绝落 BUSINESS_RULE_ERROR(10106)，不再借 10605。
-        if ("GLOBAL".equals(plugin.getScope())) {
-            throw new ApiException(ApiCode.BUSINESS_RULE_ERROR, "全局插件对所有路由生效，无需绑定");
-        }
+        // S24-B2a（C 方案既定行为，本票落地）：S14-B4 的「全局插件无需绑定」拒绝删除——
+        // 行 = 定义后任何定义都可绑到路由，binding_config 即位置覆盖配置；定义同时有
+        // 共享段位置与本路由位置时，引擎 composeChain 的覆盖规则保证只执行路由段那份
+        // （S14-B4 双跑病根在位置模型下不复存在）。
         Integer maxOrder = getBaseMapper().selectList(new LambdaQueryWrapper<RoutePluginBinding>()
                         .eq(RoutePluginBinding::getRouteId, routeId)
                         .orderByDesc(RoutePluginBinding::getSortOrder)
@@ -219,16 +217,17 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 .collect(Collectors.toMap(Plugin::getId, p -> p));
 
         List<Map<String, Object>> chain = new ArrayList<>();
-        // ① 全局位：外→内（listGlobalPlugins 已按 sort_order,id 升序）
+        // ① 共享段：外→内（过渡 listGlobalPlugins 已按位置 sort_order、binding id 升序）
         for (Plugin p : pluginService.listGlobalPlugins()) {
             chain.add(chainItem(p, null));
         }
-        // ② 路由位：外→内（绑定序）；对齐 S14-B4 / S15-B4-1 引擎口径——GLOBAL 行不进
-        // 路由段（历史 GLOBAL 绑定行只经上方全局位出现一次，不双跑），非 ENABLED 不执行
+        // ② 路由段：外→内（绑定序）；S24 行 = 定义——任何绑定都是合法路由段位置
+        //（「GLOBAL 行不进路由段」的防线随作用域退场删除；同一定义两段并存时引擎
+        // composeChain 覆盖规则只执行路由段那份，视图的 overridden 标记由 B3 收口），
+        // 非 ENABLED 不执行
         for (RoutePluginBinding b : routeBindings) {
             Plugin p = routePluginMap.get(b.getPluginId());
-            if (p != null && !"GLOBAL".equals(p.getScope())
-                    && "ENABLED".equals(p.getStatus())) {
+            if (p != null && "ENABLED".equals(p.getStatus())) {
                 chain.add(chainItem(p, b));
             }
         }
@@ -240,16 +239,21 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         return result;
     }
 
+    /**
+     * 链条目（S24-B2a 过渡口径）：{@code scope} 键改表「位置所在段」——GLOBAL = 共享段
+     * （b == null）/ ROUTE = 路由段；共享段条目的 sort_order 随行级列删除暂为 null
+     * （B3 重做链视图时换位置序与 effective_config）。LinkedHashMap 承 null 值。
+     */
     private Map<String, Object> chainItem(Plugin p, RoutePluginBinding b) {
-        return Map.of(
-                "plugin_id", String.valueOf(p.getId()),
-                "plugin_name", p.getPluginName(),
-                "scope", p.getScope(),
-                "sort_order", b != null ? b.getSortOrder() : p.getSortOrder(),
-                "binding_config", b != null ? (b.getBindingConfig() != null ? b.getBindingConfig() : "{}") : "{}",
-                // S23-B6：stages 内联（目录内存查表，与模拟链路同口径）——前端不再拿
-                // 行主键串查 builtin-types 目录（永远 miss，阶段徽章从不渲染）
-                "stages", builtinPluginTypeRegistry.stagesOf(p)
-        );
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("plugin_id", String.valueOf(p.getId()));
+        item.put("plugin_name", p.getPluginName());
+        item.put("scope", b == null ? "GLOBAL" : "ROUTE");
+        item.put("sort_order", b != null ? b.getSortOrder() : null);
+        item.put("binding_config", b != null ? (b.getBindingConfig() != null ? b.getBindingConfig() : "{}") : "{}");
+        // S23-B6：stages 内联（目录内存查表，与模拟链路同口径）——前端不再拿
+        // 行主键串查 builtin-types 目录（永远 miss，阶段徽章从不渲染）
+        item.put("stages", builtinPluginTypeRegistry.stagesOf(p));
+        return item;
     }
 }

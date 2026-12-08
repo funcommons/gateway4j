@@ -97,14 +97,14 @@ class PluginExecutionFilterShadowTest {
 
     private void seed() {
         plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").scope("GLOBAL")
-                .status("ENABLED").sortOrder(5).config("{}").build());
+                .pluginType("BUILTIN")
+                .status("ENABLED").config("{}").build());
         plugins.add(Plugin.builder().id(2L).pluginId("gpost").pluginName("g")
-                .pluginType("BUILTIN").scope("GLOBAL")
-                .status("ENABLED").sortOrder(5).config("{}").build());
+                .pluginType("BUILTIN")
+                .status("ENABLED").config("{}").build());
         plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("r")
-                .pluginType("BUILTIN").scope("ROUTE")
-                .status("ENABLED").sortOrder(1).config("{}").build());
+                .pluginType("BUILTIN")
+                .status("ENABLED").config("{}").build());
         // S24 位置模型：GLOBAL 行需要共享段位置（route_id IS NULL 的绑定）才执行
         bindings.add(RoutePluginBinding.builder().id(101L).routeId(null).pluginId(1L).sortOrder(5).build());
         bindings.add(RoutePluginBinding.builder().id(102L).routeId(null).pluginId(2L).sortOrder(5).build());
@@ -239,12 +239,12 @@ class PluginExecutionFilterShadowTest {
 
         register("gpre", "PRE", "GLOBAL");
         plugins.add(Plugin.builder().id(1L).pluginId("gpre").pluginName("g")
-                .pluginType("BUILTIN").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{}").build());
+                .pluginType("BUILTIN")
+                .status("ENABLED").config("{}").build());
         // 无运行实例的行：编排期记 skipped —— 影子请求同样不得记
         plugins.add(Plugin.builder().id(4L).pluginId("ghost").pluginName("ghost-name")
-                .pluginType("GROOVY").scope("GLOBAL")
-                .status("ENABLED").sortOrder(2).config("{}").build());
+                .pluginType("GROOVY")
+                .status("ENABLED").config("{}").build());
         bindings.add(RoutePluginBinding.builder().id(104L).routeId(null).pluginId(4L).sortOrder(2).build());
         seed();
         configService.loadAllConfig();

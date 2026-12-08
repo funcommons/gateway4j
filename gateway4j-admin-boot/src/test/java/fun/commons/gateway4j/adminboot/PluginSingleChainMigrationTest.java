@@ -63,7 +63,7 @@ class PluginSingleChainMigrationTest {
     private Connection cacheBothEnabledConnection;
 
     @BeforeAll
-    void migrateAndConnect() throws SQLException {
+    void migrateAndConnect() throws SQLException, IOException {
         // ---- 主库：全量覆盖面 ----
         String url = SharedContainers.freshDatabaseUrl(PluginSingleChainMigrationTest.class);
         Flyway.configure()
@@ -100,10 +100,39 @@ class PluginSingleChainMigrationTest {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
+
+        // ---- 独立库：钉在 1.8.0 形态（V1.8.0 幂等重放窗口，见 migrationSqlRerun 测试）----
+        // V1.8.0 已删 plugin_phase，seedLegacyShape 按 1.7.1 形态插行——故先 target 1.7.1
+        // + 种存量形状，再手工对同一库执行整份 V1.8.0（与 Flyway 应用等价），库即处于
+        // 「V1.8.0 刚跑完」状态；重放测试在其上再跑一遍验证幂等。
+        String url3 = SharedContainers.freshDatabaseUrl(V180ReplayScenario.class);
+        Flyway.configure()
+                .dataSource(url3, SharedContainers.postgresUsername(), SharedContainers.postgresPassword())
+                .locations("classpath:db/migration")
+                .target("1.7.1")
+                .load()
+                .migrate();
+        pinned180Connection = DriverManager.getConnection(
+                url3, SharedContainers.postgresUsername(), SharedContainers.postgresPassword());
+        seedLegacyShape(pinned180Connection);
+        for (String statement : java.util.Arrays.stream(migrationSql().split(";"))
+                .map(String::strip)
+                .filter(st -> !st.isEmpty())
+                .toList()) {
+            try (Statement st = pinned180Connection.createStatement()) {
+                st.execute(statement);
+            }
+        }
     }
 
     /** 独立库占位类型：freshDatabaseUrl 以类名为键建库，借嵌套类名拿第二只全新库。 */
     private static final class CacheBothEnabledScenario {}
+
+    /** 独立库占位类型：V1.8.0 幂等重放窗口库。 */
+    private static final class V180ReplayScenario {}
+
+    /** V1.8.0 刚应用完的库连接（1.7.1 + 存量形状 + 手工执行 V1.8.0；幂等重放专用）。 */
+    private Connection pinned180Connection;
 
     // ------------------------------------------------------------------
     // 存量形态数据（V1.0.0 种子 10.2 / V1.3.3 的 14 行已在库，另插覆盖面行）
@@ -382,14 +411,13 @@ class PluginSingleChainMigrationTest {
     void orphanPostRowRenamedWithoutSuffix() throws SQLException {
         try (Statement st = connection.createStatement();
              ResultSet rs = st.executeQuery(
-                     "SELECT plugin_id, plugin_name, scope, status, sort_order FROM gw_plugin"
+                     "SELECT plugin_id, plugin_name, status FROM gw_plugin"
                              + " WHERE id = 910040")) {
             assertThat(rs.next()).as("孤儿行保留（未被删除）").isTrue();
             assertThat(rs.getString(1)).as("plugin_id 去掉 -post 后缀").isEqualTo("solo");
             assertThat(rs.getString(2)).as("plugin_name 去掉（后置）后缀").isEqualTo("孤儿插件");
-            assertThat(rs.getString(3)).as("scope 不动").isEqualTo("ROUTE");
-            assertThat(rs.getString(4)).as("status 不动").isEqualTo("DISABLED");
-            assertThat(rs.getInt(5)).as("sort_order 不动").isEqualTo(4);
+            assertThat(rs.getString(3)).as("status 不动").isEqualTo("DISABLED");
+            // S24-B2a：scope / sort_order 列已删（V1.9.0），顺序由其绑定位置承载
         }
         assertThat(count("SELECT count(*) FROM gw_route_plugin_binding WHERE id = 920005"
                 + " AND plugin_id = 910040"))
@@ -433,13 +461,18 @@ class PluginSingleChainMigrationTest {
         assertThat(count("SELECT count(*) FROM pg_indexes"
                 + " WHERE tablename = 'gw_plugin' AND indexname = 'idx_plugin_scope_phase'"))
                 .as("idx_plugin_scope_phase 已删除").isZero();
+        // S24-B2a（V1.9.0）：行 = 定义——scope / sort_order 列与 idx_plugin_scope_sort
+        // 已随后续迁移删除（本测试跑全量迁移链到最新）
         assertThat(count("SELECT count(*) FROM pg_indexes"
                 + " WHERE tablename = 'gw_plugin' AND indexname = 'idx_plugin_scope_sort'"))
-                .as("idx_plugin_scope_sort 已建立").isEqualTo(1);
-        assertThat(string("SELECT col_description('gw_plugin'::regclass,"
-                + " (SELECT attnum FROM pg_attribute WHERE attrelid = 'gw_plugin'::regclass"
-                + " AND attname = 'sort_order'))"))
-                .as("sort_order 列注释改为单链口径").contains("单链");
+                .as("idx_plugin_scope_sort 已随 V1.9.0 删除").isZero();
+        assertThat(count("SELECT count(*) FROM information_schema.columns"
+                + " WHERE table_name = 'gw_plugin' AND column_name IN ('scope', 'sort_order')"))
+                .as("gw_plugin.scope / sort_order 列已随 V1.9.0 删除").isZero();
+        assertThat(string("SELECT col_description('gw_route_plugin_binding'::regclass,"
+                + " (SELECT attnum FROM pg_attribute WHERE attrelid = 'gw_route_plugin_binding'::regclass"
+                + " AND attname = 'route_id'))"))
+                .as("绑定表 route_id 注释改为位置口径（V1.9.0）").contains("位置");
     }
 
     @Test
@@ -463,8 +496,9 @@ class PluginSingleChainMigrationTest {
     }
 
     /** 迁移后的库态快照（行数 + 关键行内容 + 索引形态），供幂等重跑前后比对。 */
-    private String snapshotForIdempotency() throws SQLException {
-        return string("SELECT (SELECT count(*) FROM gw_plugin)"
+    private String snapshotForIdempotency(java.sql.Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT (SELECT count(*) FROM gw_plugin)"
                 + " || '/' || (SELECT count(*) FROM gw_route_plugin_binding)"
                 + " || '/' || (SELECT count(*) FROM gw_plugin_group_item)"
                 + " || '/' || (SELECT config::text || config_version::text FROM gw_plugin"
@@ -472,9 +506,21 @@ class PluginSingleChainMigrationTest {
                 + " || '/' || (SELECT status FROM gw_plugin WHERE plugin_id = 'cache')"
                 + " || '/' || (SELECT count(*) FROM pg_indexes"
                 + "            WHERE tablename = 'gw_plugin'"
-                + "            AND indexname IN ('idx_plugin_scope_phase', 'idx_plugin_scope_sort'))");
+                + "            AND indexname IN ('idx_plugin_scope_phase', 'idx_plugin_scope_sort'))")) {
+            rs.next();
+            return rs.getString(1);
+        }
     }
 
+    /**
+     * V1.8.0 幂等重放（F 步边界补钉 a，S24-B2a 起钉在<b>它自己的版本窗口</b>）：
+     * 独立库为「V1.8.0 刚应用完」形态（1.7.1 + 存量形状 + 手工执行 V1.8.0），
+     * 重放整份 SQL 零报错零变更。
+     * V1.9.0 删掉 gw_plugin.scope / sort_order 后，V1.8.0 的 UPDATE/DELETE 读 scope 列，
+     * 在最新库上不再可重放——可重入语义只在迁移自身的版本窗口内成立（V1.9.0 的
+     * 可重入由 {@link PluginPlacementMigrationTest#migrationSqlRerunOnMigratedDbIsZeroChange}
+     * 在最新库上钉住）。
+     */
     @Test
     void migrationSqlRerunOnMigratedDbIsZeroChange() throws SQLException, IOException {
         String file = migrationSql();
@@ -486,17 +532,21 @@ class PluginSingleChainMigrationTest {
         assertThat(statements.size())
                 .as("文件语句数（UPDATE×5 + DELETE×3 + ALTER/DROP/CREATE/COMMENT）")
                 .isGreaterThanOrEqualTo(10);
-        String before = snapshotForIdempotency();
+        String before = snapshotForIdempotency(pinned180Connection);
         for (String statement : statements) {
-            try (Statement st = connection.createStatement()) {
+            try (Statement st = pinned180Connection.createStatement()) {
                 st.execute(statement);
             }
         }
-        assertThat(snapshotForIdempotency())
-                .as("同一迁移库上重跑整份 SQL：行数 / 合并行内容 / config_version / 索引形态零变更")
+        assertThat(snapshotForIdempotency(pinned180Connection))
+                .as("1.8.0 库上重跑整份 SQL：行数 / 合并行内容 / config_version / 索引形态零变更")
                 .isEqualTo(before);
-        assertThat(count("SELECT count(*) FROM gw_plugin WHERE plugin_id LIKE '%-post' AND is_deleted = 0"))
-                .as("重跑后仍无 %-post 活行").isZero();
+        try (Statement st = pinned180Connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT count(*) FROM gw_plugin"
+                     + " WHERE plugin_id LIKE '%-post' AND is_deleted = 0")) {
+            rs.next();
+            assertThat(rs.getInt(1)).as("重跑后仍无 %-post 活行").isZero();
+        }
     }
 
     // ---- (b 边界) / (c) / (g)：两行 config 与 binding_config 都是 '{}' → 合并仍 '{}'；
@@ -650,16 +700,38 @@ class PluginSingleChainMigrationTest {
         try (Statement st = cacheBothEnabledConnection.createStatement();
              ResultSet rs = st.executeQuery(
                      "SELECT count(*) FROM information_schema.columns"
-                             + " WHERE table_name = 'gw_plugin' AND column_name = 'plugin_phase'")) {
+                             + " WHERE table_name = 'gw_plugin'"
+                             + " AND column_name IN ('plugin_phase', 'scope', 'sort_order')")) {
             rs.next();
-            assertThat(rs.getInt(1)).as("plugin_phase 列不存在").isZero();
+            // S24-B2a：V1.9.0 起行 = 定义（plugin_phase / scope / sort_order 三列都不存在）
+            assertThat(rs.getInt(1)).as("plugin_phase / scope / sort_order 列均不存在").isZero();
         }
         try (Statement st = cacheBothEnabledConnection.createStatement();
              ResultSet rs = st.executeQuery(
-                     "SELECT count(*) FROM pg_indexes WHERE tablename = 'gw_plugin'"
-                             + " AND indexname = 'idx_plugin_scope_sort'")) {
+                     "SELECT (SELECT count(*) FROM pg_indexes WHERE tablename = 'gw_plugin'"
+                     + " AND indexname = 'idx_plugin_scope_sort')"
+                     + " || '/' || (SELECT count(*) FROM pg_indexes"
+                     + "            WHERE tablename = 'gw_route_plugin_binding'"
+                     + "            AND indexname = 'uk_binding_shared_plugin')"
+                     + " || '/' || (SELECT count(*) FROM gw_route_plugin_binding"
+                     + "            WHERE route_id IS NULL AND is_deleted = 0)")) {
             rs.next();
-            assertThat(rs.getInt(1)).as("idx_plugin_scope_sort 在位").isEqualTo(1);
+            assertThat(rs.getString(1))
+                    .as("新库直迁最新：idx_plugin_scope_sort 已删（0）、uk_binding_shared_plugin 在位（1）、"
+                            + "种子 GLOBAL 行自带共享段位置（>0）")
+                    .isEqualTo("0/1/"
+                            + countSharedPositions(cacheBothEnabledConnection));
+        }
+    }
+
+    /** 独立库的共享段活位置数（供直迁收敛断言拼接）。 */
+    private String countSharedPositions(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT count(*) FROM gw_route_plugin_binding"
+                             + " WHERE route_id IS NULL AND is_deleted = 0")) {
+            rs.next();
+            return String.valueOf(rs.getInt(1));
         }
     }
 }

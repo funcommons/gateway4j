@@ -65,28 +65,29 @@ public class TopologyChainService {
                 enabledById.put(p.getId(), p);
             }
 
-            // ② 全局链：scope=GLOBAL，执行的外→内序 = sort_order 升序再 id 升序
-            List<Plugin> globalEnabled = new ArrayList<>();
-            for (Plugin p : enabledPlugins) {
-                if ("GLOBAL".equals(p.getScope())) {
-                    globalEnabled.add(p);
-                }
-            }
-            globalEnabled.sort(Comparator.comparing(Plugin::getSortOrder,
-                            Comparator.nullsLast(Comparator.naturalOrder()))
-                    .thenComparing(Plugin::getId, Comparator.nullsLast(Comparator.naturalOrder())));
-            List<String> globalChain = new ArrayList<>();
-            for (Plugin p : globalEnabled) {
-                globalChain.add(p.getPluginName());
-            }
-
-            // ③ 绑定一次查询（全量），内存按 route 分组；按 binding sort_order 升序（再 id 兜底）
-            // 注意：拷贝后再排序（mapper 返回值不保证可变，List.of 桩/不可变实现都会 UOE）
+            // ② 绑定一次查询（全量），拷贝后再排序（mapper 返回值不保证可变，List.of 桩/
+            // 不可变实现都会 UOE）；按 binding sort_order 升序（再 binding id 兜底）
             List<RoutePluginBinding> bindings = new ArrayList<>(
                     bindingMapper.selectList(null));
             bindings.sort(Comparator.comparing(RoutePluginBinding::getSortOrder,
                             Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(RoutePluginBinding::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+
+            // ③ 全局链（S24 位置模型）：共享段位置 = route_id IS NULL 的绑定，ENABLED 定义
+            // 才进；顺序即上面排好的位置序（sort_order 升序、binding id 兜底）
+            List<String> globalChain = new ArrayList<>();
+            for (RoutePluginBinding b : bindings) {
+                if (b.getRouteId() != null) {
+                    continue; // 路由段位置不进全局链
+                }
+                Plugin plugin = enabledById.get(b.getPluginId());
+                if (plugin == null) {
+                    continue; // 底层插件不存在或非 ENABLED
+                }
+                globalChain.add(plugin.getPluginName());
+            }
+
+            // ④ 逐路由链：内存按 route 分组
             Map<Long, List<String>> routeChains = new HashMap<>();
             for (Long id : routeIds) {
                 routeChains.put(id, emptyChain());

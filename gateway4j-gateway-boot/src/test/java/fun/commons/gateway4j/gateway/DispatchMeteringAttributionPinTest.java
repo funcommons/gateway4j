@@ -82,8 +82,8 @@ class DispatchMeteringAttributionPinTest {
         List<RouteCondition> conditions = new ArrayList<>(List.of(headerV1));
         List<Plugin> plugins = new ArrayList<>();
         plugins.add(Plugin.builder().id(1L).pluginId("metrics").pluginName("指标采集插件")
-                .pluginType("BUILTIN").scope("GLOBAL")
-                .status("ENABLED").sortOrder(0).config("{}").build());
+                .pluginType("BUILTIN")
+                .status("ENABLED").config("{}").build());
 
         RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
         // S24 位置模型：metrics 行需要共享段位置（route_id IS NULL 的绑定）才进链

@@ -49,7 +49,7 @@ class ConfigServiceTest {
     void loadAllConfigPopulatesCaches() {
         routes.add(Route.builder().id(1L).routeType("BACKEND").path("/api/users").build());
         plugins.add(Plugin.builder().id(1L).pluginId("security")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+                .status("ENABLED").build());
 
         configService.loadAllConfig();
 
@@ -159,6 +159,43 @@ class ConfigServiceTest {
                 "routeId=null 的 composeChain 只有共享段");
     }
 
+    /**
+     * S24-B2a（A2 收口）：共享段 / 路由段合并为单个不可变快照（单字段 volatile 原子
+     * 发布）——reload 窗口里请求线程不可能再读到「新共享段 + 旧路由段」的拼接代。
+     * 快照对象同一性：一次装载产出的 shared 与 routes 恒为同一代；下一次装载整体
+     * 替换出全新快照对象，旧引用继续自洽（读到的两段仍是它装载时的那一代）。
+     */
+    @Test
+    void chainIndexSnapshotIsSingleGenerationAndAtomicallyReplaced() {
+        List<Plugin> pluginRows = new ArrayList<>(List.of(defRow(61L, "shared-gen", "ENABLED")));
+        List<RoutePluginBinding> bindingRows = new ArrayList<>(List.of(
+                sharedBinding(400L, 61L, 0),
+                RoutePluginBinding.builder().id(401L).routeId(7L).pluginId(61L).sortOrder(1).build()));
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        ConfigService.ChainIndex firstGen = withBindings.chainIndex();
+        assertEquals(List.of(400L), firstGen.shared().stream().map(ChainEntry::bindingId).toList());
+        assertEquals(List.of(401L), firstGen.routes().get(7L).stream().map(ChainEntry::bindingId).toList());
+
+        // 第二代装载：共享段与路由段同时换代 → 新快照对象两段都是第二代，旧快照整体不变
+        pluginRows.set(0, defRow(62L, "gen-two", "ENABLED"));
+        bindingRows.set(0, sharedBinding(500L, 62L, 0));
+        bindingRows.set(1, RoutePluginBinding.builder().id(501L).routeId(7L).pluginId(62L).sortOrder(1).build());
+        withBindings.loadAllConfig();
+
+        ConfigService.ChainIndex secondGen = withBindings.chainIndex();
+        assertFalse(secondGen == firstGen, "换代必须整体替换出新的快照对象");
+        assertEquals(List.of(500L), secondGen.shared().stream().map(ChainEntry::bindingId).toList(),
+                "第二代替换后共享段是新代");
+        assertEquals(List.of(501L), secondGen.routes().get(7L).stream().map(ChainEntry::bindingId).toList(),
+                "第二代替换后路由段与新共享段同代");
+        assertEquals(List.of(400L), firstGen.shared().stream().map(ChainEntry::bindingId).toList(),
+                "旧快照对象不可变：共享段仍第一代");
+        assertEquals(List.of(401L), firstGen.routes().get(7L).stream().map(ChainEntry::bindingId).toList(),
+                "旧快照对象不可变：路由段仍第一代");
+    }
+
     /** S24 每位置配置：ChainEntry 携带生效配置 = 定义配置 ‖ binding_config（浅合并）。 */
     @Test
     void chainEntriesCarryMergedEffectiveConfig() {
@@ -217,10 +254,10 @@ class ConfigServiceTest {
         routes.add(Route.builder().id(2L).routeType("BACKEND").path("/b")
                 .configVersion(7L).status("PUBLISHED").build());
         plugins.add(Plugin.builder().id(1L).pluginId("security")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).configVersion(5L).build());
+                .status("ENABLED").configVersion(5L).build());
         // null config_version tolerated (treated as 0)
         plugins.add(Plugin.builder().id(2L).pluginId("metrics")
-                .scope("GLOBAL").status("ENABLED").sortOrder(2).build());
+                .status("ENABLED").build());
 
         publishing.loadAllConfig();
 
@@ -455,7 +492,7 @@ class ConfigServiceTest {
         // Caffeine Ticker 注入需给缓存类加构造参数，未做，说明见 ADR-021）。
         // S24 位置模型：断言对象从「全局行」换为「共享段位置」（GLOBAL 行需有共享段绑定才执行）。
         plugins.add(Plugin.builder().id(1L).pluginId("logging")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+                .status("ENABLED").build());
         bindings.add(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
                 .id(100L).routeId(null).pluginId(1L).sortOrder(1).build());
         configService = serviceWithBindings(() -> plugins, () -> bindings);
@@ -471,7 +508,7 @@ class ConfigServiceTest {
         plugins.clear();
         bindings.clear();
         plugins.add(Plugin.builder().id(2L).pluginId("logging2")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+                .status("ENABLED").build());
         bindings.add(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
                 .id(101L).routeId(null).pluginId(2L).sortOrder(1).build());
         configService.loadAllConfig();
@@ -509,7 +546,7 @@ class ConfigServiceTest {
 
         routeSource.add(Route.builder().id(1L).routeType("BACKEND").path("/p1").build());
         pluginSource.add(Plugin.builder().id(1L).pluginId("logging")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+                .status("ENABLED").build());
         predicateSource.add(predicateRow(1L, 1L, "Host=old.example.com", 0));
         filterSource.add(filterRow(1L, 1L, "AddRequestHeader=X-Old,1", 0));
         patrolled.loadAllConfig();
@@ -517,7 +554,7 @@ class ConfigServiceTest {
         // 源侧四类配置各增一行（模拟推送与轮询都失联时的静默漂移）
         routeSource.add(Route.builder().id(2L).routeType("BACKEND").path("/p2").build());
         pluginSource.add(Plugin.builder().id(2L).pluginId("metrics")
-                .scope("GLOBAL").status("ENABLED").sortOrder(2).build());
+                .status("ENABLED").build());
         predicateSource.add(predicateRow(2L, 2L, "Host=new.example.com", 0));
         filterSource.add(filterRow(2L, 2L, "AddRequestHeader=X-New,1", 0));
 

@@ -221,8 +221,8 @@ class PluginChainOnionHttpE2ETest {
         // reset 只删插件行，旧位置指向已删行 → 定义行不存在不进链，无残留影响）
         Plugin row = Plugin.builder()
                 .pluginId(pluginId).pluginName(pluginId).pluginType("BUILTIN")
-                .scope("GLOBAL").status("ENABLED")
-                .sortOrder(sortOrder).config(configJson).configVersion(1L).build();
+                .status("ENABLED")
+                .config(configJson).configVersion(1L).build();
         pluginMapper.insert(row);
         bindingMapper.insert(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
                 .routeId(null).pluginId(row.getId())

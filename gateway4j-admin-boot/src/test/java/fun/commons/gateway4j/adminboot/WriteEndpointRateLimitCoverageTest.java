@@ -142,8 +142,6 @@ class WriteEndpointRateLimitCoverageTest {
                 .pluginName("e2e_rl_pin_" + System.nanoTime())
                 .pluginId("e2e_rl_pin_" + System.nanoTime())
                 .pluginType("JAR")
-                .scope("ROUTE")
-                .sortOrder(9)
                 .config("{}")
                 .remark("S18-B3 运行时钉")
                 .build();

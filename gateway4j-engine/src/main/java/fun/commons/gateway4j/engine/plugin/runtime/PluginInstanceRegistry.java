@@ -111,10 +111,11 @@ public class PluginInstanceRegistry {
             try {
                 long version = row.getConfigVersion() != null ? row.getConfigVersion() : 0L;
                 PluginConfig pushed = new PluginConfig(row.getPluginId(), row.getConfig(), version);
-                // S24：顺手记住每个 plugin_id 最近一次被推的定义配置（GROUP 成员取
-                // 自己定义行的配置用；fail-open——记录失败等同没记，成员透传）
-                lastConfigs.put(row.getPluginId(), pushed);
                 instance.onConfigChange(pushed);
+                // S24-B2a（A2 收口）：记住「最近一次成功推送」的定义配置（GROUP 成员取
+                // 自己定义行的配置用；内置插件定义配置兜底同源）——必须放在推送成功之后，
+                // 推配置抛异常时不应记住新配置（否则成员拿到一份定义行自己都没吃下的配置）
+                lastConfigs.put(row.getPluginId(), pushed);
             } catch (Exception e) {
                 log.warn("Failed to apply config to plugin {} (fail-open): {}",
                         row.getPluginId(), e.getMessage());

@@ -80,6 +80,14 @@ class DictServiceTest {
         assertEquals(ApiCode.NOT_FOUND.getCode(), e.getCode());
     }
 
+    /** S24-B2a：PLUGIN_SCOPE 字典随 PluginScope 枚举删除（未知字典走既有 404 默认分支）。 */
+    @Test
+    void getDictPluginScopeIsGone() {
+        ApiException e = assertThrows(ApiException.class, () -> dictService.getDict("PLUGIN_SCOPE"));
+        assertEquals(ApiCode.NOT_FOUND.getCode(), e.getCode());
+        assertTrue(e.getMessage().contains("未知字典"), e.getMessage());
+    }
+
     @Test
     void getDictUnknownThrows() {
         // D10：未知字典 → 语义化 404 资源不存在码，而非 500 系统繁忙

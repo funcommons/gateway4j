@@ -20,7 +20,7 @@ class PluginConfigCacheTest {
     @Test
     void putAndGet() {
         Plugin plugin = Plugin.builder().id(1L).pluginId("security").pluginType("BUILTIN")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build();
+                .status("ENABLED").build();
         cache.putPlugin(plugin);
         assertEquals(plugin, cache.getPlugin(1L));
     }
@@ -38,9 +38,9 @@ class PluginConfigCacheTest {
     @Test
     void cacheKeepsAllDefinitionRowsRegardlessOfScope() {
         cache.refreshAll(List.of(
-                Plugin.builder().id(22L).scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(31L).scope("ROUTE").status("ENABLED").sortOrder(0).build(),
-                Plugin.builder().id(32L).scope("GLOBAL").status("DISABLED").sortOrder(0).build()
+                Plugin.builder().id(22L).status("ENABLED").build(),
+                Plugin.builder().id(31L).status("ENABLED").build(),
+                Plugin.builder().id(32L).status("DISABLED").build()
         ));
         assertEquals(3, cache.getAllPlugins().size(), "缓存保留全部定义行（scope 只是行数据，不再参与过滤）");
         assertEquals(22L, cache.getPlugin(22L).getId());

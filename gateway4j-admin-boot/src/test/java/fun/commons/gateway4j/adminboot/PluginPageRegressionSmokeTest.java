@@ -149,9 +149,7 @@ class PluginPageRegressionSmokeTest {
                     .pluginId(MARKER + "-" + i)
                     .pluginName("分页回归钉插件 " + i)
                     .pluginType("BUILTIN")
-                    .scope("ROUTE")
                     .status("DISABLED")
-                    .sortOrder(i)
                     .config("{}")
                     .remark("P3-f 分页回归冒烟钉种子行（plugin_id 带 " + MARKER + " 标识）")
                     .build();

@@ -35,17 +35,25 @@ public class PluginController {
     }
 
     /** 修复 D8：统一 ApiResponse 信封（data.records / data.total）；修复 D6：keyword 过滤生效。
-     *  S23-B4a：plugin_phase 过滤参数删除——旧客户端带该 query 参数由 Spring 忽略（兼容）。 */
+     *  S23-B4a：plugin_phase 过滤参数删除——旧客户端带该 query 参数由 Spring 忽略（兼容）。
+     *  S24-B2a：scope 过滤参数删除（作用域概念退场，旧客户端带该参数由 Spring 忽略）；
+     *  新增 placement 过滤（SHARED / ROUTE / NONE，其它值 → 10100）。 */
     @GetMapping
     public ApiResponse<Page<Plugin>> listPlugins(@RequestParam(defaultValue = "1") int page,
                                                  @RequestParam(name = "page_size", defaultValue = "20") int pageSize,
                                                  @RequestParam(name = "plugin_type", required = false) String pluginType,
-                                                 @RequestParam(required = false) String scope,
+                                                 @RequestParam(required = false) String placement,
                                                  @RequestParam(required = false) String status,
                                                  @RequestParam(required = false) String keyword) {
+        // S24-B2a：placement 三态白名单（纯入参校验 → PARAM_ERROR 10100，与 PATCH 空更新同门）
+        if (placement != null && !"SHARED".equals(placement) && !"ROUTE".equals(placement)
+                && !"NONE".equals(placement)) {
+            throw new ApiException(ApiCode.PARAM_ERROR,
+                    "placement 仅支持 SHARED / ROUTE / NONE，实际: " + placement);
+        }
         int safePageSize = Math.min(pageSize, 100); // S20-B3 AvoidReassigningParameters
         return ApiResponse.success(
-                pluginService.listPlugins(page, safePageSize, pluginType, scope, status, keyword));
+                pluginService.listPlugins(page, safePageSize, pluginType, placement, status, keyword));
     }
 
     /** 插件详情（契约缺口修复：前端 plugins.ts getPlugin(id)，编辑页 Editor.vue 生产调用）。 */
@@ -58,13 +66,12 @@ public class PluginController {
     @PostMapping
     @Auditable(action = "CREATE_PLUGIN", targetType = "PLUGIN")
     public Plugin createPlugin(@RequestBody PluginCreateRequest request) {
-        // S23-B4a：plugin_phase 从请求体删除——旧客户端多带的 JSON 属性由 Jackson 默认忽略（兼容）
+        // S23-B4a：plugin_phase 从请求体删除；S24-B2a：scope / sort_order 同删——
+        // 旧客户端多带的 JSON 属性由 Jackson 默认忽略（兼容，Deprecated 不再落库）
         Plugin plugin = Plugin.builder()
                 .pluginName(request.pluginName())
                 .pluginId(request.pluginId())
                 .pluginType(request.pluginType())
-                .scope(request.scope() != null ? request.scope() : "ROUTE")
-                .sortOrder(request.sortOrder() != null ? request.sortOrder() : 0)
                 .config(request.config() != null ? request.config() : "{}")
                 .remark(request.remark())
                 .build();
@@ -78,29 +85,27 @@ public class PluginController {
         Plugin plugin = new Plugin();
         plugin.setId(id);
         // S18-B7 部分更新语义：先抵消 Lombok @Builder.Default 在 new Plugin() 时注入的
-        // 默认值（status=DISABLED / scope=ROUTE / sort_order=0 / config="{}" /
-        // config_version=0）——MyBatis-Plus updateById 的 null-skip 挡不住这些非 null
-        // 默认值，PATCH 只带 remark 会把 ENABLED 插件静默翻成 DISABLED。未携带的
-        // 字段必须置 null（= 不写库），与 RouteController PATCH 同款手法。
+        // 默认值（status=DISABLED / config="{}" / config_version=0）——MyBatis-Plus
+        // updateById 的 null-skip 挡不住这些非 null 默认值，PATCH 只带 remark 会把
+        // ENABLED 插件静默翻成 DISABLED。未携带的字段必须置 null（= 不写库），
+        // 与 RouteController PATCH 同款手法。S24-B2a：scope / sort_order 已随列删除
+        // （旧客户端只带这两个字段的 PATCH body → record 全 null → 下方 10100 拒收）。
         plugin.setStatus(null);
-        plugin.setScope(null);
-        plugin.setSortOrder(null);
         plugin.setConfig(null);
         plugin.setConfigVersion(null);
         plugin.setPluginName(null);
         plugin.setRemark(null);
         if (request.pluginName() != null) plugin.setPluginName(request.pluginName());
         if (request.config() != null) plugin.setConfig(request.config());
-        if (request.sortOrder() != null) plugin.setSortOrder(request.sortOrder());
         if (request.remark() != null) plugin.setRemark(request.remark());
         // S18-B7 打回：一个可更新字段都没带（含 camelCase body 撞全局 snake_case 契约
         // 不绑的场景）→ 10100 可读文案，零写库；不再把全 null 更新打库崩出 500/10001。
         // camelCase 不绑是正确的（全局 snake_case 是契约），不做隐式双绑。
         if (request.pluginName() == null && request.config() == null
-                && request.sortOrder() == null && request.remark() == null
-                && request.scriptContent() == null) {
+                && request.remark() == null && request.scriptContent() == null) {
             throw new ApiException(ApiCode.PARAM_ERROR,
-                    "PATCH 插件至少提供一个字段（plugin_name/config/sort_order/remark/script_content）");
+                    "PATCH 插件至少提供一个字段（plugin_name/config/remark/script_content；"
+                            + "scope / sort_order 已随作用域模型退场，不再可改）");
         }
         // P2-1：script_content 非 null 时覆盖 gw_plugin_groovy（null = 本次不涉及脚本）
         pluginService.updatePlugin(plugin, request.scriptContent());
@@ -129,14 +134,13 @@ public class PluginController {
     }
 
     /**
-     * @deprecated UI 已迁 /v2 插件链全局泳道（取数走 {@code GET /v1/plugins?scope=GLOBAL}），
-     *             前端客户端已随 P4f-C2 拆除（api/plugins.ts），无调用方；
-     *             端点保留至外部调用方确认后移除。
+     * @deprecated UI 已迁 /v2 插件链全局泳道（取数走 {@code GET /v1/plugins/global-chain}，
+     *             B2b 端点）。过渡实现：返回有共享段位置的 ENABLED 定义（按位置序），
+     *             端点保留至 B3 把链视图 / 拓扑 / 模拟三个消费者换掉后移除。
      */
     @Deprecated
     @GetMapping("/global")
     public List<Plugin> listGlobalPlugins() {
-        // S23-B4a：无相位过滤（旧客户端的 plugin_phase query 参数由 Spring 忽略）
         return pluginService.listGlobalPlugins();
     }
 
@@ -169,11 +173,11 @@ public class PluginController {
     public Plugin uploadJar(@RequestPart("file") MultipartFile file,
                             @RequestParam("plugin_name") String pluginName,
                             @RequestParam("plugin_id") String pluginId,
-                            @RequestParam(value = "scope", required = false) String scope,
                             @RequestParam(value = "config", required = false) String config,
                             @RequestParam(value = "remark", required = false) String remark) {
-        // S23-B4a：plugin_phase 表单参数删除——旧客户端多带的 multipart 字段由 Spring 忽略（兼容）
-        return pluginUploadService.uploadJar(file, pluginName, pluginId, scope, config, remark);
+        // S23-B4a：plugin_phase 表单参数删除；S24-B2a：scope 表单参数删除——
+        // 旧客户端多带的 multipart 字段由 Spring 忽略（兼容）
+        return pluginUploadService.uploadJar(file, pluginName, pluginId, config, remark);
     }
 
     @PostMapping("/validate-groovy")
@@ -182,22 +186,21 @@ public class PluginController {
         return pluginUploadService.validateGroovy(request.scriptContent());
     }
 
+    /** S24-B2a：scope / sort_order 从请求体删除（旧客户端多带的 JSON 属性由 Jackson 忽略）。 */
     public record PluginCreateRequest(
             String pluginName,
             String pluginId,
             String pluginType,
-            String scope,
-            Integer sortOrder,
             String config,
             String remark,
             List<Long> groupMemberIds,
             String scriptContent
     ) {}
 
+    /** S24-B2a：sort_order 从请求体删除（顺序只属于位置，走路由绑定 / 共享段排序端点）。 */
     public record PluginUpdateRequest(
             String pluginName,
             String config,
-            Integer sortOrder,
             String remark,
             String scriptContent
     ) {}

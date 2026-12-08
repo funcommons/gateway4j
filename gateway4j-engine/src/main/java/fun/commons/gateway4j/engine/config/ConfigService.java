@@ -61,13 +61,25 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
     private volatile List<RoutePluginBinding> bindings = List.of();
 
     /**
-     * S24 位置模型（ADR-023）：共享段位置索引（route_id IS NULL 的绑定，定义行存在且
-     * ENABLED；binding sort_order 升序、同值按 binding id 升序）。装载期建、请求期 O(1) 读。
+     * S24 位置模型（ADR-023）：共享段 + 路由段链索引的<b>单字段不可变快照</b>。
+     * 装载期整体建好、以一个 volatile 引用原子发布——reload 窗口里请求线程要么读到
+     * 完整旧代、要么读到完整新代，不可能再出现「新共享段 + 旧路由段」的拼接代
+     * （S24-B2a A2 收口：原先两个独立 volatile 字段各自发布，有拼接窗口）。
      */
-    private volatile List<ChainEntry> sharedChain = List.of();
+    private volatile ChainIndex chainIndex = ChainIndex.EMPTY;
 
-    /** S24 位置模型：路由段位置索引（route_id = r 的绑定，同款过滤与排序），按路由 id 分组。 */
-    private volatile Map<Long, List<ChainEntry>> routeChains = Map.of();
+    /**
+     * 链索引快照（共享段 + 逐路由路由段）。两个部分均为不可变拷贝；构造时 null 归空。
+     */
+    public record ChainIndex(List<ChainEntry> shared, Map<Long, List<ChainEntry>> routes) {
+        /** 空快照（未装载 / 装载空库时的初值）。 */
+        public static final ChainIndex EMPTY = new ChainIndex(List.of(), Map.of());
+
+        public ChainIndex {
+            shared = shared == null ? List.of() : List.copyOf(shared);
+            routes = routes == null || routes.isEmpty() ? Map.of() : Map.copyOf(routes);
+        }
+    }
 
     /** 一致性巡检开关配置项（{@code gateway4j.config.consistency-patrol.enabled}，默认开）。 */
     public static final String PATROL_ENABLED_PROPERTY = "gateway4j.config.consistency-patrol.enabled";
@@ -165,13 +177,13 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
 
         this.bindings = bindings == null ? List.of() : bindings;
         // S24 位置模型：装载期建共享段 / 路由段位置索引（定义行 ENABLED、位置顺序与
-        // 生效配置都在此定格，请求期只读）。
-        this.sharedChain = buildChainEntries(this.bindings, null);
-        this.routeChains = buildRouteChains(this.bindings);
+        // 生效配置都在此定格，请求期只读），两段合成一个不可变快照原子发布。
+        this.chainIndex = new ChainIndex(buildChainEntries(this.bindings, null),
+                buildRouteChains(this.bindings));
 
         log.info("Config loaded: environment={}, routes={} (published={}), conditions={}, plugins={}, bindings={}, sharedChain={}, routePredicates={}, routeFilters={}",
                 environment, envRoutes.size(), publishedRoutes.size(), conditions.size(), plugins.size(),
-                this.bindings.size(), this.sharedChain.size(), routePredicateCache.size(), routeFilterCache.size());
+                this.bindings.size(), this.chainIndex.shared().size(), routePredicateCache.size(), routeFilterCache.size());
         eventPublisher.publishEvent(new fun.commons.gateway4j.engine.config.event.ConfigLoadedEvent(
                 this, plugins, maxConfigVersion(envRoutes, plugins)));
         eventPublisher.publishEvent(new org.springframework.cloud.gateway.event.RefreshRoutesEvent(this));
@@ -332,11 +344,19 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
     // ==================== S24 位置模型：共享段 / 路由段链索引（ADR-023） ====================
 
     /**
+     * 当前链索引快照（单字段 volatile 读）：一次装载产出的共享段与路由段恒为同一代，
+     * 供编排期诊断 / 测试断言「两段同时代」。
+     */
+    public ChainIndex chainIndex() {
+        return chainIndex;
+    }
+
+    /**
      * 共享段位置（只读快照）：route_id IS NULL 的绑定、定义行存在且 ENABLED，
      * binding sort_order 升序、同值按 binding id 升序。对所有路由生效。
      */
     public List<ChainEntry> getSharedChain() {
-        return List.copyOf(sharedChain);
+        return chainIndex.shared();
     }
 
     /** 某路由的路由段位置：route_id = routeId 的绑定，同款过滤与排序；无绑定 → 空链（null → 空）。 */
@@ -344,7 +364,7 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         if (routeId == null) {
             return List.of();
         }
-        return routeChains.getOrDefault(routeId, List.of());
+        return chainIndex.routes().getOrDefault(routeId, List.of());
     }
 
     /**
@@ -354,10 +374,13 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
      * 正是 S14-B4 修的病，在位置模型下的等价物）。{@code routeId = null} → 只有共享段。
      */
     public List<ChainEntry> composeChain(Long routeId) {
-        List<ChainEntry> shared = sharedChain;
-        List<ChainEntry> routeSegment = getRouteChain(routeId);
+        ChainIndex snapshot = chainIndex;
+        List<ChainEntry> shared = snapshot.shared();
+        List<ChainEntry> routeSegment = routeId == null
+                ? List.of()
+                : snapshot.routes().getOrDefault(routeId, List.of());
         if (routeSegment.isEmpty()) {
-            return List.copyOf(shared);
+            return shared;
         }
         Set<Long> coveredRowIds = new LinkedHashSet<>();
         for (ChainEntry entry : routeSegment) {

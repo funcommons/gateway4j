@@ -806,9 +806,9 @@ class RouteSimulateServiceTest {
         // 全局 2 行（mock 给定顺序即 service 输出顺序——listGlobalPlugins 的 SQL 排序自保证）
         when(pluginService.listGlobalPlugins()).thenReturn(List.of(
                 Plugin.builder().id(2L).pluginId("logging").pluginName("日志插件")
-                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
+                        .pluginType("BUILTIN").status("ENABLED").build(),
                 Plugin.builder().id(3L).pluginId("metrics").pluginName("指标采集插件")
-                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(2).build()));
+                        .pluginType("BUILTIN").status("ENABLED").build()));
         // 路由 60 绑定 2 行：1 内置 + 1 Groovy 自定义
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
                 RoutePluginBinding.builder().id(1L).routeId(60L).pluginId(400L).sortOrder(0)
@@ -816,9 +816,9 @@ class RouteSimulateServiceTest {
                 RoutePluginBinding.builder().id(2L).routeId(60L).pluginId(401L).sortOrder(1)
                         .bindingConfig("{\"script\":\"x\"}").build()));
         when(pluginService.getById(400L)).thenReturn(Plugin.builder().id(400L).pluginId("jwt")
-                .pluginName("JWT插件").pluginType("BUILTIN").scope("ROUTE").status("ENABLED").build());
+                .pluginName("JWT插件").pluginType("BUILTIN").status("ENABLED").build());
         when(pluginService.getById(401L)).thenReturn(Plugin.builder().id(401L).pluginId("cust_groovy")
-                .pluginName("自定义脚本").pluginType("GROOVY").scope("ROUTE").status("ENABLED").build());
+                .pluginName("自定义脚本").pluginType("GROOVY").status("ENABLED").build());
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
@@ -896,7 +896,7 @@ class RouteSimulateServiceTest {
                 .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
         when(pluginService.listGlobalPlugins()).thenReturn(List.of(
                 Plugin.builder().id(9L).pluginId("legacy-post").pluginName("遗留行")
-                        .pluginType("BUILTIN").scope("GLOBAL").status("ENABLED").sortOrder(0).build()));
+                        .pluginType("BUILTIN").status("ENABLED").build()));
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
@@ -910,11 +910,12 @@ class RouteSimulateServiceTest {
      * DISPATCH 赢家：引擎 compose 只装「解析到的目标子路由」的绑定
      * （DispatchRoutingFilter 把 ROUTE_ID_KEY 置为解析目标 id，PluginExecutionFilter
      * 据此取路由绑定；未解析出目标 → 引擎 404，插件链不执行）。因此单链的绑定段
-     * 只含解析目标的绑定、不含未命中的其他条件目标，并排除 GLOBAL 作用域行
-     * （全局位已由全局段装配，不重复进绑定段）。
+     * 只含解析目标的绑定、不含未命中的其他条件目标。
+     * S24-B2a：「GLOBAL 作用域行排除」删除——行 = 定义后任何绑定都是合法路由段位置，
+     * 定义在共享段 + 路由段并存时两段各列一条（执行不双跑由引擎覆盖规则保证）。
      */
     @Test
-    void dispatchWinnerRoutePluginsOnlyResolvedTargetExcludingGlobalRows() {
+    void dispatchWinnerRoutePluginsOnlyResolvedTarget() {
         Route dispatch = Route.builder().id(50L).routeName("dispatch").routeType("DISPATCH")
                 .path("/api/**").sortOrder(0).build();
         Route v1 = Route.builder().id(51L).routeName("v1").routeType("BACKEND")
@@ -930,15 +931,14 @@ class RouteSimulateServiceTest {
                         .conditionType("HEADER").operator("EQ").conditionKey("X-Version")
                         .conditionValue("v2").priority(1).build()));
 
-        // 解析目标 v2 的绑定：1 条 ROUTE 行 + 1 条 GLOBAL 行（新口径引擎只取解析目标，
-        // 且 GLOBAL 行被排除 → 恰剩 1 条；旧口径会对 matched/51/52 各取一次 → 条目翻倍）
+        // 解析目标 v2 的绑定：2 条（引擎只取解析目标；旧口径会对 matched/51/52 各取一次 → 条目翻倍）
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
                 RoutePluginBinding.builder().id(2L).routeId(52L).pluginId(200L).sortOrder(0).build(),
                 RoutePluginBinding.builder().id(3L).routeId(52L).pluginId(300L).sortOrder(1).build()));
         when(pluginService.getById(200L)).thenReturn(Plugin.builder().id(200L).pluginName("b")
-                .scope("ROUTE").status("ENABLED").build());
+                .status("ENABLED").build());
         when(pluginService.getById(300L)).thenReturn(Plugin.builder().id(300L).pluginName("logging")
-                .scope("GLOBAL").status("ENABLED").build());
+                .status("ENABLED").build());
 
         Map<String, Object> result = service.simulate("/api/x", "GET",
                 Map.of("X-Version", "v2"), Map.of());
@@ -949,9 +949,11 @@ class RouteSimulateServiceTest {
         assertEquals("52", ((Map<?, ?>) dispatchTrace.get("resolved_target")).get("id"));
 
         List<?> plugins = (List<?>) result.get("plugins");
-        assertEquals(1, plugins.size(),
-                "DISPATCH 赢家：绑定段只含解析目标子路由（v2）的绑定，不含未命中的 v1");
-        assertEquals("200", ((Map<?, ?>) plugins.get(0)).get("plugin_id"), "GLOBAL 作用域行被排除");
+        assertEquals(2, plugins.size(),
+                "DISPATCH 赢家：绑定段只含解析目标子路由（v2）的绑定，不含未命中的 v1；"
+                        + "任何绑定都是合法路由段位置（无作用域排除）");
+        assertEquals("200", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
+        assertEquals("300", ((Map<?, ?>) plugins.get(1)).get("plugin_id"), "共享段定义的路由段位置照常列出");
     }
 
     /**
@@ -972,26 +974,27 @@ class RouteSimulateServiceTest {
         assertEquals(List.of(), plugins, "引擎 404 前插件链不执行 → 无全局行也无路由绑定可列");
     }
 
-    /** BACKEND 赢家：绑定段含自身 ROUTE 绑定，排除 GLOBAL 作用域行（防双跑口径）。 */
+    /** BACKEND 赢家：绑定段含自身全部活绑定（S24：绑定即路由段位置，无作用域排除）。 */
     @Test
-    void backendWinnerRoutePluginsExcludeGlobalScopeRows() {
+    void backendWinnerRoutePluginsListAllActiveBindings() {
         publish(Route.builder().id(60L).routeName("api").routeType("BACKEND")
                 .path("/api/**").upstreamUrl("http://u:1").sortOrder(0).build());
-        // 路由 60 的绑定：1 条 ROUTE 行 + 1 条 GLOBAL 行 → GLOBAL 被排除后恰剩 1 条
+        // 路由 60 的绑定：2 条 → 全部列出（共享段定义并存的覆盖折叠由 B3 的 overridden 收口）
         when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
                 RoutePluginBinding.builder().id(1L).routeId(60L).pluginId(400L).sortOrder(0).build(),
                 RoutePluginBinding.builder().id(2L).routeId(60L).pluginId(500L).sortOrder(1).build()));
         when(pluginService.getById(400L)).thenReturn(Plugin.builder().id(400L).pluginName("jwt")
-                .scope("ROUTE").status("ENABLED").build());
+                .status("ENABLED").build());
         when(pluginService.getById(500L)).thenReturn(Plugin.builder().id(500L).pluginName("logging")
-                .scope("GLOBAL").status("ENABLED").build());
+                .status("ENABLED").build());
 
         Map<String, Object> result = service.simulate("/api/x", "GET", Map.of(), Map.of());
 
         assertEquals(true, result.get("matched"));
         List<?> plugins = (List<?>) result.get("plugins");
-        assertEquals(1, plugins.size(), "GLOBAL 作用域绑定行被排除（全局位已执行）");
+        assertEquals(2, plugins.size(), "绑定段两条活绑定照常列出");
         assertEquals("400", ((Map<?, ?>) plugins.get(0)).get("plugin_id"));
+        assertEquals("500", ((Map<?, ?>) plugins.get(1)).get("plugin_id"));
     }
 
     /** REMOTE_ADDR DISPATCH 条件：有 remote_address 现场求值（engine matcher）。 */

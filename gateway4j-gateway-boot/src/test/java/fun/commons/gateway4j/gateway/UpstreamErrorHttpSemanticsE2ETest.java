@@ -1,6 +1,5 @@
 package fun.commons.gateway4j.gateway;
 
-import fun.commons.gateway4j.common.model.Plugin;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -141,39 +140,11 @@ class UpstreamErrorHttpSemanticsE2ETest {
 
     private WebTestClient client;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private fun.commons.gateway4j.common.mapper.PluginMapper pluginMapper;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    private fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper bindingMapper;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    private fun.commons.gateway4j.engine.config.ConfigService configService;
-
     /**
-     * S24 位置模型过渡种子（B1 测试跟随；B2a 的 V1.9.0 迁移后 GLOBAL 行自动获得共享段
-     * 位置，本种子可随之退役）：迁移种子行 metrics（V1.3.3，GLOBAL ENABLED）必须持有
-     * 共享段位置（route_id IS NULL 的绑定）才会执行——否则 request.latency 等插件计量
-     * 不存在。幂等：已存在共享段位置则不重复插。
+     * S24-B2a（D2）：迁移种子行 metrics（V1.3.3，GLOBAL ENABLED）的共享段位置改由
+     * V1.9.0 迁移 ① 自动生成（种子 GLOBAL 行自带 route_id IS NULL 的活位置），
+     * B1 的手工补位 @BeforeEach 退役——手工再补会撞 uk_binding_shared_plugin。
      */
-    @BeforeEach
-    void seedSharedPositionForMigrationSeededMetricsRow() {
-        Plugin metrics = pluginMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Plugin>()
-                        .eq(Plugin::getPluginId, "metrics"));
-        Long existing = bindingMapper.selectCount(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<fun.commons.gateway4j.common.model.RoutePluginBinding>()
-                        .eq(fun.commons.gateway4j.common.model.RoutePluginBinding::getPluginId, metrics.getId())
-                        .isNull(fun.commons.gateway4j.common.model.RoutePluginBinding::getRouteId));
-        if (existing == null || existing == 0) {
-            bindingMapper.insert(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
-                    .routeId(null).pluginId(metrics.getId())
-                    .sortOrder(metrics.getSortOrder() != null ? metrics.getSortOrder() : 0)
-                    .bindingConfig("{}").build());
-            configService.loadAllConfig();
-        }
-    }
-
     @BeforeEach
     void buildClient() {
         client = WebTestClient.bindToServer()

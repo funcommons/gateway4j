@@ -135,6 +135,6 @@ class PluginRuntimeCatalogPublisherTest {
     /** S23-B4a：行模型去相位——夹具行不再携带（也不再有）plugin_phase。 */
     private Plugin row(String pluginId, String status) {
         return Plugin.builder().id(1L).pluginId(pluginId).pluginName("n").pluginType("BUILTIN")
-                .scope("GLOBAL").status(status).sortOrder(1).config("{}").build();
+                .status(status).config("{}").build();
     }
 }

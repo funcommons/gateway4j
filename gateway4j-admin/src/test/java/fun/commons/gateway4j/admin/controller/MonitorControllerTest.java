@@ -407,54 +407,63 @@ class MonitorControllerTest {
 
     // ==================== S14-B2：拓扑接口补插件链（global_chain + route_plugins） ====================
 
-    private static Plugin plugin(long id, String name, String scope, String status, int sortOrder) {
-        // S23-B4a：行模型去相位，插件行无 plugin_phase
-        return Plugin.builder().id(id).pluginName(name)
-                .scope(scope).status(status).sortOrder(sortOrder).build();
+    private static Plugin plugin(long id, String name, String status) {
+        // S24-B2a：行 = 定义（scope / sort_order 已删；顺序只属于位置）
+        return Plugin.builder().id(id).pluginName(name).status(status).build();
     }
 
-    private static RoutePluginBinding binding(long id, long routeId, long pluginId, int sortOrder) {
+    private static RoutePluginBinding binding(long id, Long routeId, long pluginId, int sortOrder) {
         return RoutePluginBinding.builder().id(id).routeId(routeId).pluginId(pluginId).sortOrder(sortOrder).build();
     }
 
-    /** ① 有链：GLOBAL 三条（sort/id 排序成单链）+ DISABLED 一条（不计）+ ROUTE 作用域一条（不进全局链）。 */
+    /**
+     * ① 有链：global_chain = 共享段位置（route_id IS NULL 绑定）的 ENABLED 定义，
+     * 位置 sort_order 升序、binding id 兜底；DISABLED 定义的位置不进；路由段位置不进。
+     */
     @Test
-    void topologyGlobalChainOnlyEnabledGlobalPluginsSortedBySortOrder() {
+    void topologyGlobalChainFollowsSharedPositionsOfEnabledDefinitions() {
         Route r1 = Route.builder().id(1L).routeName("dispatch").routeType("DISPATCH").build();
         Route r2 = Route.builder().id(2L).routeName("backend").routeType("BACKEND").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1, r2));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
         when(pluginMapper.selectList(any())).thenReturn(List.of(
-                plugin(30L, "post-one", "GLOBAL", "ENABLED", 1),
-                plugin(12L, "pre-b", "GLOBAL", "ENABLED", 2),
-                plugin(11L, "pre-a", "GLOBAL", "ENABLED", 1),
-                plugin(13L, "pre-disabled", "GLOBAL", "DISABLED", 0),
-                plugin(14L, "route-scope", "ROUTE", "ENABLED", 0)));
-        when(bindingMapper.selectList(any())).thenReturn(List.of());
+                plugin(11L, "pre-a", "ENABLED"),
+                plugin(12L, "pre-b", "ENABLED"),
+                plugin(13L, "pre-disabled", "DISABLED"),
+                plugin(14L, "route-only", "ENABLED")));
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                binding(2L, null, 12L, 0),
+                binding(1L, null, 11L, 1),
+                binding(3L, null, 13L, 2),
+                binding(4L, 1L, 14L, 0)));
 
         Map<String, Object> result = controller.getTopology();
 
-        // S23-B4a：global_chain = 单链名字列表（外→内：sort_order 升序、同值 id 升序）
-        assertEquals(List.of("pre-a", "post-one", "pre-b"), result.get("global_chain"),
-                "只算 ENABLED GLOBAL 行且按 sort_order,id 升序");
+        // S24：global_chain = 共享段位置序名字列表（外→内：位置 sort_order 升序、binding id 兜底）
+        assertEquals(List.of("pre-b", "pre-a"), result.get("global_chain"),
+                "只算 ENABLED 定义的共享段位置且按位置序（13 禁用、14 仅路由段都不进）");
         assertEquals(Boolean.FALSE, result.get("plugins_degraded"));
         assertFalse(result.containsKey("degraded_reason"));
-        for (Object n : (List<?>) result.get("nodes")) {
-            Map<?, ?> node = (Map<?, ?>) n;
-            assertEquals(List.of(), node.get("route_plugins"), "无绑定路由 route_plugins 键恒在且为空数组");
-        }
+        List<?> nodes = (List<?>) result.get("nodes");
+        Map<?, ?> dispatchNode = (Map<?, ?>) nodes.get(0);
+        assertEquals(List.of("route-only"), dispatchNode.get("route_plugins"),
+                "路由 1 的路由段位置照常进 route_plugins（binding 4）");
+        Map<?, ?> backendNode = (Map<?, ?>) nodes.get(1);
+        assertEquals(List.of(), backendNode.get("route_plugins"), "无绑定路由 route_plugins 键恒在且为空数组");
     }
 
-    /** ① 补充：同 sort_order 时按 id 升序稳定排序。 */
+    /** ① 补充：同位置 sort_order 时按 binding id 升序稳定排序。 */
     @Test
-    void topologyGlobalChainTieBreaksById() {
+    void topologyGlobalChainTieBreaksByBindingId() {
         Route r1 = Route.builder().id(1L).routeName("r1").routeType("BACKEND").build();
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
         when(pluginMapper.selectList(any())).thenReturn(List.of(
-                plugin(21L, "second", "GLOBAL", "ENABLED", 1),
-                plugin(20L, "first", "GLOBAL", "ENABLED", 1)));
-        when(bindingMapper.selectList(any())).thenReturn(List.of());
+                plugin(21L, "second", "ENABLED"),
+                plugin(20L, "first", "ENABLED")));
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                binding(21L, null, 21L, 1),
+                binding(20L, null, 20L, 1)));
 
         assertEquals(List.of("first", "second"), controller.getTopology().get("global_chain"));
     }
@@ -467,9 +476,9 @@ class MonitorControllerTest {
         when(routeService.listRoutes(null, null, null)).thenReturn(List.of(r1, r2));
         when(conditionMapper.selectList(null)).thenReturn(List.of());
         when(pluginMapper.selectList(any())).thenReturn(List.of(
-                plugin(100L, "pre-plug", "ROUTE", "ENABLED", 0),
-                plugin(101L, "post-plug", "ROUTE", "ENABLED", 0),
-                plugin(102L, "disabled-plug", "ROUTE", "DISABLED", 0)));
+                plugin(100L, "pre-plug", "ENABLED"),
+                plugin(101L, "post-plug", "ENABLED"),
+                plugin(102L, "disabled-plug", "DISABLED")));
         when(bindingMapper.selectList(any())).thenReturn(List.of(
                 binding(1L, 1L, 101L, 0),
                 binding(2L, 1L, 100L, 1),

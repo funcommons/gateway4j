@@ -132,15 +132,29 @@ class PluginControllerParamBindingTest {
         verify(pluginService).listPlugins(1, 20, null, null, null, null);
     }
 
+    /**
+     * S24-B2a 入参兼容钉：GET /v1/plugins?scope=GLOBAL 旧参数被 Spring 忽略（参数不再
+     * 声明）→ 仍 200，且 service 收不到任何 scope 过滤（第 4 参已换 placement）。
+     */
     @Test
-    void listPluginsBindsScopeFilter() throws Exception {
-        // S23-B4a：phase 过滤参数删除后，叠加过滤口径 = plugin_type + scope（S14-B6 钉沿用）
+    void legacyScopeQueryParamIsIgnoredStillOk() throws Exception {
         mockMvc.perform(get("/v1/plugins")
-                        .param("plugin_type", "BUILTIN")
+                        .param("plugin_type", "JAR")
                         .param("scope", "GLOBAL"))
                 .andExpect(status().isOk());
 
-        verify(pluginService).listPlugins(1, 20, "BUILTIN", "GLOBAL", null, null);
+        verify(pluginService).listPlugins(1, 20, "JAR", null, null, null);
+    }
+
+    /** S24-B2a：placement=SHARED 新参数照常绑定（第 4 参）。 */
+    @Test
+    void listPluginsBindsPlacementFilter() throws Exception {
+        mockMvc.perform(get("/v1/plugins")
+                        .param("plugin_type", "BUILTIN")
+                        .param("placement", "SHARED"))
+                .andExpect(status().isOk());
+
+        verify(pluginService).listPlugins(1, 20, "BUILTIN", "SHARED", null, null);
     }
 
     /** Jackson 默认忽略未知 JSON 属性的契约钉：创建 body 带 plugin_phase 仍 200 创建成功
@@ -151,7 +165,7 @@ class PluginControllerParamBindingTest {
                         .post("/v1/plugins")
                         .contentType("application/json")
                         .content("{\"plugin_name\":\"n\",\"plugin_id\":\"n-id\",\"plugin_type\":\"JAR\","
-                                + "\"plugin_phase\":\"PRE\",\"scope\":\"ROUTE\"}"))
+                                + "\"plugin_phase\":\"PRE\"}"))
                 .andExpect(status().isOk());
 
         ArgumentCaptor<fun.commons.gateway4j.common.model.Plugin> captor =
@@ -161,13 +175,41 @@ class PluginControllerParamBindingTest {
         fun.commons.gateway4j.common.model.Plugin saved = captor.getValue();
         assertEquals("n-id", saved.getPluginId());
         assertEquals("JAR", saved.getPluginType());
-        // plugin_phase 在实体上已无字段（编译期保证）；此处只钉旧属性不破坏其余字段的绑定
+        // plugin_phase / scope / sort_order 在实体与请求 record 上均已无字段（编译期保证）；
+        // 此处只钉旧属性不破坏其余字段的绑定
+    }
+
+    /**
+     * S24-B2a 入参兼容钉：PATCH body 只带 scope / sort_order（旧客户端形态）→ 这些属性
+     * 被忽略后 record 全 null → 10100「至少提供一个字段」。容器内该 ApiException 由
+     * framework4j GlobalExceptionHandler 转 HTTP 200 + 信封；本 standalone MockMvc
+     * 无 advice → 异常裸穿，解包断言 10100（红 = 200 放行）。
+     */
+    @Test
+    void patchBodyWithOnlyLegacyScopeAndSortOrderIsRejected() {
+        try {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .patch("/v1/plugins/1")
+                            .contentType("application/json")
+                            .content("{\"scope\":\"ROUTE\",\"sort_order\":3}"))
+                    .andExpect(status().isInternalServerError());
+            org.junit.jupiter.api.Assertions.fail("旧形态 PATCH body（只带 scope/sort_order）必须被拒收");
+        } catch (Exception expected) {
+            fun.commons.framework4j.web.ApiException cause = (fun.commons.framework4j.web.ApiException)
+                    org.assertj.core.api.Assertions.assertThat(expected.getCause())
+                            .isInstanceOf(fun.commons.framework4j.web.ApiException.class)
+                            .actual();
+            org.junit.jupiter.api.Assertions.assertEquals(10100, cause.getCode(),
+                    "至少一个字段校验 → PARAM_ERROR(10100)");
+            org.junit.jupiter.api.Assertions.assertTrue(cause.getMessage().contains("至少提供一个字段"),
+                    cause.getMessage());
+        }
     }
 
     /**
      * S23-B4a 入参兼容钉（第 4 钉 / 契约表 upload 行）：JAR 上传 multipart 里旧客户端
-     * 多带的 plugin_phase 表单字段被 Spring 忽略 → 仍 200，其余字段照常绑定
-     * （uploadJar 新签名无相位参数，编译期保证不会落库）。
+     * 多带的 plugin_phase / scope 表单字段被 Spring 忽略 → 仍 200，其余字段照常绑定
+     * （uploadJar 新签名无相位 / 作用域参数，编译期保证不会落库）。
      */
     @Test
     void uploadJarMultipartWithLegacyPluginPhasePartIsIgnoredStillOk() throws Exception {
@@ -188,10 +230,9 @@ class PluginControllerParamBindingTest {
         verify(pluginUploadService).uploadJar(fileCaptor.capture(),
                 org.mockito.ArgumentMatchers.eq("n"),
                 org.mockito.ArgumentMatchers.eq("n-id3"),
-                org.mockito.ArgumentMatchers.eq("ROUTE"),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull());
         assertEquals("plugin.jar", fileCaptor.getValue().getOriginalFilename(),
-                "file part 照常到达（多带的 plugin_phase 表单字段不破坏绑定）");
+                "file part 照常到达（多带的 plugin_phase / scope 表单字段不破坏绑定）");
     }
 }

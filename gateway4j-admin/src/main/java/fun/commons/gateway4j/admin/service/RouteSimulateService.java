@@ -790,26 +790,28 @@ public class RouteSimulateService {
 
     /**
      * 插件链装配预览（S23-B4b 与引擎 {@code PluginExecutionFilter#compose} 同口径的
-     * <b>单链有序列表</b>，外→内序）：全局行（GLOBAL+ENABLED，sort_order 升序、同值 id
-     * 升序）在前，路由绑定行（绑定 sort_order 升序、同值 binding id 升序）在后，终点是转发。
+     * <b>单链有序列表</b>，外→内序）：共享段（过渡 listGlobalPlugins：有共享段位置的
+     * ENABLED 定义，位置序）在前，路由绑定行（绑定 sort_order 升序、同值 binding id
+     * 升序）在后，终点是转发。
      *
      * <ul>
      *   <li>BACKEND 赢家 → 绑定段 = 自身的路由级绑定；</li>
      *   <li>DISPATCH 赢家 → 引擎把 {@code ROUTE_ID_KEY} 置为<b>解析到的目标子路由</b>
      *       id（DispatchRoutingFilter#forward），插件链只装该子路由的绑定；未解析出
      *       目标时引擎 404、插件链不执行 → 绑定段为空；</li>
-     *   <li>GLOBAL 作用域绑定行排除——全局位已由全局段装配（防双跑）。</li>
+     *   <li>S24-B2a：无作用域排除——绑定即路由段位置；同一定义两段并存时预览各列一条
+     *       （执行不双跑由引擎覆盖规则保证，overridden B3 收口）。</li>
      * </ul>
      *
-     * <p>项内字段：全局行 = {@code id/plugin_name/plugin_id/plugin_type/plugin_status/
-     * sort_order/stages}，绑定行 = {@code plugin_id/plugin_name/plugin_type/plugin_status/
-     * sort_order/binding_config/bound_route_id/bound_route_name/stages}；{@code stages}
-     * 内置类型 → 目录口径（{@link BuiltinPluginTypeRegistry}），JAR / Groovy / GROUP 等
-     * 自定义 → 空数组（前端不画阶段徽章）。候选草稿无绑定 → 绑定段为空。</p>
+     * <p>项内字段：共享段 = {@code id/plugin_name/plugin_id/plugin_type/plugin_status/
+     * sort_order(暂 null)/stages}，绑定行 = {@code plugin_id/plugin_name/plugin_type/
+     * plugin_status/sort_order/binding_config/bound_route_id/bound_route_name/stages}；
+     * {@code stages} 内置类型 → 目录口径（{@link BuiltinPluginTypeRegistry}），JAR /
+     * Groovy / GROUP 等自定义 → 空数组（前端不画阶段徽章）。候选草稿无绑定 → 绑定段为空。</p>
      */
     private List<Map<String, Object>> collectPlugins(Route matched, boolean candidate, Route dispatchTarget) {
         List<Map<String, Object>> chain = new ArrayList<>();
-        // 全局行在前（执行的外→内序：GLOBAL+ENABLED 行，listGlobalPlugins 自带 sort/id 升序）
+        // 共享段在前（执行的外→内序：过渡 listGlobalPlugins 已按位置序给出）
         for (Plugin plugin : pluginService.listGlobalPlugins()) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", String.valueOf(plugin.getId()));
@@ -817,7 +819,9 @@ public class RouteSimulateService {
             item.put("plugin_id", plugin.getPluginId());
             item.put("plugin_type", plugin.getPluginType());
             item.put("plugin_status", plugin.getStatus());
-            item.put("sort_order", plugin.getSortOrder());
+            // S24-B2a：行级 sort_order 已删，共享段条目暂无位置序可带（B3 换共享段位置
+            // 取数时补 binding sort_order / binding_config / effective_config）
+            item.put("sort_order", null);
             item.put("stages", stagesOf(plugin));
             chain.add(item);
         }
@@ -842,11 +846,9 @@ public class RouteSimulateService {
                         .orderByAsc(RoutePluginBinding::getId))) {
             Plugin plugin = binding.getPluginId() == null ? null
                     : pluginService.getById(binding.getPluginId());
-            // S14-B4：GLOBAL 作用域行不进路由位（引擎 getRouteBoundPluginRows 同口径排除，
-            // 全局位已执行，重复装配会对命中路由双跑）
-            if (plugin != null && "GLOBAL".equals(plugin.getScope())) {
-                continue;
-            }
+            // S24-B2a：「GLOBAL 作用域行不进路由位」的防线随作用域退场删除——任何绑定
+            // 都是合法路由段位置；定义共享段 + 路由段并存时两段各列一条，执行不双跑由
+            // 引擎 composeChain 覆盖规则保证（overridden 标记 B3 收口）
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("plugin_id", binding.getPluginId() != null ? String.valueOf(binding.getPluginId()) : null);
             item.put("plugin_name", plugin != null ? plugin.getPluginName() : null);

@@ -290,7 +290,7 @@ class ImportSnapshotServiceTest {
         // 库里只有插件 5：777 已被合并迁移删除、null 本就无行
         fun.commons.gateway4j.common.model.Plugin alive =
                 fun.commons.gateway4j.common.model.Plugin.builder().id(5L).pluginId("cache")
-                        .pluginName("缓存插件").pluginType("BUILTIN").scope("GLOBAL").build();
+                        .pluginName("缓存插件").pluginType("BUILTIN").build();
         when(pluginMapper.selectByIds(anyList())).thenReturn(List.of(alive));
 
         Map<String, Object> result = assertDoesNotThrow(() -> service.rollback(1L, "1"),

@@ -57,7 +57,7 @@ class PluginServiceTest {
         testPlugin = Plugin.builder()
                 .id(1L).pluginName("test-plugin").pluginId("test-plugin-id")
                 .pluginType("BUILTIN")
-                .scope("ROUTE").status("DISABLED").sortOrder(0).config("{}")
+                .status("DISABLED").config("{}")
                 .build();
     }
 
@@ -275,21 +275,30 @@ class PluginServiceTest {
         assertEquals("插件已处于禁用状态", e.getMessage());
     }
 
-    /** S23-B4a：排序新签名 sortGlobalPlugins(pluginIds)——单链一个 sort_order，无相位分段。 */
+    /**
+     * S24-B2a：排序过渡实现（Deprecated 别名，B2b 换 global-chain/sort）——按行主键找到
+     * 该定义的<b>共享段位置</b>后按给定顺序重排位置 sort_order；没有共享段位置的 id 跳过。
+     */
     @Test
-    void sortGlobalPlugins() {
-        Plugin p1 = Plugin.builder().id(1L).scope("GLOBAL").sortOrder(0).build();
-        Plugin p2 = Plugin.builder().id(2L).scope("GLOBAL").sortOrder(1).build();
+    void sortGlobalPluginsReordersSharedSegmentPositions() {
+        fun.commons.gateway4j.common.model.RoutePluginBinding posOf5 =
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(100L).routeId(null).pluginId(5L).sortOrder(0).build();
+        fun.commons.gateway4j.common.model.RoutePluginBinding posOf6 =
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(101L).routeId(null).pluginId(6L).sortOrder(1).build();
+        when(bindingMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(posOf5, posOf6, null);
 
-        when(pluginMapper.selectById(1L)).thenReturn(p1);
-        when(pluginMapper.selectById(2L)).thenReturn(p2);
-        when(pluginMapper.updateById(any(Plugin.class))).thenReturn(1);
+        pluginService.sortGlobalPlugins(List.of(5L, 6L, 7L));
 
-        pluginService.sortGlobalPlugins(List.of(2L, 1L));
-
-        assertEquals(0, p2.getSortOrder());
-        assertEquals(1, p1.getSortOrder());
-        verify(pluginMapper, times(2)).updateById(any(Plugin.class));
+        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RoutePluginBinding> captor =
+                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RoutePluginBinding.class);
+        verify(bindingMapper, times(2)).updateById(captor.capture());
+        assertEquals(0, captor.getAllValues().get(0).getSortOrder(), "第 1 位的定义 → 位置 sort_order 0");
+        assertEquals(Long.valueOf(5L), captor.getAllValues().get(0).getPluginId());
+        assertEquals(1, captor.getAllValues().get(1).getSortOrder(), "第 2 位的定义 → 位置 sort_order 1");
+        assertEquals(Long.valueOf(6L), captor.getAllValues().get(1).getPluginId());
+        verify(pluginMapper, never()).updateById(any(Plugin.class));
     }
 
     /**
@@ -321,6 +330,7 @@ class PluginServiceTest {
         when(groovyMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(
                 fun.commons.gateway4j.common.model.PluginGroovy.builder()
                         .pluginId(7L).scriptContent("def x = 1").scriptMd5("md5").build());
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
 
         Map<String, Object> detail = pluginService.getPluginDetail(7L);
 
@@ -328,6 +338,42 @@ class PluginServiceTest {
         assertEquals("def x = 1", detail.get("script_content"));
         // S23-B4a：行模型去相位——详情里不再有 plugin_phase 键
         assertFalse(detail.containsKey("plugin_phase"), "实际: " + detail.keySet());
+    }
+
+    /**
+     * S24-B2a（契约 §16.7 线上契约表第一行）：详情无 scope / sort_order，新增派生字段
+     * in_shared_chain / route_count（本例定义无任何位置 → false / 0）。
+     */
+    @Test
+    void getPluginDetailCarriesDerivedPlacementFieldsInsteadOfScope() {
+        when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+
+        Map<String, Object> detail = pluginService.getPluginDetail(1L);
+
+        assertFalse(detail.containsKey("scope"), "scope 键已删，实际: " + detail.keySet());
+        assertFalse(detail.containsKey("sort_order"), "sort_order 键已删，实际: " + detail.keySet());
+        assertEquals(Boolean.FALSE, detail.get("in_shared_chain"), "无共享段位置 → false");
+        assertEquals(0, ((Number) detail.get("route_count")).intValue(), "无路由段位置 → 0");
+    }
+
+    /** 派生字段非空转：定义既有共享段位置又有两条路由段位置 → true / 2。 */
+    @Test
+    void getPluginDetailFillsDerivedFieldsFromActiveBindings() {
+        when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(900L).routeId(null).pluginId(1L).sortOrder(0).build(),
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(901L).routeId(11L).pluginId(1L).sortOrder(0).build(),
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(902L).routeId(12L).pluginId(1L).sortOrder(1).build()));
+
+        Map<String, Object> detail = pluginService.getPluginDetail(1L);
+
+        assertEquals(Boolean.TRUE, detail.get("in_shared_chain"), "有 route_id IS NULL 活位置 → true");
+        assertEquals(2, ((Number) detail.get("route_count")).intValue(), "路由段位置数");
+        verify(bindingMapper, times(1)).selectList(any(LambdaQueryWrapper.class));
     }
 
     @Test
@@ -396,9 +442,12 @@ class PluginServiceTest {
         assertEvent(eventCaptor.getValue(), "PLUGIN", 1L, "DELETE");
     }
 
+    /**
+     * S24-B2a：配置类型固定 PLUGIN——行 = 定义后不再有「GLOBAL 行」概念，位置事件
+     * （global-plugin / changedType）归 B2b 的共享段写端点；定义的增改删启停一律 PLUGIN。
+     */
     @Test
-    void enableGlobalPluginPublishesGlobalPluginEvent() {
-        testPlugin.setScope("GLOBAL");
+    void enablePluginPublishesPluginEventAlways() {
         when(pluginMapper.selectById(1L)).thenReturn(testPlugin);
         when(pluginMapper.updateById(any(Plugin.class))).thenReturn(1);
 
@@ -407,7 +456,8 @@ class PluginServiceTest {
         ArgumentCaptor<fun.commons.gateway4j.engine.config.event.ConfigChangeEvent> eventCaptor =
                 ArgumentCaptor.forClass(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
-        assertEvent(eventCaptor.getValue(), "GLOBAL_PLUGIN", 1L, "ENABLE");
+        assertEvent(eventCaptor.getValue(), "PLUGIN", 1L, "ENABLE");
+        verify(eventPublisher, times(1)).publishEvent(any(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent.class));
     }
 
     private void assertEvent(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent event,
@@ -593,76 +643,132 @@ class PluginServiceTest {
     }
 
     /**
-     * S23-B4a：全局列表新口径（listGlobalPlugins 无参）——wrapper 必须带
-     * scope=GLOBAL ∧ status=ENABLED 等值条件 + 排序（sort_order 升序、id 升序兜底 =
-     * 执行的外→内序）；plugin_phase 过滤已随行模型去相位删除。
+     * S24-B2a：listGlobalPlugins 过渡实现（B3 换掉）——返回「有共享段位置（route_id
+     * IS NULL 活绑定）的 ENABLED 定义」，按位置 sort_order 升序、绑定 id 升序（链视图 /
+     * 拓扑 / 模拟三消费者的取数口径；行级 scope 过滤不复存在）。
      */
     @Test
-    @SuppressWarnings("unchecked")
-    void listGlobalPluginsFiltersEnabledGlobalAndOrdersBySortThenId() {
-        pluginService.listGlobalPlugins();
+    void listGlobalPluginsReturnsSharedChainPositionsOfEnabledDefinitions() {
+        fun.commons.gateway4j.common.model.RoutePluginBinding p1 =
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(201L).routeId(null).pluginId(5L).sortOrder(2).build();
+        fun.commons.gateway4j.common.model.RoutePluginBinding p2 =
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(202L).routeId(null).pluginId(6L).sortOrder(1).build();
+        fun.commons.gateway4j.common.model.RoutePluginBinding p3 =
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(203L).routeId(null).pluginId(7L).sortOrder(0).build();
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(p3, p2, p1));
+        Plugin e5 = Plugin.builder().id(5L).pluginId("five").status("ENABLED").build();
+        Plugin e6 = Plugin.builder().id(6L).pluginId("six").status("ENABLED").build();
+        Plugin e7 = Plugin.builder().id(7L).pluginId("seven").status("DISABLED").build();
+        when(pluginMapper.selectByIds(anyList())).thenReturn(List.of(e5, e6, e7));
 
-        ArgumentCaptor<LambdaQueryWrapper<Plugin>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(pluginMapper).selectList(captor.capture());
+        List<Plugin> result = pluginService.listGlobalPlugins();
 
-        LambdaQueryWrapper<Plugin> wrapper = captor.getValue();
-        String sql = sqlSegmentOf(wrapper);
-        assertTrue(sql.contains("scope") && sql.contains("status"),
-                "wrapper 应含 scope=GLOBAL 与 status=ENABLED 条件，实际: " + sql);
-        assertTrue(wrapper.getParamNameValuePairs().containsValue("GLOBAL")
-                        && wrapper.getParamNameValuePairs().containsValue("ENABLED"),
-                "实参应为 GLOBAL/ENABLED，实际: " + wrapper.getParamNameValuePairs());
-        assertTrue(sql.contains("sort_order") && sql.contains("id ASC"),
-                "排序 = sort_order 升序、id 升序兜底（外→内序），实际: " + sql);
-        assertFalse(sql.contains("plugin_phase"), "相位过滤已删除，实际: " + sql);
+        verify(bindingMapper).selectList(any(LambdaQueryWrapper.class));
+        assertEquals(List.of(6L, 5L), result.stream().map(Plugin::getId).toList(),
+                "共享段位置序（sort_order 升序、binding id 兜底）且只含 ENABLED 定义（7 禁用被剔）");
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void listPluginsCombinesTypeAndScopeFilters() {
+    void listPluginsCombinesTypeAndPlacementFilters() {
         // 两者叠加：两个条件同时进 wrapper（AND），缺一即退回「掺杂」缺陷形态
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         pluginService.listPlugins(1, 20, "BUILTIN", "ROUTE", null, null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
-        assertTrue(sql.contains("plugin_type") && sql.contains("scope"),
-                "叠加筛选应同时含 plugin_type 与 scope 条件，实际: " + sql);
-        assertTrue(wrapper.getParamNameValuePairs().containsValue("BUILTIN")
-                        && wrapper.getParamNameValuePairs().containsValue("ROUTE"),
-                "两条件实参应为 BUILTIN/ROUTE，实际: " + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("plugin_type"), "plugin_type 条件在，实际: " + sql);
+        assertTrue(sql.toUpperCase().contains("EXISTS"), "placement=ROUTE → EXISTS 子查询，实际: " + sql);
+        assertTrue(sql.contains("gw_route_plugin_binding"), "子查询落在绑定表，实际: " + sql);
+        assertTrue(sql.toUpperCase().contains("ROUTE_ID") && sql.contains("IS NOT NULL"),
+                "ROUTE = 有 route_id IS NOT NULL 活位置，实际: " + sql);
+    }
+
+    /** placement 三态（S24 契约表）：SHARED = 有共享段活位置；NONE = 两者皆无（NOT EXISTS）。 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void listPluginsPlacementFilterSharedAndNone() {
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+
+        pluginService.listPlugins(1, 20, null, "SHARED", null, null);
+        pluginService.listPlugins(1, 20, null, "NONE", null, null);
+
+        ArgumentCaptor<LambdaQueryWrapper<Plugin>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(pluginMapper, times(2)).selectPage(any(Page.class), captor.capture());
+        String sharedSql = sqlSegmentOf(captor.getAllValues().get(0));
+        assertTrue(sharedSql.toUpperCase().contains("EXISTS"), "SHARED → EXISTS，实际: " + sharedSql);
+        assertTrue(sharedSql.contains("gw_route_plugin_binding"), "实际: " + sharedSql);
+        assertTrue(sharedSql.toUpperCase().contains("IS NULL"), "SHARED = route_id IS NULL 活位置，实际: " + sharedSql);
+        assertFalse(sharedSql.toUpperCase().contains("NOT EXISTS"), "SHARED 不得是 NOT EXISTS，实际: " + sharedSql);
+        String noneSql = sqlSegmentOf(captor.getAllValues().get(1));
+        assertTrue(noneSql.toUpperCase().contains("NOT EXISTS"), "NONE → NOT EXISTS，实际: " + noneSql);
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void listPluginsWithoutFiltersReturnsAll() {
         // 不带参数返回全部：除排序外不应有任何列条件（防「缺省也带隐藏过滤」回归）
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         pluginService.listPlugins(1, 20, null, null, null, null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
         assertFalse(sql.contains("plugin_type"), "实际: " + sql);
         assertFalse(sql.contains("plugin_phase"), "实际: " + sql);
-        assertFalse(sql.contains("scope"), "实际: " + sql);
+        assertFalse(sql.toLowerCase().contains("scope"), "scope 过滤已随列删除，实际: " + sql);
         assertFalse(sql.contains("status"), "实际: " + sql);
+        assertFalse(sql.toUpperCase().contains("EXISTS"), "placement 未传 → 无子查询，实际: " + sql);
         assertFalse(sql.toUpperCase().contains("LIKE"), "实际: " + sql);
-        assertTrue(sql.contains("sort_order"), "排序口径不变（sort_order 升序），实际: " + sql);
+        assertTrue(sql.contains("id ASC"), "S24 列表排序 = id 升序（契约表第一行），实际: " + sql);
         assertTrue(wrapper.getParamNameValuePairs().isEmpty(),
                 "无过滤时不应绑定任何条件实参，实际: " + wrapper.getParamNameValuePairs());
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void listPluginsFiltersByScopeAndStatus() {
-        // scope/status 过滤不回归（单词参数不受 S14-B6 缺陷影响，钉住防删）
-        pluginService.listPlugins(1, 20, null, "GLOBAL", "ENABLED", null);
+    void listPluginsFiltersByStatus() {
+        // status 过滤不回归（单词参数不受 S14-B6 缺陷影响，钉住防删）；placement 三态另有专钉
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        pluginService.listPlugins(1, 20, null, null, "ENABLED", null);
 
         LambdaQueryWrapper<Plugin> wrapper = captureListWrapper();
         String sql = sqlSegmentOf(wrapper);
-        assertTrue(sql.contains("scope") && sql.contains("status"),
-                "wrapper 应含 scope 与 status 条件，实际: " + sql);
-        assertTrue(wrapper.getParamNameValuePairs().containsValue("GLOBAL")
-                        && wrapper.getParamNameValuePairs().containsValue("ENABLED"),
-                "scope/status 实参应为 GLOBAL/ENABLED，实际: " + wrapper.getParamNameValuePairs());
+        assertTrue(sql.contains("status"), "wrapper 应含 status 条件，实际: " + sql);
+        assertTrue(wrapper.getParamNameValuePairs().containsValue("ENABLED"),
+                "status 实参应为 ENABLED，实际: " + wrapper.getParamNameValuePairs());
+    }
+
+    /**
+     * S24-B2a（契约表第一行）：列表查完一页后<b>一条</b>分组查询填充本页的
+     * inSharedChain / routeCount（禁 N+1）。
+     */
+    @Test
+    void listPluginsFillsDerivedPlacementFieldsForTheWholePage() {
+        Plugin p11 = Plugin.builder().id(11L).pluginId("eleven").build();
+        Plugin p12 = Plugin.builder().id(12L).pluginId("twelve").build();
+        Page<Plugin> resultPage = new Page<>(1, 20);
+        resultPage.setRecords(new java.util.ArrayList<>(List.of(p11, p12)));
+        when(pluginMapper.selectPage(any(Page.class), any(LambdaQueryWrapper.class))).thenReturn(resultPage);
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(700L).routeId(null).pluginId(11L).sortOrder(0).build(),
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(701L).routeId(21L).pluginId(11L).sortOrder(0).build(),
+                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(702L).routeId(22L).pluginId(11L).sortOrder(1).build()));
+
+        Page<Plugin> out = pluginService.listPlugins(1, 20, null, null, null, null);
+
+        verify(bindingMapper, times(1)).selectList(any(LambdaQueryWrapper.class));
+        Plugin filled11 = out.getRecords().get(0);
+        Plugin filled12 = out.getRecords().get(1);
+        assertEquals(Boolean.TRUE, filled11.getInSharedChain(), "11 有共享段位置");
+        assertEquals(2, filled11.getRouteCount().intValue(), "11 有两条路由段位置");
+        assertEquals(Boolean.FALSE, filled12.getInSharedChain(), "12 无任何位置");
+        assertEquals(0, filled12.getRouteCount().intValue());
     }
 
     @Test

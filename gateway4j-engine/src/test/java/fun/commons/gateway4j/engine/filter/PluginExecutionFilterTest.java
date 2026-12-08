@@ -110,10 +110,9 @@ class PluginExecutionFilterTest {
         });
     }
 
-    private Plugin row(long id, String pluginId, String phase, String scope, int sortOrder) {
+    private Plugin row(long id, String pluginId, String phase) {
         return Plugin.builder().id(id).pluginId(pluginId).pluginName(pluginId)
-                .pluginType("BUILTIN").scope(scope)
-                .status("ENABLED").sortOrder(sortOrder).config("{}").build();
+                .pluginType("BUILTIN").status("ENABLED").config("{}").build();
     }
 
     private RoutePluginBinding binding(long id, long routeId, long pluginId, int sortOrder) {
@@ -133,7 +132,7 @@ class PluginExecutionFilterTest {
      * 一律改为「定义行 + 共享段位置」。
      */
     private Plugin globalRow(long id, String pluginId, String phase, int sortOrder) {
-        plugins.add(row(id, pluginId, phase, "GLOBAL", sortOrder));
+        plugins.add(row(id, pluginId, phase));
         bindings.add(sharedBinding(100L + id, id, sortOrder));
         return plugins.get(plugins.size() - 1);
     }
@@ -173,7 +172,7 @@ class PluginExecutionFilterTest {
         globalRow(11L, "pa", "PRE", 1);
         globalRow(12L, "pb", "POST", 2);
         globalRow(13L, "pc", "PRE", 3);
-        plugins.add(row(14L, "pd", "POST", "ROUTE", 1));
+        plugins.add(row(14L, "pd", "POST"));
         bindings.add(binding(101L, 7L, 14L, 1));
         load();
 
@@ -200,8 +199,8 @@ class PluginExecutionFilterTest {
     void sameSortOrderSharedEntriesTieBreakByBindingIdAscending() {
         registerPassThrough("second-by-id", "PRE");  // binding id 202
         registerPassThrough("first-by-id", "PRE");   // binding id 201
-        plugins.add(row(22L, "second-by-id", "PRE", "GLOBAL", 5));
-        plugins.add(row(21L, "first-by-id", "PRE", "GLOBAL", 5));
+        plugins.add(row(22L, "second-by-id", "PRE"));
+        plugins.add(row(21L, "first-by-id", "PRE"));
         bindings.add(sharedBinding(202L, 22L, 5));
         bindings.add(sharedBinding(201L, 21L, 5));
         load();
@@ -217,8 +216,8 @@ class PluginExecutionFilterTest {
     void sameSortOrderBindingsTieBreakByBindingIdAscending() {
         registerPassThrough("bind-second", "PRE");  // binding id 202
         registerPassThrough("bind-first", "PRE");   // binding id 201
-        plugins.add(row(31L, "bind-second", "PRE", "ROUTE", 1));
-        plugins.add(row(32L, "bind-first", "PRE", "ROUTE", 1));
+        plugins.add(row(31L, "bind-second", "PRE"));
+        plugins.add(row(32L, "bind-first", "PRE"));
         bindings.add(binding(202L, 7L, 31L, 1));
         bindings.add(binding(201L, 7L, 32L, 1));
         load();
@@ -234,7 +233,7 @@ class PluginExecutionFilterTest {
         registerPassThrough("gpre", "PRE");
         registerPassThrough("rpre", "PRE");
         globalRow(1L, "gpre", "PRE", 5);
-        plugins.add(row(3L, "rpre", "PRE", "ROUTE", 1));
+        plugins.add(row(3L, "rpre", "PRE"));
         bindings.add(binding(102L, 7L, 3L, 1));
         load();
 
@@ -257,8 +256,8 @@ class PluginExecutionFilterTest {
     void sharedPositionOverriddenByRoutePositionRunsExactlyOnce() {
         registerPassThrough("gpre", "PRE");
         registerPassThrough("rpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 5));
-        plugins.add(row(3L, "rpre", "PRE", "ROUTE", 1));
+        plugins.add(row(1L, "gpre", "PRE"));
+        plugins.add(row(3L, "rpre", "PRE"));
         bindings.add(sharedBinding(103L, 1L, 0));
         bindings.add(binding(104L, 7L, 1L, 0));
         bindings.add(binding(105L, 7L, 3L, 1));
@@ -275,7 +274,7 @@ class PluginExecutionFilterTest {
     void unknownPluginIdIsSkippedNotFatal() {
         registerPassThrough("gpre", "PRE");
         globalRow(1L, "gpre", "PRE", 1);
-        plugins.add(row(2L, "no-such-plugin", "PRE", "GLOBAL", 2));
+        plugins.add(row(2L, "no-such-plugin", "PRE"));
         bindings.add(sharedBinding(102L, 2L, 2));
         load();
 
@@ -294,8 +293,8 @@ class PluginExecutionFilterTest {
     void definitionWithoutAnyPositionDoesNotExecute() {
         registerPassThrough("placed", "PRE");
         registerPassThrough("orphan", "PRE");
-        plugins.add(row(1L, "placed", "PRE", "GLOBAL", 1));
-        plugins.add(row(2L, "orphan", "PRE", "GLOBAL", 2));
+        plugins.add(row(1L, "placed", "PRE"));
+        plugins.add(row(2L, "orphan", "PRE"));
         bindings.add(sharedBinding(100L, 1L, 1));
         load();
 
@@ -312,7 +311,7 @@ class PluginExecutionFilterTest {
     @Test
     void sharedSegmentBindingExecutesForEveryRoute() {
         registerPassThrough("shared", "PRE");
-        plugins.add(row(1L, "shared", "PRE", "GLOBAL", 1));
+        plugins.add(row(1L, "shared", "PRE"));
         bindings.add(sharedBinding(100L, 1L, 1));
         load();
 
@@ -697,8 +696,8 @@ class PluginExecutionFilterTest {
             }
         });
         plugins.add(Plugin.builder().id(9L).pluginId("strict").pluginName("strict")
-                .pluginType("BUILTIN").scope("GLOBAL")
-                .status("ENABLED").sortOrder(1).config("{\"on_error\":\"close\"}").build());
+                .pluginType("BUILTIN")
+                .status("ENABLED").config("{\"on_error\":\"close\"}").build());
         bindings.add(sharedBinding(109L, 9L, 1));
         load();
 
