@@ -128,7 +128,18 @@ public class SharedChainService extends ServiceImpl<RoutePluginBindingMapper, Ro
                 .sortOrder(maxOrder + 1)
                 .bindingConfig(config)
                 .build();
-        save(position);
+        try {
+            save(position);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // F 步并发双放钉：两个请求同时 place 同一定义，双方的业务先行校验都可能读空
+            //（检查时对方未提交），竞态输家在落库时撞 uk_binding_shared_plugin——翻成
+            // STATE_CONFLICT(10402) 与上方业务先行校验同码同文案，不让
+            // DuplicateKeyException 落 framework4j 通用 DataAccessExceptionAdvice（码泛化、
+            // 文案不知所云）。事务回滚，save 失败不发事件。
+            // S20-B3 PreserveStackTrace：ApiException 无 cause 构造器，initCause 保链
+            throw (ApiException) new ApiException(ApiCode.STATE_CONFLICT, "该插件已在共享段")
+                    .initCause(e);
+        }
         // 放置（增）→ 恰好一条 GLOBAL_PLUGIN/CREATE（AFTER_COMMIT 广播由 Notifier 承担）
         publishGlobalPluginChange(pluginRowId, "CREATE");
         return itemOf(definition, position);
@@ -211,7 +222,11 @@ public class SharedChainService extends ServiceImpl<RoutePluginBindingMapper, Ro
                 firstPluginRowId = position.getPluginId();
             }
         }
-        publishGlobalPluginChange(firstPluginRowId, "UPDATE");
+        // F 步钉：没有任何位置被重排（全跳过）= 数据零变化 → 不发事件（发了会让全网关
+        // 实例白做一次全量重载，推送审计还落一条 configId=0 的噪音行）
+        if (firstPluginRowId != null) {
+            publishGlobalPluginChange(firstPluginRowId, "UPDATE");
+        }
     }
 
     /**
@@ -241,7 +256,10 @@ public class SharedChainService extends ServiceImpl<RoutePluginBindingMapper, Ro
                 firstPluginRowId = pluginRowId;
             }
         }
-        publishGlobalPluginChange(firstPluginRowId, "UPDATE");
+        // F 步钉：全跳过 = 零变化 → 不发事件（同 sort 口径）
+        if (firstPluginRowId != null) {
+            publishGlobalPluginChange(firstPluginRowId, "UPDATE");
+        }
     }
 
     /** 该定义的共享段位置查询（至多一条：部分唯一索引 uk_binding_shared_plugin）。 */

@@ -103,6 +103,16 @@ class PluginPlacementMigrationTest {
         // 雪花大 id 绑定（ROUTE 行）→ 不动，序列校准以它为 max
         exec(conn, "INSERT INTO gw_route_plugin_binding (id, route_id, plugin_id, sort_order, binding_config)"
                 + " VALUES (" + BIG_ID + ", 930102, 911003, 9, '{}'::jsonb)");
+        // 软删 GLOBAL 行（is_deleted=1）→ 迁移①（p.is_deleted=0 过滤）不得给它生成共享段位置
+        exec(conn, "INSERT INTO gw_plugin (id, plugin_id, plugin_name, plugin_type,"
+                + " scope, status, sort_order, config, is_deleted)"
+                + " VALUES (911004, 'place-global-dead', '全局丁（软删）', 'BUILTIN',"
+                + " 'GLOBAL', 'DISABLED', 9, '{}'::jsonb, 1)");
+        // 软删的历史 GLOBAL 空配置绑定（is_deleted=1）→ 迁移②（b.is_deleted=0 过滤）
+        // 不做物理删除：软删数据不复活、不清理（两侧都不可见，留待数据治理）
+        exec(conn, "INSERT INTO gw_route_plugin_binding (id, route_id, plugin_id, sort_order,"
+                + " binding_config, is_deleted)"
+                + " VALUES (7, 930101, 911001, 6, '{}'::jsonb, 1)");
     }
 
     private static void exec(Connection conn, String sql) throws SQLException {
@@ -256,6 +266,23 @@ class PluginPlacementMigrationTest {
         assertThat(count("SELECT count(*) FROM gw_route_plugin_binding"
                 + " WHERE id IN (921303, 921304, 921305, 921306)"))
                 .as("事务回滚后探针行不残留").isZero();
+    }
+
+    // ==================== ①② 软删口径：软删行不迁、软删绑定不清 ====================
+
+    /** F 步补钉：软删 GLOBAL 行不得生成共享段位置；软删历史绑定不被物理删除。 */
+    @Test
+    void softDeletedRowsExcludedFromBothRules() throws SQLException {
+        assertThat(count("SELECT count(*) FROM gw_route_plugin_binding"
+                + " WHERE route_id IS NULL AND plugin_id = 911004 AND is_deleted = 0"))
+                .as("软删 GLOBAL 行（911004）不得生成共享段位置（规则① p.is_deleted=0）").isZero();
+        assertThat(count("SELECT count(*) FROM gw_route_plugin_binding WHERE id = 7"))
+                .as("软删历史绑定（id=7，空配置）不被物理删除（规则②只清活行）").isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM gw_route_plugin_binding WHERE id = 7 AND is_deleted = 1"))
+                .as("软删历史绑定保持软删态（不复活）").isEqualTo(1);
+        // 软删绑定也不占唯一索引（is_deleted=0 部分索引）：它绑的是 (930101, 911001)
+        // 路由段——软删后同键活行可再插（此处只验证迁移未把它变活，语义钉在
+        // routeSegmentUniqueSemanticsIgnoreNullRouteRows 语义二）
     }
 
     // ==================== ⓪ setval：默认值不再撞雪花大 id ====================

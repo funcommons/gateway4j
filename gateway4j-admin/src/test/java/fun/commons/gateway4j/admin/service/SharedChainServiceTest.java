@@ -229,6 +229,32 @@ class SharedChainServiceTest {
         verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
     }
 
+    /**
+     * F 步并发双放钉：两个请求同时 place 同一定义，双方的业务先行校验都可能读空
+     * （检查时对方未提交）→ 落库撞 {@code uk_binding_shared_plugin} 部分唯一索引。
+     * 竞态输家必须翻成 STATE_CONFLICT(10402)「已在共享段」，而不是让
+     * DuplicateKeyException 落到 framework4j 通用 DataAccessExceptionAdvice（业务码
+     * 泛化、文案「数据操作失败」不知所云）；且 save 失败不得发 CREATE 事件。
+     */
+    @Test
+    void placePluginTranslatesUniqueViolationToStateConflict() {
+        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L)
+                .pluginName("jwt").pluginType("BUILTIN").status("ENABLED").config("{}").build());
+        // 模拟竞态窗口：业务先行校验（selectOne）读空，真正的并发输家在 insert 撞索引
+        when(bindingMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(bindingMapper.insert(any(RoutePluginBinding.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException(
+                        "uk_binding_shared_plugin"));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> sharedChainService.placePlugin(3L, null));
+        assertEquals(10402, ex.getCode(), "唯一索引冲突必须落 10402（非 framework4j 泛化码）");
+        assertTrue(ex.getMessage().contains("已在共享段"), ex.getMessage());
+        // save 失败（事务将回滚）不得发 CREATE 事件
+        verifyNoInteractions(eventPublisher);
+    }
+
     /** binding_config 携带合法对象 → 原样落库（不改写用户文本）。 */
     @Test
     void placePluginKeepsProvidedBindingConfig() {
@@ -414,6 +440,23 @@ class SharedChainServiceTest {
         verify(bindingMapper, never()).updateById(any(RoutePluginBinding.class));
     }
 
+    /**
+     * F 步钉：binding_ids 里没有任何共享段位置（全是路由段 / 不存在的 id）→ 零写库、
+     * <b>不发事件</b>——没有任何数据变化就不该让全网关实例做一次全量重载
+     * （广播 payload 的 version 也无意义）。
+     */
+    @Test
+    void sortWithAllIdsSkippedWritesNothingAndPublishesNoEvent() {
+        when(bindingMapper.selectById(9L)).thenReturn(
+                RoutePluginBinding.builder().id(9L).routeId(1L).pluginId(3L).build()); // 路由段 → 跳过
+        when(bindingMapper.selectById(404L)).thenReturn(null); // 不存在 → 跳过
+
+        sharedChainService.sort(List.of(9L, 404L));
+
+        verify(bindingMapper, never()).updateById(any(RoutePluginBinding.class));
+        verifyNoInteractions(eventPublisher);
+    }
+
     // ------------------------------------------------------------------
     // PUT /v1/plugins/global/sort 别名：按行主键找共享段位置重排
     // ------------------------------------------------------------------
@@ -453,6 +496,17 @@ class SharedChainServiceTest {
                 () -> sharedChainService.sortByPluginIds(List.of()));
         assertEquals(10100, emptyIds.getCode());
         verify(bindingMapper, never()).updateById(any(RoutePluginBinding.class));
+    }
+
+    /** F 步钉：别名排序的 plugin_ids 全都没有共享段位置 → 零写库、不发事件（同 sort 口径）。 */
+    @Test
+    void sortByPluginIdsWithAllIdsSkippedPublishesNoEvent() {
+        when(bindingMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
+
+        sharedChainService.sortByPluginIds(List.of(7L, 8L));
+
+        verify(bindingMapper, never()).updateById(any(RoutePluginBinding.class));
+        verifyNoInteractions(eventPublisher);
     }
 
     /** 读操作（listChain）不发布事件。 */
