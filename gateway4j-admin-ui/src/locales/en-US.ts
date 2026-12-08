@@ -1002,7 +1002,8 @@ export default {
       // S24-U2: placement config (override config JSON + effective config read-only; {name} = card name)
       placeCfg: 'Placement config',
       placeCfgTitle: 'Placement config · {name}',
-      placeCfgHint: 'Write only the keys to override (a JSON object); leave {} to use the definition config as-is',
+      // S24-U3b: literal {} escaped via literal interpolation {'{}'} (bare {} = empty placeholder → "Empty placeholder" compile error)
+      placeCfgHint: 'Write only the keys to override (a JSON object); leave {\'{}\'} to use the definition config as-is',
       placeCfgInput: 'Override config JSON',
       placeCfgEffective: 'Effective config',
       placeCfgInvalid: 'Placement config must be a JSON object',
@@ -1640,7 +1641,7 @@ export default {
       bindingPlugin: 'Plugin',
       // S24-U3: placement wording (position override config; it now takes effect for real)
       bindingConfig: 'Placement config (overrides definition config)',
-      bindingConfigHint: 'Only the keys to override; {} = use the definition config as-is; this config now takes effect for real',
+      bindingConfigHint: 'Only the keys to override; {\'{}\'} = use the definition config as-is; this config now takes effect for real',
       bindingConfigInvalid: 'Placement config must be a JSON object',
       bindingEffective: 'Effective config (read-only)',
       // S24-U3: binding candidate — shown when the selected definition already holds a shared-segment position

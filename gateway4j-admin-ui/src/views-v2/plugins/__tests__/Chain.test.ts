@@ -158,6 +158,10 @@ function dig(obj: unknown, dotPath: string): unknown {
 }
 const t = (key: string) => String(dig(zhCN, key))
 
+// S24-U3b：字面 {} 按 vue-i18n 字面量插值转义为 {'{}'}；本助手把转义还原成运行时渲染
+// 结果，供「文案在场」断言继续拿 zh 源文案对照（裸 dig 直比会撞上转义语法本身）
+const renderedZh = (key: string) => String(dig(zhCN, key)).replace(/\{'([^']*)'\}/g, '$1')
+
 function readSource(): string {
   return fs.readFileSync(path.resolve(__dirname, '../Chain.vue'), 'utf-8')
 }
@@ -1561,7 +1565,7 @@ describe('S24-U2-A — 位置配置弹窗（共享段卡：chn-placecfg-{定义�
     await openPlaceCfg(wrapper, 'chn-placecfg-sign')
     expect(wrapper.find('.fc-dialog__title').text())
       .toContain(String(dig(zhCN, 'v2.chain.placeCfgTitle')).replace('{name}', '签名校验'))
-    expect(one(wrapper, 'chn-placecfg-dialog').text()).toContain(t('v2.chain.placeCfgHint'))
+    expect(one(wrapper, 'chn-placecfg-dialog').text()).toContain(renderedZh('v2.chain.placeCfgHint'))
     const input = wrapper.find('textarea[data-testid="chn-placecfg-input"], input[data-testid="chn-placecfg-input"]')
     expect(input.exists()).toBe(true)
     // 覆盖配置回填 = 位置行 binding_config（b-sign 为 '{}'）
@@ -1572,17 +1576,35 @@ describe('S24-U2-A — 位置配置弹窗（共享段卡：chn-placecfg-{定义�
     expect(one(wrapper, 'chn-placecfg-save').exists()).toBe(true)
   })
 
-  it('校验：非 JSON 对象（数组 / 标量 / 坏串）→ chn-placecfg-error（placeCfgInvalid）+ 不发写接口 + 弹窗保持', async () => {
+  it('S24-U3b 校验时机：非 JSON 对象（数组 / 标量 / 坏串）输入即报 chn-placecfg-error（不点保存也报）+ 改合法即清除', async () => {
     const { wrapper } = await factory()
     await openPlaceCfg(wrapper, 'chn-placecfg-sign')
     for (const bad of ['[1,2]', '"str"', '42', '{broken']) {
       await wrapper.find('[data-testid="chn-placecfg-input"]').setValue(bad)
-      await one(wrapper, 'chn-placecfg-save').trigger('click')
       await flushPromises()
-      expect(one(wrapper, 'chn-placecfg-error').exists(), `非法输入 ${bad} 应报错`).toBe(true)
+      // S24-U3b：输入即校验 —— 实播打回点（输入 [] 后不点保存没有任何提示）
+      expect(one(wrapper, 'chn-placecfg-error').exists(), `非法输入 ${bad} 应输入即报错`).toBe(true)
       expect(one(wrapper, 'chn-placecfg-error').text()).toContain(t('v2.chain.placeCfgInvalid'))
-      expect(one(wrapper, 'chn-placecfg-dialog').exists()).toBe(true)
     }
+    // 合法即清除
+    await wrapper.find('[data-testid="chn-placecfg-input"]').setValue('{"rate":5}')
+    await flushPromises()
+    expect(one(wrapper, 'chn-placecfg-error').exists(), '改合法后错误位应清除').toBe(false)
+    // 全程未点保存：写接口一次都不发
+    expect(mocks.updateGlobalPlacement).not.toHaveBeenCalled()
+    expect(mocks.updateBinding).not.toHaveBeenCalled()
+  })
+
+  it('S24-U3b 保存守卫保留：非法输入点保存 → chn-placecfg-error（placeCfgInvalid）+ 不发写接口 + 弹窗保持', async () => {
+    const { wrapper } = await factory()
+    await openPlaceCfg(wrapper, 'chn-placecfg-sign')
+    await wrapper.find('[data-testid="chn-placecfg-input"]').setValue('{broken')
+    await flushPromises()
+    await one(wrapper, 'chn-placecfg-save').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'chn-placecfg-error').exists(), '非法输入点保存应报错').toBe(true)
+    expect(one(wrapper, 'chn-placecfg-error').text()).toContain(t('v2.chain.placeCfgInvalid'))
+    expect(one(wrapper, 'chn-placecfg-dialog').exists()).toBe(true)
     expect(mocks.updateGlobalPlacement).not.toHaveBeenCalled()
     expect(mocks.updateBinding).not.toHaveBeenCalled()
   })
@@ -1751,6 +1773,50 @@ describe('S24-U2-C — 被覆盖标记（路由视图：共享段卡被本路由
     const { wrapper } = await factory()
     await enterRouteScope(wrapper)
     expect(wrapper.find('[data-testid^="chn-overridden-"]').exists()).toBe(false)
+  })
+})
+
+// ═══════════════ S24-U3b：卡片两行布局（实播打回：路由段卡名称被标签+按钮挤成「限…」）═══════════════════
+
+describe('S24-U3b — 卡片两行布局：第一行 .pg-top 只放把手 + 名称，标签 / 开关 / 操作全部折到第二行 .pg-meta', () => {
+  /** 断言一张卡的两行布局：名称行无任何标签 / 开关 / 按钮；标签与操作都在 .pg-meta 行 */
+  function expectTwoRowCard(w: VueWrapper<any>, cardTid: string, expectInMeta: string[]) {
+    const card = one(w, cardTid)
+    expect(card.exists(), `应有卡片 ${cardTid}`).toBe(true)
+    const top = card.find('.pg-top')
+    expect(top.exists(), `${cardTid} 应有名称行 .pg-top`).toBe(true)
+    expect(top.find('.pg-name').exists(), '名称行应含 .pg-name').toBe(true)
+    // 第一行不放任何交互 / 标签元素（名称不被挤：把宽让给名称）
+    expect(top.findAll('button').length, '名称行不得有按钮').toBe(0)
+    expect(top.find('[data-testid^="chn-stage-"]').exists(), '阶段徽章不在名称行').toBe(false)
+    expect(top.find('[data-testid^="chn-switch-"]').exists(), '开关不在名称行').toBe(false)
+    expect(top.find('[data-testid^="chn-placecfg-"]').exists(), '位置配置钮不在名称行').toBe(false)
+    expect(top.find('[data-testid^="chn-unbind-"]').exists(), '解绑钮不在名称行').toBe(false)
+    expect(top.find('[data-testid^="chn-remove-"]').exists(), '移出钮不在名称行').toBe(false)
+    // 第二行 .pg-meta 承载标签 + 开关 + 操作
+    const meta = card.find('.pg-meta')
+    expect(meta.exists(), `${cardTid} 应有标签 / 操作行 .pg-meta`).toBe(true)
+    for (const tid of expectInMeta) {
+      expect(meta.find(`[data-testid="${tid}"]`).exists(), `${tid} 应在 .pg-meta 行`).toBe(true)
+    }
+  }
+
+  it('路由段卡（901：标签 + 位置配置 + 解绑）两行布局；名称行只剩把手 + 名称', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    expectTwoRowCard(wrapper, 'chn-card-901', ['chn-placecfg-901', 'chn-unbind-901'])
+    expect(one(wrapper, 'chn-card-901').find('.pg-name').text()).toBe('路由JWT校验')
+  })
+
+  it('共享段卡（sign：标签 + 开关 + 位置配置 + 移出共享段）同规则两行布局', async () => {
+    const { wrapper } = await factory()
+    expectTwoRowCard(wrapper, 'chn-card-sign', ['chn-switch-sign', 'chn-placecfg-sign', 'chn-remove-sign'])
+  })
+
+  it('源码契约：名称最小可读宽度 min-width: 4em（限流插件四字完整可见）+ .pg-meta 折行容器（样式 token 沿 Settings 源码钉先例）', () => {
+    const source = readSource()
+    expect(source, '.pg-name 须保留最小可读宽度（min-width: 4em）').toMatch(/\.pg-name\s*\{[^}]*min-width:\s*4em/)
+    expect(source, '.pg-meta 须为可折行 flex 容器（空间不足折到下一行）').toMatch(/\.pg-meta\s*\{[^}]*flex-wrap:\s*wrap/)
   })
 })
 

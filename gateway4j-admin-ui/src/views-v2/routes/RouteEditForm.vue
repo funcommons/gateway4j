@@ -738,6 +738,15 @@ const editingBindingId = ref('')
 const bindingForm = ref({ plugin_id: '', binding_config: '' })
 /** S24-U3：位置配置行内校验错误位（ref-f-binding-config-error；前端先拦后端 10100） */
 const bindingCfgError = ref('')
+// S24-U3b：输入即校验（watch 配置文本）——非法 JSON / 非对象立刻出行内错误、合法即清除
+// （原口径只在点确定时才报）。弹窗关着不动错误位；保存守卫（confirmBinding 校验先行）保留。
+watch(
+  () => bindingForm.value.binding_config,
+  (config) => {
+    if (!dialogOpen.value) return
+    bindingCfgError.value = isValidBindingConfig(config) ? '' : t('v2.edit.bindingConfigInvalid')
+  }
+)
 /** S24-U3：共享段成员全集（本路由有效链里的 GLOBAL 项 + 顶层 overridden 项）——候选
  *  「绑定即覆盖」标签的数据源；chain 源失败 → 空集 = 标签退场（缺口不造数） */
 const sharedPluginIds = ref<Set<string>>(new Set())

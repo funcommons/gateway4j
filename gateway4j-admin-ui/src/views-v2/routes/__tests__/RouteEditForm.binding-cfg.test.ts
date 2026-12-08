@@ -92,6 +92,10 @@ function dig(obj: unknown, dotPath: string): unknown {
 }
 const t = (key: string) => String(dig(zhCN, key))
 
+// S24-U3b：字面 {} 按 vue-i18n 字面量插值转义为 {'{}'}；本助手把转义还原成运行时渲染
+// 结果，供「文案在场」断言继续拿 zh 源文案对照（裸 dig 直比会撞上转义语法本身）
+const renderedZh = (key: string) => String(dig(zhCN, key)).replace(/\{'([^']*)'\}/g, '$1')
+
 // ── fixtures ───────────────────────────────────────────────────────────────
 
 function makeRoute(id: string, over: Record<string, unknown> = {}) {
@@ -206,7 +210,7 @@ describe('S24-U3-A — 绑定弹窗：位置配置 label + 帮助文案 + 生效
     await flushPromises()
     const dialog = need(wrapper, 'ref-binding-dialog')
     expect(dialog.text()).toContain(t('v2.edit.bindingConfig'))
-    expect(dialog.text()).toContain(t('v2.edit.bindingConfigHint'))
+    expect(dialog.text()).toContain(renderedZh('v2.edit.bindingConfigHint'))
     const eff = need(wrapper, 'ref-binding-effective')
     expect(eff.text()).toContain('{"limit":10}')
   })
@@ -219,35 +223,68 @@ describe('S24-U3-A — 绑定弹窗：位置配置 label + 帮助文案 + 生效
   })
 })
 
-// ── 行内校验：binding_config 必须是 JSON 对象（空串 = {} 放行）─────────────
+// ── 行内校验：binding_config 必须是 JSON 对象（空串 = {} 放行；S24-U3b 起输入即校验）──
 
-async function openNewDialogAndSetConfig(wrapper: VueWrapper<any>, config: string) {
+/** 打开新建绑定弹窗并选好候选（不动配置） */
+async function openNewBindingDialog(wrapper: VueWrapper<any>) {
   await one(wrapper, 'ref-binding-add').trigger('click')
   await flushPromises()
   vmOf(wrapper).bindingForm.plugin_id = 'groovy-demo'
+  await flushPromises()
+}
+
+/** 改位置配置（S24-U3b：输入即校验，flush 后错误位即时反映） */
+async function setBindingConfig(wrapper: VueWrapper<any>, config: string) {
   vmOf(wrapper).bindingForm.binding_config = config
   await flushPromises()
+}
+
+/** 旧路径：配置 + 点确定（保存守卫用例沿用） */
+async function openNewDialogAndSetConfig(wrapper: VueWrapper<any>, config: string) {
+  await openNewBindingDialog(wrapper)
+  await setBindingConfig(wrapper, config)
   await one(wrapper, 'ref-binding-dialog-save').trigger('click')
   await flushPromises()
 }
 
 describe('S24-U3-A — 位置配置行内校验（ref-f-binding-config-error，前端先拦 10100）', () => {
-  it('非法 JSON（语法错）→ 行内错误 + 弹窗不关 + 绑定行不变', async () => {
+  it('S24-U3b 校验时机：非法 JSON（语法错）输入即报行内错误（不点确定也报），绑定行不变', async () => {
     const { wrapper } = await factory()
     const before = vmOf(wrapper).bindings.length
-    await openNewDialogAndSetConfig(wrapper, '{"a":')
+    await openNewBindingDialog(wrapper)
+    await setBindingConfig(wrapper, '{"a":')
     const err = need(wrapper, 'ref-f-binding-config-error')
     expect(err.text()).toContain(t('v2.edit.bindingConfigInvalid'))
-    expect(one(wrapper, 'ref-binding-dialog').exists(), '校验失败弹窗不得关闭').toBe(true)
     expect(vmOf(wrapper).bindings.length).toBe(before)
   })
 
-  it('合法 JSON 但不是对象（数组 / 标量）→ 同样拦下', async () => {
+  it('S24-U3b 合法 JSON 但不是对象（数组 / 标量）→ 输入即拦下', async () => {
     const { wrapper } = await factory()
-    await openNewDialogAndSetConfig(wrapper, '[1,2]')
+    await openNewBindingDialog(wrapper)
+    await setBindingConfig(wrapper, '[1,2]')
     expect(need(wrapper, 'ref-f-binding-config-error').exists()).toBe(true)
-    await openNewDialogAndSetConfig(wrapper, '"str"')
+    await setBindingConfig(wrapper, '"str"')
     expect(need(wrapper, 'ref-f-binding-config-error').exists()).toBe(true)
+  })
+
+  it('S24-U3b 改合法（对象 / 空串）→ 错误位立即清除', async () => {
+    const { wrapper } = await factory()
+    await openNewBindingDialog(wrapper)
+    await setBindingConfig(wrapper, '[1,2]')
+    expect(need(wrapper, 'ref-f-binding-config-error').exists()).toBe(true)
+    await setBindingConfig(wrapper, '{"k":"v"}')
+    expect(one(wrapper, 'ref-f-binding-config-error').exists()).toBe(false)
+    await setBindingConfig(wrapper, '')
+    expect(one(wrapper, 'ref-f-binding-config-error').exists()).toBe(false)
+  })
+
+  it('保存守卫保留：非法输入点确定 → 行内错误 + 弹窗不关 + 绑定行不变', async () => {
+    const { wrapper } = await factory()
+    const before = vmOf(wrapper).bindings.length
+    await openNewDialogAndSetConfig(wrapper, '{"a":')
+    expect(need(wrapper, 'ref-f-binding-config-error').exists()).toBe(true)
+    expect(one(wrapper, 'ref-binding-dialog').exists(), '校验失败弹窗不得关闭').toBe(true)
+    expect(vmOf(wrapper).bindings.length).toBe(before)
   })
 
   it('合法对象 / 空串（= {}）→ 放行关弹窗，错误位清空', async () => {

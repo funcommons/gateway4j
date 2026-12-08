@@ -995,7 +995,8 @@ export default {
       // S24-U2：位置配置（覆盖配置 JSON + 生效配置只读；{name} = 卡名）
       placeCfg: '位置配置',
       placeCfgTitle: '位置配置 · {name}',
-      placeCfgHint: '只写要覆盖的键（JSON 对象），留空 {} = 全用定义配置',
+      // S24-U3b：字面 {} 用字面量插值 {'{}'} 转义（裸 {} = 空占位 → 编译错误 Empty placeholder）
+      placeCfgHint: '只写要覆盖的键（JSON 对象），留空 {\'{}\'} = 全用定义配置',
       placeCfgInput: '覆盖配置 JSON',
       placeCfgEffective: '生效配置',
       placeCfgInvalid: '位置配置必须是 JSON 对象',
@@ -1631,7 +1632,7 @@ export default {
       bindingPlugin: '插件',
       // S24-U3：位置模型口径（位置覆盖配置；此处配置现在真正生效）
       bindingConfig: '位置配置（覆盖定义配置）',
-      bindingConfigHint: '只写要覆盖的键；{} = 全用定义配置；此处配置现在真正生效',
+      bindingConfigHint: '只写要覆盖的键；{\'{}\'} = 全用定义配置；此处配置现在真正生效',
       bindingConfigInvalid: '位置配置必须是 JSON 对象',
       bindingEffective: '生效配置（只读）',
       // S24-U3：绑定候选——选中已在共享段的定义时出此标签（绑定即覆盖共享段）

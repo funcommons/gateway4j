@@ -188,6 +188,13 @@
                   <div class="pg-top">
                     <span v-if="canWrite && !lane.locked" class="pg-grip" aria-hidden="true">{{ t('v2.chain.dragGrip') }}</span>
                     <b class="pg-name" :title="card.name">{{ card.name }}</b>
+                  </div>
+                  <!-- S24-U3b: two-row card layout — row 1 (above) keeps grip + name only so the
+                       name never gets squeezed to an ellipsis stub by tags/buttons; row 2 carries
+                       badges + switch + actions and wraps when space runs out. Shared cards follow
+                       the same rule. Narrow-viewport lane stacking (the 768px media query) is
+                       unaffected. -->
+                  <div class="pg-meta">
                     <FcTag color="gray" size="sm">{{ card.kind === 'shared' ? t('v2.chain.badgeGlobal') : t('v2.chain.badgeRoute') }}</FcTag>
                     <!-- S24-U2: stage badge from the placement row inline stages (shared lane) /
                          the builtin catalog stages (route lane, listBindings sends no stages);
@@ -498,7 +505,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useFcConfirm } from '@/composables/useFcConfirm'
@@ -1125,6 +1132,14 @@ function parsePlacementConfig(text: string): { ok: true; value: string } | { ok:
     return { ok: false }
   }
 }
+
+/** S24-U3b：输入即校验（watch 配置文本）——非法 JSON / 非对象立刻出 placecfg-error，合法即清除
+ *  （实播打回：输入 [] 后不点保存没有任何提示）。保存守卫（savePlaceCfg 校验先行）保留；
+ *  弹窗关着不动错误位，写接口失败落下的 e.message 只在文本变化时才被覆盖。 */
+watch(placeCfgText, (text) => {
+  if (!placeCfgOpen.value) return
+  placeCfgError.value = parsePlacementConfig(text).ok ? '' : t('v2.chain.placeCfgInvalid')
+})
 
 /** 重拉后的数据里按 binding_id 定位位置行（共享段 / 路由段各回各的源） */
 function findPlacement(kind: 'shared' | 'binding', bindingId: string): { binding: string; effective?: string } | null {
@@ -1865,9 +1880,9 @@ async function removeCustom(p: PluginItem) {
 .pg-top {
   display: flex;
   align-items: center;
-  /* S21-F8 R5-2: 路由卡（199px）多钮并排放不下 → 溢出卡右缘（.pg 无 overflow 裁剪），
-     右侧后绘的 DIV.lane-b-forward 背景盖在其上，真实点击落空。放不下换行收进卡内；
-     row-gap 压一层高度。 */
+  /* S24-U3b：两行布局后本行只剩把手 + 名称（wrap 仅留作极窄兜底，正常恒一行）。
+     历史注（S21-F8 R5-2）：路由卡多钮并排放不下曾溢出卡右缘被 lane-b-forward 背景盖住
+     → 真实点击落空；现钮已折到 .pg-meta 行，该溢出路径结构性消除。 */
   flex-wrap: wrap;
   gap: 6px;
   row-gap: 4px;
@@ -1883,13 +1898,26 @@ async function removeCustom(p: PluginItem) {
 
 .pg-name {
   flex: 1;
-  min-width: 0;
+  /* S24-U3b：最小可读宽度（实播验收「限流插件」四字完整可见）；名称行独占一行，
+     正常宽度下远够 4em，此处只兜住极端挤压 */
+  min-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--app-text);
+}
+
+/* S24-U3b：第二行 = 段徽章 + 阶段 / 停用 / 接线 / 被覆盖标签 + 开关 + 操作钮；
+   空间不足折行（row-gap 压层高），首钮吃 auto 边距推到行右缘（沿旧单行观感） */
+.pg-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  row-gap: 4px;
+  margin-top: 6px;
 }
 
 .pg-switch {
