@@ -589,3 +589,39 @@ describe('S17-U4 S-9 — 实时事件同质连续聚合', () => {
 function auditActionLabelText(wrapper: ReturnType<typeof mount>): string | undefined {
   return wrapper.find('.event-group .event-action').text() || undefined
 }
+
+// ═══════════════ S24-U3（契约 §16.7）：拓扑标签改位置模型口径 ═══════════════
+// 插件链节点标签「全局」→「共享段」；路由节点 route_plugins 行标签 →「路由段」；
+// 可访问名同口径。testid（topo-chain-line / topo-route-plugins-* 等）全部不变。
+
+describe('S24-U3 — 拓扑标签位置模型口径（共享段 / 路由段；zh/en）', () => {
+  it('插件链节点标签 nodeChain 与可访问名 chainAria 都改「共享段」口径，不再出现「全局」', () => {
+    expect(String(dig(zhCN, 'v2.overview.nodeChain'))).toContain('共享段')
+    expect(String(dig(zhCN, 'v2.overview.nodeChain'))).not.toContain('全局')
+    expect(String(dig(zhCN, 'v2.overview.chainAria'))).toContain('共享段')
+    expect(String(dig(zhCN, 'v2.overview.chainAria'))).not.toContain('全局')
+    expect(String(dig(enUS, 'v2.overview.nodeChain'))).toContain('shared')
+    expect(String(dig(enUS, 'v2.overview.chainAria'))).toContain('shared')
+    expect(String(dig(enUS, 'v2.overview.chainAria'))).not.toMatch(/global/i)
+  })
+
+  it('路由插件行标签 routePlugins = 「路由段」（zh）与 Route segment（en）', () => {
+    expect(String(dig(zhCN, 'v2.overview.routePlugins'))).toBe('路由段')
+    expect(String(dig(enUS, 'v2.overview.routePlugins'))).toBe('Route segment')
+  })
+
+  it('向导提示 pluginsInheritGlobal 改位置口径（共享段插件链，不再说「全局插件链」）', () => {
+    expect(String(dig(zhCN, 'v2.wizard.pluginsInheritGlobal'))).toContain('共享段')
+    expect(String(dig(zhCN, 'v2.wizard.pluginsInheritGlobal'))).not.toContain('全局')
+    expect(String(dig(enUS, 'v2.wizard.pluginsInheritGlobal'))).toContain('shared')
+  })
+
+  it('渲染面：链节点正文沿用 topo-chain-line（标签值变化不影响形状与 testid）', async () => {
+    mocks.getTopology.mockResolvedValue(topologyWithChain())
+    const { wrapper } = await factory()
+    const line = one(wrapper, 'topo-chain-line')
+    expect(line.exists()).toBe(true)
+    expect(line.text()).toContain(tv('v2.overview.chainCount', 3))
+    expect(one(wrapper, 'topo-node-chain-global').exists()).toBe(true)
+  })
+})

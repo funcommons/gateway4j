@@ -513,6 +513,14 @@
             :options="pluginOptions"
             :data-testid="`ref-binding-plugin-${editingBindingId || 'new'}`"
           />
+          <!-- S24-U3: the selected candidate already holds a shared-segment position
+               (chain scope=GLOBAL entries + overridden members) — binding here overrides it -->
+          <span
+            v-if="sharedCandidateId"
+            class="ref-override-tag"
+            role="note"
+            :data-testid="`ref-pick-override-${sharedCandidateId}`"
+          >{{ t('v2.edit.bindingOverrideTag') }}</span>
         </div>
         <div class="ref-field">
           <label class="ref-label" for="ref-f-binding-config">{{ t('v2.edit.bindingConfig') }}</label>
@@ -524,6 +532,16 @@
             :maxlength="10000"
             :data-testid="`ref-binding-config-${editingBindingId || 'new'}`"
           />
+          <!-- S24-U3: placement wording — only the keys to override; {} = definition config;
+               this config now takes effect for real (engine reads it since S24) -->
+          <p class="ref-hint">{{ t('v2.edit.bindingConfigHint') }}</p>
+          <p v-if="bindingCfgError" class="ref-err" data-testid="ref-f-binding-config-error" role="alert">{{ bindingCfgError }}</p>
+        </div>
+        <div class="ref-field">
+          <span class="ref-label">{{ t('v2.edit.bindingEffective') }}</span>
+          <!-- S24-U3: read-only effective config (definition ‖ position override). Backend
+               value from listBindings; new bindings (not yet persisted) degrade to '—'. -->
+          <pre class="ref-binding-effective" data-testid="ref-binding-effective">{{ bindingEffectiveText }}</pre>
         </div>
         <p v-if="dialogError" class="ref-err" role="alert">{{ dialogError }}</p>
       </div>
@@ -575,6 +593,12 @@
  *   (visible=dirty) + 组件自带 onBeforeRouteLeave（vue-router；dirty && !saving →
  *   confirm(danger) → false 阻断）；cancel 自带 confirm → emit close（宿主无条件收起）。
  * - SDK only（无 el-* 直用）；template 块零 CJK（文案一律 t()）；i18n 独立树 v2.edit.*。
+ * - S24-U3（契约 §16.7 插件位置模型）：绑定 = 路由段位置。弹窗配置项改「位置配置（覆盖
+ *   定义配置）」口径 + 帮助文案（{} = 全用定义配置；此处配置现在真正生效）+ 生效配置只读
+ *   （ref-binding-effective，listBindings 行下发；新绑定 → '—'）+ 行内校验
+ *   （ref-f-binding-config-error，JSON 对象；空串 = '{}' 放行）+ 保存守卫（ref-save-error，
+ *   前端先拦后端 10100）+ 候选「绑定即覆盖」标签（ref-pick-override-{plugin_id}，数据源 =
+ *   plugin-chain 的 GLOBAL 项 + overridden 项；FcSelect 无 per-option 插槽，标签以选择态跟随）。
  * - S10-4 规则卡（分发路由形态，MSE 口径）：域名段（语法糖层 → HEADER+Host+EQ 翻译行）
  *   + 路径映射段（行式编辑，数据源=listRouteChildren；行保存 create/update/delete 逐行
  *   批量，时序 行提交→父 updateRoute→deleteRoute）落 ref-section-conditions 面板内，
@@ -651,6 +675,8 @@ interface EditBinding {
   plugin_id: string
   plugin_name: string
   binding_config: string
+  /** S24-U3（契约 §16.7）：生效配置 = 定义配置 ‖ 位置覆盖配置（后端 listBindings 稳定下发） */
+  effective_config: string
   sort_order?: number
 }
 
@@ -710,6 +736,11 @@ const dialogError = ref('')
 const bindingMaxHit = ref(false)
 const editingBindingId = ref('')
 const bindingForm = ref({ plugin_id: '', binding_config: '' })
+/** S24-U3：位置配置行内校验错误位（ref-f-binding-config-error；前端先拦后端 10100） */
+const bindingCfgError = ref('')
+/** S24-U3：共享段成员全集（本路由有效链里的 GLOBAL 项 + 顶层 overridden 项）——候选
+ *  「绑定即覆盖」标签的数据源；chain 源失败 → 空集 = 标签退场（缺口不造数） */
+const sharedPluginIds = ref<Set<string>>(new Set())
 const toastFeedback = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
 let dirtyTracking = false
 let loadEpoch = 0
@@ -919,6 +950,8 @@ async function load() {
       plugin_id: String(b.plugin_id ?? ''),
       plugin_name: String(b.plugin_name ?? ''),
       binding_config: String(b.binding_config ?? ''),
+      // S24-U3：生效配置随行（绑定弹窗 ref-binding-effective 只读展示；旧后端缺失 → ''）
+      effective_config: String(b.effective_config ?? ''),
       sort_order: b.sort_order as number | undefined
     }))
   } else {
@@ -936,8 +969,19 @@ async function load() {
       binding_config: p.binding_config,
       stages: p.stages
     }))
+    // S24-U3（契约 §16.7）：scope 在此只表示位置所在段（GLOBAL = 共享段 / ROUTE = 路由段）。
+    // 共享段成员全集 = 有效链里的 GLOBAL 项 + 顶层 overridden 项（被路由段覆盖掉的共享段
+    // 位置仍在共享段）——绑定弹窗候选「绑定即覆盖」标签按它判态。
+    const shared = new Set<string>()
+    for (const e of list) {
+      if (String(e.scope ?? '') === 'GLOBAL') shared.add(String(e.plugin_id ?? ''))
+    }
+    const overridden = Array.isArray(chainRes.value?.overridden) ? chainRes.value!.overridden : []
+    for (const o of overridden) shared.add(String(o.plugin_id ?? ''))
+    sharedPluginIds.value = shared
   } else {
     chain.value = []
+    sharedPluginIds.value = new Set()
     secondary = secondary ? `${secondary} | ${t('v2.edit.chainLoadFailed')}` : t('v2.edit.chainLoadFailed')
   }
   secondaryError.value = secondary
@@ -1163,6 +1207,13 @@ async function save() {
   saveError.value = ''
   if (!validateBasic()) return
   if (!validateConditions()) return
+  // S24-U3：绑定行位置配置守卫——必须都是 JSON 对象（空串 = '{}'），否则前端先拦不发 PATCH
+  // （后端同口径 10100 兜底）；错误走 ref-save-error 通道，行内即时校验在绑定弹窗（confirmBinding）。
+  const badBinding = bindings.value.find((b) => !isValidBindingConfig(b.binding_config))
+  if (badBinding) {
+    saveError.value = `${badBinding.plugin_name || badBinding.plugin_id}: ${t('v2.edit.bindingConfigInvalid')}`
+    return
+  }
   // S13-U7-C：SCG 三区改动收集（票面口径：动了 SCG 区任意一块 → predicates/filters/metadata
   // 三键全带=整体替换；只改基础字段 → 三键都不带，后端 null=不改。基线 = getRoute 回显）。
   // predicates 不含 Path=（路径由上方 path 字段决定；行内出现 Path= 且与 path 不一致 /
@@ -1370,6 +1421,34 @@ function reindexBindings() {
   })
 }
 
+/** S24-U3：位置配置校验——空串 = '{}' 放行（既有保存归一口径）；其余必须解析为 JSON 对象
+ *  （数组 / 标量 / 语法错都拦；后端同口径 10100 兜底，前端先拦） */
+function isValidBindingConfig(v: string): boolean {
+  const s = String(v ?? '').trim()
+  if (s === '') return true
+  try {
+    const parsed = JSON.parse(s)
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+  } catch {
+    return false
+  }
+}
+
+/** S24-U3：弹窗当前选中候选已在共享段 → 出「绑定即覆盖」标签（testid ref-pick-override-{plugin_id}）。
+ *  FcSelect options 无 per-option 插槽通道（且源码禁 el- 直用），标签以选择态跟随实现。 */
+const sharedCandidateId = computed(() => {
+  const pid = String(bindingForm.value.plugin_id ?? '')
+  return pid !== '' && sharedPluginIds.value.has(pid) ? pid : ''
+})
+
+/** S24-U3：生效配置只读（ref-binding-effective）——编辑 = listBindings 行下发的 effective_config
+ *  （后端合并结果）；新绑定（后端尚未计算）/ 旧后端缺失 → '—'（缺口不造数） */
+const bindingEffectiveText = computed(() => {
+  if (!editingBindingId.value) return '—'
+  const row = bindings.value.find((b) => String(b.binding_id) === editingBindingId.value)
+  return row && row.effective_config !== '' ? row.effective_config : '—'
+})
+
 function openBindingDialog(row?: EditBinding) {
   if (!row && bindings.value.length >= MAX_BINDINGS) {
     bindingMaxHit.value = true
@@ -1377,6 +1456,7 @@ function openBindingDialog(row?: EditBinding) {
   }
   bindingMaxHit.value = false
   dialogError.value = ''
+  bindingCfgError.value = ''
   editingBindingId.value = row ? String(row.binding_id) : ''
   bindingForm.value = {
     plugin_id: row ? row.plugin_id : '',
@@ -1390,6 +1470,12 @@ function confirmBinding() {
     dialogError.value = t('v2.edit.validationFailed')
     return
   }
+  // S24-U3：位置配置必须是 JSON 对象（空串 = '{}' 放行）；不合法 → 行内错误 + 弹窗不关
+  if (!isValidBindingConfig(bindingForm.value.binding_config)) {
+    bindingCfgError.value = t('v2.edit.bindingConfigInvalid')
+    return
+  }
+  bindingCfgError.value = ''
   const pluginLabel = pluginOptions.value.find((o) => o.value === bindingForm.value.plugin_id)?.label ?? ''
   if (editingBindingId.value) {
     const row = bindings.value.find((b) => String(b.binding_id) === editingBindingId.value)
@@ -1405,6 +1491,7 @@ function confirmBinding() {
       plugin_id: bindingForm.value.plugin_id,
       plugin_name: pluginLabel,
       binding_config: bindingForm.value.binding_config,
+      effective_config: '',
       sort_order: bindings.value.length
     })
   }
@@ -1477,4 +1564,22 @@ function moveBinding(index: number, dir: -1 | 1) {
 .ref-actions-row { display: flex; justify-content: flex-end; gap: 8px; }
 .ref-toast-mirror { font-size: 12px; color: var(--app-text-tertiary); }
 .ref-dialog-body { display: flex; flex-direction: column; gap: 12px; }
+/* S24-U3：位置配置弹窗——生效配置只读块 + 候选「绑定即覆盖」标签（token only，
+   配方同 ref-chain-stage / Chain 页 chn-placecfg-effective） */
+.ref-binding-effective {
+  margin: 0; padding: 6px 10px; max-height: 132px; overflow: auto;
+  font-family: var(--app-font-mono, monospace); font-size: 12px;
+  color: var(--app-text-secondary); background: var(--app-bg-muted, rgba(127, 127, 127, 0.08));
+  border: 1px dashed var(--app-separator, var(--el-border-color));
+  border-radius: var(--app-radius-sm, 6px);
+  white-space: pre-wrap; word-break: break-all;
+}
+.ref-override-tag {
+  display: inline-flex; align-items: center; padding: 1px 8px; margin-top: 4px;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+  color: var(--app-warning, #b45309);
+  background: color-mix(in srgb, var(--app-warning, #f59e0b) 12%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--app-warning, #f59e0b) 45%, transparent);
+  border-radius: var(--app-radius-sm, 6px);
+}
 </style>

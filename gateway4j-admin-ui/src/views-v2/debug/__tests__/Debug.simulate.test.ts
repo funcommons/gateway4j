@@ -813,3 +813,88 @@ describe('S17-U2 D-9 — 回放目标路由必选（未选拦下、只预测不�
     host.remove()
   })
 })
+
+// ═══════════════ S24-U3（契约 §16.7）：模拟链路项配置 + 顶层 overridden ═══════════════
+// 每项可展开看 binding_config / effective_config（dbg-sim-item-cfg-{plugin_id}）；
+// 顶层 overridden 非空 → 链下「被本路由覆盖：A、B」一行（dbg-sim-overridden）。
+
+/** S24-U3 fixture：共享段项（binding_id/binding_config/effective_config）+ 路由段项（另有
+ *  bound_route_id/bound_route_name）+ 顶层 overridden；顺序 = 后端数组原序（共享段在前） */
+function s24Simulate(over: Record<string, unknown> = {}) {
+  return makeFullSimulate({
+    plugins: [
+      { id: '81', plugin_id: 'g1', plugin_name: '共享跟踪', plugin_type: 'BUILTIN', stages: ['PRE'], sort_order: 1, binding_id: '90', binding_config: '{}', effective_config: '{"sample":1}' },
+      { plugin_id: '82', plugin_name: '路由JWT校验', plugin_type: 'BUILTIN', stages: ['PRE'], plugin_status: 'ENABLED', sort_order: 1, binding_config: '{"mode":"strict"}', effective_config: '{"mode":"strict","limit":9}', bound_route_id: '5002', bound_route_name: '订单服务' }
+    ],
+    overridden: [
+      { plugin_id: 'g9', plugin_name: '共享审计', binding_id: '97' }
+    ],
+    ...over
+  })
+}
+
+describe('S24-U3 — 模拟链路：项内配置（dbg-sim-item-cfg-{plugin_id}）+ 顶层 overridden（dbg-sim-overridden）', () => {
+  it('i18n：simOverridden / simItemBinding / simItemEffective 双语存在', () => {
+    for (const key of ['simOverridden', 'simItemBinding', 'simItemEffective']) {
+      expect(dig(zhCN, `v2.debug.${key}`), `zh-CN 缺少 v2.debug.${key}`).toBeDefined()
+      expect(dig(enUS, `v2.debug.${key}`), `en-US 缺少 v2.debug.${key}`).toBeDefined()
+    }
+  })
+
+  it('项可展开：点击项 → dbg-sim-item-cfg-{plugin_id} 显示 binding_config 与 effective_config（后端顺序不变：共享段在前、路由段在后）', async () => {
+    mocks.routeSimulate.mockReset().mockResolvedValue(s24Simulate())
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/o/1')
+    await send(wrapper)
+    const items = wrapper.findAll('[data-testid^="dbg-sim-chain-item-"]')
+    expect(items).toHaveLength(2)
+    expect(items[0].text()).toContain('共享跟踪')
+    expect(items[1].text()).toContain('路由JWT校验')
+
+    await one(wrapper, 'dbg-sim-chain-toggle-0').trigger('click')
+    await flushPromises()
+    const cfg = one(wrapper, 'dbg-sim-item-cfg-g1')
+    expect(cfg.exists(), '共享段项展开后需出 dbg-sim-item-cfg-g1').toBe(true)
+    expect(cfg.text()).toContain(t('v2.debug.simItemBinding'))
+    expect(cfg.text()).toContain('{}')
+    expect(cfg.text()).toContain(t('v2.debug.simItemEffective'))
+    expect(cfg.text()).toContain('{"sample":1}')
+
+    await one(wrapper, 'dbg-sim-chain-toggle-1').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'dbg-sim-item-cfg-82').text()).toContain('{"mode":"strict","limit":9}')
+  })
+
+  it('顶层 overridden 非空 → dbg-sim-overridden「被本路由覆盖：共享审计」；空/缺省 → 不渲染', async () => {
+    mocks.routeSimulate.mockReset().mockResolvedValue(s24Simulate())
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/o/1')
+    await send(wrapper)
+    const line = one(wrapper, 'dbg-sim-overridden')
+    expect(line.exists(), 'overridden 非空需出一行').toBe(true)
+    expect(line.text()).toContain(t('v2.debug.simOverridden').replace('{names}', ''))
+    expect(line.text()).toContain('共享审计')
+    expect(one(wrapper, 'dbg-sim-chain').text()).not.toContain('共享审计')
+
+    // 缺省 fixture（无 overridden 键）→ 不渲染（同测试内显式还原缺省 mock——beforeEach 不重跑）
+    mocks.routeSimulate.mockResolvedValue(makeFullSimulate())
+    const w2 = await factory('/v2/debug?mode=sim')
+    await one(w2.wrapper, 'dbg-path').setValue('/api/o/1')
+    await send(w2.wrapper)
+    expect(one(w2.wrapper, 'dbg-sim-overridden').exists()).toBe(false)
+  })
+
+  it('旧形状项（无 binding_config / effective_config）→ 展开落 {} 与 —（缺口不造数），testid 用 plugin_id', async () => {
+    const { wrapper } = await factory('/v2/debug?mode=sim')
+    await one(wrapper, 'dbg-path').setValue('/api/o/1')
+    await send(wrapper)
+    const items = wrapper.findAll('[data-testid^="dbg-sim-chain-item-"]')
+    expect(items.length).toBeGreaterThan(0)
+    await one(wrapper, 'dbg-sim-chain-toggle-0').trigger('click')
+    await flushPromises()
+    const cfg = one(wrapper, 'dbg-sim-item-cfg-sign')
+    expect(cfg.exists()).toBe(true)
+    expect(cfg.text()).toContain('{}')
+    expect(cfg.text()).toContain('—')
+  })
+})

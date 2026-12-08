@@ -218,13 +218,30 @@
               v-for="(p, i) in simChainItems"
               :key="`${p.plugin_id ?? p.id ?? 'x'}-${i}`"
               class="dbg-sim-chain-item"
+              :class="{ 'is-open': simCfgOpen(i) }"
               :data-testid="`dbg-sim-chain-item-${i}`"
             >
-              <span class="dbg-sim-chain-idx">{{ i + 1 }}</span>
-              <span class="dbg-sim-chain-name">{{ p.plugin_name || p.plugin_id }}</span>
-              <span v-if="simStageBadge(p.stages)" class="dbg-sim-chain-stage" :data-testid="`dbg-sim-chain-stage-${i}`">{{ simStageBadge(p.stages) }}</span>
+              <!-- S24-U3: each item expands (click / aria-expanded, dbg-truth recipe) to the
+                   position's binding_config + effective_config (dbg-sim-item-cfg-{plugin_id});
+                   backend order stays the single source (shared first, route after) -->
+              <button type="button" class="dbg-sim-chain-head" :data-testid="`dbg-sim-chain-toggle-${i}`"
+                :aria-expanded="simCfgOpen(i) ? 'true' : 'false'" @click="toggleSimCfg(i)">
+                <FcIcon :name="simCfgOpen(i) ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="13" />
+                <span class="dbg-sim-chain-idx">{{ i + 1 }}</span>
+                <span class="dbg-sim-chain-name">{{ p.plugin_name || p.plugin_id }}</span>
+                <span v-if="simStageBadge(p.stages)" class="dbg-sim-chain-stage" :data-testid="`dbg-sim-chain-stage-${i}`">{{ simStageBadge(p.stages) }}</span>
+              </button>
+              <div v-if="simCfgOpen(i)" class="dbg-sim-item-cfg" :data-testid="`dbg-sim-item-cfg-${simItemCfgKey(p)}`">
+                <p><span class="dbg-kv-label">{{ t('v2.debug.simItemBinding') }}</span><code class="dbg-mono">{{ p.binding_config ?? '{}' }}</code></p>
+                <p><span class="dbg-kv-label">{{ t('v2.debug.simItemEffective') }}</span><code class="dbg-mono">{{ p.effective_config ?? '—' }}</code></p>
+              </div>
             </li>
           </ol>
+          <!-- S24-U3: top-level overridden (shared-segment positions replaced by this route's
+               route-segment positions) — one honest line under the chain; empty/missing = no render -->
+          <p v-if="simOverriddenNames" class="dbg-sim-overridden" data-testid="dbg-sim-overridden" role="note">
+            {{ t('v2.debug.simOverridden', { names: simOverriddenNames }) }}
+          </p>
 
           <!-- 逐路由真值表（引擎顺序；行 = dbg-truth-{route_id|candidate}，行头可点展开/收起） -->
           <div class="dbg-truth" data-testid="dbg-truth">
@@ -836,6 +853,26 @@ const simChainItems = computed<SimulatePluginItem[]>(() => {
   return Array.isArray(p) ? p : []
 })
 
+// ── S24-U3（契约 §16.7）：链项配置区（位置覆盖 / 生效配置）+ 顶层被覆盖行 ──────
+/** 展开态按项序号记（结果刷新即换链，无需按 plugin_id 持久）；缺省全部收起 */
+const simCfgOpens = ref<Record<number, boolean>>({})
+function simCfgOpen(i: number): boolean {
+  return simCfgOpens.value[i] === true
+}
+function toggleSimCfg(i: number) {
+  simCfgOpens.value = { ...simCfgOpens.value, [i]: !simCfgOpen(i) }
+}
+/** 配置区 testid 尾段 = plugin_id（契约 dbg-sim-item-cfg-{plugin_id}）；缺 id（旧后端）退 id/index */
+function simItemCfgKey(p: SimulatePluginItem): string {
+  return String(p.plugin_id ?? p.id ?? 'x')
+}
+/** 顶层 overridden → 「被本路由覆盖：A、B」名字串；空/缺省（旧后端）→ '' = 行不渲染 */
+const simOverriddenNames = computed(() => {
+  const list = sim.value?.overridden
+  if (!Array.isArray(list) || list.length === 0) return ''
+  return list.map((o) => String(o.plugin_name ?? o.plugin_id ?? '')).filter((s) => s !== '').join('、')
+})
+
 /** 目录 stages → 徽章文案（["PRE"]前置 / ["POST"]后置 / 双向前后）；空/缺失/形态异常 → null 不渲染。
  *  徽章三词走 v2.debug.*（裁决⑧：本页 i18n 只用 v2.debug 树，不复用 v2.chain.*） */
 function simStageBadge(stages: unknown): string | null {
@@ -1167,9 +1204,29 @@ async function clearHistory() {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column; gap: 4px;
 }
+/* S24-U3：项改为可展开（dbg-truth-head 同配方：head 按钮 + 配置体；缺省收起） */
 .dbg-sim-chain-item {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; flex-direction: column; gap: 2px;
   font-size: 12px; color: var(--app-text-secondary);
+}
+.dbg-sim-chain-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 2px 4px; cursor: pointer;
+  border: 0; background: transparent; text-align: left; font-size: 12px; color: inherit;
+  &:hover .dbg-sim-chain-name { color: var(--app-primary); }
+}
+.dbg-sim-item-cfg {
+  display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px 30px; padding: 4px 8px;
+  font-size: 11.5px; background: var(--app-bg-muted); border-radius: var(--app-radius-sm);
+  p { margin: 0; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  code { word-break: break-all; color: var(--app-text); }
+}
+/* S24-U3：顶层被覆盖行（琥珀虚线胶囊，配方同 dtl-chain-disabled 标注位） */
+.dbg-sim-overridden {
+  margin: 4px 0 0; padding: 6px 10px; font-size: 12px;
+  color: var(--app-color-warning-text);
+  background: color-mix(in srgb, var(--app-color-warning) 10%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--app-color-warning) 45%, transparent);
+  border-radius: var(--app-radius-sm);
 }
 .dbg-sim-chain-idx {
   flex: none; display: inline-flex; align-items: center; justify-content: center;

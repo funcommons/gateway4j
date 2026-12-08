@@ -85,10 +85,11 @@ export interface BindingDto {
   plugin_id: string
   binding_config?: string
   /**
-   * S24-U1（契约 §16.7，B2b 起下发）：生效配置 = 定义配置 ‖ 位置覆盖配置（JSON 对象浅合并，
-   * 位置同名键覆盖）。类型加为可选（旧后端不下发 → undefined），路由段视图归 S24-U3 消费。
+   * S24-U3（契约 §16.7，B2b 起必下发）：生效配置 = 定义配置 ‖ 位置覆盖配置（JSON 对象浅合并，
+   * 位置同名键覆盖）。S24-U3 起类型必填（后端 listBindings 稳定返回）；路由表单绑定弹窗
+   * 只读展示它（ref-binding-effective），旧后端缺失时视图层按 '—' 处理，不造数。
    */
-  effective_config?: string
+  effective_config: string
   sort_order?: number
 }
 
@@ -280,15 +281,20 @@ export function sortRoutePlugins(routeId: string, bindingIds: string[]) {
 }
 /**
  * S23-U2（契约 §16.6 线上契约表）：GET /v1/routes/{id}/plugin-chain 的 data。
- * chain = 单条有序链（顺序 = 执行的外→内序：全局行在前、路由绑定行在后，各自 sort_order 升序）；
- * 旧 pre_chain / post_chain 双链形状移除。
+ * chain = 单条有序链（顺序 = 执行的外→内序）；旧 pre_chain / post_chain 双链形状移除。
+ * S24-U3（契约 §16.7）：chain = 有效链（共享段未被覆盖的位置在前、路由段在后，各按 sort
+ * 升序）；scope 在此只表示位置所在段（GLOBAL = 共享段 / ROUTE = 路由段），不再是行属性；
+ * 项新增 binding_config / effective_config（该位置的位置覆盖配置与生效配置）；顶层新增
+ * overridden = 被本路由同名路由段位置覆盖掉的共享段位置（不在 chain 里）。
  */
 export interface PluginChainEntry {
   plugin_id: string
   plugin_name: string
+  /** S24 起只表示位置所在段：GLOBAL = 共享段 / ROUTE = 路由段 */
   scope: string
   sort_order?: number
   binding_config?: string
+  effective_config?: string
   /**
    * S23-U4（契约 §16.6，S23-B6 起下发）：阶段内联（内置 → ["PRE"]/["POST"]/
    * ["PRE","POST"]，自定义 → []）。plugin_id 是插件行主键，拿它查 builtin-types
@@ -298,10 +304,20 @@ export interface PluginChainEntry {
   stages?: string[]
 }
 
+/** S24-U3（契约 §16.7）：plugin-chain / route-simulate 顶层的 overridden 项（被覆盖的共享段位置；
+ * 契约不携带 binding_config / effective_config —— 缺口不造数） */
+export interface ChainOverriddenItem {
+  plugin_id: string
+  plugin_name: string
+  binding_id: string
+}
+
 export interface PluginChain {
   route_id: string
   route_name: string
   chain: PluginChainEntry[]
+  /** 旧后端不下发 → undefined（视图层按空处理） */
+  overridden?: ChainOverriddenItem[]
 }
 
 export function getPluginChain(routeId: string) {

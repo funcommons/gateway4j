@@ -416,13 +416,14 @@ export default {
       canvasHint: 'Nodes show QPS / P95 · edge labels are match paths',
       clientLabel: 'Clients',
       nodeGateway: 'Gateway cluster',
-      // S14-U2 topology plugin-chain node (kept strictly in sync with zh-CN)
-      nodeChain: 'Plugin chain (global)',
+      // S14-U2 topology plugin-chain node (kept strictly in sync with zh-CN); S24-U3 placement wording (global → shared segment)
+      nodeChain: 'Plugin chain (shared segment)',
       // S23-U2: single-list chain body (chainPre/chainPost two-line + postTag retired with the phase model)
       chainCount: 'Plugins {n}',
       chainDegraded: 'Plugin chain unavailable',
-      routePlugins: 'Route plugins',
-      chainAria: 'View the global plugin chain',
+      // S24-U3: route_plugins row label becomes "Route segment" (chips = this route's route-segment plugins)
+      routePlugins: 'Route segment',
+      chainAria: 'View the shared-segment plugin chain',
       nodeDispatch: 'Dispatch',
       nodeBackend: 'Backend',
       nodeUpstream: 'Upstream',
@@ -654,7 +655,8 @@ export default {
       pathRequired: 'Enter a match path (starts with /, no spaces)',
       upstreamRequired: 'Enter an upstream URL',
       upstreamFormat: 'The upstream URL must start with http:// or https://',
-      pluginsInheritGlobal: 'Without a selection the route inherits the global plugin chain — this step is optional',
+      // S24-U3: placement wording (no selection = run the shared-segment chain; "inherits the global plugin chain" retired)
+      pluginsInheritGlobal: 'Without a selection the route runs the plugins placed in the shared segment — this step is optional',
       summaryTitle: 'Summary',
       summaryTemplate: 'Template',
       summaryPath: 'Path',
@@ -820,6 +822,12 @@ export default {
       // S23-U2: stage row is a catalog-stages badge (pluginNodePhase + Pre/Post retired;
       // the three badge words reuse v2.chain.stagePre/stagePost/stageAround)
       pluginNodeStage: 'Stage',
+      // S24-U3: effective-chain node detail config rows (binding_config / effective_config)
+      pluginNodeBindingConfig: 'Placement config',
+      pluginNodeEffectiveConfig: 'Effective config',
+      // S24-U3: shared-segment position overridden by this route (kept on the strip, grayed + tag)
+      chainOverriddenTag: 'Overridden by this route',
+      chainOverriddenTip: 'This route binds its own route-segment position for this plugin; the shared-segment position does not execute for this route',
       editDisabledTip: 'Published routes cannot be modified — take the route offline first'
     },
     // S9a: flow canvas (v2.canvas.* keys kept strictly in sync with zh-CN)
@@ -1261,6 +1269,10 @@ export default {
       simMatched: 'Predicted match',
       simUnmatched: 'Per the current route table, this request matches no route',
       simPlugins: 'Predicted plugin chain',
+      // S24-U3: per-item config block and top-level overridden (placement wording; {names} = overridden definition names)
+      simOverridden: 'Overridden by this route: {names}',
+      simItemBinding: 'Placement config',
+      simItemEffective: 'Effective config',
       // S23-U2: three stage-badge words for simulate chain items (kept in the v2.debug tree
       // per the page's i18n rule; same words as v2.chain.stage*)
       stagePre: 'Pre',
@@ -1626,7 +1638,13 @@ export default {
       bindingUp: 'Move Up',
       bindingDown: 'Move Down',
       bindingPlugin: 'Plugin',
-      bindingConfig: 'Plugin Config',
+      // S24-U3: placement wording (position override config; it now takes effect for real)
+      bindingConfig: 'Placement config (overrides definition config)',
+      bindingConfigHint: 'Only the keys to override; {} = use the definition config as-is; this config now takes effect for real',
+      bindingConfigInvalid: 'Placement config must be a JSON object',
+      bindingEffective: 'Effective config (read-only)',
+      // S24-U3: binding candidate — shown when the selected definition already holds a shared-segment position
+      bindingOverrideTag: 'Shared segment · binding overrides it',
       bindingMax: 'Up to 20 plugin bindings',
       bindingDialogTitle: 'Plugin Binding',
       bindingDialogSave: 'OK',

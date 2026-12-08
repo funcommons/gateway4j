@@ -113,9 +113,10 @@ function makePlugin(id: string, pluginId: string, pluginName: string) {
     plugin_id: pluginId,
     plugin_name: pluginName,
     plugin_type: 'BUILTIN',
-    scope: 'GLOBAL',
+    // S24-U3（契约 §16.7）：行模型去 scope/sort_order，fixture 改派生字段新形状
+    in_shared_chain: true,
     status: 'ENABLED',
-    sort_order: 0,
+    route_count: 0,
     config: '{}'
   }
 }

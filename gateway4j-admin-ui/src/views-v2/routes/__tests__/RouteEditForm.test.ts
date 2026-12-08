@@ -215,11 +215,12 @@ function makeCond(over: Record<string, unknown> = {}) {
   }
 }
 
-/** PluginBinding（listBindings 行）：binding_id/plugin_id/plugin_name/binding_config/sort_order */
+/** PluginBinding（listBindings 行）：binding_id/plugin_id/plugin_name/binding_config/
+ *  effective_config（S24-U3 契约：行必带生效配置）/sort_order */
 function makeBinding(id: string, over: Record<string, unknown> = {}) {
   return {
     binding_id: id, plugin_id: 'p1', plugin_name: 'rate-limit',
-    binding_config: '{"limit":10}', sort_order: 0, ...over
+    binding_config: '{"limit":10}', effective_config: '{"limit":10}', sort_order: 0, ...over
   }
 }
 
@@ -372,7 +373,7 @@ describe('装载 — 五源并行与回显', () => {
     expect(vm.expectedVersion).toBe('42')
   })
 
-  it('conditions/bindings/chain 回显：vm.conditions 取自 getRoute detail；vm.bindings 取 listBindings 原始五元组', async () => {
+  it('conditions/bindings/chain 回显：vm.conditions 取自 getRoute detail；vm.bindings 取 listBindings 原始六元组（S24-U3：行带 effective_config）', async () => {
     const { wrapper } = await factory('r1')
     const vm = vmOf(wrapper)
     expect(vm.conditions).toHaveLength(1)
@@ -380,7 +381,7 @@ describe('装载 — 五源并行与回显', () => {
     expect(vm.bindings).toHaveLength(2)
     expect(vm.bindings[0]).toEqual({
       binding_id: 'b1', plugin_id: 'p1', plugin_name: 'rate-limit',
-      binding_config: '{"limit":10}', sort_order: 0
+      binding_config: '{"limit":10}', effective_config: '{"limit":10}', sort_order: 0
     })
     expect(vm.chain).toHaveLength(2)
   })

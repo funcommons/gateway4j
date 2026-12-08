@@ -71,7 +71,7 @@ function makeRoute(id: string, routeName: string, routePath: string) {
 /** query='user' 的服务端命中夹具：route_name 与 plugin_name 都含 'user' */
 const ROUTES = [makeRoute('r1', 'user_service', '/api/user/**')]
 const PLUGIN_PAGE = {
-  records: [{ id: 'p1', plugin_id: 'user-auth', plugin_name: 'user_auth', plugin_type: 'BUILTIN', scope: 'GLOBAL', status: 'ENABLED', sort_order: 0, config: '{}' }],
+  records: [{ id: 'p1', plugin_id: 'user-auth', plugin_name: 'user_auth', plugin_type: 'BUILTIN', in_shared_chain: true, status: 'ENABLED', route_count: 0, config: '{}' }],
   total: 1, size: 20, current: 1, pages: 1
 }
 

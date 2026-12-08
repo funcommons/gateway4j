@@ -52,6 +52,14 @@ export interface RouteChainNode {
   disabled?: boolean
   /** 停用标注位 testid（宿主给 `dtl-chain-disabled-{plugin_id}`）；disabled 时才渲染 */
   disabledTestid?: string
+  /**
+   * S24-U3（契约 §16.7）：被本路由覆盖的共享段位置节点——同样灰显（不排除），但标注
+   * 位换成「被本路由覆盖」（overriddenTestid = `dtl-chain-overridden-{plugin_id}`），
+   * 与停用态互斥使用；组件不解释语义，文案/提示走 i18n（v2.detail 树）。
+   */
+  overridden?: boolean
+  /** 被覆盖标注位 testid（宿主给 `dtl-chain-overridden-{plugin_id}`）；overridden 时才渲染 */
+  overriddenTestid?: string
 }
 </script>
 
@@ -97,7 +105,7 @@ function onSelect(key: string) {
         @keydown.enter.prevent="onSelect(node.key)"
         @keydown.space.prevent="onSelect(node.key)"
       >
-        <span class="dtl-chain-chip" :class="[node.tone, { 'is-disabled': node.disabled }]">
+        <span class="dtl-chain-chip" :class="[node.tone, { 'is-disabled': node.disabled || node.overridden }]">
           <FcIcon v-if="node.icon" :name="node.icon" :size="13" />
           <span class="dtl-chain-label">{{ node.label }}</span>
           <span v-if="node.sub" class="dtl-chain-sub dtl-mono">{{ node.sub }}</span>
@@ -108,6 +116,14 @@ function onSelect(key: string) {
             :data-testid="node.disabledTestid"
             :title="t('v2.detail.chainDisabledTip')"
           >{{ t('v2.detail.chainDisabledTag') }}</span>
+          <!-- S24-U3: overridden shared-segment position (grayed, kept on the strip);
+               title carries the "route-segment wins" explanation -->
+          <span
+            v-else-if="node.overridden"
+            class="dtl-chain-disabled"
+            :data-testid="node.overriddenTestid"
+            :title="t('v2.detail.chainOverriddenTip')"
+          >{{ t('v2.detail.chainOverriddenTag') }}</span>
         </span>
         <span v-if="node.lines?.length" class="dtl-chain-lines">
           <span v-for="(line, li) in node.lines" :key="li" class="dtl-chain-line dtl-mono" :title="line">{{ line }}</span>

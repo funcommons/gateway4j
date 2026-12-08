@@ -1,4 +1,5 @@
 import { http, envelope } from './http'
+import type { ChainOverriddenItem } from './routes'
 
 /**
  * S11b：调试台影子回放 API 封装（契约 docs/ui-v2/实施契约.md §4 S11 行 S11b；
@@ -89,8 +90,13 @@ export interface DebugSimulate {
     /** 命中的后置路由摘要（routeSummary 形状）；无可用目标 → null */
     resolved_target?: SimulateRouteSummary | null
   }
-  /** S23-U3（契约 §16.6）：单链有序列表，顺序 = 执行外→内（全局行在前、路由绑定行在后，后端已排好）；前端原序直用，不拼桶不重排 */
+  /** S23-U3（契约 §16.6）：单链有序列表，顺序 = 执行外→内（共享段未被覆盖的在前、路由段在后，后端已排好）；前端原序直用，不拼桶不重排 */
   plugins: SimulatePluginItem[]
+  /**
+   * S24-U3（契约 §16.7 线上契约表）：被本路由同名路由段位置覆盖掉的共享段位置（同
+   * plugin-chain 的 overridden 形状）。旧后端不下发 → undefined（视图层按空处理不渲染）。
+   */
+  overridden?: ChainOverriddenItem[]
   /** 仅 BACKEND 命中且已注册时下发；DISPATCH/未命中/未注册 → null */
   forward_preview?: SimulateForwardPreview | null
   /** 顶层冗余：与 forward_preview.skipped_filters 同值（后端双写） */
@@ -105,9 +111,12 @@ export type RouteSimulateResult = DebugSimulate
  * S23-U2（契约 §16.6 线上契约表）：模拟 / 调试链路项。
  * 相位字段（S23 起删除）不复存在；stages = 目录阶段数组（["PRE"] / ["POST"] / ["PRE","POST"]），
  * 自定义 JAR / Groovy / GROUP 与旧后端缺省 → 空 / undefined（前端不渲染徽章）。
+ * S24-U3（契约 §16.7）：plugins 仍为单列表 —— 共享段项（未被覆盖）带 binding_id /
+ * binding_config / effective_config，路由段项另有 bound_route_id / bound_route_name（前端判段
+ * 只看是否带 bound_route_id）；段归属 = 后端顺序（共享段在前、路由段在后）。
  */
 export interface SimulatePluginItem {
-  /** 全局位行主键（Long→String 契约）；路由绑定项无 id */
+  /** 共享段位置 = 定义行主键（Long→String 契约）；路由绑定项无 id */
   id?: string | null
   plugin_id?: string | null
   plugin_name?: string | null
@@ -116,7 +125,12 @@ export interface SimulatePluginItem {
   /** 底层插件行状态（仅路由绑定项下发；停用项前端按原样展示，模拟链路不含停用行） */
   plugin_status?: string
   sort_order?: number | string
+  /** S24-U3：位置行 id（共享段项 / 路由段项都带；旧后端缺省 → undefined） */
+  binding_id?: string
   binding_config?: string
+  /** S24-U3：生效配置 = 定义配置 ‖ 位置覆盖配置（浅合并）；旧后端缺省 → undefined */
+  effective_config?: string
+  /** S24-U3：路由段项专用（有值 = 路由段位置；共享段项无此键） */
   bound_route_id?: string
   bound_route_name?: string
 }

@@ -148,9 +148,10 @@
           <div v-if="nodeDetailRows.length" class="dtl-node-detail" data-testid="dtl-node-detail">
             <div v-for="(row, i) in nodeDetailRows" :key="i" class="dtl-node-detail-row">
               <span v-if="row.label" class="dtl-node-detail-label">{{ row.label }}</span>
-              <!-- S23-U4: stage badge (item-inline stages); no stages (old backend / custom plugin) renders no stage row -->
+              <!-- S23-U4: stage badge (item-inline stages); no stages (old backend / custom plugin) renders no stage row.
+                   S24-U3: config rows carry row-level testids (dtl-node-config / dtl-node-effective). -->
               <span v-if="row.stage" class="dtl-node-stage" data-testid="dtl-node-stage">{{ row.value }}</span>
-              <span v-else class="dtl-node-detail-val dtl-mono">{{ row.value }}</span>
+              <span v-else class="dtl-node-detail-val dtl-mono" :data-testid="row.testid">{{ row.value }}</span>
             </div>
           </div>
         </div>
@@ -368,8 +369,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, FcTag } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
-import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus, getRoute } from '@/api/routes'
-import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus, RouteDetail, ScgShadowWarning } from '@/api/routes'
+import { listRoutes, getRouteVersions, getRouteVersionDiff, getRouteSyncStatus, getRoute, getPluginChain } from '@/api/routes'
+import type { RouteNode, RouteVersionDto, RouteVersionDiffRow, RouteSyncStatus, RouteDetail, ScgShadowWarning, PluginChain, PluginChainEntry, ChainOverriddenItem } from '@/api/routes'
 import { stageBadgeText } from '@/utils/pluginStages'
 import RouteEditForm from './RouteEditForm.vue'
 import RouteChainStrip, { type RouteChainNode } from './RouteChainStrip.vue'
@@ -434,6 +435,10 @@ const syncStatus = ref<RouteSyncStatus | null>(null)
 // ── S13-U7：SCG 明细第六源（metadata 仅 GET /v1/routes/{id} 下发）─────────────
 const scgDetail = ref<RouteDetail | null>(null)
 
+// ── S24-U3：有效链第七源（GET /v1/routes/{id}/plugin-chain，契约 §16.7）───────
+/** null = 未取得（失败 / 旧 mock 缺成员）→ 链路回退树节点 plugins[] 渲染（既有契约不回退） */
+const chainData = ref<PluginChain | null>(null)
+
 onMounted(() => {
   // S17-U2 D-5：角标查询等树落定再发——DRAFT 路由不发 sync-status 查询（草稿没有
   // 「生效」语义）；仍不并入 loadAll 的五源 allSettled（独立 try/catch，见 loadSyncBadge 注释）
@@ -443,6 +448,9 @@ onMounted(() => {
   // metadata 源同口径：独立 try/catch，旧 mock 缺 getRoute 成员时 TypeError 被吞
   // （scgDetail 置 null = metadata 落「无」），绝不浮动 rejection。
   void loadScgDetail()
+  // S24-U3 有效链源同口径：独立 try/catch（旧测试 mock 缺 getPluginChain → TypeError
+  // 被吞 → chainData 置 null = 链路回退树节点渲染），绝不浮动 rejection。
+  void loadPluginChain()
 })
 
 /**
@@ -483,6 +491,20 @@ async function loadScgDetail() {
     scgDetail.value = await withTransientRetry(() => getRoute(routeId.value))
   } catch {
     scgDetail.value = null
+  }
+}
+
+/**
+ * S24-U3：有效链（GET /v1/routes/{id}/plugin-chain）查询一次。独立 try/catch 吞掉一切
+ * （含旧 mock 下 getPluginChain 为 undefined 的 TypeError），失败静默降级 null ——
+ * 链路回退树节点 plugins[] 渲染（S23-U2 既有形状），promise 正常 resolve。
+ * 有效链只在编辑保存后可能变化（绑定增改删），与 loadScgDetail 同批重拉。
+ */
+async function loadPluginChain() {
+  try {
+    chainData.value = await getPluginChain(routeId.value)
+  } catch {
+    chainData.value = null
   }
 }
 
@@ -624,10 +646,12 @@ function openEdit() {
   editOpen.value = true
 }
 
-/** 编辑组件保存成功：页头与只读分区重拉（listRoutes 第二次调用）+ SCG 明细（metadata 可能已改） */
+/** 编辑组件保存成功：页头与只读分区重拉（listRoutes 第二次调用）+ SCG 明细（metadata 可能已改）
+ *  + S24-U3 有效链（绑定增改删 → 有效链与被覆盖集合可能已变） */
 function onEditSaved() {
   void loadAll()
   void loadScgDetail()
+  void loadPluginChain()
 }
 
 // ── 页头派生 ─────────────────────────────────────────────────────────────
@@ -748,6 +772,71 @@ function pluginNode(p: { plugin_id: string; plugin_name: string; status?: string
   }
 }
 
+// ── S24-U3：有效链插件节点段（getPluginChain 在场 = 主源；契约 §16.7）────────
+const chainEntries = computed<PluginChainEntry[] | null>(() => {
+  const list = chainData.value?.chain
+  return Array.isArray(list) ? list : null
+})
+
+/** 顶层 overridden（被本路由同名路由段位置覆盖掉的共享段位置；旧后端缺省 → 空） */
+const overriddenEntries = computed<ChainOverriddenItem[]>(() => {
+  const list = chainData.value?.overridden
+  return Array.isArray(list) ? list : []
+})
+
+/** 树节点 plugins[] 里的行状态（S17-U1 D-6 停用灰显数据源；链上 join 不到 → undefined = 启用） */
+function treePluginStatus(pluginId: string): string | undefined {
+  return sortedPlugins.value.find((p) => String(p.plugin_id) === pluginId)?.status
+}
+
+/** 有效链项 → 链路节点（testid dtl-chain-node-plugin-{plugin_id} 形状不变；停用态 join 树节点） */
+function chainEntryNode(e: PluginChainEntry): RouteChainNode {
+  const base: RouteChainNode = {
+    key: `plugin-${e.plugin_id}`,
+    label: e.plugin_name || String(e.plugin_id),
+    sub: '',
+    icon: 'ri-plug-line',
+    tone: 'is-plugin'
+  }
+  return isPluginDisabled({ status: treePluginStatus(String(e.plugin_id)) })
+    ? { ...base, disabled: true, disabledTestid: `dtl-chain-disabled-${e.plugin_id}` }
+    : base
+}
+
+/** 被覆盖共享段位置 → 链路节点（灰显不排除 + 标签 dtl-chain-overridden-{plugin_id}） */
+function overriddenNode(o: ChainOverriddenItem): RouteChainNode {
+  return {
+    key: `plugin-${o.plugin_id}`,
+    label: o.plugin_name || String(o.plugin_id),
+    sub: '',
+    icon: 'ri-plug-line',
+    tone: 'is-plugin',
+    overridden: true,
+    overriddenTestid: `dtl-chain-overridden-${o.plugin_id}`
+  }
+}
+
+/**
+ * 有效链插件节点序：chain 原序直用（共享段未被覆盖的在前、路由段在后，后端已排好）；
+ * overridden 项以「被覆盖」态插回共享段块内——契约只给 {plugin_id, plugin_name, binding_id}
+ * 无 sort_order，段内原位不可考，取「最后一个 GLOBAL 项之后」（共享段块尾）即共享段位置。
+ * 无有效链源（getPluginChain 失败 / 旧后端缺成员）→ null = 调用方回退树节点渲染。
+ */
+const chainPluginNodes = computed<RouteChainNode[] | null>(() => {
+  const entries = chainEntries.value
+  if (entries === null) return null
+  const nodes = entries.map(chainEntryNode)
+  const overridden = overriddenEntries.value.map(overriddenNode)
+  if (overridden.length > 0) {
+    let lastSharedIdx = -1
+    entries.forEach((e, i) => {
+      if (String(e.scope ?? '') === 'GLOBAL') lastSharedIdx = i
+    })
+    nodes.splice(lastSharedIdx + 1, 0, ...overridden)
+  }
+  return nodes
+})
+
 const chainNodes = computed<RouteChainNode[]>(() => {
   const n = node.value
   if (!n) return []
@@ -765,9 +854,16 @@ const chainNodes = computed<RouteChainNode[]>(() => {
       tone: 'is-filter'
     })
   }
-  // S23-U2 单链：全部绑定插件按 sort_order 升序（= 执行外→内序）排在转发之前
-  for (const p of sortedPlugins.value) {
-    list.push(pluginNode(p))
+  // S24-U3：有效链在场 = 主源（共享段未被覆盖项在前、路由段在后，被覆盖共享段项以
+  // 「被覆盖」态插回共享段块尾）；回退 = S23-U2 既有形状（树节点绑定按 sort_order 升序
+  // 排在转发之前）。两种源都排在转发之前、不拆相位组。
+  const pluginNodes = chainPluginNodes.value
+  if (pluginNodes) {
+    list.push(...pluginNodes)
+  } else {
+    for (const p of sortedPlugins.value) {
+      list.push(pluginNode(p))
+    }
   }
   list.push({ key: 'forward', label: t('v2.detail.chainForward'), sub: '', icon: 'ri-arrow-right-up-line', tone: 'is-forward' })
   // DISPATCH 无 upstream_url：只留标签（侦察结论 ②，绝不渲染「N 实例」）
@@ -808,11 +904,13 @@ function onChainSelect(key: string) {
 }
 
 /** 详情行模型：label 空 = 纯文本行（定义串/说明句）；非空 = 键值行（插件名称/ID 等）；
- *  stage=true = 阶段徽章行（S23-U4：树节点项内联 stages，渲染 dtl-node-stage 徽章位） */
+ *  stage=true = 阶段徽章行（S23-U4：树节点项内联 stages，渲染 dtl-node-stage 徽章位）；
+ *  testid = 行级 testid（S24-U3 配置区：dtl-node-config / dtl-node-effective；缺省不落属性） */
 interface NodeDetailRow {
   label: string
   value: string
   stage?: boolean
+  testid?: string
 }
 
 const nodeDetailRows = computed<NodeDetailRow[]>(() => {
@@ -846,7 +944,34 @@ const nodeDetailRows = computed<NodeDetailRow[]>(() => {
   }
   const pluginMatch = /^plugin-(.+)$/.exec(key)
   if (pluginMatch) {
-    const p = [...(n.plugins ?? [])].find((x) => String(x.plugin_id) === pluginMatch[1])
+    const pid = pluginMatch[1]
+    // S24-U3：有效链项优先——配置区两行（dtl-node-config = 位置覆盖配置；dtl-node-effective
+    // = 生效配置）+ 项内 stages 徽章。binding_config 缺省落 '{}'（位置无覆盖 = 全用定义配置，
+    // 与保存归一口径一致）；effective_config 缺省（旧后端）落 '—'（缺口不造数）。
+    const entry = (chainEntries.value ?? []).find((e) => String(e.plugin_id) === pid)
+    if (entry) {
+      const rows: NodeDetailRow[] = [
+        { label: t('v2.detail.pluginNodeName'), value: entry.plugin_name || String(entry.plugin_id) },
+        { label: t('v2.detail.pluginNodeId'), value: String(entry.plugin_id) }
+      ]
+      const stage = stageBadgeText(entry.stages ?? [], t)
+      if (stage) rows.push({ label: t('v2.detail.pluginNodeStage'), value: stage, stage: true })
+      rows.push({ label: t('v2.detail.pluginNodeBindingConfig'), value: String(entry.binding_config ?? '{}'), testid: 'dtl-node-config' })
+      rows.push({ label: t('v2.detail.pluginNodeEffectiveConfig'), value: entry.effective_config != null ? String(entry.effective_config) : '—', testid: 'dtl-node-effective' })
+      if (isPluginDisabled({ status: treePluginStatus(pid) })) rows.push({ label: '', value: t('v2.detail.chainDisabledTip') })
+      return rows
+    }
+    // S24-U3：被覆盖共享段位置——契约无 binding_config / effective_config，无配置区
+    // （缺口不造数），只出名称/ID/说明行。
+    const ov = overriddenEntries.value.find((o) => String(o.plugin_id) === pid)
+    if (ov) {
+      return [
+        { label: t('v2.detail.pluginNodeName'), value: ov.plugin_name || String(ov.plugin_id) },
+        { label: t('v2.detail.pluginNodeId'), value: String(ov.plugin_id) },
+        { label: '', value: t('v2.detail.chainOverriddenTip') }
+      ]
+    }
+    const p = [...(n.plugins ?? [])].find((x) => String(x.plugin_id) === pid)
     if (!p) return []
     const rows: NodeDetailRow[] = [
       { label: t('v2.detail.pluginNodeName'), value: p.plugin_name || p.plugin_id },

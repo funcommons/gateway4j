@@ -413,13 +413,14 @@ export default {
       canvasHint: '节点内为 QPS / P95 · 连线标签为匹配路径',
       clientLabel: '客户端',
       nodeGateway: '网关集群',
-      // S14-U2 拓扑插件链节点（与 en-US 严格同步）
-      nodeChain: '插件链（全局）',
+      // S14-U2 拓扑插件链节点（与 en-US 严格同步）；S24-U3 改位置模型口径（全局 → 共享段）
+      nodeChain: '插件链（共享段）',
       // S23-U2：单列表链正文（原 chainPre/chainPost 两行 + postTag 小标随相位退场）
       chainCount: '插件 {n}',
       chainDegraded: '插件链不可用',
-      routePlugins: '路由插件',
-      chainAria: '查看全局插件链',
+      // S24-U3：route_plugins 行标签改「路由段」（行内 chips = 该路由的路由段位置插件）
+      routePlugins: '路由段',
+      chainAria: '查看共享段插件链',
       nodeDispatch: '分发',
       nodeBackend: '后置',
       nodeUpstream: '上游',
@@ -650,7 +651,8 @@ export default {
       pathRequired: '请输入匹配路径（以 / 开头，不含空格）',
       upstreamRequired: '请输入上游地址',
       upstreamFormat: '上游地址需以 http:// 或 https:// 开头',
-      pluginsInheritGlobal: '未勾选插件时，路由默认继承全局插件链；本步可跳过',
+      // S24-U3：位置模型口径（未勾选 = 执行共享段插件链；原「继承全局插件链」退场）
+      pluginsInheritGlobal: '未勾选插件时，路由执行共享段里的插件；本步可跳过',
       summaryTitle: '配置汇总',
       summaryTemplate: '模板',
       summaryPath: '路径',
@@ -815,6 +817,12 @@ export default {
       // S23-U2：阶段行改目录 stages 徽章（原 pluginNodePhase + 前置/后置两键退场；
       // 徽章三词复用 v2.chain.stagePre/stagePost/stageAround）
       pluginNodeStage: '阶段',
+      // S24-U3：有效链项的节点详情配置区（binding_config / effective_config 两行）
+      pluginNodeBindingConfig: '位置配置',
+      pluginNodeEffectiveConfig: '生效配置',
+      // S24-U3：链路上被本路由覆盖的共享段位置（不排除，灰显 + 标签）
+      chainOverriddenTag: '被本路由覆盖',
+      chainOverriddenTip: '本路由已绑定同名的路由段位置，此共享段位置对本路由不执行',
       editDisabledTip: '已发布路由不可修改，请先下线'
     },
     // S9a：流程编排画布（v2.canvas.* 26 key，与 en-US 严格同步）
@@ -1254,6 +1262,10 @@ export default {
       simMatched: '预测命中',
       simUnmatched: '按当前路由表预测：该请求不会被任何路由命中',
       simPlugins: '预测插件链',
+      // S24-U3：模拟链路项配置区与顶层 overridden（位置模型口径；{names} = 被覆盖定义名列表）
+      simOverridden: '被本路由覆盖：{names}',
+      simItemBinding: '位置配置',
+      simItemEffective: '生效配置',
       // S23-U2：模拟链路项阶段徽章三词（裁决⑧：本页 i18n 只用 v2.debug 树，与 v2.chain.stage* 同词）
       stagePre: '前置',
       stagePost: '后置',
@@ -1617,7 +1629,13 @@ export default {
       bindingUp: '上移',
       bindingDown: '下移',
       bindingPlugin: '插件',
-      bindingConfig: '插件配置',
+      // S24-U3：位置模型口径（位置覆盖配置；此处配置现在真正生效）
+      bindingConfig: '位置配置（覆盖定义配置）',
+      bindingConfigHint: '只写要覆盖的键；{} = 全用定义配置；此处配置现在真正生效',
+      bindingConfigInvalid: '位置配置必须是 JSON 对象',
+      bindingEffective: '生效配置（只读）',
+      // S24-U3：绑定候选——选中已在共享段的定义时出此标签（绑定即覆盖共享段）
+      bindingOverrideTag: '共享段 · 绑定即覆盖',
       bindingMax: '最多绑定 20 个插件',
       bindingDialogTitle: '插件绑定',
       bindingDialogSave: '确定',
