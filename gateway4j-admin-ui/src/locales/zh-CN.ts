@@ -894,36 +894,38 @@ export default {
       edgeWeightLabel: '权重 {n}%'
     },
     // S10a：插件链编排（v2.chain.*，与 en-US 严格同步；泳道=执行顺序，缺口不造数。
-    // 48 key 至 S10b/P4a-1/S13-U1；S13-U3 起另补泳道 SCG 细条 4 key = 52；
-    // S14-1 起插件链作用域隔离另补 13 key = 65；marketInstall/marketInstalled 键保留
-    // （页面已拆安装钮，仅存量 KEYS it.each 依赖）；S23-U1 单链化：去 lanePre*/lanePost* 四键，
-    // 增 laneGlobal/laneRoute/onionHint/stagePre/stagePost/stageAround 六键；
-    // S23-U4 悬空绑定兜底另补 deletedPlugin 一键）
+    // 48 key 至 S10b/P4a-1/S13-U1；S13-U3 起另补泳道 SCG 细条 4 key；S14-1 插件链作用域隔离
+    // 13 key；S23-U1 单链化去 lanePre*/lanePost* 增 6 key；S23-U4 补 deletedPlugin；
+    // S24-U2 位置模型（行=定义、位置=共享段/路由段、同名覆盖）：去 routeScopeWip/
+    // pickGlobalTag/pickGlobalNote/pickRouteTag/pickRouteNote 五键，文案改位置模型口径，
+    // 增 overriddenTag/overriddenNote/placeCfg/placeCfgTitle/placeCfgHint/placeCfgInput/
+    // placeCfgEffective/placeCfgInvalid/removeShared/removeSharedConfirmTitle/
+    // removeSharedConfirmText/pickOverrideTag/pickOverrideAdd 十三键）
     chain: {
       routesLoadFailed: '路由清单加载失败',
-      subtitle: '一条链穿过每一环：全局插件 → 路由插件 → 转发 —— 拖 ⠿ 调顺序，开关即时启停',
-      scopeGlobal: '全局',
-      scopeRoute: '路由级',
-      routeScopeWip: '路由级插件链编排尚未开放，敬请期待',
+      subtitle: '一条链穿过每一环：共享段 → 路由段 → 转发 —— 拖 ⠿ 调顺序，开关即时启停',
+      scopeGlobal: '共享段',
+      scopeRoute: '按路由',
       routePickerLabel: '选择路由',
       routeSearchPlaceholder: '搜索路由名称或路径',
       routeSelectEmpty: '请选择一个路由，查看它的插件链',
-      routeJoinHint: '路由级链接在全局插件之后：请求先穿过全局插件、再穿过路由插件到达转发，响应按相反顺序返回',
-      badgeRoute: '路由绑定',
-      // S23-U1 单链三泳道：全局插件（恒渲染）→ 路由插件（仅路由视图）→ 转发
-      laneGlobal: '全局插件',
-      laneRoute: '路由插件',
+      // S24-U2：有效链 = 共享段（未被本路由覆盖的）在前、路由段在后；响应反向返回
+      routeJoinHint: '有效链 = 共享段在前、路由段在后：请求先穿过共享段里未被本路由覆盖的位置，再穿过路由段位置到达转发，响应按相反顺序返回',
+      badgeRoute: '路由段',
+      // S24-U2 位置模型三泳道：共享段（恒渲染）→ 路由段（仅路由视图）→ 转发
+      laneGlobal: '共享段（所有路由）',
+      laneRoute: '路由段',
       laneForward: '转发',
-      // S23-U1 单链洋葱一句话（泳道图上方）+ 卡片阶段徽章（目录 stages 派生）
-      onionHint: '请求自上而下流经链路、自下而上返回：排在前面的插件先处理请求、后处理响应；不调用下游的插件（如缓存命中、鉴权拒绝）会直接返回。',
+      // S23-U1 单链洋葱一句话（泳道图上方）+ 卡片阶段徽章；S24-U2 改位置模型口径
+      onionHint: '请求自上而下流经链路、自下而上返回：共享段在前、路由段在后，同一插件在路由段出现即覆盖共享段；排在前面的插件先处理请求、后处理响应。',
       stagePre: '前置',
       stagePost: '后置',
       stageAround: '前后',
       forwardCore: '网关核心',
       forwardNotPluggable: '不可插拔',
-      badgeGlobal: '全局',
+      badgeGlobal: '共享段',
       disabledLabel: '已停用',
-      // S23-U4：悬空绑定（底层插件行已物理删除）绑定卡名占位（{id} = gw_plugin 行主键）
+      // S23-U4：悬空绑定（底层插件行已物理删除）卡名占位（{id} = gw_plugin 行主键）
       deletedPlugin: '已删除插件 (#{id})',
       addFromMarket: '从市场添加',
       marketTitle: '插件市场',
@@ -957,16 +959,15 @@ export default {
       deleteConfirmTitle: '确认删除该插件？',
       deleteConfirmText: '删除后插件从插件链移除，相关路由绑定随之失效；此操作不可撤销。',
       // S13-U3：泳道标出 SCG 过滤器真实位置（引擎事实：请求方向先于一切插件、响应方向晚于一切
-      // 插件 —— 侦察事实 1；细条不可拖入，与 en-US 严格同步）
+      // 插件；细条不可拖入，与 en-US 严格同步）
       scgLaneReq: 'SCG 过滤器 · 请求方向 — 先于所有插件执行',
       scgLaneRes: 'SCG 过滤器 · 响应方向 — 晚于所有插件执行',
-      scgLaneGeneric: 'SCG 过滤器是路由级的，不属于全局作用域；选中路由后在此显示其实际配置',
+      scgLaneGeneric: 'SCG 过滤器是路由级的；选中路由后在此显示其实际配置',
       scgLaneNone: '本路由没有该方向的 SCG 过滤器',
-      // S14-1：插件链作用域隔离（单行模型：gw_plugin.plugin_id 全表唯一 → 一个插件要么全局、
-      // 要么路由级；选择器四态；全局视图三列；路由级视图全局泳道灰显只读；与 en-US 严格同步。
-      // S14-1/V-fix 补 pickScopeNote：新行落 DISABLED（后端忽略请求 status），启用入口在路由卡）
-      scopeRouteHint: '路由级插件在「路由级」视图按路由配置',
-      laneLockedNote: '全局插件对所有路由生效，请到「全局」视图修改',
+      // S24-U2：位置模型（共享段/路由段/同名覆盖；路由视图下共享段泳道锁定只读并标出被覆盖；
+      // 选择器按位置判态；pickScopeNote 含「新行落 DISABLED（后端忽略请求 status）」事实）
+      scopeRouteHint: '路由段位置在「按路由」视图按路由配置；共享段位置对所有路由生效，在「共享段」视图维护',
+      laneLockedNote: '共享段位置对所有路由生效，此视图只读——请到「共享段」视图修改；同名定义本路由已绑定路由段位置时，以路由段为准',
       countPrefix: '×',
       dragGrip: '⠿',
       switchAria: '切换插件 {name} 启用状态',
@@ -977,11 +978,23 @@ export default {
       pickAdded: '已添加',
       installedTag: '已安装',
       pickerEmpty: '暂无可添加的内置插件',
-      pickGlobalTag: '全局生效',
-      pickGlobalNote: '已对所有路由生效，无需绑定',
-      pickRouteTag: '路由级插件',
-      pickRouteNote: '作用域在创建时确定；如需全局生效请在插件管理新建全局插件',
-      pickScopeNote: '作用域在添加时确定，创建后不可改：全局泳道 = 对所有路由生效；路由泳道 = 仅绑定的路由生效。新添加的插件默认停用，配置后请启用。'
+      pickOverrideTag: '绑定即覆盖',
+      pickOverrideAdd: '绑定（覆盖共享段）',
+      pickScopeNote: '位置 = 插件放在哪：共享段位置对所有路由生效；路由段位置仅绑定的路由生效，同一插件路由段覆盖共享段。新添加的插件默认停用，配置后请启用。',
+      // S24-U2：被覆盖标记（路由视图共享段卡）
+      overriddenTag: '被本路由覆盖',
+      overriddenNote: '本路由使用路由段里的位置',
+      // S24-U2：位置配置（覆盖配置 JSON + 生效配置只读；{name} = 卡名）
+      placeCfg: '位置配置',
+      placeCfgTitle: '位置配置 · {name}',
+      placeCfgHint: '只写要覆盖的键（JSON 对象），留空 {} = 全用定义配置',
+      placeCfgInput: '覆盖配置 JSON',
+      placeCfgEffective: '生效配置',
+      placeCfgInvalid: '位置配置必须是 JSON 对象',
+      // S24-U2：移出共享段（只删位置行，定义保留）
+      removeShared: '移出共享段',
+      removeSharedConfirmTitle: '确认移出该共享段位置？',
+      removeSharedConfirmText: '只移出位置，定义保留：所有路由不再经共享段执行此插件（该插件的路由段位置不受影响）。'
     },
     // P4a-1：插件编辑器（v2.plugins.*，与 en-US 严格同步；不引用 plugin.* 旧树。
     // 43 key 契约见 Editor.test.ts 头注，另补 validateScript/jarDropHint 两个页面文案 key；

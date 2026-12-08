@@ -15,34 +15,50 @@ import enUS from '@/locales/en-US'
  */
 
 const mocks = vi.hoisted(() => ({
+  listGlobalChain: vi.fn(),
   listPlugins: vi.fn(),
   listBuiltinTypes: vi.fn(),
   enablePlugin: vi.fn(),
   disablePlugin: vi.fn(),
-  sortGlobalPlugins: vi.fn(),
+  sortGlobalChain: vi.fn(),
+  placeGlobal: vi.fn(),
+  updateGlobalPlacement: vi.fn(),
+  removeGlobalPlacement: vi.fn(),
   createPlugin: vi.fn(),
   getRuntimeStatus: vi.fn(),
   listRoutes: vi.fn(),
   listBindings: vi.fn(),
   sortRoutePlugins: vi.fn(),
+  bindPlugin: vi.fn(),
+  unbindPlugin: vi.fn(),
+  updateBinding: vi.fn(),
   fcConfirm: vi.fn(() => Promise.resolve(true)),
   hasPermission: vi.fn(() => true),
   hasAnyPermission: vi.fn(() => true),
   canEdit: vi.fn(() => true)
 }))
 
+// S24-U2（契约 §16.7 位置模型）：Chain.vue 取数改 listGlobalChain（共享段位置行），
+// mock 面随之补齐 global-chain 五端点与路由段写接口
 vi.mock('@/api/plugins', () => ({
+  listGlobalChain: mocks.listGlobalChain,
   listPlugins: mocks.listPlugins,
   listBuiltinTypes: mocks.listBuiltinTypes,
   enablePlugin: mocks.enablePlugin,
   disablePlugin: mocks.disablePlugin,
-  sortGlobalPlugins: mocks.sortGlobalPlugins,
+  sortGlobalChain: mocks.sortGlobalChain,
+  placeGlobal: mocks.placeGlobal,
+  updateGlobalPlacement: mocks.updateGlobalPlacement,
+  removeGlobalPlacement: mocks.removeGlobalPlacement,
   createPlugin: mocks.createPlugin,
   getRuntimeStatus: mocks.getRuntimeStatus
 }))
 vi.mock('@/api/routes', () => ({
   listRoutes: mocks.listRoutes,
   listBindings: mocks.listBindings,
+  bindPlugin: mocks.bindPlugin,
+  unbindPlugin: mocks.unbindPlugin,
+  updateBinding: mocks.updateBinding,
   sortRoutePlugins: mocks.sortRoutePlugins
 }))
 vi.mock('@/composables/useFcConfirm', () => ({
@@ -106,6 +122,7 @@ async function enterRouteScope(w: VueWrapper<any>) {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  mocks.listGlobalChain.mockReset().mockResolvedValue({ chain: [] })
   mocks.listPlugins.mockReset().mockResolvedValue({ records: [makePlugin('80')], total: 1, size: 200, current: 1, pages: 1 })
   mocks.listBuiltinTypes.mockReset().mockResolvedValue([])
   mocks.getRuntimeStatus.mockReset().mockResolvedValue({ available: false })

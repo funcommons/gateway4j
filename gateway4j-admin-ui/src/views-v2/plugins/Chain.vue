@@ -1,7 +1,7 @@
 <template>
   <div class="v2-chain" :class="{ 'is-editable': canWrite }" data-testid="chn-page">
     <FcSection>
-      <!-- Page head: title + scope tabs (data-active follows the active scope; five lanes are never unmounted) -->
+      <!-- Page head: title + view tabs (data-active follows the active view; five lanes are never unmounted) -->
       <div class="chain-head">
         <div class="chain-head-main">
           <h1>{{ t('v2.page.chain') }}</h1>
@@ -18,7 +18,7 @@
             @click="scope = 'global'"
           >
             <span>{{ t('v2.chain.scopeGlobal') }}</span>
-            <span class="scope-n">{{ globalCount }}</span>
+            <span class="scope-n">{{ sharedCount }}</span>
           </button>
           <button
             type="button"
@@ -37,8 +37,8 @@
         </div>
       </div>
 
-      <!-- S14-1: scope semantics hint under the scope switcher (global view only) — route-level
-           plugins live in the route scope, so the global view shows global lanes only -->
+      <!-- S24-U2: placement semantics hint under the view switcher (shared-segment view only) —
+           route-segment placements are configured per route in the route view -->
       <p v-if="scope === 'global'" class="scope-route-hint" data-testid="chn-scope-route-hint" role="note">{{ t('v2.chain.scopeRouteHint') }}</p>
 
       <!-- No two-stage save: enable/disable + sort persist immediately and reach the gateway via config sync -->
@@ -46,7 +46,7 @@
         <FcIcon name="ri-information-line" :size="13" />
         <span>{{ t('v2.chain.syncHint') }}</span>
       </p>
-      <!-- Route scope (S10b): picker (lazy first pull on scope entry) + unselected empty state + join semantics note -->
+      <!-- Route view (S10b): picker (lazy first pull on view entry) + unselected empty state + join semantics note -->
       <template v-if="scope === 'route'">
         <div class="route-picker" data-testid="chn-route-picker">
           <label class="rp-label" for="chn-route-search">{{ t('v2.chain.routePickerLabel') }}</label>
@@ -75,7 +75,7 @@
             </button>
           </div>
         </div>
-        <!-- S13-U1: route-list failure inside route scope is explicit with retry
+        <!-- S13-U1: route-list failure inside route view is explicit with retry
              (was silent routes=[] with only the "select a route" hint left) -->
         <LoadErrorBar v-if="routesLoadFailed" testid="chn-routes-error" message-key="v2.chain.routesLoadFailed" class="rp-error" @retry="loadRouteOptions" />
         <p v-if="!selectedRouteId && !routesLoadFailed" class="route-empty" data-testid="chn-route-empty" role="status">{{ t('v2.chain.routeSelectEmpty') }}</p>
@@ -95,7 +95,7 @@
         </FcButton>
       </div>
 
-      <!-- enable/disable / sort / install failure bar (message passthrough) -->
+      <!-- enable/disable / sort / placement failure bar (message passthrough) -->
       <div v-if="actionError" class="hint-banner is-error" data-testid="chn-action-error" role="alert">
         <FcIcon name="ri-error-warning-line" :size="14" />
         <span>{{ actionError }}</span>
@@ -103,21 +103,22 @@
 
       <FcSkeleton v-if="loading && !rowsLoaded" variant="text" :rows="6" />
 
-      <!-- S23-U1: lanes follow the scope — global view renders the global lane + forward;
-           route view renders all three with the global lane locked read-only (single chain:
-           global rows → route bindings → forward) -->
+      <!-- S24-U2: lanes follow the view — shared-segment view renders the shared lane + forward;
+           route view renders all three with the shared lane locked read-only (valid chain:
+           shared segment (not overridden) → route segment → forward) -->
       <div v-if="rowsLoaded" class="chain-scroll" data-testid="chn-scroll">
         <!-- S23-U1: single-chain onion hint above the lane diagram (request top-down, response
-             bottom-up; a plugin that does not call downstream returns immediately) -->
+             bottom-up; shared first / route last; a route-segment placement overrides the shared
+             one; a plugin that does not call downstream returns immediately) -->
         <p class="onion-hint" data-testid="chn-onion-hint" role="note">
           <FcIcon name="ri-arrow-up-down-line" :size="13" />
           <span>{{ t('v2.chain.onionHint') }}</span>
         </p>
         <!-- S13-U3: SCG filter strips at the true chain edges (engine fact: request-direction SCG
              route filters run before every plugin, response-direction after all of them). Pure
-             display strips — no drag handlers, never a drop target. Route scope with a selected
-             route lists its real filters split by direction (direction-local chip order); global
-             scope / no selection keeps the generic note only. -->
+             display strips — no drag handlers, never a drop target. Route view with a selected
+             route lists its real filters split by direction (direction-local chip order); shared
+             view / no selection keeps the generic note only. -->
         <div class="scg-lane" data-testid="chn-scg-req">
           <span class="scg-lane-title">{{ t('v2.chain.scgLaneReq') }}</span>
           <span v-if="!scgRoute" class="scg-lane-note">{{ t('v2.chain.scgLaneGeneric') }}</span>
@@ -148,13 +149,14 @@
               </div>
             </section>
 
-            <!-- Pluggable lane: header count includes disabled cards; the global lane buckets disabled
+            <!-- Pluggable lane: header count includes disabled cards; the shared lane buckets disabled
                  cards to the tail, the binding lane keeps binding sort_order as-is (disabled never sink).
-                 S14-1 + S23-U1: in route scope the global lane renders locked — the ROOT testid stays
+                 S14-1 + S24-U2: in the route view the shared lane renders locked — the ROOT testid stays
                  chn-lane-{key} in both views (existing E2E must not break on a view switch); the root
                  gains data-locked="true" and the lane HEADER carries chn-lane-locked-{key} next to the
-                 lock icon. Locked lanes are read-only: no grip / no switch / no unbind / not draggable /
-                 no add slot. -->
+                 lock icon. Locked lanes are read-only: no grip / no switch / no placement actions /
+                 not draggable / no add slot. Shared cards overridden by this route carry the
+                 chn-overridden-{rowId} tag + data-overridden="true" (S24-U2, C). -->
             <section
               v-else
               class="lane"
@@ -176,6 +178,7 @@
                   :class="{ 'is-disabled': card.status === 'DISABLED' }"
                   :data-state="card.status === 'DISABLED' ? 'disabled' : 'enabled'"
                   :data-testid="`chn-card-${card.id}`"
+                  :data-overridden="isOverridden(card) ? 'true' : undefined"
                   :draggable="!lane.locked && canWrite ? 'true' : 'false'"
                   @dragstart="onDragStart(i, lane.key)"
                   @dragover.prevent
@@ -185,9 +188,10 @@
                   <div class="pg-top">
                     <span v-if="canWrite && !lane.locked" class="pg-grip" aria-hidden="true">{{ t('v2.chain.dragGrip') }}</span>
                     <b class="pg-name" :title="card.name">{{ card.name }}</b>
-                    <FcTag color="gray" size="sm">{{ card.kind === 'global' ? t('v2.chain.badgeGlobal') : t('v2.chain.badgeRoute') }}</FcTag>
-                    <!-- S23-U1: stage badge from the builtin catalog stages (PRE / POST / both);
-                         catalog miss (JAR / Groovy custom plugin) renders nothing -->
+                    <FcTag color="gray" size="sm">{{ card.kind === 'shared' ? t('v2.chain.badgeGlobal') : t('v2.chain.badgeRoute') }}</FcTag>
+                    <!-- S24-U2: stage badge from the placement row inline stages (shared lane) /
+                         the builtin catalog stages (route lane, listBindings sends no stages);
+                         empty / missing stages (custom plugins) render nothing -->
                     <FcTag
                       v-if="stageBadge(card)"
                       color="gray"
@@ -207,16 +211,25 @@
                       size="sm"
                       :data-testid="`chn-runtime-${card.id}`"
                     >{{ t('v2.chain.runtimeUnwired') }}</FcTag>
-                    <!-- S14-1: the enable/disable switch belongs to GLOBAL cards only (it edits the underlying
-                         row, which is global). Binding cards get Unbind (the binding table has no enabled
-                         column — "off" for a route means unbind) plus, when the underlying row is DISABLED,
-                         a one-way Enable: POST /v1/plugins ignores the request status, so freshly created
-                         ROUTE rows land DISABLED and this page is the only place to turn them on. No
-                         "disable" here — disabling the row would hit every route bound to it; unbind
-                         instead. Locked lanes render neither. FcSwitch drops attrs (inheritAttrs:false):
-                         testid + click live on this wrapper span -->
+                    <!-- S24-U2 (C): overridden tag — this route binds the same definition, so the
+                         route-segment placement wins (config and position); the shared card stays
+                         read-only in the locked lane -->
+                    <FcTag
+                      v-if="isOverridden(card)"
+                      color="warning"
+                      size="sm"
+                      :data-testid="`chn-overridden-${card.id}`"
+                    >{{ t('v2.chain.overriddenTag') }}</FcTag>
+                    <!-- S24-U2 (A): the enable/disable switch belongs to SHARED cards and edits the
+                         underlying definition row (global total switch). Binding cards get Unbind
+                         plus, when the underlying row is DISABLED, a one-way Enable: POST /v1/plugins
+                         ignores the request status, so freshly created rows land DISABLED and this
+                         page is the only place to turn them on. No "disable" here — disabling the
+                         row would hit every route using it. Locked lanes render neither.
+                         FcSwitch drops attrs (inheritAttrs:false): testid + click live on this
+                         wrapper span -->
                     <span
-                      v-if="canWrite && !lane.locked && card.kind === 'global'"
+                      v-if="canWrite && !lane.locked && card.kind === 'shared'"
                       class="pg-switch"
                       :data-testid="`chn-switch-${card.id}`"
                       @click="toggleCard(card)"
@@ -229,8 +242,21 @@
                         :aria-label="t('v2.chain.switchAria', { name: card.name })"
                       />
                     </span>
+                    <!-- S24-U2 (A/B): placement config — writes the position's binding_config
+                         (override config); shared cards go through updateGlobalPlacement,
+                         binding cards through updateBinding. Editable lanes only. -->
                     <FcButton
-                      v-else-if="canWrite && !lane.locked && card.kind === 'binding' && card.status === 'DISABLED'"
+                      v-if="canWrite && !lane.locked"
+                      variant="secondary"
+                      size="sm"
+                      class="pg-unbind"
+                      :data-testid="`chn-placecfg-${card.id}`"
+                      @click="openPlaceCfg(card)"
+                    >{{ t('v2.chain.placeCfg') }}</FcButton>
+                    <!-- S14-1/V-fix: binding-card Enable (one-way, no disable side — disabling the
+                         underlying row would hit every route bound to it) -->
+                    <FcButton
+                      v-if="canWrite && !lane.locked && card.kind === 'binding' && card.status === 'DISABLED'"
                       variant="secondary"
                       size="sm"
                       class="pg-unbind"
@@ -245,7 +271,18 @@
                       :data-testid="`chn-unbind-${card.id}`"
                       @click="unbindBinding(card)"
                     >{{ t('v2.chain.unbind') }}</FcButton>
+                    <!-- S24-U2 (A): remove from shared segment — deletes ONLY the placement row,
+                         the definition stays (confirm danger). Shared cards, editable lane only. -->
+                    <FcButton
+                      v-if="canWrite && !lane.locked && card.kind === 'shared'"
+                      variant="secondary"
+                      size="sm"
+                      class="pg-unbind"
+                      :data-testid="`chn-remove-${card.id}`"
+                      @click="removeShared(card)"
+                    >{{ t('v2.chain.removeShared') }}</FcButton>
                   </div>
+                  <p v-if="isOverridden(card)" class="pg-overridden">{{ t('v2.chain.overriddenNote') }}</p>
                   <p v-if="statsText(card)" class="pg-stats" :data-testid="`chn-stats-${card.id}`">{{ statsText(card) }}</p>
                 </article>
                 <!-- S14-1: add slot is clickable (opens the lane picker); locked lanes have none -->
@@ -283,7 +320,7 @@
       </div>
     </FcSection>
 
-    <!-- Market: builtin types grouped by category (server category first, id-map fallback) + custom gw_plugin rows -->
+    <!-- Market: builtin types grouped by category (server category first, id-map fallback) + custom definition rows -->
     <section class="market" data-testid="chn-market">
       <header class="market-h">
         <b>{{ t('v2.chain.marketTitle') }}</b>
@@ -309,9 +346,9 @@
               <FcTag color="gray" size="sm">{{ t('v2.chain.marketBuiltin') }}</FcTag>
             </div>
             <p v-if="item.description" class="mkt-desc">{{ item.description }}</p>
-            <!-- S14-1: the market is a catalog — the install button is gone (installing a global row
-                 happens via the global lane picker); installed builtins show an Installed tag and keep
-                 their Configure entry (P4a-1) -->
+            <!-- S14-1: the market is a catalog — the install button is gone (placing into the
+                 shared segment happens via the shared lane picker); definitions already present
+                 show an Installed tag and keep their Configure entry (P4a-1) -->
             <div v-if="canWrite" class="mkt-act">
               <FcTag
                 v-if="isInstalled(item.plugin_id)"
@@ -374,22 +411,51 @@
       </template>
     </FcDialog>
 
-    <!-- S14-1 + S23-U1: lane add picker. Catalog = ALL builtin types (single chain: no phase
-         filter any more). Per-item four states follow the single-row model (gw_plugin
-         plugin_id is unique per table, scope fixed at creation → a plugin is either global or
-         route-level, never both):
-         - route lane / no row        → Add (creates a ROUTE row, then binds it)
-         - route lane / GLOBAL row    → greyed chn-pick-global-{id} (already applies to all routes)
-         - route lane / ROUTE bound   → greyed chn-pick-added-{id}
-         - route lane / ROUTE unbound → Add (binds the existing row id)
-         - global lane / no row       → Add (= installBuiltin, GLOBAL row)
-         - global lane / GLOBAL row   → greyed chn-pick-added-{id} (installed)
-         - global lane / ROUTE row    → greyed chn-pick-route-{id}
-         A GLOBAL row id is never passed to bindPlugin. -->
+    <!-- S24-U2 (A/B): placement config dialog (chn-placecfg-dialog). Edits the POSITION's
+         binding_config — an override on top of the definition config ({} = use the definition
+         config as-is); the read-only block shows the backend-merged effective_config, refreshed
+         after a successful save. Shared cards persist via updateGlobalPlacement(binding_id),
+         binding cards via updateBinding(routeId, binding_id). Same FcDialog recipe as
+         chn-cfg-dialog (SDK components only). -->
+    <FcDialog v-model:open="placeCfgOpen" :title="t('v2.chain.placeCfgTitle', { name: placeCfgCard?.name ?? '' })" width="640px">
+      <div v-if="placeCfgOpen && placeCfgCard" class="cfg-body" data-testid="chn-placecfg-dialog">
+        <p class="placecfg-hint" role="note">{{ t('v2.chain.placeCfgHint') }}</p>
+        <label class="placecfg-label" for="chn-placecfg-input">{{ t('v2.chain.placeCfgInput') }}</label>
+        <FcInput
+          v-model="placeCfgText"
+          id="chn-placecfg-input"
+          data-testid="chn-placecfg-input"
+          type="textarea"
+          :rows="6"
+          :placeholder="t('v2.chain.placeCfgHint')"
+        />
+        <p v-if="placeCfgError" class="hint-banner is-error cfg-error" data-testid="chn-placecfg-error" role="alert">{{ placeCfgError }}</p>
+        <div class="placecfg-effective">
+          <b class="placecfg-effective-h">{{ t('v2.chain.placeCfgEffective') }}</b>
+          <pre class="placecfg-effective-pre" data-testid="chn-placecfg-effective">{{ placeCfgEffective }}</pre>
+        </div>
+      </div>
+      <template #footer>
+        <FcButton variant="secondary" data-testid="chn-placecfg-cancel" @click="closePlaceCfg">{{ t('common.cancel') }}</FcButton>
+        <FcButton variant="primary" :loading="placeCfgSaving" data-testid="chn-placecfg-save" @click="savePlaceCfg">{{ t('common.save') }}</FcButton>
+      </template>
+    </FcDialog>
+
+    <!-- S24-U2 (D): lane add picker. Catalog = ALL builtin types + custom definition rows resolve
+         through listPlugins. Per-item states follow the placement model (a definition can hold a
+         shared-segment position AND route-segment positions at the same time):
+         - shared lane / already placed          → greyed chn-pick-added-{id}
+         - shared lane / definition elsewhere    → Add = placeGlobal(row PK) (even if bound to routes)
+         - shared lane / no definition           → Add = createPlugin (no scope / sort_order) → placeGlobal
+         - route lane / already bound            → greyed chn-pick-added-{id}
+         - route lane / shared definition        → override flag (bind-overrides-shared) + bindPlugin
+         - route lane / unbound definition       → Add = bindPlugin
+         - route lane / no definition            → Add = createPlugin → bindPlugin
+         The abolished mutual-exclusive scope states (global-tag / route-tag) must never render. -->
     <FcDialog v-model:open="pickerOpen" :title="t('v2.chain.addPickerTitle', { lane: pickerLaneLabel })" width="520px">
       <div v-if="pickerOpen" class="picker-body" data-testid="chn-add-picker">
-        <!-- S14-1/V-fix: scope semantics + the fresh-row-is-disabled fact (POST /v1/plugins ignores
-             the request status, new rows land DISABLED — enable them from the route card) -->
+        <!-- S24-U2: placement semantics + the fresh-row-is-disabled fact (POST /v1/plugins ignores
+             the request status, new rows land DISABLED — enable them from the card) -->
         <p class="picker-scope-note" role="note">{{ t('v2.chain.pickScopeNote') }}</p>
         <p v-if="pickerItems.length === 0" class="picker-empty" role="status">{{ t('v2.chain.pickerEmpty') }}</p>
         <div v-else class="picker-list">
@@ -397,34 +463,29 @@
             v-for="item in pickerItems"
             :key="item.plugin_id"
             class="picker-row"
-            :class="{ 'is-muted': pickerState(item) !== 'none' }"
+            :class="{ 'is-muted': pickerState(item) === 'added' }"
           >
             <div class="picker-main">
               <b class="picker-name" :title="item.plugin_name">{{ item.plugin_name }}</b>
-              <span v-if="pickerState(item) === 'global'" class="pick-flag" :data-testid="`chn-pick-global-${item.plugin_id}`">
-                <FcIcon name="ri-global-line" :size="12" />
-                <span>{{ t('v2.chain.pickGlobalTag') }}</span>
-              </span>
-              <span v-else-if="pickerState(item) === 'route'" class="pick-flag" :data-testid="`chn-pick-route-${item.plugin_id}`">
+              <span v-if="pickerState(item) === 'override'" class="pick-flag is-warn" :data-testid="`chn-pick-override-${item.plugin_id}`">
                 <FcIcon name="ri-git-branch-line" :size="12" />
-                <span>{{ t('v2.chain.pickRouteTag') }}</span>
+                <span>{{ t('v2.chain.pickOverrideTag') }}</span>
               </span>
               <span v-else-if="pickerState(item) === 'added'" class="pick-flag" :data-testid="`chn-pick-added-${item.plugin_id}`">
                 <FcIcon name="ri-check-line" :size="12" />
-                <span>{{ isGlobalLane(pickerLane) ? t('v2.chain.installedTag') : t('v2.chain.pickAdded') }}</span>
+                <span>{{ t('v2.chain.pickAdded') }}</span>
               </span>
             </div>
             <p v-if="item.description" class="picker-desc">{{ item.description }}</p>
-            <p v-if="pickerNote(item)" class="picker-note">{{ pickerNote(item) }}</p>
             <div class="picker-act">
               <FcButton
-                v-if="pickerState(item) === 'none'"
+                v-if="pickerState(item) !== 'added'"
                 variant="secondary"
                 size="sm"
                 :disabled="pickerBusy"
                 :data-testid="`chn-pick-${item.plugin_id}`"
                 @click="pickBuiltin(item)"
-              >{{ t('v2.chain.pickAdd') }}</FcButton>
+              >{{ pickerState(item) === 'override' ? t('v2.chain.pickOverrideAdd') : t('v2.chain.pickAdd') }}</FcButton>
             </div>
           </div>
         </div>
@@ -446,92 +507,109 @@ import { FcButton, FcDialog, FcIcon, FcInput, FcSection, FcSkeleton, FcSwitch, F
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
 import {
-  listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, sortGlobalPlugins, createPlugin, getRuntimeStatus,
-  updatePlugin, deletePlugin, validateConfig, type PluginItem, type BuiltinTypeMeta
+  listGlobalChain, listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, sortGlobalChain,
+  placeGlobal, updateGlobalPlacement, removeGlobalPlacement, createPlugin, getRuntimeStatus,
+  updatePlugin, deletePlugin, validateConfig, type PluginItem, type BuiltinTypeMeta, type SharedChainItem
 } from '@/api/plugins'
-import { listRoutes, listBindings, bindPlugin, unbindPlugin, sortRoutePlugins, type RouteNode } from '@/api/routes'
+import { listRoutes, listBindings, bindPlugin, unbindPlugin, updateBinding, sortRoutePlugins, type RouteNode } from '@/api/routes'
 import { withTransientRetry } from '@/api/http'
 import { definitionName, definitionArgs, partitionFiltersByDirection } from '@/views-v2/routes/scgModel'
 import { getBuiltinCategory, BUILTIN_CATEGORIES, type BuiltinCategoryKey } from '@/views-v2/plugins/builtinCategories'
 
 /**
- * S10a-C：v2 插件链（scope 泳道 + 启停 + 排序 + 市场区 + runtime 徽标）。
+ * S10a-C：v2 插件链（泳道 + 启停 + 排序 + 市场区 + runtime 徽标）。历史脉络：S10a-C 建页 →
+ * S14-1 作用域隔离 → S23-U1 单链洋葱 → S24-U2 插件位置模型（本页现状口径）。
  *
- * S23-U1（契约 §16.6 插件链单链化批）：行模型去相位，一条链 = 全局行（sort_order 升序）→
- * 路由绑定行（绑定 sort_order 升序）→ 转发；排在前面的插件先处理请求、后处理响应（洋葱）。
- * - 泳道三条：chn-lane-global（全局插件，外→内）→ chn-lane-route（路由插件，仅路由视图）→
- *   chn-lane-forward（静态转发卡）；全局泳道 DISABLED 置灰排尾（状态分桶），路由泳道绑定
+ * S24-U2（契约 §16.7 插件位置模型）：行 = 定义；位置 = 放在哪——共享段（route_id IS NULL 的
+ * 绑定行，对所有路由生效）或路由段（绑定到某条路由）。一条链 = 共享段（未被本路由覆盖的，
+ * ENABLED 定义、sort 升序）→ 路由段（sort 升序）→ 转发；同一插件在路由段出现就覆盖共享段里的
+ * 同名位置（配置与位置都以路由段为准，否则 logging / metrics 双跑）。位置的 binding_config =
+ * 覆盖配置（{} = 全用定义配置；生效配置 = 定义配置 ‖ 位置覆盖配置，浅合并同名键覆盖）。
+ * - 泳道三条：chn-lane-global（共享段，外→内）→ chn-lane-route（路由段，仅路由视图）→
+ *   chn-lane-forward（静态转发卡）；共享段泳道 DISABLED 置灰排尾（状态分桶），路由泳道绑定
  *   sort_order 即权威序、停用【不】沉尾。
- * - 卡片阶段徽章 chn-stage-{id}（id = 全局行 id / binding_id，与卡片 testid 同源）= 目录
- *   builtin-types 的 stages 派生（["PRE"]前置 / ["POST"]后置 / 双向前后）；目录缺失
- *   （JAR/Groovy 自定义插件）不渲染（缺口不造数）。
- * - 全局泳道取数 = listPlugins({ scope:'GLOBAL' })（全状态含 DISABLED；不用 listGlobalPlugins）。
- * - 缺口不造数：p95/泳道耗时/合计开销/QPS/命中率/实例数一律不渲染；stats 仅引擎上报的
- *   executed/skipped/error 计数，Long→String 契约下按字符串原样直出（不做千分位）。
- * - 无「保存编排」两段式：enable/disable + sortGlobalPlugins 即时落库并经配置同步生效。
- * - 启停 = FcSwitch（disable 需 confirm({ variant:'danger' })，enable 直接）；排序 = 手写
- *   HTML5 DnD（同 lane reorder → sortGlobalPlugins(ids) 全量提交，失败 reload 回滚）；
- *   竞态防护 = loadEpoch（丢弃过期响应，retry 在请求挂起期间保持可点）。
+ * - 共享段取数 = listGlobalChain()（全状态含 DISABLED，sort 升序）；卡片从 SharedChainItem
+ *   派生：卡片 testid = 定义行主键（item.plugin_id，chn-card/switch/enable/stage/runtime/stats
+ *   全部同源），写接口参数 = 位置行 binding_id（placecfg/remove/sort）——两者刻意错位，传错即红。
+ * - 阶段徽章 chn-stage-{id}：共享段卡直接用位置行内联 stages（B2b 下发；自定义 [] 不渲染），
+ *   路由段卡仍按底层行 plugin_id 查目录（listBindings 不下发 stages）；缺口不造数。
+ * - 位置配置 chn-placecfg-{rowId|bindingId}（chn-placecfg-dialog）：只写要覆盖的键（JSON 对象，
+ *   留空 {} = 全用定义配置），只读区显示后端合并的生效配置（保存成功后重拉刷新）；共享段卡
+ *   updateGlobalPlacement(binding_id)，路由段卡 updateBinding(routeId, binding_id)。
+ * - 移出共享段 chn-remove-{rowId}：confirm(danger) → removeGlobalPlacement(binding_id)——只删
+ *   位置行、定义保留；定义总开关 chn-switch-{rowId} = enable/disablePlugin(行主键) 不变。
+ * - 被覆盖标记 chn-overridden-{rowId} + data-overridden="true"（路由视图）：本路由绑定了同名
+ *   定义 → 共享段位置被覆盖，卡片加说明行；泳道仍是锁定的只读视图。
+ * - 排序：共享段拖拽 → sortGlobalChain(binding_ids 全量提交)，失败 reload 回滚；路由段
+ *   sortRoutePlugins 不变；竞态防护 = loadEpoch（丢弃过期响应，retry 挂起期间保持可点）。
+ * - 定义行 = listPlugins() 全量一份（市场自定义行 / 已装判定 / 配置弹窗 / 选择器判态 /
+ *   runtime 徽标与 stats 的类型 join 共用）；拉取失败静默保留上次结果（rows 状态未知不造数，
+ *   不拖垮链路）；共享段列表失败才是整页错误条。
  * - 市场区 = listBuiltinTypes()（按 builtinCategories 分组，server category 优先、
- *   getBuiltinCategory 兜底）∪ listPlugins 的 JAR/GROOVY/GROUP 行；已装判定 = gw_plugin
- *   行 plugin_id 比对；S14-1 起市场是目录——安装钮拆除，已装内置显示「已安装」tag
- *   （chn-mkt-installed-*）+「配置」保留；全局安装入口移至全局泳道选择器（installBuiltin）；
- *   管理 = 跳 v2 编辑器 /v2/plugins/editor/{行主键}（P4a-1 深链反转，
+ *   getBuiltinCategory 兜底）∪ 定义行的 JAR/GROOVY/GROUP 行；已装判定 = 定义行 plugin_id 比对；
+ *   S14-1 起市场是目录——安装钮拆除，已装内置显示「已安装」tag（chn-mkt-installed-*）+
+ *   「配置」保留；管理 = 跳 v2 编辑器 /v2/plugins/editor/{行主键}（P4a-1 深链反转，
  *   只读导航，不受 canEdit 限制）；已装内置卡「配置」= FcDialog + PluginDynamicForm +
  *   validateConfig 先行 + updatePlugin(行主键)（P4a-1）；自定义卡「删除」= confirm(danger)
  *   + deletePlugin(行主键) + reload（P4a-1）。
- * - runtime 徽标 = getRuntimeStatus()（items 按 plugin_id 接线；available=false 或接口异常
- *   静默降级无徽标不崩）；仅 BUILTIN 卡渲染（JAR/GROOVY/GROUP 与数据面接线无关）。
+ * - runtime 徽标 = getRuntimeStatus()（items 按类型 plugin_id 接线；available=false 或接口异常
+ *   静默降级无徽标不崩）；仅共享段 BUILTIN 卡渲染（JAR/GROOVY/GROUP 与数据面接线无关）。
  *
- * S10b-C：路由级 scope（路由选择器 / 绑定泳道 / 绑定排序 / join 提示）。
- * - 惰性取数：进入路由级 scope 才拉 listRoutes()；选中路由才发 listBindings(routeId) +
- *   不带 scope 的 listPlugins()（第二取数，join 解析绑定卡底层 gw_plugin 行启停状态与
- *   目录徽章的 plugin_id）。
- * - 绑定泳道卡序 = binding sort_order 升序、停用卡【不】沉尾（listBindings orderByAsc 即权威序，
- *   状态分桶会与 sortRoutePlugins 全量提交打架）——与全局泳道状态分桶规则刻意相反。
- * - S14-1：绑定卡启停拆除（gw_route_plugin_binding 无 enabled 列，开关实际关的是底层全局行）
+ * S10b-C：路由段视图（路由选择器 / 绑定泳道 / 绑定排序 / join 提示）。
+ * - 惰性取数：进入路由视图才拉 listRoutes()；选中路由才发 listBindings(routeId)。
+ * - 路由泳道卡序 = binding sort_order 升序、停用卡【不】沉尾（listBindings orderByAsc 即权威序，
+ *   状态分桶会与 sortRoutePlugins 全量提交打架）——与共享段泳道状态分桶规则刻意相反。
+ * - S14-1：绑定卡启停拆除（gw_route_plugin_binding 无 enabled 列，开关实际关的是底层定义行）
  *   → 路由卡改「解绑」= confirm(danger) → DELETE /v1/routes/{id}/plugins/{bindingId} → 重拉绑定；
- *   路由级视图下全局泳道灰显只读（chn-lane-locked-global，无把手/开关/拖拽/添加，带锁标说明）；
- *   全局视图只渲染 全局插件/转发 两列（路由泳道按路由装配，归路由级视图）。
- * - S14-1 + S23-U1 泳道选择器（chn-add-* 可点 → chn-add-picker）：目录全量（单链不再按相位
- *   过滤）；单行模型（gw_plugin.plugin_id 全表唯一 uk_plugin_id + validatePluginIdUnique，
- *   scope 创建时定）→ 每项四态：无行=添加（路由泳道：createPlugin(scope ROUTE) 取行 id 再
- *   bindPlugin；全局泳道：installBuiltin）；GLOBAL 行=置灰「全局生效」；ROUTE 行已绑=置灰
- *   「已添加」；ROUTE 行未绑=添加（直接用该行 id bind）。任何路径绝不以 GLOBAL 行 id 调
- *   bindPlugin（引擎按 scope 分桶，绑 GLOBAL 行会在全局与路由各跑一遍）。注意：POST
- *   /v1/plugins 忽略请求 status、新行一律落 DISABLED（且内置行不可删除）→ 新添加的路由卡
- *   显示「已停用」+「启用」钮（enablePlugin 行主键，单侧无「停用」——停用波及绑定同一行的
- *   其它路由）。新建请求体不再带相位字段（S23 行模型）。
- * - 绑定排序 = sortRoutePlugins(routeId, bindingIds) 全量提交（单链无相位参）；join 语义
- *   （路由级链接在全局链之后、响应反向返回）由 chn-join-hint + routeJoinHint 文案钉住。
- * - scope 往返泳道不卸载；routeScopeWip 占位退场（key 留在 locale 供既有用例）。
+ *   路由视图下共享段泳道灰显只读（chn-lane-locked-global，无把手/开关/位置操作/拖拽/添加，
+ *   带锁标说明）；共享段视图只渲染 共享段/转发 两列（路由泳道按路由装配，归路由视图）。
+ * - S24-U2 泳道选择器（chn-add-* 可点 → chn-add-picker）：目录全量；位置模型四态——
+ *   共享段泳道：已在共享段 = 置灰「已添加」；定义存在（哪怕已绑路由）= placeGlobal(行主键)；
+ *   无定义 = createPlugin（请求体不带 scope/sort_order）取行 id 再 placeGlobal。路由段泳道：
+ *   已绑本路由 = 置灰「已添加」；定义在共享段未绑 = 「绑定即覆盖」态（chn-pick-override-*，
+ *   按钮「绑定（覆盖共享段）」= bindPlugin）；定义存在未绑 = bindPlugin 直绑；无定义 =
+ *   createPlugin 再 bindPlugin。旧的「全局/路由级互斥置灰」两态随位置模型废除。
+ *   注意：POST /v1/plugins 忽略请求 status、新行一律落 DISABLED → 新添加的卡显示「已停用」，
+ *   启用入口在卡片（共享段卡开关 / 路由卡 chn-enable-{binding_id}）。
+ * - 绑定排序 = sortRoutePlugins(routeId, bindingIds) 全量提交；join 语义（有效链 = 共享段在前、
+ *   路由段在后、同名覆盖；响应反向返回）由 chn-join-hint + routeJoinHint 文案钉住。
+ * - scope 往返泳道不卸载；routeScopeWip 占位退场（键已随位置模型清理）。
  */
 
 type ChainLaneKey = 'global' | 'route'
 type LaneDefKey = ChainLaneKey | 'forward'
 
 /**
- * 泳道卡视图模型（global / binding 两类卡共用一套渲染）：
- * - global：testid key = gw_plugin 行 id，targetId = 同一行 id（启停参数）。
- * - binding：testid key = binding_id，targetId = binding.plugin_id（底层 gw_plugin 行主键，
- *   启停参数）—— 两者刻意错位，传错即红。
+ * 泳道卡视图模型（shared / binding 两类卡共用一套渲染）：
+ * - shared：testid key = 定义行主键（SharedChainItem.plugin_id），targetId = 同值（启停参数），
+ *   bindingId = 位置行 id（placecfg / remove / sort 参数）——行主键与位置 id 刻意错位，传错即红。
+ * - binding：testid key = binding_id，targetId = binding.plugin_id（底层定义行主键，启停参数）。
  */
 type LaneCard = {
   key: string
-  /** testid key：global = 插件行 id；binding = binding_id */
+  /** testid key：shared = 定义行主键；binding = binding_id */
   id: string
   name: string
   status: 'ENABLED' | 'DISABLED'
-  kind: 'global' | 'binding'
-  /** 启停 API 参数：底层 gw_plugin 行主键 */
+  kind: 'shared' | 'binding'
+  /** 启停 API 参数：底层 gw_plugin 定义行主键 */
   targetId: string
-  /** 阶段徽章查目录用的 plugin_id（global = 行 plugin_id；binding = 底层行 plugin_id） */
+  /** 位置写接口参数（位置配置 / 移出共享段 / 共享段排序）：位置行 binding_id */
+  bindingId: string
+  /** 位置覆盖配置（binding_config，'{}' = 全用定义配置） */
+  bindingConfig: string
+  /** 生效配置（后端 effective_config；旧后端缺失 → undefined，位置配置弹窗不造数） */
+  effectiveConfig?: string
+  /** shared 卡：位置行内联 stages（自定义 → []）；binding 卡不带（查目录）→ null */
+  stages: string[] | null
+  /** binding 卡：阶段徽章查目录用的底层行 plugin_id（shared 卡已内联 → null） */
   stagePluginId: string | null
-  /** global 卡回引用（runtime 徽标 / stats）；binding 行不带接线数据 → 无（缺口不造数） */
+  /** shared 卡回引用（runtime 徽标 / stats 的定义行 join）；binding 卡不带 → 无（缺口不造数） */
   plugin: PluginItem | null
 }
 
-/** listBindings 实际返回行（S23 契约：{binding_id, route_id, plugin_id, plugin_name, sort_order, binding_config}） */
+/** listBindings 实际返回行（S24 契约：{binding_id, route_id, plugin_id, plugin_name, sort_order,
+ *  binding_config, effective_config}） */
 type BindingRow = {
   binding_id: string
   route_id?: string
@@ -539,6 +617,7 @@ type BindingRow = {
   plugin_name?: string
   sort_order?: number | string
   binding_config?: string
+  effective_config?: string
 }
 
 const { t } = useI18n()
@@ -546,7 +625,7 @@ const router = useRouter()
 const { confirm } = useFcConfirm()
 const { canEdit } = usePermission()
 
-/** 泳道定义（S23-U1 单链：DOM 顺序 = 执行外→内序：全局插件 → 路由插件 → 转发） */
+/** 泳道定义（S23-U1 单链：DOM 顺序 = 执行外→内序：共享段 → 路由段 → 转发） */
 const LANE_DEFS: Array<{ key: LaneDefKey; labelKey: string }> = [
   { key: 'global', labelKey: 'v2.chain.laneGlobal' },
   { key: 'route', labelKey: 'v2.chain.laneRoute' },
@@ -572,21 +651,20 @@ const failed = ref(false)
 const rowsLoaded = ref(false)
 const actionError = ref('')
 
+/** 共享段位置行（listGlobalChain 的 chain，含 DISABLED 定义，sort 升序） */
+const sharedChain = ref<SharedChainItem[]>([])
+/** 全量定义行（listPlugins 无过滤：市场 / 选择器判态 / runtime join 共用一份） */
 const rows = ref<PluginItem[]>([])
 const lanes = ref<Record<ChainLaneKey, LaneCard[]>>({ global: [], route: [] })
 const builtinTypes = ref<BuiltinTypeMeta[]>([])
 
-// ── S10b 路由级 scope 状态（惰性取数：进 scope 才拉路由清单，选中路由才拉绑定 + join 行）──
+// ── S10b 路由视图状态（惰性取数：进视图才拉路由清单，选中路由才拉绑定）──────────
 const scope = ref<'global' | 'route'>('global')
 const routesLoaded = ref(false)
 const routes = ref<RouteNode[]>([])
 const routeSearch = ref('')
 const selectedRouteId = ref('')
 const bindings = ref<BindingRow[]>([])
-/** 绑定卡启停状态 join 源：listPlugins 不带 scope 的全量行（plugin 行主键 → status） */
-const routeRows = ref<PluginItem[]>([])
-/** 全量行是否已拉过（S14-1：全局泳道选择器判态需要 ROUTE 行数据，未拉过则打开时补拉） */
-const routeRowsLoaded = ref(false)
 
 let loadEpoch = 0
 let dragFrom = -1
@@ -598,19 +676,29 @@ onMounted(() => {
   void loadBuiltinTypes()
 })
 
-/** 取数：分页形状 records/total；失败 → 错误条 + 泳道不渲染；loadEpoch 防陈旧覆盖 */
+/**
+ * 取数（S24-U2）：共享段泳道 = listGlobalChain()——失败即整页错误条 + 泳道不渲染；
+ * 定义行 = listPlugins() 全量——失败静默保留上次结果（rows 状态未知不造数，不拖垮链路）。
+ * loadEpoch 防陈旧覆盖。
+ */
 async function reload() {
   const my = ++loadEpoch
   loading.value = true
   try {
-    const page = await listPlugins({ page: 1, pageSize: 200, scope: 'GLOBAL' })
+    const [chainRes, pageRes] = await Promise.all([
+      listGlobalChain(),
+      listPlugins({ page: 1, pageSize: 200 }).catch(() => null)
+    ])
     if (my !== loadEpoch) return
-    applyRows((page?.records ?? []).filter((p) => p.scope === 'GLOBAL'))
+    sharedChain.value = chainRes?.chain ?? []
+    if (pageRes) rows.value = pageRes?.records ?? []
     failed.value = false
     rowsLoaded.value = true
+    rebuildLanes()
   } catch {
     if (my !== loadEpoch) return
     failed.value = true
+    sharedChain.value = []
     rows.value = []
     lanes.value = { global: [], route: [] }
   } finally {
@@ -618,29 +706,40 @@ async function reload() {
   }
 }
 
-function applyRows(list: PluginItem[]) {
-  rows.value = list
-  rebuildLanes()
+/** 定义行重拉（静默：失败保留上次结果；refreshRouteData 与选择器兜底共用） */
+async function reloadRows() {
+  try {
+    const page = await listPlugins({ page: 1, pageSize: 200 })
+    rows.value = page?.records ?? []
+    rebuildLanes()
+  } catch {
+    // 定义行状态未知：保留上次结果，不造数
+  }
 }
 
 /**
- * 泳道重建（全局 + 绑定两路数据汇齐后统一派生，S23-U1 单链）：
- * - global：全部 GLOBAL 行，ENABLED 按 sort_order 升序在前，DISABLED 置灰排尾；
+ * 泳道重建（共享段 + 绑定两路数据汇齐后统一派生，S24-U2 位置模型）：
+ * - global：全部共享段位置（卡片 id = 定义行主键），ENABLED 按 sort_order 升序在前，
+ *   DISABLED 置灰排尾；
  * - route：全部绑定行，binding sort_order 升序即权威序，停用卡【不】沉尾
  *   （绑定 sort_order 是每路由泳道的持久化序，状态分桶会与 sortRoutePlugins 全量提交打架）。
  */
 function rebuildLanes() {
-  const rowById = new Map(routeRows.value.map((r) => [r.id, r]))
-  const rowStatus = new Map(routeRows.value.map((r) => [r.id, r.status]))
-  const toGlobalCard = (p: PluginItem): LaneCard => ({
-    key: `g-${p.id}`,
-    id: p.id,
-    name: p.plugin_name,
-    status: p.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
-    kind: 'global',
-    targetId: p.id,
-    stagePluginId: p.plugin_id,
-    plugin: p
+  const rowById = new Map(rows.value.map((r) => [r.id, r]))
+  const toSharedCard = (item: SharedChainItem): LaneCard => ({
+    key: `g-${item.plugin_id}`,
+    // 卡片 testid = 定义行主键；写接口参数 = 位置行 binding_id（见 LaneCard 注）
+    id: item.plugin_id,
+    name: sharedCardName(item),
+    status: item.plugin_status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
+    kind: 'shared',
+    targetId: item.plugin_id,
+    bindingId: item.binding_id,
+    bindingConfig: item.binding_config ?? '{}',
+    effectiveConfig: item.effective_config,
+    stages: Array.isArray(item.stages) ? item.stages : [],
+    stagePluginId: null,
+    plugin: rowById.get(item.plugin_id) ?? null
   })
   const bindingRank = (b: BindingRow) => (Number.isFinite(Number(b.sort_order)) ? Number(b.sort_order) : 0)
   const routeCards: LaneCard[] = [...bindings.value]
@@ -648,34 +747,43 @@ function rebuildLanes() {
     .map((b) => ({
       key: `b-${b.binding_id}`,
       id: b.binding_id,
-      // S23-U4：悬空绑定（底层插件行被物理删除）→ plugin_name 是空串（非 null），
+      // S23-U4：悬空绑定（底层定义行被物理删除）→ plugin_name 是空串（非 null），
       // `??` 兜不住 → 空白卡；空名一律回退「已删除插件 (#<行主键>)」占位
       name: bindingCardName(b),
-      status: rowStatus.get(b.plugin_id) === 'DISABLED' ? 'DISABLED' : 'ENABLED',
+      status: rowById.get(b.plugin_id)?.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
       kind: 'binding' as const,
       targetId: b.plugin_id,
+      bindingId: b.binding_id,
+      bindingConfig: b.binding_config ?? '{}',
+      effectiveConfig: b.effective_config,
+      stages: null,
       stagePluginId: rowById.get(b.plugin_id)?.plugin_id ?? null,
       plugin: null
     }))
   lanes.value = {
-    global: orderLane(rows.value).map(toGlobalCard),
+    global: orderLane(sharedChain.value).map(toSharedCard),
     route: routeCards
   }
 }
 
 /**
- * S23-U4：绑定卡名兜底。listBindings 行的 plugin_name 来自插件行 join——底层插件行被物理
- * 删除（悬空绑定）时后端给空串（非 null，`??` 兜不住）→ 卡名空白；空名（含 null/undefined/
- * 纯空白）一律回退「已删除插件 (#<行主键>)」占位，绝不渲染空白卡。
+ * S23-U4：卡名兜底。列表行的 plugin_name 来自定义行 join——定义行被物理删除（悬空）时后端给
+ * 空串（非 null，`??` 兜不住）→ 卡名空白；空名（含 null/undefined/纯空白）一律回退
+ * 「已删除插件 (#<行主键>)」占位，绝不渲染空白卡（共享段悬空项后端已跳过，兜底保留）。
  */
 function bindingCardName(b: BindingRow): string {
   const name = (b.plugin_name ?? '').trim()
   return name === '' ? t('v2.chain.deletedPlugin', { id: b.plugin_id }) : name
 }
 
+function sharedCardName(item: SharedChainItem): string {
+  const name = (item.plugin_name ?? '').trim()
+  return name === '' ? t('v2.chain.deletedPlugin', { id: item.plugin_id }) : name
+}
+
 // ── S10b：路由选择器（惰性首拉 + 客户端子串过滤）─────────────────────────
 /** S17-U1 D-4：选择器选项 = 树全展平（父在前、子紧随父后）。子路由带链名「父 › 子」与
- *  层深（缩进用）——子路由（含唯一有路由级绑定的那些）从此可在路由级链视图操作。
+ *  层深（缩进用）——子路由（含唯一有路由段绑定的那些）从此可在路由视图操作。
  *  routes 仍存顶层清单：chn-scope-route-count 计数语义不变（顶层路由数）。 */
 interface ChainRouteOption extends RouteNode {
   /** 子路由的链名（「父 › 子」，多层逐级拼接）；顶层 undefined */
@@ -709,10 +817,10 @@ const filteredRoutes = computed(() => {
   )
 })
 
-/** S13-U1：路由级作用域的路由清单加载失败旗标（chn-routes-error + 重试） */
+/** S13-U1：路由视图的路由清单加载失败旗标（chn-routes-error + 重试） */
 const routesLoadFailed = ref(false)
 
-/** 进入路由级 scope：路由清单只在首次进入时拉取（全局 scope 不发请求；失败 routesLoaded
+/** 进入路由视图：路由清单只在首次进入时拉取（共享段视图不发请求；失败 routesLoaded
  * 仍 false —— chn-scope-route-count 数量未知不造数契约不变，S13-U1 起另出 chn-routes-error） */
 async function enterRouteScope() {
   if (scope.value === 'route') return
@@ -735,7 +843,7 @@ async function loadRouteOptions() {
   }
 }
 
-/** 选中路由：拉绑定泳道 + join 全量插件行（解析绑定卡底层行启停状态） */
+/** 选中路由：拉绑定泳道（定义行已在 mount 时全量拉过，卡片状态 join 不缺源） */
 async function selectRoute(id: string) {
   selectedRouteId.value = id
   actionError.value = ''
@@ -752,37 +860,33 @@ async function reloadBindings() {
   }
 }
 
-async function loadRouteRows() {
-  try {
-    const page = await listPlugins({ page: 1, pageSize: 200 })
-    routeRows.value = page?.records ?? []
-    routeRowsLoaded.value = true
-    rebuildLanes()
-  } catch {
-    // 状态未知：保留上次 join 结果，不造数（routeRowsLoaded 不置位，下次打开选择器重试）
-  }
-}
-
 async function refreshRouteData() {
-  await Promise.all([reloadBindings(), loadRouteRows()])
+  await Promise.all([reloadBindings(), reloadRows()])
 }
 
 /** 泳道序：ENABLED 按 sort_order 升序在前，DISABLED 置灰排尾（两桶各自按 sort_order 升序） */
-function orderLane(list: PluginItem[]): PluginItem[] {
-  const rank = (p: PluginItem) => (Number.isFinite(Number(p.sort_order)) ? Number(p.sort_order) : 0)
-  const enabled = list.filter((p) => p.status !== 'DISABLED').sort((a, b) => rank(a) - rank(b))
-  const disabled = list.filter((p) => p.status === 'DISABLED').sort((a, b) => rank(a) - rank(b))
+function orderLane(list: SharedChainItem[]): SharedChainItem[] {
+  const rank = (i: SharedChainItem) => (Number.isFinite(Number(i.sort_order)) ? Number(i.sort_order) : 0)
+  const enabled = list.filter((i) => i.plugin_status !== 'DISABLED').sort((a, b) => rank(a) - rank(b))
+  const disabled = list.filter((i) => i.plugin_status === 'DISABLED').sort((a, b) => rank(a) - rank(b))
   return [...enabled, ...disabled]
 }
 
-// ── S14-1 + S23-U1：泳道锁定语义（路由级视图下全局泳道只读——作用域 = 你在改谁）──
+// ── S14-1：泳道锁定语义（路由视图下共享段泳道只读——视图 = 你在改哪一段）───────
 const isLaneLocked = (laneKey: ChainLaneKey) => scope.value === 'route' && laneKey === 'global'
-const isGlobalLane = (laneKey: ChainLaneKey) => laneKey === 'global'
+const isSharedLane = (laneKey: ChainLaneKey) => laneKey === 'global'
+
+/**
+ * S24-U2（C）：路由视图下，本路由绑定了同一定义（binding.plugin_id = 定义行主键）→
+ * 共享段位置被覆盖（配置与位置都以路由段为准）。共享段视图恒 false（绑定数据不在场也不该标）。
+ */
+const isOverridden = (card: LaneCard) =>
+  card.kind === 'shared' && scope.value === 'route' && bindings.value.some((b) => b.plugin_id === card.id)
 
 // ── 模板泳道视图（forward 为标记位，v-else 分支的 key 已收窄为 ChainLaneKey）──
 const laneViews = computed(() =>
   LANE_DEFS
-    // S23-U1: 全局视图只渲染 全局插件/转发 —— 路由泳道按路由装配，归路由级视图
+    // S23-U1: 共享段视图只渲染 共享段/转发 —— 路由泳道按路由装配，归路由视图
     .filter((d) => scope.value === 'route' || d.key === 'forward' || d.key === 'global')
     .map((d) => {
       const locked = d.key !== 'forward' && isLaneLocked(d.key)
@@ -791,17 +895,18 @@ const laneViews = computed(() =>
     })
 )
 
-const globalCount = computed(() => lanes.value.global.length)
+const sharedCount = computed(() => lanes.value.global.length)
 
-// ── S23-U1：卡片阶段徽章（目录 stages 派生；目录缺失 = 自定义插件 → 不渲染）──
+// ── 卡片阶段徽章（共享段卡 = 位置行内联 stages；路由段卡 = 目录 stages 派生）──
 /**
  * stages → 徽章文案：["PRE"] 前置 / ["POST"] 后置 / ["PRE","POST"] 前后（双向）。
- * 绑定卡按底层行 plugin_id 查目录（stagePluginId 在泳道重建时 join）；查不到返回 null。
+ * 共享段卡直接读位置行 stages（S24-U2：B2b 内联下发，自定义 → [] 不渲染）；路由段卡按底层行
+ * plugin_id 查目录（listBindings 不下发 stages）；查不到 / 空数组返回 null。
  */
 function stageBadge(card: LaneCard): string | null {
-  if (!card.stagePluginId) return null
-  const item = builtinTypes.value.find((b) => b.plugin_id === card.stagePluginId)
-  const stages = item?.stages
+  const stages: unknown = card.kind === 'shared'
+    ? card.stages
+    : builtinTypes.value.find((b) => b.plugin_id === card.stagePluginId)?.stages
   if (!Array.isArray(stages) || stages.length === 0) return null
   const hasPre = stages.includes('PRE')
   const hasPost = stages.includes('POST')
@@ -811,9 +916,9 @@ function stageBadge(card: LaneCard): string | null {
   return hasPre ? t('v2.chain.stagePre') : t('v2.chain.stagePost')
 }
 
-// ── S13-U3：泳道标出 SCG 过滤器真实位置（侦察事实 1 的引擎事实：请求方向 SCG 路由过滤器
-//    先于一切插件执行，响应方向晚于一切插件 —— 旧泳道图漏了这一层）────────────────
-/** 当前选中路由（仅路由级 scope；全局 scope / 未选路由 → null = 细条只出通用说明）。
+// ── S13-U3：泳道标出 SCG 过滤器真实位置（请求方向 SCG 路由过滤器
+//    先于一切插件执行，响应方向晚于一切插件）────────────────────────────────
+/** 当前选中路由（仅路由视图；共享段视图 / 未选路由 → null = 细条只出通用说明）。
  *  S17-U1 D-4：在展平选项里找——选中子路由时其 SCG 过滤器同样落位。 */
 const scgRoute = computed(() =>
   scope.value === 'route' ? routeOptions.value.find((r) => r.id === selectedRouteId.value) ?? null : null
@@ -846,9 +951,10 @@ async function loadRuntimeStatus() {
   }
 }
 
-/** 数据面徽标：仅 global BUILTIN 卡与接线有关（绑定行不带接线数据）；未知 → 未接线（Builtin.vue 先例） */
+/** 数据面徽标：仅共享段 BUILTIN 卡与接线有关（定义行 join 取类型键；绑定行不带接线数据）；
+ *  未知 → 未接线（Builtin.vue 先例） */
 function runtimeBadge(card: LaneCard): 'wired' | 'unwired' | 'none' {
-  if (card.kind !== 'global' || !card.plugin) return 'none'
+  if (card.kind !== 'shared' || !card.plugin) return 'none'
   if (card.plugin.plugin_type !== 'BUILTIN') return 'none'
   if (!runtimeAvailable.value) return 'none'
   return runtimeMap.value[card.plugin.plugin_id]?.registered ? 'wired' : 'unwired'
@@ -856,7 +962,7 @@ function runtimeBadge(card: LaneCard): 'wired' | 'unwired' | 'none' {
 
 /** 执行计数：Long→String 契约下按字符串原样直出（不千分位）；引擎未上报 → 不渲染 */
 function statsText(card: LaneCard): string | null {
-  if (card.kind !== 'global' || !card.plugin) return null
+  if (card.kind !== 'shared' || !card.plugin) return null
   if (!runtimeAvailable.value) return null
   const s = runtimeMap.value[card.plugin.plugin_id]?.stats
   if (!s || typeof s !== 'object') return null
@@ -869,7 +975,7 @@ function countText(v: unknown): string {
   return v == null ? '—' : String(v)
 }
 
-// ── 市场区：内置按 category 分组 + 自定义行 ────────────────────────────────
+// ── 市场区：内置按 category 分组 + 自定义定义行 ────────────────────────────
 /** 内置类型清单；失败降级为空（市场只剩自定义行，不拖垮泳道） */
 async function loadBuiltinTypes() {
   try {
@@ -895,17 +1001,17 @@ const marketGroups = computed(() => {
   return BUILTIN_CATEGORIES.filter((c) => grouped.has(c.key)).map((c) => ({ key: c.key, items: grouped.get(c.key)! }))
 })
 
-/** 自定义行 = gw_plugin 的 JAR/GROOVY/GROUP（BUILTIN 之外），与泳道共用一次取数 */
+/** 自定义行 = 定义行的 JAR/GROOVY/GROUP（BUILTIN 之外），与泳道共用一次取数 */
 const customRows = computed(() => rows.value.filter((p) => p.plugin_type && p.plugin_type !== 'BUILTIN'))
 
 const installedIds = computed(() => new Set(rows.value.map((p) => p.plugin_id)))
 const isInstalled = (pluginId: string) => installedIds.value.has(pluginId)
 
-// ── 写操作：启停（仅全局卡）/ 解绑（仅绑定卡）/ 安装 / 排序 ──────────────────
+// ── 写操作：定义启停（共享段卡）/ 解绑·启用（路由卡）/ 移出共享段 / 排序 ─────
 /**
- * 启停（S14-1 起仅全局卡：开关改的是底层 gw_plugin 行、全局生效；绑定卡已改「解绑」）：
+ * 定义总开关（共享段卡独有：开关改的是 gw_plugin 定义行，对其所有位置生效）：
  * disable 需 confirm(danger)，enable 直接；失败 → action-error。参数 = card.targetId
- * （底层 gw_plugin 行主键）。成功后重拉全局泳道。
+ * （定义行主键）。成功后重拉共享段 + 定义行。
  */
 async function toggleCard(card: LaneCard) {
   if (!canEdit('plugin')) return
@@ -944,10 +1050,9 @@ async function unbindBinding(card: LaneCard) {
 
 /**
  * S14-1/V-fix：路由卡「启用」（单侧，无「停用」）。后端事实：POST /v1/plugins 忽略请求的
- * status（PluginCreateRequest 无该字段，实体缺省 DISABLED）→ 选择器新建的 ROUTE 行一律
- * 「已停用」，路由卡又没有开关 → 本页给「启用」= enablePlugin(底层行主键 card.targetId)
- * → refreshRouteData()。不提供「停用」：停用底层行会波及绑定同一 ROUTE 行的其它路由，
- * 要停请解绑。
+ * status（实体缺省 DISABLED）→ 选择器新建的定义一律「已停用」，路由卡又没有开关 → 本页给
+ * 「启用」= enablePlugin(定义行主键 card.targetId) → refreshRouteData()。不提供「停用」：
+ * 停用定义行会波及它的全部位置，要停请解绑或到共享段视图关总开关。
  */
 async function enableBinding(card: LaneCard) {
   if (!canEdit('plugin') || !selectedRouteId.value) return
@@ -960,28 +1065,119 @@ async function enableBinding(card: LaneCard) {
   }
 }
 
-/** 全局泳道安装（S14-1 起唯一入口 = 泳道选择器；市场已拆安装钮）：payload 至少含
- *  plugin_id + scope:'GLOBAL'，其余按内置行补齐（S23-U1：请求体不带相位字段）；
- *  成功后 reload 落泳道 */
-async function installBuiltin(item: BuiltinTypeMeta) {
+/**
+ * S24-U2（A）：移出共享段 = confirm(danger) → DELETE /v1/plugins/global-chain/{bindingId}
+ * （card.bindingId = 位置行 id，非定义行主键）→ 重拉共享段。只删位置、定义保留；拒绝/失败
+ * 不落库（失败 reload 回滚 + chn-action-error）。
+ */
+async function removeShared(card: LaneCard) {
   if (!canEdit('plugin')) return
+  const ok = await confirm({
+    variant: 'danger',
+    title: t('v2.chain.removeSharedConfirmTitle'),
+    content: t('v2.chain.removeSharedConfirmText')
+  })
+  if (!ok) return
   actionError.value = ''
   try {
-    await createPlugin({
-      plugin_id: item.plugin_id,
-      plugin_name: item.plugin_name,
-      plugin_type: 'BUILTIN',
-      scope: 'GLOBAL',
-      status: 'ENABLED',
-      config: '{}'
-    })
+    await removeGlobalPlacement(card.bindingId)
     await reload()
   } catch (e: any) {
-    actionError.value = e?.message || t('v2.chain.actionFailed')
+    const msg = e?.message || t('v2.chain.actionFailed')
+    await reload()
+    actionError.value = msg
   }
 }
 
-// ── S14-1 + S23-U1：泳道「从市场添加」选择器（目录全量 + 单行模型四态）────────
+// ── S24-U2（A/B）：位置配置弹窗（覆盖配置 JSON + 生效配置只读）────────────────
+const placeCfgOpen = ref(false)
+const placeCfgCard = ref<LaneCard | null>(null)
+const placeCfgText = ref('')
+const placeCfgSaving = ref(false)
+const placeCfgError = ref('')
+/** 生效配置展示值（打开 = 位置行 effective_config；保存成功后从重拉结果刷新） */
+const placeCfgEffective = ref('')
+
+function openPlaceCfg(card: LaneCard) {
+  if (!canEdit('plugin')) return
+  placeCfgCard.value = card
+  placeCfgText.value = card.bindingConfig ?? ''
+  placeCfgEffective.value = card.effectiveConfig ?? ''
+  placeCfgError.value = ''
+  placeCfgOpen.value = true
+}
+
+function closePlaceCfg() {
+  placeCfgOpen.value = false
+  placeCfgCard.value = null
+  placeCfgError.value = ''
+}
+
+/** 覆盖配置校验：空文本 = {}（全用定义配置）；其余必须 JSON.parse 出普通对象（数组/标量/null 不行） */
+function parsePlacementConfig(text: string): { ok: true; value: string } | { ok: false } {
+  const trimmed = text.trim()
+  if (trimmed === '') return { ok: true, value: '{}' }
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false }
+    return { ok: true, value: trimmed }
+  } catch {
+    return { ok: false }
+  }
+}
+
+/** 重拉后的数据里按 binding_id 定位位置行（共享段 / 路由段各回各的源） */
+function findPlacement(kind: 'shared' | 'binding', bindingId: string): { binding: string; effective?: string } | null {
+  if (kind === 'shared') {
+    const item = sharedChain.value.find((i) => i.binding_id === bindingId)
+    return item ? { binding: item.binding_config ?? '{}', effective: item.effective_config } : null
+  }
+  const b = bindings.value.find((x) => x.binding_id === bindingId)
+  return b ? { binding: b.binding_config ?? '{}', effective: b.effective_config } : null
+}
+
+/**
+ * 保存（S24-U2）：覆盖配置校验先行（非 JSON 对象 → placecfg-error 不落库）；
+ * 共享段卡 → updateGlobalPlacement(binding_id, { binding_config })，路由段卡 →
+ * updateBinding(routeId, binding_id, { binding_config })。成功后重拉并按 binding_id 回读
+ * 生效配置刷新只读区（弹窗保持打开；位置行已被并发移出 → 弹窗退场）；失败 → placecfg-error
+ * + 弹窗保持、不重拉。
+ */
+async function savePlaceCfg() {
+  if (!canEdit('plugin') || !placeCfgCard.value || placeCfgSaving.value) return
+  const parsed = parsePlacementConfig(placeCfgText.value)
+  if (!parsed.ok) {
+    placeCfgError.value = t('v2.chain.placeCfgInvalid')
+    return
+  }
+  const card = placeCfgCard.value
+  placeCfgSaving.value = true
+  placeCfgError.value = ''
+  try {
+    if (card.kind === 'shared') {
+      await updateGlobalPlacement(card.bindingId, { binding_config: parsed.value })
+      await reload()
+    } else {
+      if (!selectedRouteId.value) throw new Error(t('v2.chain.actionFailed'))
+      await updateBinding(selectedRouteId.value, card.bindingId, { binding_config: parsed.value })
+      await reloadBindings()
+    }
+    const fresh = findPlacement(card.kind, card.bindingId)
+    if (!fresh) {
+      closePlaceCfg()
+      return
+    }
+    placeCfgEffective.value = fresh.effective ?? ''
+    placeCfgCard.value = { ...card, bindingConfig: fresh.binding }
+    placeCfgText.value = fresh.binding
+  } catch (e: any) {
+    placeCfgError.value = e?.message || t('v2.chain.actionFailed')
+  } finally {
+    placeCfgSaving.value = false
+  }
+}
+
+// ── S14-1 + S24-U2：泳道「从市场添加」选择器（目录全量 + 位置模型四态）────────
 const pickerOpen = ref(false)
 const pickerLane = ref<ChainLaneKey>('global')
 const pickerBusy = ref(false)
@@ -991,47 +1187,34 @@ const pickerLaneLabel = computed(() => {
   return d ? t(d.labelKey) : ''
 })
 
-/** 目录 = 内置类型全量（S23-U1 单链：不再按相位过滤） */
+/** 目录 = 内置类型全量 */
 const pickerItems = computed(() => builtinTypes.value)
 
-/**
- * 单行模型下的行视图：全局泳道页 rows（GLOBAL scope 取数）∪ 全量 join 行 routeRows。
- * 同一 plugin_id 全表只有一行（uk_plugin_id），两处取数覆盖「GLOBAL 行在 rows、ROUTE 行在
- * routeRows」的全部形态；重复 id 不可能（唯一索引兜底）。
- */
-const allRows = computed<PluginItem[]>(() => [...rows.value, ...routeRows.value])
+/** 共享段已放置的定义行主键集合（判态数据源：listGlobalChain 结果，两视图 mount 即已加载） */
+const sharedIds = computed(() => new Set(sharedChain.value.map((i) => i.plugin_id)))
+const defByPluginId = (typeId: string) => rows.value.find((r) => r.plugin_id === typeId)
 
-const rowByPluginId = (pluginId: string) => allRows.value.find((r) => r.plugin_id === pluginId)
-/** 当前路由是否已绑该 gw_plugin 行（binding.plugin_id = 行主键） */
-const routeRowBound = (rowId: string) => bindings.value.some((b) => b.plugin_id === rowId)
-
-/** 选择器四态：none=可添加 / global=GLOBAL 行置灰 / added=已在本泳道置灰 / route=ROUTE 行置灰 */
-type PickState = 'none' | 'global' | 'added' | 'route'
+/** 选择器态：none=可添加 / added=已在本泳道置灰 / override=共享段定义未绑本路由（绑定即覆盖，可点） */
+type PickState = 'none' | 'added' | 'override'
 
 function pickerState(item: BuiltinTypeMeta): PickState {
-  const row = rowByPluginId(item.plugin_id)
-  if (!row) return 'none'
-  if (row.scope === 'GLOBAL') return isGlobalLane(pickerLane.value) ? 'added' : 'global'
-  // ROUTE 行：路由泳道看当前路由是否已绑；全局泳道一律置灰「路由级插件」
-  if (!isGlobalLane(pickerLane.value)) return routeRowBound(row.id) ? 'added' : 'none'
-  return 'route'
-}
-
-/** 置灰态的一句说明（added 自身即语义，无需说明行） */
-function pickerNote(item: BuiltinTypeMeta): string {
-  const state = pickerState(item)
-  if (state === 'global') return t('v2.chain.pickGlobalNote')
-  if (state === 'route') return t('v2.chain.pickRouteNote')
-  return ''
+  const row = defByPluginId(item.plugin_id)
+  if (isSharedLane(pickerLane.value)) {
+    // 共享段泳道：已在共享段 → 置灰；其余（定义存在哪怕已绑路由 / 无定义）→ 都可放置
+    return row && sharedIds.value.has(row.id) ? 'added' : 'none'
+  }
+  // 路由段泳道：已绑本路由 → 置灰；定义在共享段未绑 → 「绑定即覆盖」；其余可绑
+  if (row) {
+    if (bindings.value.some((b) => b.plugin_id === row.id)) return 'added'
+    if (sharedIds.value.has(row.id)) return 'override'
+  }
+  return 'none'
 }
 
 function openAddPicker(laneKey: ChainLaneKey) {
   if (!canEdit('plugin') || isLaneLocked(laneKey)) return
   pickerLane.value = laneKey
   pickerOpen.value = true
-  // S14-1：全局泳道选择器的四态判定依赖全量行（ROUTE 行只在 routeRows）；路由级取数前
-  // routeRows 为空 → 置灰态判不出来，打开时惰性补拉一次（失败不置位，下次打开重试）
-  if (isGlobalLane(laneKey) && !routeRowsLoaded.value) void loadRouteRows()
 }
 
 function closePicker() {
@@ -1039,50 +1222,61 @@ function closePicker() {
 }
 
 /**
- * 选择器「添加」：全局泳道 = installBuiltin（GLOBAL 行）；路由泳道 = 单行模型两分支——
- * 既有 ROUTE 行直接 bind 该行 id；无行先 createPlugin({ scope:'ROUTE',
- * status:'ENABLED', config:'{}' }) 取行 id 再 bind（payload 带的 status 后端会忽略、新行落
- * DISABLED——不带「添加即启用」的假设，启用入口在路由卡 chn-enable-{binding_id}；S23-U1：
- * 请求体不带相位字段）。
- * 绝不以 GLOBAL 行 id 调 bindPlugin。createPlugin 返回经 axios 信封归一，行 id 取 res.data.id
- * （兜底 res.id；再兜底重拉后按 plugin_id 找 ROUTE 行）。成功关弹窗；失败 action-error，弹窗保持。
+ * 确保定义行存在并返回其行主键：已有定义直接用；无定义先 createPlugin（S24-U2：请求体不带
+ * scope/sort_order——scope 退场，位置由 placeGlobal/bindPlugin 决定）。createPlugin 返回经
+ * axios 信封归一，行 id 取 res.data.id（兜底 res.id；再兜底重拉后按 plugin_id 找定义行）。
  */
+async function ensureDefinitionRow(item: BuiltinTypeMeta): Promise<string> {
+  const existing = defByPluginId(item.plugin_id)
+  if (existing) return existing.id
+  const res: any = await createPlugin({
+    plugin_id: item.plugin_id,
+    plugin_name: item.plugin_name,
+    plugin_type: 'BUILTIN',
+    status: 'ENABLED',
+    config: '{}'
+  })
+  const newId = res?.data?.id ?? res?.id
+  if (newId) return String(newId)
+  // 返回形状未知：重拉全量定义行按 plugin_id 兜底定位
+  await reloadRows()
+  const row = defByPluginId(item.plugin_id)
+  if (!row) throw new Error(t('v2.chain.actionFailed'))
+  return row.id
+}
+
+/**
+ * 选择器「添加」·共享段泳道：placeGlobal(定义行主键)——后端契约：已在该段 → 10402；
+ * 定义不存在 → 10102。成功后 reload 落泳道；失败 action-error，弹窗保持。
+ */
+async function placeShared(item: BuiltinTypeMeta) {
+  const rowId = await ensureDefinitionRow(item)
+  await placeGlobal(rowId)
+  await reload()
+}
+
+/**
+ * 选择器「添加 / 绑定（覆盖共享段）」·路由段泳道：bindPlugin(routeId, { plugin_id: 行主键,
+ * binding_config: '{}' })——S24-U2：任何定义都可绑（含已在共享段的，绑定即覆盖）。未选路由
+ * 时不发请求（给出既有指引文案）。成功后重拉绑定 + 定义行；失败 action-error，弹窗保持。
+ */
+async function bindFromPicker(item: BuiltinTypeMeta) {
+  if (!selectedRouteId.value) {
+    actionError.value = t('v2.chain.routeSelectEmpty')
+    return
+  }
+  const rowId = await ensureDefinitionRow(item)
+  await bindPlugin(selectedRouteId.value, { plugin_id: rowId, binding_config: '{}' })
+  await refreshRouteData()
+}
+
 async function pickBuiltin(item: BuiltinTypeMeta) {
   if (!canEdit('plugin') || pickerBusy.value) return
-  const laneKey = pickerLane.value
   pickerBusy.value = true
   actionError.value = ''
   try {
-    if (isGlobalLane(laneKey)) {
-      await installBuiltin(item)
-    } else {
-      if (!selectedRouteId.value) {
-        // 路由泳道必须先选中路由（未选时不发请求，给出既有指引文案）
-        actionError.value = t('v2.chain.routeSelectEmpty')
-        return
-      }
-      const existing = routeRows.value.find((r) => r.plugin_id === item.plugin_id && r.scope === 'ROUTE')
-      let rowId = existing?.id
-      if (!rowId) {
-        const res: any = await createPlugin({
-          plugin_id: item.plugin_id,
-          plugin_name: item.plugin_name,
-          plugin_type: 'BUILTIN',
-          scope: 'ROUTE',
-          status: 'ENABLED',
-          config: '{}'
-        })
-        rowId = res?.data?.id ?? res?.id
-        if (!rowId) {
-          // 返回形状未知：重拉全量行按 plugin_id 兜底定位 ROUTE 行
-          await loadRouteRows()
-          rowId = routeRows.value.find((r) => r.plugin_id === item.plugin_id && r.scope === 'ROUTE')?.id
-        }
-      }
-      if (!rowId) throw new Error(t('v2.chain.actionFailed'))
-      await bindPlugin(selectedRouteId.value, { plugin_id: String(rowId), binding_config: '{}' })
-      await refreshRouteData()
-    }
+    if (isSharedLane(pickerLane.value)) await placeShared(item)
+    else await bindFromPicker(item)
     pickerOpen.value = false
   } catch (e: any) {
     actionError.value = e?.message || t('v2.chain.actionFailed')
@@ -1091,12 +1285,12 @@ async function pickBuiltin(item: BuiltinTypeMeta) {
   }
 }
 
-/** 全局泳道同 lane reorder → sortGlobalPlugins(全 lane ids 含停用)；失败 reload 回滚 + 错误条 */
-async function saveSort(ids: string[]) {
+/** 共享段同 lane reorder → sortGlobalChain(binding_ids 全 lane 全量)；失败 reload 回滚 + 错误条 */
+async function saveSort(bindingIds: string[]) {
   if (!canEdit('plugin')) return
   actionError.value = ''
   try {
-    await sortGlobalPlugins(ids)
+    await sortGlobalChain(bindingIds)
     await reload()
   } catch (e: any) {
     const msg = e?.message || t('v2.chain.actionFailed')
@@ -1141,7 +1335,8 @@ function onDrop(index: number, laneKey: ChainLaneKey) {
   if (laneKey === 'route') {
     void saveBindingSort(list.map((c) => c.id))
   } else {
-    void saveSort(list.map((c) => c.targetId))
+    // S24-U2：共享段排序提交 binding_ids（位置行 id），不是定义行主键
+    void saveSort(list.map((c) => c.bindingId))
   }
 }
 
@@ -1168,7 +1363,7 @@ const cfgModel = ref<Record<string, any>>({})
 const cfgSaving = ref(false)
 const cfgError = ref('')
 
-/** 打开配置弹窗：按内置类型的 plugin_id 找已装行（行主键落库用），config 解析失败兜底 {} */
+/** 打开配置弹窗：按内置类型的 plugin_id 找定义行（行主键落库用），config 解析失败兜底 {} */
 function openBuiltinConfig(item: BuiltinTypeMeta) {
   if (!canEdit('plugin')) return
   const row = rows.value.find((r) => r.plugin_id === item.plugin_id)
@@ -1274,7 +1469,7 @@ async function removeCustom(p: PluginItem) {
   color: var(--app-text-tertiary);
 }
 
-/* —— 作用域 tab（chips 配方，data-active 驱动激活态；S10a 恒激活全局）—— */
+/* —— 视图 tab（chips 配方，data-active 驱动激活态；S10a 恒激活共享段）—— */
 .scope-tabs {
   display: inline-flex;
   align-items: center;
@@ -1320,7 +1515,7 @@ async function removeCustom(p: PluginItem) {
   font-variant-numeric: tabular-nums;
 }
 
-/* —— 同步语义提示 / 路由级占位提示 —— */
+/* —— 同步语义提示 / 路由段提示 —— */
 .sync-hint {
   display: flex;
   align-items: center;
@@ -1330,7 +1525,7 @@ async function removeCustom(p: PluginItem) {
   color: var(--app-text-tertiary);
 }
 
-/* S14-1: 作用域切换器下的语义提示句（全局视图） */
+/* S14-1: 视图切换器下的语义提示句（共享段视图） */
 .scope-route-hint {
   display: flex;
   align-items: center;
@@ -1340,7 +1535,7 @@ async function removeCustom(p: PluginItem) {
   color: var(--app-text-tertiary);
 }
 
-/* —— S10b 路由级 scope：选择器 + 未选空态 + join 提示 —— */
+/* —— S10b 路由视图：选择器 + 未选空态 + join 提示 —— */
 .route-picker {
   display: flex;
   flex-direction: column;
@@ -1460,7 +1655,7 @@ async function removeCustom(p: PluginItem) {
 }
 
 /* —— S23-U1 单链泳道：容器内横滚（375 下 body 不被撑开）；
-      路由视图 grid 三列（全局插件 / 路由插件 / 转发），全局视图两列（全局插件 / 转发）—— */
+      路由视图 grid 三列（共享段 / 路由段 / 转发），共享段视图两列（共享段 / 转发）—— */
 .chain-scroll {
   min-width: 0;
   overflow-x: auto;
@@ -1552,7 +1747,7 @@ async function removeCustom(p: PluginItem) {
   }
 }
 
-/* —— S14-1：锁定泳道（路由级视图下的全局泳道，只读）—— */
+/* —— S14-1：锁定泳道（路由视图下的共享段泳道，只读）—— */
 .lane.is-locked {
   background: color-mix(in srgb, var(--app-bg-muted) 45%, var(--app-bg-card));
 }
@@ -1640,7 +1835,7 @@ async function removeCustom(p: PluginItem) {
   }
 }
 
-/* —— 插件卡：停用置灰排尾（视觉 + data-state 双通道）—— */
+/* —— 插件卡：停用置灰排尾（视觉 + data-state 双通道）；被覆盖卡（路由视图）说明行 —— */
 .pg {
   padding: 9px 10px;
   background: var(--app-bg-card);
@@ -1670,9 +1865,9 @@ async function removeCustom(p: PluginItem) {
 .pg-top {
   display: flex;
   align-items: center;
-  /* S21-F8 R5-2: 路由级卡（199px）双钮（启用 + 解绑）并排放不下 → 溢出卡右缘
-     （.pg 无 overflow 裁剪），右侧后绘的 DIV.lane-b-forward 背景盖在其上，解绑钮
-     elementFromPoint 命中泳道、真实点击落空。放不下换行收进卡内；row-gap 压一层高度。 */
+  /* S21-F8 R5-2: 路由卡（199px）多钮并排放不下 → 溢出卡右缘（.pg 无 overflow 裁剪），
+     右侧后绘的 DIV.lane-b-forward 背景盖在其上，真实点击落空。放不下换行收进卡内；
+     row-gap 压一层高度。 */
   flex-wrap: wrap;
   gap: 6px;
   row-gap: 4px;
@@ -1704,6 +1899,15 @@ async function removeCustom(p: PluginItem) {
   cursor: pointer;
 }
 
+.pg-overridden {
+  margin: 7px 0 0;
+  padding-top: 7px;
+  border-top: 1px dashed var(--app-border-extra-light);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--app-color-warning-text, var(--app-text-secondary));
+}
+
 .pg-stats {
   margin: 7px 0 0;
   padding-top: 7px;
@@ -1713,13 +1917,13 @@ async function removeCustom(p: PluginItem) {
   font-variant-numeric: tabular-nums;
 }
 
-/* S14-1: 路由卡「解绑」钮（替代旧开关位） */
+/* S14-1: 卡片右侧操作钮（位置配置 / 启用 / 解绑 / 移出共享段，同配方复用） */
 .pg-unbind {
   flex: none;
   margin-left: auto;
 }
 
-/* 同卡双钮（启用 + 解绑）：只有首个钮吃 auto 边距，第二个贴随其后 */
+/* 同卡多钮：只有首个钮吃 auto 边距，其余贴随其后 */
 .pg-unbind + .pg-unbind {
   margin-left: 0;
 }
@@ -1789,6 +1993,12 @@ async function removeCustom(p: PluginItem) {
   background: var(--app-bg-muted);
   border-radius: var(--app-radius-full);
   white-space: nowrap;
+
+  /* S24-U2：「绑定即覆盖」态用警示色（可点，区别于置灰「已添加」） */
+  &.is-warn {
+    color: var(--app-color-warning-text, var(--app-text-secondary));
+    background: color-mix(in srgb, var(--app-color-warning) 14%, var(--app-bg-muted));
+  }
 }
 
 .picker-desc {
@@ -1816,6 +2026,50 @@ async function removeCustom(p: PluginItem) {
   font-size: 12px;
   color: var(--app-text-tertiary);
   text-align: center;
+}
+
+/* —— S24-U2：位置配置弹窗（覆盖配置 JSON + 生效配置只读，同 cfg-body 配方）—— */
+.placecfg-hint {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-muted);
+  border-radius: var(--app-radius-md);
+}
+
+.placecfg-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.placecfg-effective {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.placecfg-effective-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.placecfg-effective-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  font-family: var(--app-font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--app-text-secondary);
+  background: var(--app-bg-muted);
+  border-radius: var(--app-radius-md);
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 /* —— 转发泳道：暖色底静态卡（网关核心，不可插拔）—— */

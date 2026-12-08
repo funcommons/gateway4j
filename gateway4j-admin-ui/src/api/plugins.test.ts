@@ -39,18 +39,8 @@ describe('plugins api — list', () => {
   })
 
   // P4f C2：listGlobalPlugins 用例随 api/plugins.ts 同步拆除（旧树 Global.vue 摘除）
-  // S23-U1（契约 §16.6 线上契约表）：单链化后全局排序 body 恰为 { plugin_ids }
-  // S24-U2a 起该端点降级为 Deprecated 别名（按行主键找共享段位置重排），Chain.vue
-  // 过渡仍用 —— 导出保留，用例保留；U2 换 sortGlobalChain 后随导出一并拆除。
-  it('sortGlobalPlugins -> PUT /v1/plugins/global/sort with { plugin_ids }（body 键集恰为 plugin_ids；Deprecated 别名）', async () => {
-    await api.sortGlobalPlugins(['a', 'b'])
-    expect(mocks.put).toHaveBeenCalledTimes(1)
-    expect(mocks.put).toHaveBeenCalledWith('/v1/plugins/global/sort', {
-      plugin_ids: ['a', 'b']
-    })
-    const body = mocks.put.mock.calls[0][1] as Record<string, unknown>
-    expect(Object.keys(body)).toEqual(['plugin_ids'])
-  })
+  // S24-U2（契约 §16.7）：sortGlobalPlugins（PUT /v1/plugins/global/sort Deprecated 别名客户端）
+  // 随 Chain.vue 换 sortGlobalChain 一并拆除——导出与用例同票退役（后端别名按线上契约保留）。
 
   // S24-U1（契约 §16.7 线上契约表）：作用域筛选退场，placement 位置筛选上位
   // （SHARED=在共享段 / ROUTE=有路由段位置 / NONE=未放置）；scope 参数废弃不发

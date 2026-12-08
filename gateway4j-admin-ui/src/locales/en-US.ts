@@ -899,34 +899,37 @@ export default {
       edgeWeightLabel: 'Weight {n}%'
     },
     // S10a: plugin chain (v2.chain.* kept strictly in sync with zh-CN; lanes = execution order, no invented metrics.
-    // 48 keys through S10b/P4a-1/S13-U1; S13-U3 adds 4 SCG lane strip keys = 52;
-    // S14-1 adds 13 plugin chain scope isolation keys = 65; marketInstall/marketInstalled keys kept
-    // (the market install button is removed from the page; legacy KEYS it.each still depends on them));
-    // S23-U1 single chain: lanePre*/lanePost* keys removed, laneGlobal/laneRoute/onionHint/
-    // stagePre/stagePost/stageAround added; S23-U4 dangling-binding fallback: deletedPlugin added
+    // 48 keys through S10b/P4a-1/S13-U1; S13-U3 adds 4 SCG lane strip keys; S14-1 adds 13
+    // plugin chain scope isolation keys; S23-U1 single chain drops lanePre*/lanePost* and adds 6;
+    // S23-U4 dangling-binding fallback: deletedPlugin; S24-U2 placement model (row = definition,
+    // placement = shared/route segment, same-name override): routeScopeWip/pickGlobalTag/
+    // pickGlobalNote/pickRouteTag/pickRouteNote removed, copy moved to placement wording,
+    // overriddenTag/overriddenNote/placeCfg/placeCfgTitle/placeCfgHint/placeCfgInput/
+    // placeCfgEffective/placeCfgInvalid/removeShared/removeSharedConfirmTitle/
+    // removeSharedConfirmText/pickOverrideTag/pickOverrideAdd added
     chain: {
       routesLoadFailed: 'Failed to load the route list',
-      subtitle: 'A single chain passes through every hop: global plugins → route plugins → forward. Drag to reorder; toggles apply instantly.',
-      scopeGlobal: 'Global',
-      scopeRoute: 'Route-level',
-      routeScopeWip: 'Route-level plugin chain editing is not available yet.',
+      subtitle: 'A single chain passes through every hop: shared segment → route segment → forward. Drag to reorder; toggles apply instantly.',
+      scopeGlobal: 'Shared segment',
+      scopeRoute: 'By route',
       routePickerLabel: 'Select a route',
       routeSearchPlaceholder: 'Search routes by name or path',
       routeSelectEmpty: 'Select a route to view its plugin chain',
-      routeJoinHint: 'Route plugins join after the global plugins: the request passes global plugins first, then route plugins, before forwarding; the response returns in the opposite order.',
-      badgeRoute: 'Route binding',
-      // S23-U1 single-chain three lanes: global plugins (always) → route plugins (route view only) → forward
-      laneGlobal: 'Global plugins',
-      laneRoute: 'Route plugins',
+      // S24-U2: valid chain = shared segment (not overridden by this route) first, route segment last
+      routeJoinHint: 'Valid chain = shared segment first, route segment last: the request passes shared positions not overridden by this route, then route positions, before forwarding; the response returns in the opposite order.',
+      badgeRoute: 'Route segment',
+      // S24-U2 placement-model three lanes: shared segment (always) → route segment (route view only) → forward
+      laneGlobal: 'Shared segment (all routes)',
+      laneRoute: 'Route segment',
       laneForward: 'Forward',
-      // S23-U1 single-chain onion hint (above the lane diagram) + card stage badges (from catalog stages)
-      onionHint: 'Requests flow top-down through the chain and return bottom-up: plugins earlier in the chain handle the request first and the response last; a plugin that does not call downstream (a cache hit, an auth rejection) returns immediately.',
+      // S23-U1 single-chain onion hint (above the lane diagram) + card stage badges; S24-U2 placement wording
+      onionHint: 'Requests flow top-down through the chain and return bottom-up: shared segment first, route segment last — a plugin present in the route segment overrides its shared position; plugins earlier in the chain handle the request first and the response last.',
       stagePre: 'Pre',
       stagePost: 'Post',
       stageAround: 'Around',
       forwardCore: 'Gateway core',
       forwardNotPluggable: 'Not pluggable',
-      badgeGlobal: 'Global',
+      badgeGlobal: 'Shared segment',
       disabledLabel: 'Disabled',
       // S23-U4: dangling binding (underlying plugin row physically deleted) card-name placeholder ({id} = gw_plugin row PK)
       deletedPlugin: 'Deleted plugin (#{id})',
@@ -965,13 +968,13 @@ export default {
       // all plugins, response-direction after all of them; kept strictly in sync with zh-CN)
       scgLaneReq: 'SCG filters · request direction — before all plugins',
       scgLaneRes: 'SCG filters · response direction — after all plugins',
-      scgLaneGeneric: 'SCG filters are route-level, not part of the global scope; select a route to list its actual filters',
+      scgLaneGeneric: 'SCG filters are route-level; select a route to list its actual filters',
       scgLaneNone: 'This route has no SCG filter in this direction',
-      // S14-1: plugin chain scope isolation (single-row model: gw_plugin.plugin_id is unique per table →
-      // a plugin is either global or route-level; picker has four states; global view renders three
-      // lanes; route view shows global lanes locked read-only; kept strictly in sync with zh-CN)
-      scopeRouteHint: 'Route-level plugins are configured per route in the "Route-level" view',
-      laneLockedNote: 'Global plugins apply to all routes; edit them in the "Global" view',
+      // S24-U2: placement model (shared segment / route segment / same-name override; the shared
+      // lane is locked read-only in the route view and marks overridden cards; picker states follow
+      // placements; pickScopeNote includes the "new rows land DISABLED" fact)
+      scopeRouteHint: 'Route-segment positions are configured per route in the "By route" view; shared-segment positions apply to all routes and are maintained in the "Shared segment" view',
+      laneLockedNote: 'Shared-segment positions apply to all routes; this view is read-only — edit them in the "Shared segment" view. When this route binds a route-segment position of the same plugin, the route segment wins.',
       countPrefix: '×',
       dragGrip: '⠿',
       switchAria: 'Toggle plugin {name} enabled state',
@@ -982,11 +985,23 @@ export default {
       pickAdded: 'Added',
       installedTag: 'Installed',
       pickerEmpty: 'No built-in plugins available to add',
-      pickGlobalTag: 'Global',
-      pickGlobalNote: 'Already applies to all routes; no binding needed',
-      pickRouteTag: 'Route-level plugin',
-      pickRouteNote: 'Scope is fixed at creation; to make it global, create a global plugin in plugin management',
-      pickScopeNote: 'Scope is fixed when the plugin is added and cannot be changed afterwards: the global lane applies to all routes; a route lane applies only to the bound route. Newly added plugins are disabled by default — enable them after configuring.'
+      pickOverrideTag: 'Binding overrides shared',
+      pickOverrideAdd: 'Bind (overrides shared)',
+      pickScopeNote: 'A placement is where a plugin lives: a shared-segment position applies to all routes; a route-segment position applies only to the bound route and overrides the shared one. Newly added plugins are disabled by default — enable them after configuring.',
+      // S24-U2: overridden tag (route view shared-segment card)
+      overriddenTag: 'Overridden by this route',
+      overriddenNote: 'This route uses its route-segment placement',
+      // S24-U2: placement config (override config JSON + effective config read-only; {name} = card name)
+      placeCfg: 'Placement config',
+      placeCfgTitle: 'Placement config · {name}',
+      placeCfgHint: 'Write only the keys to override (a JSON object); leave {} to use the definition config as-is',
+      placeCfgInput: 'Override config JSON',
+      placeCfgEffective: 'Effective config',
+      placeCfgInvalid: 'Placement config must be a JSON object',
+      // S24-U2: remove from shared segment (only the placement row is deleted, the definition stays)
+      removeShared: 'Remove from shared',
+      removeSharedConfirmTitle: 'Remove this shared-segment position?',
+      removeSharedConfirmText: 'Only the position is removed; the definition stays. No route will run this plugin via the shared segment any more (its route-segment positions are unaffected).'
     },
     // P4a-1: plugin editor (v2.plugins.*, kept strictly in sync with zh-CN; no references to the legacy plugin.* tree.
     // 43-key contract listed in the Editor.test.ts header; validateScript/jarDropHint added as page copy;

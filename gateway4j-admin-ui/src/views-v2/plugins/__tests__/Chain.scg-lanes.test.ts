@@ -26,16 +26,23 @@ import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
 
 const mocks = vi.hoisted(() => ({
+  listGlobalChain: vi.fn(),
   listPlugins: vi.fn(),
   listBuiltinTypes: vi.fn(),
   enablePlugin: vi.fn(),
   disablePlugin: vi.fn(),
-  sortGlobalPlugins: vi.fn(),
+  sortGlobalChain: vi.fn(),
+  placeGlobal: vi.fn(),
+  updateGlobalPlacement: vi.fn(),
+  removeGlobalPlacement: vi.fn(),
   createPlugin: vi.fn(),
   getRuntimeStatus: vi.fn(),
   listRoutes: vi.fn(),
   listBindings: vi.fn(),
   sortRoutePlugins: vi.fn(),
+  bindPlugin: vi.fn(),
+  unbindPlugin: vi.fn(),
+  updateBinding: vi.fn(),
   updatePlugin: vi.fn(),
   deletePlugin: vi.fn(),
   validateConfig: vi.fn(),
@@ -46,12 +53,18 @@ const mocks = vi.hoisted(() => ({
   canEdit: vi.fn(() => true)
 }))
 
+// S24-U2（契约 §16.7 位置模型）：Chain.vue 取数改 listGlobalChain（共享段位置行），
+// mock 面随之补齐 global-chain 五端点与路由段写接口
 vi.mock('@/api/plugins', () => ({
+  listGlobalChain: mocks.listGlobalChain,
   listPlugins: mocks.listPlugins,
   listBuiltinTypes: mocks.listBuiltinTypes,
   enablePlugin: mocks.enablePlugin,
   disablePlugin: mocks.disablePlugin,
-  sortGlobalPlugins: mocks.sortGlobalPlugins,
+  sortGlobalChain: mocks.sortGlobalChain,
+  placeGlobal: mocks.placeGlobal,
+  updateGlobalPlacement: mocks.updateGlobalPlacement,
+  removeGlobalPlacement: mocks.removeGlobalPlacement,
   createPlugin: mocks.createPlugin,
   getRuntimeStatus: mocks.getRuntimeStatus,
   updatePlugin: mocks.updatePlugin,
@@ -62,6 +75,9 @@ vi.mock('@/api/plugins', () => ({
 vi.mock('@/api/routes', () => ({
   listRoutes: mocks.listRoutes,
   listBindings: mocks.listBindings,
+  bindPlugin: mocks.bindPlugin,
+  unbindPlugin: mocks.unbindPlugin,
+  updateBinding: mocks.updateBinding,
   sortRoutePlugins: mocks.sortRoutePlugins
 }))
 vi.mock('@/composables/useFcConfirm', () => ({
@@ -148,20 +164,26 @@ const need = (w: VueWrapper<any>, tid: string, why = tid) => {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  mocks.listPlugins.mockReset().mockImplementation((params?: { scope?: string }) =>
-    params?.scope === 'GLOBAL'
-      ? Promise.resolve(pageOf([makePlugin('sign')]))
-      : Promise.resolve(pageOf([makePlugin('81')]))
-  )
+  // S24-U2：共享段泳道取数 = listGlobalChain（本文件只关心 SCG 细条，给最小 chain）
+  mocks.listGlobalChain.mockReset().mockResolvedValue({
+    chain: [{ binding_id: 'b1', route_id: null, plugin_id: 'sign', plugin_name: '签名校验', plugin_type: 'BUILTIN', plugin_status: 'ENABLED', sort_order: 1, binding_config: '{}', effective_config: '{}', stages: [] }]
+  })
+  mocks.listPlugins.mockReset().mockResolvedValue(pageOf([makePlugin('sign')]))
   mocks.listBuiltinTypes.mockReset().mockResolvedValue([])
   mocks.enablePlugin.mockReset().mockResolvedValue({})
   mocks.disablePlugin.mockReset().mockResolvedValue({})
-  mocks.sortGlobalPlugins.mockReset().mockResolvedValue({})
+  mocks.sortGlobalChain.mockReset().mockResolvedValue({})
+  mocks.placeGlobal.mockReset().mockResolvedValue({})
+  mocks.updateGlobalPlacement.mockReset().mockResolvedValue({})
+  mocks.removeGlobalPlacement.mockReset().mockResolvedValue({})
   mocks.createPlugin.mockReset().mockResolvedValue({})
   mocks.getRuntimeStatus.mockReset().mockResolvedValue({ available: false, items: [] })
   mocks.listRoutes.mockReset().mockImplementation(() => Promise.resolve(routeRowsWithFilters()))
   mocks.listBindings.mockReset().mockResolvedValue([])
   mocks.sortRoutePlugins.mockReset().mockResolvedValue({})
+  mocks.bindPlugin.mockReset().mockResolvedValue({})
+  mocks.unbindPlugin.mockReset().mockResolvedValue({})
+  mocks.updateBinding.mockReset().mockResolvedValue({})
   mocks.updatePlugin.mockReset().mockResolvedValue({})
   mocks.deletePlugin.mockReset().mockResolvedValue({})
   mocks.validateConfig.mockReset().mockResolvedValue({ is_valid: true })
