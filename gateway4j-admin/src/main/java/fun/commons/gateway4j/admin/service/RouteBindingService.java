@@ -11,6 +11,7 @@ import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.engine.config.event.ConfigChangeEvent;
+import fun.commons.gateway4j.engine.plugin.chain.EffectiveConfigs;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -100,13 +101,18 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         for (RoutePluginBinding b : bindings) {
             Plugin p = pluginMap.get(b.getPluginId());
             // S23-B4a：行模型去相位，行内不再有 plugin_phase（绑定序即执行序）
+            // S24-B2b：行新增 effective_config（契约 §16.7 线上契约表「GET /v1/routes/{id}/plugins」行）
+            //  = 定义 config ‖ binding_config 浅合并（B1 的 EffectiveConfigs；定义悬空时
+            //  merge(null, override) 退化为位置覆盖配置）
             result.add(Map.of(
                     "binding_id", String.valueOf(b.getId()),
                     "route_id", String.valueOf(b.getRouteId()),
                     "plugin_id", String.valueOf(b.getPluginId()),
                     "plugin_name", p != null ? p.getPluginName() : "",
                     "sort_order", b.getSortOrder(),
-                    "binding_config", b.getBindingConfig() != null ? b.getBindingConfig() : "{}"
+                    "binding_config", b.getBindingConfig() != null ? b.getBindingConfig() : "{}",
+                    "effective_config", EffectiveConfigs.merge(p != null ? p.getConfig() : null,
+                            b.getBindingConfig())
             ));
         }
         return result;
@@ -126,6 +132,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         // 行 = 定义后任何定义都可绑到路由，binding_config 即位置覆盖配置；定义同时有
         // 共享段位置与本路由位置时，引擎 composeChain 的覆盖规则保证只执行路由段那份
         // （S14-B4 双跑病根在位置模型下不复存在）。
+        // S24-B2b：binding_config 必须是 JSON 对象（共享段端点同口径，BindingConfigs 收口）
+        String config = BindingConfigs.requireObject(bindingConfig);
         Integer maxOrder = getBaseMapper().selectList(new LambdaQueryWrapper<RoutePluginBinding>()
                         .eq(RoutePluginBinding::getRouteId, routeId)
                         .orderByDesc(RoutePluginBinding::getSortOrder)
@@ -135,7 +143,7 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
                 .routeId(routeId)
                 .pluginId(pluginId)
                 .sortOrder(maxOrder + 1)
-                .bindingConfig(bindingConfig != null ? bindingConfig : "{}")
+                .bindingConfig(config)
                 .build();
         save(binding);
         // S23-B1：绑定变更触达网关（bind → CREATE）
@@ -146,11 +154,14 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     @Transactional
     public RoutePluginBinding updateBinding(Long routeId, Long bindingId, String bindingConfig, Integer sortOrder) {
         RoutePluginBinding existing = getById(bindingId);
-        if (existing == null || !existing.getRouteId().equals(routeId)) {
+        // S24-B2b：routeId.equals(...) 而不是 existing.getRouteId().equals(routeId)——
+        // 共享段位置（route_id IS NULL）打到路由段端点必须落 BINDING_NOT_FOUND 而不是 NPE
+        if (existing == null || !routeId.equals(existing.getRouteId())) {
             // S20-B1 错误码卫生：BINDING_NOT_FOUND(10614)，不再借 ROUTE_NOT_FOUND(10601)
             throw new BusinessException(ErrorCode.BINDING_NOT_FOUND);
         }
-        if (bindingConfig != null) existing.setBindingConfig(bindingConfig);
+        // S24-B2b：binding_config 必须是 JSON 对象（共享段端点同口径，BindingConfigs 收口）
+        if (bindingConfig != null) existing.setBindingConfig(BindingConfigs.requireObject(bindingConfig));
         if (sortOrder != null) existing.setSortOrder(sortOrder);
         updateById(existing);
         // S23-B1：绑定变更触达网关（update → UPDATE）
@@ -161,7 +172,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
     @Transactional
     public void unbindPlugin(Long routeId, Long bindingId) {
         RoutePluginBinding existing = getById(bindingId);
-        if (existing == null || !existing.getRouteId().equals(routeId)) {
+        // S24-B2b：null 安全反查（共享段位置打到路由段端点 → 10614 而不是 NPE）
+        if (existing == null || !routeId.equals(existing.getRouteId())) {
             // S20-B1 错误码卫生：BINDING_NOT_FOUND(10614)，不再借 ROUTE_NOT_FOUND(10601)
             throw new BusinessException(ErrorCode.BINDING_NOT_FOUND);
         }
@@ -172,7 +184,8 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
 
     /**
      * 绑定拖拽排序（S23-B4a：单链一个 sort_order，plugin_phase 入参删除——旧客户端带的
-     * plugin_phase 由 Jackson 忽略；排序即执行序）。
+     * plugin_phase 由 Jackson 忽略；排序即执行序）。S24-B2b：共享段位置 id（route_id
+     * null）跳过且不占序号（null 安全，不再 NPE）。
      */
     @Transactional
     public void sortBindings(Long routeId, List<Long> bindingIds) {
@@ -183,7 +196,7 @@ public class RouteBindingService extends ServiceImpl<RoutePluginBindingMapper, R
         int order = 0;
         for (Long bindingId : bindingIds) {
             RoutePluginBinding binding = getById(bindingId);
-            if (binding != null && binding.getRouteId().equals(routeId)) {
+            if (binding != null && routeId.equals(binding.getRouteId())) {
                 binding.setSortOrder(order);
                 order++;
                 updateById(binding);

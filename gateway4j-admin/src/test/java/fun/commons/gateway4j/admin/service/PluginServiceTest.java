@@ -275,51 +275,9 @@ class PluginServiceTest {
         assertEquals("插件已处于禁用状态", e.getMessage());
     }
 
-    /**
-     * S24-B2a：排序过渡实现（Deprecated 别名，B2b 换 global-chain/sort）——按行主键找到
-     * 该定义的<b>共享段位置</b>后按给定顺序重排位置 sort_order；没有共享段位置的 id 跳过。
-     */
-    @Test
-    void sortGlobalPluginsReordersSharedSegmentPositions() {
-        fun.commons.gateway4j.common.model.RoutePluginBinding posOf5 =
-                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
-                        .id(100L).routeId(null).pluginId(5L).sortOrder(0).build();
-        fun.commons.gateway4j.common.model.RoutePluginBinding posOf6 =
-                fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
-                        .id(101L).routeId(null).pluginId(6L).sortOrder(1).build();
-        when(bindingMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(posOf5, posOf6, null);
-
-        pluginService.sortGlobalPlugins(List.of(5L, 6L, 7L));
-
-        org.mockito.ArgumentCaptor<fun.commons.gateway4j.common.model.RoutePluginBinding> captor =
-                org.mockito.ArgumentCaptor.forClass(fun.commons.gateway4j.common.model.RoutePluginBinding.class);
-        verify(bindingMapper, times(2)).updateById(captor.capture());
-        assertEquals(0, captor.getAllValues().get(0).getSortOrder(), "第 1 位的定义 → 位置 sort_order 0");
-        assertEquals(Long.valueOf(5L), captor.getAllValues().get(0).getPluginId());
-        assertEquals(1, captor.getAllValues().get(1).getSortOrder(), "第 2 位的定义 → 位置 sort_order 1");
-        assertEquals(Long.valueOf(6L), captor.getAllValues().get(1).getPluginId());
-        verify(pluginMapper, never()).updateById(any(Plugin.class));
-    }
-
-    /**
-     * S23-B4a：去 plugin_phase 必填校验后，缺 plugin_ids 的 body 不允许 NPE 成 500——
-     * 与 sortBindings 同口径落 PARAM_ERROR(10100)（此前「{plugin_phase 仅剩}」形态走
-     * 10101，现为 10100；语义化入参校验而非 NPE 兜底）。
-     */
-    @Test
-    void sortGlobalPluginsRejectsNullOrBlankIds() {
-        fun.commons.framework4j.web.ApiException nullIds = assertThrows(
-                fun.commons.framework4j.web.ApiException.class,
-                () -> pluginService.sortGlobalPlugins(null));
-        assertEquals(10100, nullIds.getCode());
-        assertTrue(nullIds.getMessage().contains("plugin_ids"), nullIds.getMessage());
-
-        fun.commons.framework4j.web.ApiException emptyIds = assertThrows(
-                fun.commons.framework4j.web.ApiException.class,
-                () -> pluginService.sortGlobalPlugins(List.of()));
-        assertEquals(10100, emptyIds.getCode());
-        verify(pluginMapper, never()).updateById(any(Plugin.class));
-    }
+    // S24-B2b：sortGlobalPlugins 的两个测试（重排共享段位置 / 空 plugin_ids 拒 10100）随实现
+    // 迁往 SharedChainServiceTest（共享段排序实现自 PluginService 迁入 SharedChainService，
+    // 并补「排序发一条 GLOBAL_PLUGIN/UPDATE 事件」——旧行为「不发事件」不再成立）。
 
     @Test
     void getPluginDetailReturnsGroovyScriptContent() {

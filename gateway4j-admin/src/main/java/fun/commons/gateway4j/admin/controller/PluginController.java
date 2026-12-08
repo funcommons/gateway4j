@@ -10,6 +10,7 @@ import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.BuiltinPluginTypeService;
 import fun.commons.gateway4j.admin.service.PluginService;
 import fun.commons.gateway4j.admin.service.PluginUploadService;
+import fun.commons.gateway4j.admin.service.SharedChainService;
 import fun.commons.gateway4j.common.model.Plugin;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -26,12 +27,15 @@ public class PluginController {
     private final PluginService pluginService;
     private final BuiltinPluginTypeService builtinPluginTypeService;
     private final PluginUploadService pluginUploadService;
+    /** S24-B2b：共享段位置服务（global-chain 五端点 + /global 两别名的实现）。 */
+    private final SharedChainService sharedChainService;
 
     public PluginController(PluginService pluginService, BuiltinPluginTypeService builtinPluginTypeService,
-                            PluginUploadService pluginUploadService) {
+                            PluginUploadService pluginUploadService, SharedChainService sharedChainService) {
         this.pluginService = pluginService;
         this.builtinPluginTypeService = builtinPluginTypeService;
         this.pluginUploadService = pluginUploadService;
+        this.sharedChainService = sharedChainService;
     }
 
     /** 修复 D8：统一 ApiResponse 信封（data.records / data.total）；修复 D6：keyword 过滤生效。
@@ -133,23 +137,77 @@ public class PluginController {
         return pluginService.disablePlugin(id);
     }
 
+    // ------------------------------------------------------------------
+    // S24-B2b：共享段（global-chain）五端点（契约 §16.7 线上契约表「共享段（新）」行）。
+    // 写端点按 ADR-005 双钉限流：@RateLimit 注解（30/min/IP）+ yml path-patterns
+    // （/v1/plugins/** 既有，WriteEndpointRateLimitCoverageTest 钉住）。
+    // ------------------------------------------------------------------
+
+    /** 共享段列表（含 DISABLED 定义，sort 升序；data = {chain: [item…]}）。 */
+    @GetMapping("/global-chain")
+    public ApiResponse<Map<String, Object>> listGlobalChain() {
+        return ApiResponse.success(Map.of("chain", sharedChainService.listChain()));
+    }
+
+    /** 放置到共享段（段尾追加；已在共享段 → 10402，定义不存在 → 10608，配置非对象 → 10100）。 */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
+    @PostMapping("/global-chain")
+    @Auditable(action = "PLACE_PLUGIN_SHARED", targetType = "PLUGIN", targetIdSpel = "#request.pluginId()")
+    public ApiResponse<Map<String, Object>> placeGlobal(@RequestBody GlobalPlaceRequest request) {
+        return ApiResponse.success(sharedChainService.placePlugin(request.pluginId(), request.bindingConfig()));
+    }
+
+    /** 更新共享段位置（位置覆盖配置 / 段内顺序；只动位置，不动定义）。 */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
+    @PutMapping("/global-chain/{bindingId}")
+    @Auditable(action = "UPDATE_PLUGIN_PLACEMENT", targetType = "PLUGIN", targetIdSpel = "#bindingId")
+    public ApiResponse<Map<String, Object>> updateGlobalPlacement(@PathVariable Long bindingId,
+                                                                  @RequestBody GlobalPlacementUpdateRequest request) {
+        return ApiResponse.success(
+                sharedChainService.updatePosition(bindingId, request.bindingConfig(), request.sortOrder()));
+    }
+
+    /** 移出共享段（只删位置行，不动定义）。 */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
+    @DeleteMapping("/global-chain/{bindingId}")
+    @Auditable(action = "REMOVE_PLUGIN_PLACEMENT", targetType = "PLUGIN", targetIdSpel = "#bindingId")
+    public ApiResponse<Void> removeGlobalPlacement(@PathVariable Long bindingId) {
+        sharedChainService.removePosition(bindingId);
+        return ApiResponse.success();
+    }
+
+    /** 共享段排序（binding_ids 全量提交，升序即执行序；空 → 10100）。 */
+    @RateLimit(limit = 30, window = "1m", scope = "ip")
+    @PutMapping("/global-chain/sort")
+    @Auditable(action = "SORT_SHARED_CHAIN", targetType = "PLUGIN")
+    public ApiResponse<Void> sortGlobalChain(@RequestBody SharedChainSortRequest request) {
+        sharedChainService.sort(request.bindingIds());
+        return ApiResponse.success();
+    }
+
     /**
-     * @deprecated UI 已迁 /v2 插件链全局泳道（取数走 {@code GET /v1/plugins/global-chain}，
-     *             B2b 端点）。过渡实现：返回有共享段位置的 ENABLED 定义（按位置序），
+     * @deprecated S24-B2b：UI 已迁 /v2 插件链全局泳道（取数走
+     *             {@code GET /v1/plugins/global-chain}）。别名兼容：返回 global-chain 的
+     *             {@code chain} 列表（含 DISABLED 定义；不再返回 {@code List<Plugin>}），
      *             端点保留至 B3 把链视图 / 拓扑 / 模拟三个消费者换掉后移除。
      */
     @Deprecated
     @GetMapping("/global")
-    public List<Plugin> listGlobalPlugins() {
-        return pluginService.listGlobalPlugins();
+    public List<Map<String, Object>> listGlobalPlugins() {
+        return sharedChainService.listChain();
     }
 
+    /**
+     * @deprecated S24-B2b：{@code PUT /v1/plugins/global-chain/sort}（按 binding_ids 排序）
+     *             上位。别名兼容：按行主键找到共享段位置后重排（没有位置的 id 跳过）。
+     */
+    @Deprecated
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PutMapping("/global/sort")
     @Auditable(action = "SORT_GLOBAL_PLUGINS", targetType = "PLUGIN")
     public void sortGlobalPlugins(@RequestBody GlobalSortRequest request) {
         // S23-B4a：body 只认 plugin_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）
-        pluginService.sortGlobalPlugins(request.pluginIds());
+        sharedChainService.sortByPluginIds(request.pluginIds());
     }
 
     @GetMapping("/builtin-types")
@@ -209,6 +267,27 @@ public class PluginController {
     public record GlobalSortRequest(
             List<Long> pluginIds
     ) {}
+
+    /** S24-B2b：共享段放置 body（binding_config 缺省 = 无覆盖，全用定义配置）。 */
+    public record GlobalPlaceRequest(
+            Long pluginId,
+            String bindingConfig
+    ) {}
+
+    /** S24-B2b：共享段位置更新 body（两字段都可选，全缺 → 10100）。 */
+    public record GlobalPlacementUpdateRequest(
+            String bindingConfig,
+            Integer sortOrder
+    ) {}
+
+    /** S24-B2b：共享段排序 body（binding_ids 全量提交，升序即执行序）。 */
+    public record SharedChainSortRequest(List<Long> bindingIds) {
+        /** 访问器返回不可变副本（SpotBugs EI_EXPOSE_REP：请求 DTO，调用方改动不得回写）。 */
+        @Override
+        public List<Long> bindingIds() {
+            return bindingIds == null ? null : List.copyOf(bindingIds);
+        }
+    }
 
     public record ValidateConfigRequest(
             String pluginId,

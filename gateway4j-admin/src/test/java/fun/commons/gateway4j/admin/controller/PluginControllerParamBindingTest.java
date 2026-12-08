@@ -3,6 +3,7 @@ package fun.commons.gateway4j.admin.controller;
 import fun.commons.gateway4j.admin.service.BuiltinPluginTypeService;
 import fun.commons.gateway4j.admin.service.PluginService;
 import fun.commons.gateway4j.admin.service.PluginUploadService;
+import fun.commons.gateway4j.admin.service.SharedChainService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,14 +40,16 @@ class PluginControllerParamBindingTest {
 
     private PluginService pluginService;
     private PluginUploadService pluginUploadService;
+    private SharedChainService sharedChainService;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         pluginService = mock(PluginService.class);
         pluginUploadService = mock(PluginUploadService.class);
+        sharedChainService = mock(SharedChainService.class);
         PluginController controller = new PluginController(pluginService,
-                mock(BuiltinPluginTypeService.class), pluginUploadService);
+                mock(BuiltinPluginTypeService.class), pluginUploadService, sharedChainService);
         // 生产环境 Jackson 全局 snake_case 命名（framework4j 契约：plugin_ids 等下划线
         // 请求体绑定 camelCase record 组件）+ 忽略未知属性（Boot 缺省）——standalone
         // MockMvc 必须换上同一形态的 converter，否则 body 走 camelCase 缺省绑不上
@@ -97,19 +100,19 @@ class PluginControllerParamBindingTest {
     }
 
     /**
-     * S23-B4a 入参兼容钉：GET /v1/plugins/global 带 plugin_phase → 仍 200（已废弃端点，
-     * 相位过滤删除后 service 无参直列全局行）。
+     * S23-B4a 入参兼容钉：GET /v1/plugins/global 带 plugin_phase → 仍 200（已废弃端点；
+     * S24-B2b 起别名透传 global-chain 的 chain，由 SharedChainService.listChain 承担）。
      */
     @Test
     void legacyGlobalEndpointPluginPhaseParamIsIgnoredStillOk() throws Exception {
         mockMvc.perform(get("/v1/plugins/global").param("plugin_phase", "PRE"))
                 .andExpect(status().isOk());
 
-        verify(pluginService).listGlobalPlugins();
+        verify(sharedChainService).listChain();
     }
 
     /** S23-B4a 入参兼容钉：PUT /v1/plugins/global/sort body 里多带的 plugin_phase 被忽略，
-     * plugin_ids 照常到达（snake_case 绑定）。 */
+     * plugin_ids 照常到达（snake_case 绑定）。S24-B2b：委托 SharedChainService.sortByPluginIds。 */
     @Test
     void globalSortBodyIgnoresLegacyPluginPhaseAndBindsPluginIds() throws Exception {
         mockMvc.perform(put("/v1/plugins/global/sort")
@@ -119,7 +122,7 @@ class PluginControllerParamBindingTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Long>> captor = ArgumentCaptor.forClass(List.class);
-        verify(pluginService).sortGlobalPlugins(captor.capture());
+        verify(sharedChainService).sortByPluginIds(captor.capture());
         assertEquals(List.of(5L, 3L), captor.getValue(), "plugin_ids 照常绑定（snake_case 透传）");
     }
 

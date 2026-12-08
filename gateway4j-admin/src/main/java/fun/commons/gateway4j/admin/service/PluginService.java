@@ -319,36 +319,9 @@ public class PluginService extends ServiceImpl<PluginMapper, Plugin> {
         return plugin;
     }
 
-    /**
-     * 共享段排序（S24-B2a <b>过渡实现</b>，Deprecated 端点 {@code PUT /v1/plugins/global/sort}，
-     * B2b 换 {@code PUT /v1/plugins/global-chain/sort} 后退役）：按行主键找到该定义的
-     * 共享段位置（route_id IS NULL 活绑定），按给定顺序重排位置 sort_order；
-     * 没有共享段位置的 id 跳过。
-     */
-    @Transactional
-    public void sortGlobalPlugins(List<Long> pluginIds) {
-        if (pluginIds == null || pluginIds.isEmpty()) {
-            // S20-B1 错误码卫生：纯入参校验落 PARAM_ERROR(10100)，与 sortBindings 同口径
-            //（去 plugin_phase 必填校验后，缺 plugin_ids 的旧形态 body 不再 NPE 成 500）
-            throw new ApiException(ApiCode.PARAM_ERROR, "plugin_ids 不能为空");
-        }
-        int order = 0;
-        for (Long id : pluginIds) {
-            if (id == null) {
-                continue;
-            }
-            RoutePluginBinding position = bindingMapper.selectOne(new LambdaQueryWrapper<RoutePluginBinding>()
-                    .eq(RoutePluginBinding::getPluginId, id)
-                    .isNull(RoutePluginBinding::getRouteId)
-                    .last("LIMIT 1"));
-            if (position == null) {
-                continue; // 没有共享段位置的定义：跳过（排序只作用于位置）
-            }
-            position.setSortOrder(order);
-            order++;
-            bindingMapper.updateById(position);
-        }
-    }
+    // S24-B2b：共享段排序实现（原过渡版 sortGlobalPlugins）已迁
+    // SharedChainService#sortByPluginIds——Deprecated 别名端点改调新服务并补发
+    // GLOBAL_PLUGIN 事件，本类不再承载位置写操作；listGlobalPlugins 仍为 B3 前过渡。
 
     /**
      * 创建字段校验。S20-B4 错误码卫生：纯入参校验不再借 CONFIG_SYNC_FAILED(10605)——

@@ -573,4 +573,109 @@ class RouteBindingServiceTest {
         assertEquals(1, chain.size(), "DISABLED 绑定不进链");
         assertEquals("3", ((Map<?, ?>) chain.get(0)).get("plugin_id"));
     }
+
+    // ------------------------------------------------------------------
+    // S24-B2b：路由段端点的绑定规则收紧——
+    // ① listBindings 行新增 effective_config（= 定义 config ‖ binding_config 浅合并）；
+    // ② binding_config 入参必须是 JSON 对象（非法 / 非对象 → 10100）；
+    // ③ 共享段位置（route_id IS NULL）的 id 打到路由段端点必须落 BINDING_NOT_FOUND(10614)
+    //    而不是 NPE（existing.getRouteId().equals(routeId) 在 null 上炸）。
+    // ------------------------------------------------------------------
+
+    /** listBindings 行新增 effective_config：定义 {"limit":10} ‖ 位置 {"limit":20} → 位置同名键覆盖。 */
+    @Test
+    void listBindingsCarriesEffectiveConfig() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
+        RoutePluginBinding b = RoutePluginBinding.builder().id(9L).routeId(1L).pluginId(3L).sortOrder(0)
+                .bindingConfig("{\"limit\":20}").build();
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(b));
+        when(pluginService.listByIds(any())).thenReturn(List.of(
+                Plugin.builder().id(3L).pluginName("rate-limiter").config("{\"limit\":10}").build()));
+
+        List<Map<String, Object>> result = bindingService.listBindings(1L);
+        assertEquals("{\"limit\":20}", result.get(0).get("effective_config"),
+                "生效配置 = 定义配置 ‖ 位置覆盖配置（同名键位置覆盖，紧凑 JSON）");
+    }
+
+    /** 悬空绑定（定义行读不到）：effective_config 退化为位置覆盖配置（merge(null, override)）。 */
+    @Test
+    void listBindingsEffectiveConfigFallsBackOnDanglingBinding() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
+        RoutePluginBinding b = RoutePluginBinding.builder().id(9L).routeId(1L).pluginId(99L).sortOrder(0)
+                .bindingConfig("{\"x\":1}").build();
+        when(bindingMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(b));
+        when(pluginService.listByIds(any())).thenReturn(List.of());
+
+        List<Map<String, Object>> result = bindingService.listBindings(1L);
+        assertEquals("{\"x\":1}", result.get(0).get("effective_config"),
+                "定义缺失时生效配置 = 位置覆盖配置");
+    }
+
+    /** bindPlugin 的 binding_config 必须是 JSON 对象：数组 → 10100，零写库。 */
+    @Test
+    void bindPluginRejectsNonObjectBindingConfig() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
+        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L).build());
+        ApiException ex = assertThrows(ApiException.class,
+                () -> bindingService.bindPlugin(1L, 3L, "[1,2]"));
+        assertEquals(10100, ex.getCode());
+        assertTrue(ex.getMessage().contains("binding_config"), ex.getMessage());
+        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+    }
+
+    /** bindPlugin 的 binding_config 非法 JSON 同样 → 10100。 */
+    @Test
+    void bindPluginRejectsIllegalJsonBindingConfig() {
+        when(routeService.getById(1L)).thenReturn(Route.builder().id(1L).build());
+        when(pluginService.getById(3L)).thenReturn(Plugin.builder().id(3L).build());
+        ApiException ex = assertThrows(ApiException.class,
+                () -> bindingService.bindPlugin(1L, 3L, "not-json"));
+        assertEquals(10100, ex.getCode());
+    }
+
+    /** updateBinding 接 binding_config 时同样校验：非对象 → 10100，零写库。 */
+    @Test
+    void updateBindingRejectsNonObjectBindingConfig() {
+        when(bindingMapper.selectById(9L)).thenReturn(
+                RoutePluginBinding.builder().id(9L).routeId(1L).build());
+        ApiException ex = assertThrows(ApiException.class,
+                () -> bindingService.updateBinding(1L, 9L, "[1]", null));
+        assertEquals(10100, ex.getCode());
+        verify(bindingMapper, never()).updateById(any(RoutePluginBinding.class));
+    }
+
+    /** 共享段位置（route_id=null）打到路由段更新端点 → BINDING_NOT_FOUND(10614)，不再是 NPE。 */
+    @Test
+    void updateBindingOnSharedSegmentPositionIsNotFoundNotNpe() {
+        RoutePluginBinding shared = RoutePluginBinding.builder().id(30L).routeId(null).pluginId(3L).build();
+        when(bindingMapper.selectById(30L)).thenReturn(shared);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bindingService.updateBinding(1L, 30L, "{}", null));
+        assertEquals(10614, ex.getCode(), "共享段位置不属于任何路由 → 10614（修复前 null.equals NPE）");
+    }
+
+    /** 共享段位置打到路由段解绑端点 → BINDING_NOT_FOUND(10614)，不再是 NPE。 */
+    @Test
+    void unbindPluginOnSharedSegmentPositionIsNotFoundNotNpe() {
+        RoutePluginBinding shared = RoutePluginBinding.builder().id(30L).routeId(null).pluginId(3L).build();
+        when(bindingMapper.selectById(30L)).thenReturn(shared);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bindingService.unbindPlugin(1L, 30L));
+        assertEquals(10614, ex.getCode());
+        verify(bindingMapper, never()).deleteById(30L);
+    }
+
+    /** sortBindings 收到共享段位置 id：跳过（不占序号、不写库），仍只发一条 ROUTE/UPDATE 事件。 */
+    @Test
+    void sortBindingsSkipsSharedSegmentPositions() {
+        when(bindingMapper.selectById(30L)).thenReturn(
+                RoutePluginBinding.builder().id(30L).routeId(null).build());
+
+        bindingService.sortBindings(1L, List.of(30L));
+
+        verify(bindingMapper, never()).updateById(any(RoutePluginBinding.class));
+        List<ConfigChangeEvent> events = capturedEvents();
+        assertEquals(1, events.size(), "排序（即便全被跳过）仍只发布一条事件");
+        assertRouteEvent(events.get(0), 1L, "UPDATE");
+    }
 }

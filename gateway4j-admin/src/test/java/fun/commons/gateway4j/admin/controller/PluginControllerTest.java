@@ -5,6 +5,7 @@ import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.service.BuiltinPluginTypeService;
 import fun.commons.gateway4j.admin.service.PluginService;
 import fun.commons.gateway4j.admin.service.PluginUploadService;
+import fun.commons.gateway4j.admin.service.SharedChainService;
 import fun.commons.gateway4j.common.model.Plugin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +27,7 @@ class PluginControllerTest {
     @Mock private PluginService pluginService;
     @Mock private BuiltinPluginTypeService builtinPluginTypeService;
     @Mock private PluginUploadService pluginUploadService;
+    @Mock private SharedChainService sharedChainService;
     @InjectMocks private PluginController controller;
 
     @Test
@@ -198,21 +200,94 @@ class PluginControllerTest {
         assertEquals("DISABLED", result.getStatus());
     }
 
-    /** S24-B2a：/global（Deprecated）签名不动，仍调过渡版 listGlobalPlugins。 */
+    /** S24-B2b：/global（Deprecated 别名）返回 global-chain 的 chain 列表（不再返回 List&lt;Plugin&gt;）。 */
     @Test
     void listGlobalPlugins() {
-        when(pluginService.listGlobalPlugins()).thenReturn(List.of());
-        List<Plugin> result = controller.listGlobalPlugins();
-        assertNotNull(result);
+        List<Map<String, Object>> chain = List.of(Map.of("binding_id", "100"));
+        when(sharedChainService.listChain()).thenReturn(chain);
+        List<Map<String, Object>> result = controller.listGlobalPlugins();
+        assertEquals(chain, result, "别名端点透传 global-chain 的 chain");
+        verify(sharedChainService).listChain();
     }
 
-    /** S24-B2a：/global/sort（Deprecated）body 只认 plugin_ids（B2b 换 global-chain/sort）。 */
+    /** S24-B2b：/global/sort（Deprecated 别名）按行主键找共享段位置重排（委托 SharedChainService）。 */
     @Test
     void sortGlobalPlugins() {
         PluginController.GlobalSortRequest request = new PluginController.GlobalSortRequest(
                 List.of(1L, 2L));
         controller.sortGlobalPlugins(request);
-        verify(pluginService).sortGlobalPlugins(List.of(1L, 2L));
+        verify(sharedChainService).sortByPluginIds(List.of(1L, 2L));
+        verifyNoInteractions(pluginService);
+    }
+
+    // ------------------------------------------------------------------
+    // S24-B2b：共享段（global-chain）五端点
+    // ------------------------------------------------------------------
+
+    /** GET /v1/plugins/global-chain → ApiResponse 信封，data = {chain: [...]}。 */
+    @Test
+    void listGlobalChainReturnsEnvelopeWithChainItems() {
+        List<Map<String, Object>> chain = List.of(Map.of("binding_id", "100"));
+        when(sharedChainService.listChain()).thenReturn(chain);
+
+        var result = controller.listGlobalChain();
+        assertEquals(0, result.getCode(), "统一 ApiResponse 信封（code=0）");
+        assertSame(chain, result.getData().get("chain"), "data.chain = 位置 item 列表");
+        verify(sharedChainService).listChain();
+    }
+
+    /** POST /v1/plugins/global-chain：body {plugin_id, binding_config?} 透传，data = 新建 item。 */
+    @Test
+    void placeGlobalDelegatesAndReturnsItem() {
+        Map<String, Object> item = Map.of("binding_id", "200");
+        when(sharedChainService.placePlugin(5L, "{\"a\":1}")).thenReturn(item);
+
+        var result = controller.placeGlobal(
+                new PluginController.GlobalPlaceRequest(5L, "{\"a\":1}"));
+        assertEquals(0, result.getCode());
+        assertEquals(item, result.getData());
+        verify(sharedChainService).placePlugin(5L, "{\"a\":1}");
+    }
+
+    /** POST 缺省 binding_config：null 原样透传（缺省 {} 归一在 service）。 */
+    @Test
+    void placeGlobalPassesNullConfigThrough() {
+        Map<String, Object> item = Map.of("binding_id", "201");
+        when(sharedChainService.placePlugin(5L, null)).thenReturn(item);
+
+        var result = controller.placeGlobal(new PluginController.GlobalPlaceRequest(5L, null));
+        assertEquals(item, result.getData());
+        verify(sharedChainService).placePlugin(5L, null);
+    }
+
+    /** PUT /v1/plugins/global-chain/{bindingId}：{binding_config?, sort_order?} 透传，data = 更新后 item。 */
+    @Test
+    void updateGlobalPlacementDelegates() {
+        Map<String, Object> item = Map.of("binding_id", "200");
+        when(sharedChainService.updatePosition(200L, "{\"a\":1}", 2)).thenReturn(item);
+
+        var result = controller.updateGlobalPlacement(200L,
+                new PluginController.GlobalPlacementUpdateRequest("{\"a\":1}", 2));
+        assertEquals(0, result.getCode());
+        assertEquals(item, result.getData());
+        verify(sharedChainService).updatePosition(200L, "{\"a\":1}", 2);
+    }
+
+    /** DELETE /v1/plugins/global-chain/{bindingId}：委托移出位置，回空数据信封。 */
+    @Test
+    void removeGlobalPlacementDelegates() {
+        var result = controller.removeGlobalPlacement(200L);
+        assertEquals(0, result.getCode());
+        verify(sharedChainService).removePosition(200L);
+    }
+
+    /** PUT /v1/plugins/global-chain/sort：{binding_ids} 透传，回空数据信封。 */
+    @Test
+    void sortGlobalChainDelegates() {
+        var result = controller.sortGlobalChain(
+                new PluginController.SharedChainSortRequest(List.of(3L, 1L)));
+        assertEquals(0, result.getCode());
+        verify(sharedChainService).sort(List.of(3L, 1L));
     }
 
     @Test
