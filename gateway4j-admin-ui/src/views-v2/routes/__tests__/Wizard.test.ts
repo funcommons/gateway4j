@@ -6,7 +6,8 @@
  *   （basic/copy→BACKEND；dispatch/canary→DISPATCH）；path 必填（^\/[^\s]+$）；upstream_url BACKEND 必填
  *   （^https?:\/\/\S+$）、DISPATCH 不传；plugin_ids: string[]（第 4 步勾选；带 binding_config 的 bindings 留
  *   编辑器）；environment 可选，向导 v1 不带，本文件不断言。插件数据源 = listPlugins({ page:1, pageSize:100 })
- *   （@/api/plugins → Page<PluginItem>），chips 仅列 scope='ROUTE' 且 status='ENABLED'。
+ *   （@/api/plugins → Page<PluginItem>），S24-U1（契约 §16.7）起作用域退场：
+ *   chips 仅列 status='ENABLED'（共享段定义可被路由绑定 = 绑定即覆盖，候选不再按 scope 拦）。
  *   成功 = toast.success + 跳转 /v2/routes；失败 = 停留当前步 + wizard-error 显示 e.message，可重试。
  *   草稿 = sessionStorage 'v2-wizard-draft'（wizard-draft 手动保存；mount 自动恢复），JSON 形如
  *   { step, template, form: { route_name, path, upstream_url, plugins } }（form 字段名与 payload 一致）。
@@ -89,11 +90,11 @@ const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'en-US
 const dig = (obj: unknown, dotPath: string) => dotPath.split('.').reduce<any>((acc, k) => (acc == null ? undefined : acc[k]), obj)
 const t = (key: string) => String(dig(zhCN, key))
 
-// 3 个 ROUTE+ENABLED 可选；GLOBAL（继承不进 chips）与 DISABLED（不进 chips）各 1 个用于过滤断言
-// S23-U2：行模型无相位字段（原 phase 入参随相位删除）
-const plug = (pid: string, name: string, scope = 'ROUTE', status = 'ENABLED') =>
-  ({ id: pid, plugin_id: pid, plugin_name: name, plugin_type: 'BUILTIN', scope, status, sort_order: 0, config: '{}' })
-const ROUTE_PLUGINS = [plug('p0', '签名校验'), plug('p1', '请求限流'), plug('p2', '链路追踪'), plug('g0', '全局幂等', 'GLOBAL'), plug('p9', '停用插件', 'ROUTE', 'DISABLED')]
+// S24-U1（契约 §16.7）：行模型无 scope —— 候选只按 status 过滤；
+// 4 个 ENABLED 可选（含曾经的「全局」定义 p3），1 个 DISABLED（p9）不进 chips 用于过滤断言
+const plug = (pid: string, name: string, status = 'ENABLED') =>
+  ({ id: pid, plugin_id: pid, plugin_name: name, plugin_type: 'BUILTIN', in_shared_chain: false, route_count: 0, status, config: '{}' })
+const ROUTE_PLUGINS = [plug('p0', '签名校验'), plug('p1', '请求限流'), plug('p2', '链路追踪'), plug('p3', '幂等校验'), plug('p9', '停用插件', 'DISABLED')]
 
 // S13-U10 追改：目标候选夹具——BACKEND×default 两条 + DISPATCH 一条 + 非 default 环境一条
 // （候选必须排除后两者；id 对齐种子 user_service=-101）
@@ -326,15 +327,14 @@ describe('v2 routes/Wizard — 转发目标（第 3 步）', () => {
 })
 
 describe('v2 routes/Wizard — 插件链（第 4 步）', () => {
-  it('listPlugins 数据渲染 ROUTE/ENABLED chips；GLOBAL/停用不进列表；显示默认继承全局提示', async () => {
+  it('S24-U1：候选不再按 scope 拦截——全部 ENABLED 定义都进 chips；仅停用不进列表', async () => {
     const { wrapper } = await factory()
     expect(mocks.listPlugins).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 100 }))
     await gotoStep3(wrapper, { upstream: 'http://demo:8080' })
     await clickNext(wrapper)
-    for (const pid of ['p0', 'p1', 'p2']) {
+    for (const pid of ['p0', 'p1', 'p2', 'p3']) {
       expect(wrapper.find(`[data-testid="wizard-plugin-${pid}"]`).exists(), `缺插件 chip ${pid}`).toBe(true)
     }
-    expect(wrapper.find('[data-testid="wizard-plugin-g0"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="wizard-plugin-p9"]').exists()).toBe(false)
     expect(wrapper.text()).toContain(t('v2.wizard.pluginsInheritGlobal'))
   })

@@ -56,12 +56,12 @@ describe('api/plugins.listPlugins — query params must be snake_case (API contr
     expect(opts.params).not.toHaveProperty('pageSize')
   })
 
-  it('sends plugin_type as snake_case (not camelCase); S23-U2: no phase filter param at all', async () => {
+  it('sends plugin_type as snake_case (not camelCase); S24-U1: placement filter, no scope param at all', async () => {
     await pluginsApi.listPlugins({
       page: 1,
       pageSize: 20,
       pluginType: 'GROOVY',
-      scope: 'GLOBAL',
+      placement: 'ROUTE',
       status: 'ENABLED'
     })
     const [, opts] = mocks.get.mock.calls[0]
@@ -69,10 +69,10 @@ describe('api/plugins.listPlugins — query params must be snake_case (API contr
       page: 1,
       page_size: 20,
       plugin_type: 'GROOVY',
-      scope: 'GLOBAL',
+      placement: 'ROUTE',
       status: 'ENABLED'
     })
     expect(opts.params).not.toHaveProperty('pluginType')
-    // S23-U2：相位过滤参数退场 —— 上方 toEqual 全键集等值已钉死无多余键
+    // S24-U1：scope 参数废弃退场（placement 上位）—— 上方 toEqual 全键集等值已钉死无多余键
   })
 })

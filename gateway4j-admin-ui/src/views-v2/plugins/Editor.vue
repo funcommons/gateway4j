@@ -38,22 +38,16 @@
               <FcSegmented v-model="form.plugin_type" :options="typeOpts" :disabled="isEdit" data-testid="ped-f-type" />
             </div>
             <div class="ped-field">
-              <span class="ped-label">{{ t('v2.plugins.fieldScope') }}</span>
-              <FcSegmented v-model="form.scope" :options="scopeOpts" :disabled="isEdit" data-testid="ped-f-scope" />
-            </div>
-            <div class="ped-field">
-              <label class="ped-label" for="ped-sort-order">{{ t('v2.plugins.fieldSortOrder') }}</label>
-              <!-- FcInputNumber cannot carry data-testid onto its native input (EP forwards attrs to
-                   the wrapper div only), so the number input goes through FcInput attrs passthrough -->
-              <FcInput
-                id="ped-sort-order"
-                v-model="form.sort_order"
-                type="number"
-                :min="1"
-                :max="9999"
-                data-testid="ped-f-sort-order"
-              />
-              <p v-if="errors.sort_order" class="ped-err" data-testid="ped-err-sort_order" role="alert">{{ errors.sort_order }}</p>
+              <span class="ped-label">{{ t('v2.plugins.fieldPlacement') }}</span>
+              <p class="ped-hint" data-testid="ped-placement" role="status">
+                <template v-if="isEdit">{{ placementSummaryText(placementShared, placementRouteCount, t) }}</template>
+                <template v-else>
+                  {{ t('v2.plugins.placementCreateHint') }}
+                  <button type="button" class="ped-place-link" data-testid="ped-placement-link" @click="goChainPage">
+                    {{ t('v2.plugins.placementChainLink') }}
+                  </button>
+                </template>
+              </p>
             </div>
             <div class="ped-field ped-field--wide">
               <div class="ped-config-head">
@@ -223,6 +217,13 @@
 
 <script setup lang="ts">
 /**
+ * S24-U1（契约 §16.7 插件位置模型，2026-12-08）：scope 分段控件与排序号输入（含其错误条）
+ * 随行模型删除（gw_plugin 去 scope/sort_order，顺序只属于位置）；创建/编辑 payload
+ * （JSON 与 FormData 两条路径）不再携带二者；新增只读位置摘要 ped-placement
+ * （编辑态读详情派生 in_shared_chain/route_count，文案与列表 plg-placement 同源 =
+ * utils/pluginPlacement.ts；创建态提示「创建后到链路页放置」+ /v2/plugins/chain 链接）。
+ * 下文涉及 scope/sort_order 的历史裁决自本票起失效（保留存档）。
+ *
  * P4a-1-C：v2 插件编辑器页（契约 docs/ui-v2/实施契约.md §4 P4 表 P4a 行①，2026-11-07）。
  * 移植自旧 src/views/plugins/Editor.vue（旧树零改动，语义随迁），裁决与收紧点：
  * - 路由 /v2/plugins/editor/:id?（V2PluginEditor）：:id 缺省或保留字 'new' = create 模式（不发
@@ -310,6 +311,7 @@ import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
 import { createPlugin, getPlugin, getBuiltinSchema, listBuiltinTypes, listPlugins, updatePlugin, validateGroovy, type BuiltinTypeMeta, type PluginItem } from '@/api/plugins'
 import { stageBadgeText } from '@/utils/pluginStages'
+import { placementSummaryText } from '@/utils/pluginPlacement'
 import { BusinessError, mapFieldErrors } from '@/api/http'
 
 const { t } = useI18n()
@@ -362,13 +364,18 @@ interface EditorForm {
   plugin_name: string
   plugin_id: string
   plugin_type: string
-  scope: string
   config: string
   script_content: string
   jar_file: File | null
-  sort_order: number | string
   remark: string
   group_member_ids: string[]
+}
+
+// ── S24-U1：位置摘要数据源（详情派生 in_shared_chain/route_count；创建态恒 false/0）──
+const placementShared = ref(false)
+const placementRouteCount = ref(0)
+function goChainPage() {
+  void router.push('/v2/plugins/chain')
 }
 
 // ── 模式判定（:id 缺省 / 'new' = create；query.type 预选）──────────────────
@@ -385,11 +392,9 @@ function blankForm(): EditorForm {
     plugin_name: '',
     plugin_id: '',
     plugin_type: TYPE_SET.has(qt) ? qt : 'GROOVY',
-    scope: 'ROUTE',
     config: '{}',
     script_content: '',
     jar_file: null,
-    sort_order: 1,
     remark: '',
     group_member_ids: []
   }
@@ -623,11 +628,6 @@ const titleStageBadge = computed(() => {
   return stageBadgeText(item?.stages, t)
 })
 
-const scopeOpts = computed(() => [
-  { value: 'ROUTE', label: t('v2.plugins.scopeRoute') },
-  { value: 'GLOBAL', label: t('v2.plugins.scopeGlobal') }
-])
-
 /** 类型 tab = 区块快导航：滚动定位（即时滚动，无动画 —— PRM 安全），激活 tab 恒为 basic */
 function scrollToSection(value: string) {
   if (value === 'basic') return
@@ -650,19 +650,19 @@ async function loadMemberOptions() {
 // ── 加载（loadEpoch 竞态防护；dirtyTracking 在 nextTick 后开启防回填误标脏）──
 function applyRow(row: PluginRow) {
   const type = String(row.plugin_type ?? 'GROOVY')
-  const sort = Number(row.sort_order)
   form.value = {
     plugin_name: String(row.plugin_name ?? ''),
     plugin_id: String(row.plugin_id ?? ''),
     plugin_type: TYPE_SET.has(type) ? type : 'GROOVY',
-    scope: row.scope === 'GLOBAL' ? 'GLOBAL' : 'ROUTE',
     config: typeof row.config === 'string' ? row.config : JSON.stringify(row.config ?? {}),
     script_content: String(row.script_content ?? ''),
     jar_file: null,
-    sort_order: Number.isFinite(sort) && row.sort_order !== null && row.sort_order !== undefined && String(row.sort_order).trim() !== '' ? sort : 1,
     remark: String(row.remark ?? ''),
     group_member_ids: Array.isArray(row.group_member_ids) ? row.group_member_ids.map(String) : []
   }
+  // S24-U1：位置摘要数据源（派生字段旧后端缺失 → false/0 = 「未放置」）
+  placementShared.value = !!row.in_shared_chain
+  placementRouteCount.value = Number(row.route_count ?? 0)
   tab.value = 'basic'
 }
 
@@ -726,6 +726,8 @@ async function load() {
     loadError.value = ''
     loading.value = false
     form.value = blankForm()
+    placementShared.value = false
+    placementRouteCount.value = 0
     tab.value = 'basic'
     reseedFormModeIfActive()
     await nextTick()
@@ -805,18 +807,16 @@ function validateAll(): boolean {
       errs.config = t('v2.plugins.configJsonInvalid')
     }
   }
-  const sort = Number(f.sort_order)
-  if (!Number.isFinite(sort) || sort < 1 || sort > 9999) errs.sort_order = t('v2.plugins.sortOrderRange')
+  // S24-U1：sort_order 校验随行模型删除（顺序只属于位置，段内顺序在链路页调）
   errors.value = errs
   return Object.keys(errs).length === 0
 }
 
 // ── payload 组装（edit 不回传禁改字段 name/id/type —— JSON 与 FormData 一并）─
 function buildJsonEditPayload(f: EditorForm): Record<string, unknown> {
+  // S24-U1：payload 不带 scope/sort_order（行模型删除；后端给了也忽略）
   const payload: Record<string, unknown> = {
-    scope: f.scope,
     config: f.config,
-    sort_order: Number(f.sort_order),
     remark: f.remark
   }
   if (f.plugin_type === 'GROOVY') payload.script_content = f.script_content
@@ -831,9 +831,8 @@ function buildJarForm(f: EditorForm, includeIdentity: boolean): FormData {
     fd.append('plugin_id', f.plugin_id)
     fd.append('plugin_type', f.plugin_type)
   }
-  fd.append('scope', f.scope)
+  // S24-U1：scope/sort_order 不随 FormData 发送（行模型删除）
   fd.append('config', f.config)
-  fd.append('sort_order', String(Number(f.sort_order)))
   fd.append('remark', f.remark || '')
   fd.append('jar_file', f.jar_file as File)
   return fd
@@ -868,13 +867,12 @@ async function save() {
       if (f.plugin_type === 'JAR' && f.jar_file) {
         await createPlugin(buildJarForm(f, true))
       } else {
+        // S24-U1：payload 不带 scope/sort_order（行模型删除；后端给了也忽略）
         const payload: Record<string, unknown> = {
           plugin_name: f.plugin_name,
           plugin_id: f.plugin_id,
           plugin_type: f.plugin_type,
-          scope: f.scope,
           config: f.config,
-          sort_order: Number(f.sort_order),
           remark: f.remark
         }
         if (f.plugin_type === 'GROOVY') payload.script_content = f.script_content
@@ -1101,6 +1099,21 @@ onUnmounted(() => {
   color: var(--app-text-secondary);
   background: var(--app-bg-muted);
   border-radius: var(--app-radius-sm);
+}
+
+.ped-place-link {
+  margin-left: 6px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--app-color-brand, var(--app-text));
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.ped-place-link:focus-visible {
+  outline: 2px solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 
 .ped-hint.is-error {

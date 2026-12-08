@@ -13,7 +13,7 @@
         <FcFilterBarDivider />
         <FcSegmented v-model="typeFilter" :options="typeOpts" size="sm" data-testid="plg-f-type" />
         <FcSegmented v-model="statusFilter" :options="statusOpts" size="sm" data-testid="plg-f-status" />
-        <FcSegmented v-model="scopeFilter" :options="scopeOpts" size="sm" data-testid="plg-f-scope" />
+        <FcSegmented v-model="placementFilter" :options="placementOpts" size="sm" data-testid="plg-f-placement" />
         <template #actions>
           <FcButton variant="text" size="sm" data-testid="plg-view-toggle" @click="toggleView">
             {{ viewMode === 'table' ? t('v2.plugins.groupedView') : t('v2.plugins.tableView') }}
@@ -55,7 +55,7 @@
                 <th scope="col">{{ t('v2.plugins.colId') }}</th>
                 <th scope="col">{{ t('v2.plugins.colType') }}</th>
                 <th scope="col">{{ t('v2.plugins.colStage') }}</th>
-                <th scope="col">{{ t('v2.plugins.colScope') }}</th>
+                <th scope="col">{{ t('v2.plugins.colPlacement') }}</th>
                 <th scope="col">{{ t('v2.plugins.colStatus') }}</th>
                 <th scope="col" class="plg-col-actions">{{ t('v2.plugins.colActions') }}</th>
               </tr>
@@ -75,7 +75,7 @@
                   <FcTag v-if="stageBadgeOf(row)" color="primary" size="sm">{{ stageBadgeOf(row) }}</FcTag>
                   <template v-else>{{ EM_DASH }}</template>
                 </td>
-                <td :data-testid="`plg-scope-${row.id}`">{{ scopeLabel(row.scope) }}</td>
+                <td :data-testid="`plg-placement-${row.id}`">{{ placementSummaryText(!!row.in_shared_chain, row.route_count ?? 0, t) }}</td>
                 <td>
                   <FcStatusBadge :data-testid="`plg-status-${row.id}`" v-bind="statusBadge(row)" />
                 </td>
@@ -195,6 +195,7 @@ import {
 } from '@/components'
 import { listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, deletePlugin, type PluginItem, type BuiltinTypeMeta } from '@/api/plugins'
 import { stageBadgeText } from '@/utils/pluginStages'
+import { placementSummaryText } from '@/utils/pluginPlacement'
 
 /** 列表行：PluginItem + 实例 id（启停删回退键）+ UNINSTALLED 态（旧 List.vue 等价口径） */
 type PluginRow = Omit<PluginItem, 'status'> & {
@@ -218,7 +219,8 @@ const keyword = useDebounce(keywordInput, 300)
 // 'ALL' 哨兵 = 不过滤（对应 query 参数 undefined 不透传）
 const typeFilter = ref('ALL')
 const statusFilter = ref('ALL')
-const scopeFilter = ref('ALL')
+// S24-U1：位置筛选（'ALL' 哨兵 = 不过滤；SHARED/ROUTE/NONE 原样透传 placement 参数）
+const placementFilter = ref<'ALL' | 'SHARED' | 'ROUTE' | 'NONE'>('ALL')
 const viewMode = ref<'table' | 'grouped'>('table')
 const loadError = ref('')
 const actionError = ref('')
@@ -240,10 +242,12 @@ const statusOpts = computed(() => [
   { value: 'DISABLED', label: t('v2.plugins.statusDisabled') },
   { value: 'UNINSTALLED', label: t('v2.plugins.statusUninstalled') }
 ])
-const scopeOpts = computed(() => [
+// S24-U1：作用域筛选退场 → 位置筛选四项（全部 / 在共享段 / 有路由段 / 未放置）
+const placementOpts = computed(() => [
   { value: 'ALL', label: t('v2.plugins.filterAll') },
-  { value: 'GLOBAL', label: t('v2.plugins.scopeGlobal') },
-  { value: 'ROUTE', label: t('v2.plugins.scopeRoute') }
+  { value: 'SHARED', label: t('v2.plugins.placementFilterShared') },
+  { value: 'ROUTE', label: t('v2.plugins.placementFilterRoute') },
+  { value: 'NONE', label: t('v2.plugins.placementFilterNone') }
 ])
 
 /** S23-U2：阶段位缺省占位（目录缺失 / 自定义插件）；走插值避开 no-raw-text（Debug.vue 同口径） */
@@ -268,10 +272,7 @@ const stagesByPluginId = computed(() => new Map(builtinTypes.value.map((b) => [b
 function stageBadgeOf(row: PluginRow): string | null {
   return stageBadgeText(stagesByPluginId.value.get(row.plugin_id), t)
 }
-const SCOPE_KEYS: Record<string, string> = { ROUTE: 'v2.plugins.scopeRoute', GLOBAL: 'v2.plugins.scopeGlobal' }
-function scopeLabel(scope: string) {
-  return SCOPE_KEYS[scope] ? t(SCOPE_KEYS[scope]) : scope
-}
+
 
 function statusBadge(row: PluginRow): { label: string; tone: 'success' | 'neutral' | 'pending'; dot?: boolean } {
   if (row.status === 'ENABLED') return { label: t('v2.plugins.statusEnabled'), tone: 'success', dot: true }
@@ -302,7 +303,7 @@ function filterParams(withKeyword?: string) {
     keyword: withKeyword || undefined,
     pluginType: typeFilter.value === 'ALL' ? undefined : typeFilter.value,
     status: statusFilter.value === 'ALL' ? undefined : statusFilter.value,
-    scope: scopeFilter.value === 'ALL' ? undefined : scopeFilter.value
+    placement: placementFilter.value === 'ALL' ? undefined : placementFilter.value
   }
 }
 
@@ -349,7 +350,7 @@ function resetPageAndReload(withKeyword?: string) {
   void reload(withKeyword)
 }
 watch(keyword, (kw) => resetPageAndReload(kw))
-watch([typeFilter, statusFilter, scopeFilter], () => resetPageAndReload())
+watch([typeFilter, statusFilter, placementFilter], () => resetPageAndReload())
 
 // 翻页/改每页条数：sync 立即重拉（供筛选路径一次性抑制）
 watch([page, pageSize], () => {

@@ -122,9 +122,9 @@ function makeRow(over: Record<string, unknown> = {}) {
     plugin_id: 'my-plugin',
     plugin_name: '我的插件',
     plugin_type: 'GROOVY',
-    scope: 'ROUTE',
+    in_shared_chain: false,
+    route_count: 2,
     status: 'ENABLED',
-    sort_order: 3,
     config: '{"limit":10}',
     remark: '备注甲',
     script_content: 'def x = 1; return true',
@@ -212,7 +212,7 @@ describe('OPT-5 — 接线（config 字段 → FcCodeEditor，v-model 链路不�
     expect(mocks.updatePlugin.mock.calls[0][0]).toBe('7001')
     const payload = mocks.updatePlugin.mock.calls[0][1] as Record<string, unknown>
     expect(payload.config).toBe('{"limit":50}')
-    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'scope', 'script_content', 'sort_order'])
+    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'script_content'])
   })
 
   it('编辑器输入计入脏离开（collectDomValues 捕获 textarea[data-testid] DOM 基线）→ 离开弹确认', async () => {

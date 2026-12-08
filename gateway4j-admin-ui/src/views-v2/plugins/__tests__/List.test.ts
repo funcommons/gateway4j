@@ -4,6 +4,13 @@
  * 先红是预期：页面由 P4a-2-C 实现（当前 src/views-v2/plugins/List.vue 不存在，
  * RED 形态 = Failed to resolve import，vitest 与 vue-tsc(TS2307) 同理，合规先红）。
  *
+ * ── S24-U1 追改（契约 §16.7 插件位置模型，2026-12-08）────────────────────────
+ * 作用域筛选（plg-f-scope）→ 位置筛选（plg-f-placement，SHARED/ROUTE/NONE + 全部哨兵）；
+ * 作用域列（plg-scope-<id>）→ 位置列（plg-placement-<id>，四种文案 =
+ * 共享段/{n} 条路由/共享段 · {n} 条路由/未放置，由 in_shared_chain/route_count 派生，
+ * 与编辑器 ped-placement 同源 utils/pluginPlacement.ts）；行 fixture 去 scope/sort_order。
+ * 下文头注中 colScope/plg-f-scope/plg-scope 等历史描述自本票起失效（保留存档）。
+ *
  * ── 移植源头与覆盖点继承（旧 src/views/plugins/List.vue，366 行 + 13 个旧测试文件）──
  * List.test.ts（默认参数/选项集/透传/动作/分页/loading）→ 初始加载/筛选/行动作/分页/骨架段
  * List.keyword-debounce + List.search → keyword 300ms 防抖（fake timers 行为化）+ 筛选重置页码
@@ -182,11 +189,13 @@ type RowOver = {
   plugin_id?: string
   plugin_name?: string
   plugin_type?: 'BUILTIN' | 'JAR' | 'GROOVY' | 'GROUP'
-  scope?: 'GLOBAL' | 'ROUTE'
+  in_shared_chain?: boolean
+  route_count?: number
   status?: 'ENABLED' | 'DISABLED' | 'UNINSTALLED'
 }
 
-/** listPlugins 行（S23-U2：行模型无相位字段，阶段一律查目录 stages）：
+/** listPlugins 行（S24-U1：行模型无 scope/sort_order，位置 = 派生字段
+ *  in_shared_chain/route_count，阶段查目录 stages）：
  *  行主键 7001 ≠ plugin_id 'my-plugin'（错位防错参）；
  *  7002 带 instance_id='inst-9x'（启停删回退优先级锁 —— 头注裁决①） */
 function makeRow(over: RowOver = {}) {
@@ -196,9 +205,9 @@ function makeRow(over: RowOver = {}) {
     plugin_name: over.plugin_name ?? '我的插件',
     plugin_id: over.plugin_id ?? 'my-plugin',
     plugin_type: over.plugin_type ?? ('GROOVY' as const),
-    scope: over.scope ?? ('ROUTE' as const),
+    in_shared_chain: over.in_shared_chain ?? false,
+    route_count: over.route_count ?? 2,
     status: over.status ?? ('ENABLED' as const),
-    sort_order: 3,
     config: '{}',
     remark: ''
   }
@@ -213,18 +222,18 @@ function builtinTypes() {
   ]
 }
 
-/** 默认三行：7001 ENABLED/GROOVY/ROUTE · 7002 DISABLED/JAR/GLOBAL(+instance_id) ·
- *  7003 UNINSTALLED/BUILTIN(builtin-x)/GLOBAL */
+/** 默认三行：7001 ENABLED/GROOVY/路由段×2 · 7002 DISABLED/JAR/共享段(+instance_id) ·
+ *  7003 UNINSTALLED/BUILTIN(builtin-x)/共享段+路由段×1 */
 function defaultRows() {
   return [
     makeRow(),
     makeRow({
       id: '7002', instance_id: 'inst-9x', plugin_name: '插件乙', plugin_id: 'other-jar',
-      plugin_type: 'JAR', scope: 'GLOBAL', status: 'DISABLED'
+      plugin_type: 'JAR', in_shared_chain: true, route_count: 0, status: 'DISABLED'
     }),
     makeRow({
       id: '7003', plugin_name: '插件丙', plugin_id: 'builtin-x',
-      plugin_type: 'BUILTIN', scope: 'GLOBAL', status: 'UNINSTALLED'
+      plugin_type: 'BUILTIN', in_shared_chain: true, route_count: 1, status: 'UNINSTALLED'
     })
   ]
 }
@@ -288,12 +297,15 @@ beforeEach(() => {
 // ── i18n ──────────────────────────────────────────────────────────────────
 const KEYS = [
   'searchPlaceholder', 'filterAll', 'tableView', 'groupedView',
-  'colName', 'colId', 'colType', 'colStage', 'colScope', 'colStatus', 'colActions',
+  'colName', 'colId', 'colType', 'colStage', 'colPlacement', 'colStatus', 'colActions',
   'statusEnabled', 'statusDisabled', 'statusUninstalled',
   'create', 'edit', 'enable', 'disable', 'delete',
   'enableSuccess', 'disableSuccess', 'deleteSuccess',
   'confirmDisable', 'confirmDeleteTitle', 'confirmDelete',
-  'actionFailed', 'empty', 'readonlyHint'
+  'actionFailed', 'empty', 'readonlyHint',
+  // S24-U1：位置筛选四项 + 位置摘要四种文案
+  'placementFilterShared', 'placementFilterRoute', 'placementFilterNone',
+  'placementShared', 'placementRoutes', 'placementBoth', 'placementNone'
 ].map((k) => `v2.plugins.${k}`)
 
 describe('P4a-2 — i18n key 全表双语存在（铁律 6，v2.plugins.* 树延续）', () => {
@@ -395,7 +407,7 @@ describe('P4a-2 — keyword 300ms 防抖（List.keyword-debounce 语义随迁，
 })
 
 // ── 筛选透传 ──────────────────────────────────────────────────────────────
-describe('P4a-2 — type/status/scope 筛选透传（query 参数断言）', () => {
+describe('P4a-2 — type/status/placement 筛选透传（query 参数断言）', () => {
   it('type 筛选：点 BUILTIN → pluginType=BUILTIN 且页码重置 1', async () => {
     const { wrapper } = await factory()
     const vm = wrapper.vm as any
@@ -415,11 +427,35 @@ describe('P4a-2 — type/status/scope 筛选透传（query 参数断言）', () 
     expect(lastCall().status).toBe('UNINSTALLED')
   })
 
-  it('scope 筛选：点 GLOBAL → scope=GLOBAL（v2 新增筛选，旧页没有）', async () => {
+  // ── S24-U1：作用域筛选退场，位置筛选上位（plg-f-placement，四态各发对 placement）──
+  it('S24-U1 位置筛选：点「在共享段」→ placement=SHARED', async () => {
     const { wrapper } = await factory()
-    await needSeg(wrapper, 'plg-f-scope', t('v2.plugins.scopeGlobal')).trigger('click')
+    await needSeg(wrapper, 'plg-f-placement', t('v2.plugins.placementFilterShared')).trigger('click')
     await flushPromises()
-    expect(lastCall().scope).toBe('GLOBAL')
+    expect(lastCall().placement).toBe('SHARED')
+  })
+
+  it('S24-U1 位置筛选：点「有路由段」→ placement=ROUTE', async () => {
+    const { wrapper } = await factory()
+    await needSeg(wrapper, 'plg-f-placement', t('v2.plugins.placementFilterRoute')).trigger('click')
+    await flushPromises()
+    expect(lastCall().placement).toBe('ROUTE')
+  })
+
+  it('S24-U1 位置筛选：点「未放置」→ placement=NONE', async () => {
+    const { wrapper } = await factory()
+    await needSeg(wrapper, 'plg-f-placement', t('v2.plugins.placementFilterNone')).trigger('click')
+    await flushPromises()
+    expect(lastCall().placement).toBe('NONE')
+  })
+
+  it('S24-U1 位置筛选「全部」哨兵退空：SHARED 再点全部 → placement 回落 undefined', async () => {
+    const { wrapper } = await factory()
+    await needSeg(wrapper, 'plg-f-placement', t('v2.plugins.placementFilterShared')).trigger('click')
+    await flushPromises()
+    await needSeg(wrapper, 'plg-f-placement', t('v2.plugins.filterAll')).trigger('click')
+    await flushPromises()
+    expect(lastCall().placement).toBeUndefined()
   })
 
   it('「全部」哨兵退空：选 BUILTIN 再点全部 → pluginType 回落 undefined', async () => {
@@ -434,12 +470,12 @@ describe('P4a-2 — type/status/scope 筛选透传（query 参数断言）', () 
 
 // ── 表格列 ────────────────────────────────────────────────────────────────
 describe('P4a-2 — 表格列（语义化 <table> 七列）', () => {
-  it('列头顺序钉死：名称/标识/类型/阶段/作用域/状态/操作（阶段列头 = colStage）', async () => {
+  it('列头顺序钉死：名称/标识/类型/阶段/位置/状态/操作（阶段列头 = colStage、位置列头 = colPlacement）', async () => {
     const { wrapper } = await factory()
     const heads = wrapper.findAll('[data-testid="plg-table-view"] thead th')
     expect(heads.map((h) => h.text())).toEqual([
       t('v2.plugins.colName'), t('v2.plugins.colId'), t('v2.plugins.colType'),
-      t('v2.plugins.colStage'), t('v2.plugins.colScope'), t('v2.plugins.colStatus'),
+      t('v2.plugins.colStage'), t('v2.plugins.colPlacement'), t('v2.plugins.colStatus'),
       t('v2.plugins.colActions')
     ])
   })
@@ -480,7 +516,7 @@ describe('P4a-2 — 表格列（语义化 <table> 七列）', () => {
   ])('BUILTIN 行目录 stages=%s → plg-stage 徽章 = v2.chain.%s（S23-U2 单链阶段三态）', async (stages, key) => {
     mocks.listPlugins.mockImplementation(() =>
       Promise.resolve(pageOf([makeRow({
-        id: '7100', plugin_type: 'BUILTIN', plugin_id: 'builtin-x', scope: 'GLOBAL'
+        id: '7100', plugin_type: 'BUILTIN', plugin_id: 'builtin-x', in_shared_chain: true, route_count: 1
       })])))
     mocks.listBuiltinTypes.mockResolvedValue([
       { plugin_id: 'builtin-x', plugin_name: '内置丙', stages: stages.split('+'), description: '', config_schema: {} }
@@ -494,8 +530,8 @@ describe('P4a-2 — 表格列（语义化 <table> 七列）', () => {
     mocks.listPlugins.mockImplementation(() =>
       Promise.resolve(pageOf([
         makeRow({ id: '7101' }), // GROOVY 自定义（不在目录）
-        makeRow({ id: '7102', plugin_type: 'JAR', plugin_id: 'other-jar', scope: 'GLOBAL', status: 'DISABLED' }),
-        makeRow({ id: '7103', plugin_type: 'BUILTIN', plugin_id: 'no-such-type', scope: 'GLOBAL', status: 'UNINSTALLED' })
+        makeRow({ id: '7102', plugin_type: 'JAR', plugin_id: 'other-jar', in_shared_chain: true, route_count: 0, status: 'DISABLED' }),
+        makeRow({ id: '7103', plugin_type: 'BUILTIN', plugin_id: 'no-such-type', in_shared_chain: true, route_count: 1, status: 'UNINSTALLED' })
       ])))
     const { wrapper } = await factory()
     expect(need(wrapper, 'plg-stage-7101', 'Groovy 行阶段位').text()).toBe('—')
@@ -503,12 +539,29 @@ describe('P4a-2 — 表格列（语义化 <table> 七列）', () => {
     expect(need(wrapper, 'plg-stage-7103', '目录缺失 BUILTIN 行阶段位').text()).toBe('—')
   })
 
-  it('默认三行：7003（BUILTIN/builtin-x）出「前置」徽章、7001/7002 自定义为「—」；scope 列 i18n 照旧', async () => {
+  // ── S24-U1：位置列四种文案（plg-placement-<id>；由 in_shared_chain/route_count 派生）──
+  it.each([
+    [true, 0, 'placementShared'],
+    [false, 3, 'placementRoutes'],
+    [true, 2, 'placementBoth'],
+    [false, 0, 'placementNone']
+  ])('S24-U1 位置列：in_shared_chain=%s route_count=%s → plg-placement = %s（含 {n} 插值）', async (inShared, routeCount, key) => {
+    mocks.listPlugins.mockImplementation(() =>
+      Promise.resolve(pageOf([makeRow({ id: '7100', in_shared_chain: inShared as boolean, route_count: routeCount as number })])))
+    const { wrapper } = await factory()
+    const cell = need(wrapper, 'plg-placement-7100', '7100 位置单元格')
+    const expected = t(`v2.plugins.${key}`).replace('{n}', String(routeCount))
+    expect(cell.text()).toBe(expected)
+  })
+
+  it('默认三行：7003（BUILTIN/builtin-x）出「前置」徽章、7001/7002 自定义为「—」；位置列四种文案各落位', async () => {
     const { wrapper } = await factory()
     expect(need(wrapper, 'plg-stage-7003', '7003 阶段徽章').text()).toBe(t('v2.chain.stagePre'))
     expect(need(wrapper, 'plg-stage-7001', '7001 阶段位').text()).toBe('—')
-    expect(need(wrapper, 'plg-scope-7001', '7001 作用域').text()).toBe(t('v2.plugins.scopeRoute'))
-    expect(need(wrapper, 'plg-scope-7002', '7002 作用域').text()).toBe(t('v2.plugins.scopeGlobal'))
+    // 7001 路由段×2 → 「2 条路由」；7002 共享段 → 「共享段」；7003 共享段+路由段×1 → 「共享段 · 1 条路由」
+    expect(need(wrapper, 'plg-placement-7001', '7001 位置').text()).toBe(t('v2.plugins.placementRoutes').replace('{n}', '2'))
+    expect(need(wrapper, 'plg-placement-7002', '7002 位置').text()).toBe(t('v2.plugins.placementShared'))
+    expect(need(wrapper, 'plg-placement-7003', '7003 位置').text()).toBe(t('v2.plugins.placementBoth').replace('{n}', '1'))
   })
 
   it('S23-U2：listPlugins 请求参数恰为 page/pageSize/pluginType（toEqual 忽略 undefined 键，任何多余已定义键即红）', async () => {

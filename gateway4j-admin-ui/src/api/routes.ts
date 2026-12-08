@@ -84,6 +84,11 @@ export interface BindingDto {
   binding_id?: string
   plugin_id: string
   binding_config?: string
+  /**
+   * S24-U1（契约 §16.7，B2b 起下发）：生效配置 = 定义配置 ‖ 位置覆盖配置（JSON 对象浅合并，
+   * 位置同名键覆盖）。类型加为可选（旧后端不下发 → undefined），路由段视图归 S24-U3 消费。
+   */
+  effective_config?: string
   sort_order?: number
 }
 

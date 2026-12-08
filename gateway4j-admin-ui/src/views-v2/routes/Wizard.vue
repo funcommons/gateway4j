@@ -550,11 +550,13 @@ onMounted(() => {
   void loadTargets()
 })
 
-/** 插件数据源：listPlugins 首页全量拉取；chips 仅列 ROUTE 作用域且 ENABLED 状态（GLOBAL 由路由继承，不进选择） */
+/** 插件数据源：listPlugins 首页全量拉取。
+ *  S24-U1（契约 §16.7 位置模型）：作用域退场，候选只按 ENABLED 过滤 —— 任何定义（含共享段）
+ *  都可绑到路由（绑共享段定义 = 覆盖，配置与位置以路由段为准）。 */
 async function loadPlugins() {
   try {
     const res = await listPlugins({ page: 1, pageSize: 100 })
-    plugins.value = (res?.records ?? []).filter((p) => p.scope === 'ROUTE' && p.status === 'ENABLED')
+    plugins.value = (res?.records ?? []).filter((p) => p.status === 'ENABLED')
   } catch {
     // 插件列表失败降级为空：第 4 步仍可跳过（默认继承全局）
     plugins.value = []

@@ -190,24 +190,25 @@ type RowOver = {
   plugin_id?: string
   plugin_name?: string
   plugin_type?: 'BUILTIN' | 'JAR' | 'GROOVY' | 'GROUP'
-  scope?: 'GLOBAL' | 'ROUTE'
+  in_shared_chain?: boolean
+  route_count?: number
   config?: string
   script_content?: string
-  sort_order?: number
   remark?: string
   group_member_ids?: string[]
 }
 
-/** gw_plugin 行：行主键 7001 ≠ plugin_id 'my-plugin'（错位防错参，见头注 fixtures） */
+/** gw_plugin 行（S24-U1：无 scope/sort_order，位置 = 派生 in_shared_chain/route_count）：
+ *  行主键 7001 ≠ plugin_id 'my-plugin'（错位防错参，见头注 fixtures） */
 function makeRow(over: RowOver = {}) {
   return {
     id: over.id ?? '7001',
     plugin_id: over.plugin_id ?? 'my-plugin',
     plugin_name: over.plugin_name ?? '我的插件',
     plugin_type: over.plugin_type ?? 'GROOVY',
-    scope: over.scope ?? 'ROUTE',
+    in_shared_chain: over.in_shared_chain ?? false,
+    route_count: over.route_count ?? 2,
     status: 'ENABLED',
-    sort_order: over.sort_order ?? 3,
     config: over.config ?? '{"limit":10}',
     remark: over.remark ?? '备注甲',
     script_content: over.script_content ?? 'def x = 1; return true',
@@ -308,10 +309,13 @@ beforeEach(() => {
 // ── i18n ──────────────────────────────────────────────────────────────────
 const KEYS = [
   'tabBasic', 'tabGroovy', 'tabJar', 'tabGroup',
-  'fieldName', 'fieldId', 'fieldType', 'fieldScope', 'fieldConfig', 'fieldSortOrder',
+  'fieldName', 'fieldId', 'fieldType', 'fieldPlacement', 'fieldConfig',
   'fieldRemark', 'fieldScript', 'fieldJar', 'fieldGroupMembers',
-  'typeBuiltin', 'typeJar', 'typeGroovy', 'typeGroup', 'scopeRoute', 'scopeGlobal',
-  'nameRequired', 'namePattern', 'idRequired', 'configJsonInvalid', 'sortOrderRange',
+  'typeBuiltin', 'typeJar', 'typeGroovy', 'typeGroup',
+  // S24-U1：位置摘要四种文案 + 创建态提示 + 链路页链接
+  'placementShared', 'placementRoutes', 'placementBoth', 'placementNone',
+  'placementCreateHint', 'placementChainLink',
+  'nameRequired', 'namePattern', 'idRequired', 'configJsonInvalid',
   'jarRequired', 'jarSizeExceeded', 'scriptRequired', 'scriptSizeExceeded', 'validateFailed',
   'groovyValid', 'groovyInvalid',
   'createTitle', 'editTitle', 'loadFailed', 'saveFailed', 'saveSuccess', 'jarSelected', 'unsavedChanges'
@@ -326,7 +330,7 @@ describe('P4a-1 — i18n key 全表双语存在（铁律 6，v2.plugins.* 新树
 
 // ── 模式判定与回填 ────────────────────────────────────────────────────────
 describe('P4a-1 — 模式判定（new 保留字 / 行主键 edit）', () => {
-  it('create 模式：ped-page 渲染、不发 getPlugin、默认值 GROOVY/PRE/ROUTE/{}/sort_order 输入框在', async () => {
+  it('S24-U1 create 模式：ped-page 渲染、不发 getPlugin、默认 GROOVY/{}/无 scope/sort_order 控件、位置摘要 = 创建态提示 + 链接', async () => {
     const { wrapper } = await factory()
     expect(one(wrapper, 'ped-page').exists()).toBe(true)
     expect(mocks.getPlugin).not.toHaveBeenCalled()
@@ -334,14 +338,20 @@ describe('P4a-1 — 模式判定（new 保留字 / 行主键 edit）', () => {
     expect(inputVal(wrapper, 'ped-f-name')).toBe('')
     expect(inputVal(wrapper, 'ped-f-plugin-id')).toBe('')
     expect(configVal(wrapper)).toBe('{}')
-    expect(inputVal(wrapper, 'ped-f-sort-order')).toBe('1')
     expect(one(wrapper, 'ped-f-type').attributes('role')).toBe('radiogroup')
     // 缺省 GROOVY → Groovy tab 在、JAR/GROUP tab 不在
     expect(findTab(wrapper, 'groovy')).toBeDefined()
     expect(findTab(wrapper, 'jar')).toBeUndefined()
     expect(findTab(wrapper, 'group')).toBeUndefined()
     expect(segOption(wrapper, 'ped-f-type', t('v2.plugins.typeGroovy'))?.attributes('aria-checked')).toBe('true')
-    expect(segOption(wrapper, 'ped-f-scope', t('v2.plugins.scopeRoute'))?.attributes('aria-checked')).toBe('true')
+    // S24-U1：scope 分段控件与 sort_order 输入退场（ped-f-scope / ped-f-sort-order 不渲染）
+    expect(one(wrapper, 'ped-f-scope').exists()).toBe(false)
+    expect(one(wrapper, 'ped-f-sort-order').exists()).toBe(false)
+    expect(one(wrapper, 'ped-err-sort_order').exists()).toBe(false)
+    // S24-U1：创建态位置摘要 = 「创建后到链路页放置」+ /v2/plugins/chain 链接
+    const placement = need(wrapper, 'ped-placement', '创建态位置摘要')
+    expect(placement.text()).toContain(t('v2.plugins.placementCreateHint'))
+    expect(one(wrapper, 'ped-placement-link').exists()).toBe(true)
     // S23-U2：相位字段退场（ped-f-phase 不渲染）；GROOVY 自定义 → 标题无阶段徽章
     expect(one(wrapper, 'ped-f-phase').exists()).toBe(false)
     expect(one(wrapper, 'ped-stage-my-plugin').exists()).toBe(false)
@@ -380,16 +390,19 @@ describe('P4a-1 — 模式判定（new 保留字 / 行主键 edit）', () => {
     expect(inputVal(wrapper, 'ped-f-name')).toBe('')
   })
 
-  it('edit 模式：getPlugin(行主键 7001) 回填 name/id/type/scope/config/sort_order/remark/script_content（S23-U2：无相位回填）', async () => {
+  it('edit 模式：getPlugin(行主键 7001) 回填 name/id/type/config/remark/script_content（S23-U2：无相位回填；S24-U1：无 scope/sort_order 回填）+ 位置摘要照 in_shared_chain/route_count', async () => {
     const { wrapper } = await factory({ id: '7001' })
     expect(mocks.getPlugin).toHaveBeenCalledTimes(1)
     expect(mocks.getPlugin).toHaveBeenCalledWith('7001')
     expect(inputVal(wrapper, 'ped-f-name')).toBe('我的插件')
     expect(inputVal(wrapper, 'ped-f-plugin-id')).toBe('my-plugin')
     expect(configVal(wrapper)).toBe('{"limit":10}')
-    expect(inputVal(wrapper, 'ped-f-sort-order')).toBe('3')
     expect(areaVal(wrapper, 'ped-f-remark')).toBe('备注甲')
     expect(segOption(wrapper, 'ped-f-type', t('v2.plugins.typeGroovy'))?.attributes('aria-checked')).toBe('true')
+    // S24-U1：编辑态位置摘要 —— 默认行 in_shared_chain=false/route_count=2 → 「2 条路由」
+    expect(one(wrapper, 'ped-f-sort-order').exists()).toBe(false)
+    expect(need(wrapper, 'ped-placement', '编辑态位置摘要').text())
+      .toBe(t('v2.plugins.placementRoutes').replace('{n}', '2'))
     // 非 GROOVY 行 → Groovy tab 退场（回填驱动条件渲染）
     const jarRow = makeRow({ plugin_type: 'JAR', script_content: '' })
     mocks.getPlugin.mockImplementation(() => Promise.resolve(jarRow))
@@ -409,7 +422,7 @@ describe('P4a-1 — 模式判定（new 保留字 / 行主键 edit）', () => {
 
 // ── edit 禁改 ─────────────────────────────────────────────────────────────
 describe('P4a-1 — edit 模式 name/id/type 禁改（disabled）', () => {
-  it('name/plugin_id input disabled；type Segmented 根 is-disabled 且点击选项无效', async () => {
+  it('name/plugin_id input disabled；type Segmented 根 is-disabled 且点击选项无效；scope 控件整体退场', async () => {
     const { wrapper } = await factory({ id: '7001' })
     expect(inputOf(wrapper, 'ped-f-name').attributes('disabled')).toBeDefined()
     expect(inputOf(wrapper, 'ped-f-plugin-id').attributes('disabled')).toBeDefined()
@@ -417,35 +430,34 @@ describe('P4a-1 — edit 模式 name/id/type 禁改（disabled）', () => {
     expect(typeSeg.classes().some((c) => c.includes('is-disabled')), 'type Segmented 需带 is-disabled').toBe(true)
     await needSeg(wrapper, 'ped-f-type', t('v2.plugins.typeJar')).trigger('click')
     expect(segOption(wrapper, 'ped-f-type', t('v2.plugins.typeGroovy'))?.attributes('aria-checked')).toBe('true')
-    // scope 随 F 步修正加入禁改（PATCH 对 scope 变更静默忽略，可改即欺骗）；S23-U2：相位字段已删除
+    // S24-U1：scope 语义随位置模型退场（ped-f-scope 不渲染）；相位字段已删除
     expect(one(wrapper, 'ped-f-phase').exists()).toBe(false)
-    expect(one(wrapper, 'ped-f-scope').classes().some((c) => c.includes('is-disabled'))).toBe(true)
+    expect(one(wrapper, 'ped-f-scope').exists()).toBe(false)
   })
 })
 
-// ── F 步修正：scope 编辑语义（edit 禁改 / create 可选）────────────────────
-// V 轮实播实证：PATCH /v1/plugins/{id} 对 scope 变更静默忽略（返回 200 但记录仍原值）——
-// edit 模式可改 scope = 保存成功假象（UX 欺骗），故禁改；create 模式仍可选。
-describe('F 步 — scope 编辑语义（edit 禁改 / create 可选）', () => {
-  it('edit 模式：ped-f-scope 根 is-disabled + 选项钮原生 disabled + 点击 GLOBAL 无效果（仍 ROUTE）', async () => {
+// ── S24-U1：编辑态位置摘要（读详情派生 in_shared_chain/route_count，文案同列表四态）──
+describe('S24-U1 — ped-placement 位置摘要（编辑态四态）', () => {
+  it.each([
+    [true, 0, 'placementShared'],
+    [false, 3, 'placementRoutes'],
+    [true, 2, 'placementBoth'],
+    [false, 0, 'placementNone']
+  ])('详情 in_shared_chain=%s route_count=%s → ped-placement = %s', async (inShared, routeCount, key) => {
+    mocks.getPlugin.mockImplementation(() =>
+      Promise.resolve(makeRow({ in_shared_chain: inShared as boolean, route_count: routeCount as number })))
     const { wrapper } = await factory({ id: '7001' })
-    const seg = one(wrapper, 'ped-f-scope')
-    expect(seg.classes().some((c) => c.includes('is-disabled')), 'scope Segmented 需带 is-disabled').toBe(true)
-    const globalBtn = needSeg(wrapper, 'ped-f-scope', t('v2.plugins.scopeGlobal'))
-    expect(globalBtn.attributes('disabled')).toBeDefined()
-    await globalBtn.trigger('click')
-    expect(segOption(wrapper, 'ped-f-scope', t('v2.plugins.scopeRoute'))?.attributes('aria-checked')).toBe('true')
-    expect(segOption(wrapper, 'ped-f-scope', t('v2.plugins.scopeGlobal'))?.attributes('aria-checked')).toBe('false')
+    const expected = t(`v2.plugins.${key}`).replace('{n}', String(routeCount))
+    expect(one(wrapper, 'ped-placement').text()).toBe(expected)
+    // 创建态专属链接在编辑态不渲染
+    expect(one(wrapper, 'ped-placement-link').exists()).toBe(false)
   })
 
-  it('create 模式：ped-f-scope 不禁改（根无 is-disabled、钮无原生 disabled、点击可切 GLOBAL）', async () => {
-    const { wrapper } = await factory()
-    const seg = one(wrapper, 'ped-f-scope')
-    expect(seg.classes().some((c) => c.includes('is-disabled'))).toBe(false)
-    const globalBtn = needSeg(wrapper, 'ped-f-scope', t('v2.plugins.scopeGlobal'))
-    expect(globalBtn.attributes('disabled')).toBeUndefined()
-    await globalBtn.trigger('click')
-    expect(segOption(wrapper, 'ped-f-scope', t('v2.plugins.scopeGlobal'))?.attributes('aria-checked')).toBe('true')
+  it('创建态位置链接点击 → 跳 /v2/plugins/chain（链路页放置入口）', async () => {
+    const { wrapper, router } = await factory()
+    await need(wrapper, 'ped-placement-link', '创建态链路页链接').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
   })
 })
 
@@ -504,26 +516,6 @@ describe('P4a-1 — BASIC 手写校验（Wizard 模式，字段错误逐 prop �
     await need(wrapper, 'ped-save', '保存钮').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'ped-err-config').exists()).toBe(false)
-    expect(mocks.createPlugin).toHaveBeenCalledTimes(1)
-  })
-
-  it('sort_order 越界（0 / 10000）→ ped-err-sort_order=sortOrderRange、阻断（校验层面；夹取归 :min/:max 源码断言）', async () => {
-    const { wrapper } = await factory()
-    await fillValid(wrapper)
-    const vm = wrapper.vm as any
-    vm.form.sort_order = 0
-    await need(wrapper, 'ped-save', '保存钮').trigger('click')
-    await flushPromises()
-    expect(one(wrapper, 'ped-err-sort_order').text()).toContain(t('v2.plugins.sortOrderRange'))
-    expect(mocks.createPlugin).not.toHaveBeenCalled()
-    vm.form.sort_order = 10000
-    await need(wrapper, 'ped-save', '保存钮').trigger('click')
-    await flushPromises()
-    expect(one(wrapper, 'ped-err-sort_order').text()).toContain(t('v2.plugins.sortOrderRange'))
-    vm.form.sort_order = 9999
-    await need(wrapper, 'ped-save', '保存钮').trigger('click')
-    await flushPromises()
-    expect(one(wrapper, 'ped-err-sort_order').exists()).toBe(false)
     expect(mocks.createPlugin).toHaveBeenCalledTimes(1)
   })
 })
@@ -613,7 +605,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(mocks.createPlugin).not.toHaveBeenCalled()
   })
 
-  it('create JAR 已选文件 → createPlugin(FormData)：含 plugin_name/plugin_id/plugin_type/scope/config/sort_order/jar_file（S23-U2：body 无相位）', async () => {
+  it('create JAR 已选文件 → createPlugin(FormData)：含 plugin_name/plugin_id/plugin_type/config/jar_file；scope/sort_order 不发送（S24-U1）', async () => {
     const { wrapper } = await factory({ type: 'JAR' })
     await inputOf(wrapper, 'ped-f-name').setValue('my_plugin')
     await inputOf(wrapper, 'ped-f-plugin-id').setValue('my-plugin')
@@ -627,10 +619,11 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(fd.get('plugin_name')).toBe('my_plugin')
     expect(fd.get('plugin_id')).toBe('my-plugin')
     expect(fd.get('plugin_type')).toBe('JAR')
-    expect(fd.get('scope')).toBe('ROUTE')
     expect(fd.get('config')).toBe('{}')
-    expect(fd.get('sort_order')).toBe('1')
     expect(fd.get('jar_file')).toBe(file)
+    // S24-U1：位置模型下 scope/sort_order 不随 payload 发送（后端给了也忽略，前端不再发）
+    expect(fd.get('scope')).toBeNull()
+    expect(fd.get('sort_order')).toBeNull()
   })
 
   it('edit JAR 换新文件 → updatePlugin(行主键, FormData)：jar_file 在；禁改字段不回传（plugin_name/plugin_id/plugin_type 缺席）', async () => {
@@ -653,7 +646,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(mocks.createPlugin).not.toHaveBeenCalled()
   })
 
-  it('edit JAR 不换文件 → JSON PATCH：keys 恰为可变集（无 name/id/type/jar_file/script_content）', async () => {
+  it('edit JAR 不换文件 → JSON PATCH：keys 恰为可变集（无 name/id/type/jar_file/script_content/scope/sort_order）', async () => {
     const { wrapper: _wrapper } = await factory({ id: '7001' })
     mocks.getPlugin.mockImplementation(() => Promise.resolve(makeRow({ plugin_type: 'JAR', script_content: '' })))
     const { wrapper: w2 } = await factory({ id: '7001' })
@@ -663,7 +656,7 @@ describe('P4a-1 — JAR tab（FcDropZone .jar 50MB / FormData 保存）', () => 
     expect(mocks.updatePlugin.mock.calls[0][0]).toBe('7001')
     const payload = mocks.updatePlugin.mock.calls[0][1] as Record<string, unknown>
     expect(payload).not.toBeInstanceOf(FormData)
-    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'scope', 'sort_order'])
+    expect(Object.keys(payload).sort()).toEqual(['config', 'remark'])
   })
 })
 
@@ -701,7 +694,7 @@ describe('P4a-1 — GROUP tab（成员多选 → group_member_ids）', () => {
 
 // ── 保存 create / edit ────────────────────────────────────────────────────
 describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updatePlugin（不回传禁改字段）+ 重拉', () => {
-  it('create GROOVY JSON 全字段 payload + toast.success + 跳 /v2/plugins/chain', async () => {
+  it('create GROOVY JSON 全字段 payload（S24-U1：无 scope/sort_order）+ toast.success + 跳 /v2/plugins/chain', async () => {
     const { wrapper, router } = await factory()
     await inputOf(wrapper, 'ped-f-name').setValue('my_plugin')
     await inputOf(wrapper, 'ped-f-plugin-id').setValue('my-plugin')
@@ -710,21 +703,23 @@ describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updateP
     await need(wrapper, 'ped-save', '保存钮').trigger('click')
     await flushPromises()
     expect(mocks.createPlugin).toHaveBeenCalledTimes(1)
-    expect(mocks.createPlugin.mock.calls[0][0]).toEqual(expect.objectContaining({
+    const payload = mocks.createPlugin.mock.calls[0][0] as Record<string, unknown>
+    expect(payload).toEqual(expect.objectContaining({
       plugin_name: 'my_plugin',
       plugin_id: 'my-plugin',
       plugin_type: 'GROOVY',
-      scope: 'ROUTE',
       config: '{"a":1}',
-      sort_order: 1,
       remark: '备注',
       script_content: ''
     }))
+    // S24-U1：scope/sort_order 不随 create payload 发送
+    expect(payload).not.toHaveProperty('scope')
+    expect(payload).not.toHaveProperty('sort_order')
     expect(mocks.toast.success).toHaveBeenCalledWith(t('v2.plugins.saveSuccess'))
     expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
   })
 
-  it('edit GROOVY JSON PATCH：keys 恰为可变集（无 plugin_name/plugin_id/plugin_type）+ 成功后 getPlugin 重拉 + toast', async () => {
+  it('edit GROOVY JSON PATCH：keys 恰为可变集（无 plugin_name/plugin_id/plugin_type/scope/sort_order）+ 成功后 getPlugin 重拉 + toast', async () => {
     const { wrapper } = await factory({ id: '7001' })
     await areaOf(wrapper, 'ped-f-remark').setValue('改过的备注')
     await need(wrapper, 'ped-save', '保存钮').trigger('click')
@@ -732,7 +727,7 @@ describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updateP
     expect(mocks.updatePlugin).toHaveBeenCalledTimes(1)
     expect(mocks.updatePlugin.mock.calls[0][0]).toBe('7001')
     const payload = mocks.updatePlugin.mock.calls[0][1] as Record<string, unknown>
-    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'scope', 'script_content', 'sort_order'])
+    expect(Object.keys(payload).sort()).toEqual(['config', 'remark', 'script_content'])
     expect(payload.remark).toBe('改过的备注')
     expect(mocks.toast.success).toHaveBeenCalledWith(t('v2.plugins.saveSuccess'))
     // 停留本页 + 重拉（旧语义随迁）
@@ -885,13 +880,12 @@ describe('P4a-1 — 权限与源码横切', () => {
     expect(readTemplate()).not.toMatch(/[一-鿿　-〿！-～]/)
   })
 
-  it('长度上限源码契约：config 10000 / remark 200 / script 65536 / name maxlength=50；sort_order :min=1 :max=9999', () => {
+  it('长度上限源码契约：config 10000 / remark 200 / script 65536 / name maxlength=50（S24-U1：sort_order 输入退场，无 :min/:max 断言）', () => {
     const source = readSource()
     expect(source).toMatch(/10000/)
     expect(source).toMatch(/200/)
     expect(source).toMatch(/65536/)
     expect(source).toMatch(/maxlength="50"/)
-    expect(source).toMatch(/:min="1"/)
-    expect(source).toMatch(/:max="9999"/)
+    expect(source).not.toMatch(/ped-f-sort-order/)
   })
 })

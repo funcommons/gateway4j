@@ -40,7 +40,9 @@ describe('plugins api — list', () => {
 
   // P4f C2：listGlobalPlugins 用例随 api/plugins.ts 同步拆除（旧树 Global.vue 摘除）
   // S23-U1（契约 §16.6 线上契约表）：单链化后全局排序 body 恰为 { plugin_ids }
-  it('sortGlobalPlugins -> PUT /v1/plugins/global/sort with { plugin_ids }（body 键集恰为 plugin_ids）', async () => {
+  // S24-U2a 起该端点降级为 Deprecated 别名（按行主键找共享段位置重排），Chain.vue
+  // 过渡仍用 —— 导出保留，用例保留；U2 换 sortGlobalChain 后随导出一并拆除。
+  it('sortGlobalPlugins -> PUT /v1/plugins/global/sort with { plugin_ids }（body 键集恰为 plugin_ids；Deprecated 别名）', async () => {
     await api.sortGlobalPlugins(['a', 'b'])
     expect(mocks.put).toHaveBeenCalledTimes(1)
     expect(mocks.put).toHaveBeenCalledWith('/v1/plugins/global/sort', {
@@ -50,19 +52,69 @@ describe('plugins api — list', () => {
     expect(Object.keys(body)).toEqual(['plugin_ids'])
   })
 
-  // S23-U2（契约 §16.6 线上契约表）：相位过滤参数随入参签名一并删除；
-  // query 键集恰等断言把「不再发送该参」一并钉死（多出任何键即红）
-  it('S23-U2: listPlugins query 键集恰为 page/page_size + 显式筛选（相位过滤参数不存在于签名）', async () => {
+  // S24-U1（契约 §16.7 线上契约表）：作用域筛选退场，placement 位置筛选上位
+  // （SHARED=在共享段 / ROUTE=有路由段位置 / NONE=未放置）；scope 参数废弃不发
+  it('S24-U1: listPlugins placement 筛选按原样透传（scope 参数不存在于签名）', async () => {
     await api.listPlugins({
       page: 1,
       pageSize: 20,
       pluginType: 'GROOVY',
-      scope: 'GLOBAL',
+      placement: 'SHARED',
       status: 'ENABLED'
     })
     const [, opts] = mocks.get.mock.calls[0]
-    // toEqual 忽略 undefined 值键：多出的「已定义」键（含相位过滤参数）即红
-    expect(opts.params).toEqual({ page: 1, page_size: 20, plugin_type: 'GROOVY', scope: 'GLOBAL', status: 'ENABLED' })
+    // toEqual 忽略 undefined 值键：多出的「已定义」键（含废弃 scope）即红
+    expect(opts.params).toEqual({ page: 1, page_size: 20, plugin_type: 'GROOVY', placement: 'SHARED', status: 'ENABLED' })
+  })
+})
+
+// ══ S24-U1（契约 §16.7）：共享段（global-chain）五端点客户端 ═══════════════════
+// GET 列表 / POST 放置（body 恰 {plugin_id, binding_config?}）/ PUT 位置（binding_id
+// 路径参数）/ DELETE 位置 / PUT 排序（body 键集恰为 binding_ids）
+describe('plugins api — S24-U1 共享段 global-chain 五端点', () => {
+  it('listGlobalChain -> GET /v1/plugins/global-chain', async () => {
+    await api.listGlobalChain()
+    expect(mocks.get).toHaveBeenCalledWith('/v1/plugins/global-chain')
+  })
+
+  it('placeGlobal -> POST /v1/plugins/global-chain with { plugin_id, binding_config }（带配置形态）', async () => {
+    await api.placeGlobal('7001', '{"limit":10}')
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(mocks.post).toHaveBeenCalledWith('/v1/plugins/global-chain', {
+      plugin_id: '7001',
+      binding_config: '{"limit":10}'
+    })
+  })
+
+  it('placeGlobal -> POST /v1/plugins/global-chain body 键集恰为 { plugin_id }（缺省配置不携带 undefined 键）', async () => {
+    await api.placeGlobal('7001')
+    const body = mocks.post.mock.calls[0][1] as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(['plugin_id'])
+  })
+
+  it('updateGlobalPlacement -> PUT /v1/plugins/global-chain/:bindingId with { binding_config, sort_order }', async () => {
+    await api.updateGlobalPlacement('b12', { binding_config: '{"k":"v"}', sort_order: 2 })
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.put).toHaveBeenCalledWith('/v1/plugins/global-chain/b12', {
+      binding_config: '{"k":"v"}',
+      sort_order: 2
+    })
+  })
+
+  it('removeGlobalPlacement -> DELETE /v1/plugins/global-chain/:bindingId', async () => {
+    await api.removeGlobalPlacement('b12')
+    expect(mocks.del).toHaveBeenCalledTimes(1)
+    expect(mocks.del).toHaveBeenCalledWith('/v1/plugins/global-chain/b12')
+  })
+
+  it('sortGlobalChain -> PUT /v1/plugins/global-chain/sort with { binding_ids }（body 键集恰为 binding_ids）', async () => {
+    await api.sortGlobalChain(['b2', 'b1'])
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.put).toHaveBeenCalledWith('/v1/plugins/global-chain/sort', {
+      binding_ids: ['b2', 'b1']
+    })
+    const body = mocks.put.mock.calls[0][1] as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(['binding_ids'])
   })
 })
 
