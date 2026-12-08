@@ -61,4 +61,28 @@ class AbstractGatewayPluginTest {
     void onDestroyNoOp() {
         assertDoesNotThrow(() -> plugin.onDestroy());
     }
+
+    /**
+     * S24 位置模型 SPI：只实现旧签名 {@code execute(exchange, chain)} 的插件，被引擎以
+     * 新重载 {@code execute(ctx, chain)} 调用时，default 实现落回旧签名并交出
+     * {@code ctx.exchange()}——第三方 JAR / Groovy 插件行为不变（拿不到位置配置是设计内边界）。
+     */
+    @Test
+    void defaultContextOverloadFallsBackToExchangeExecute() {
+        java.util.concurrent.atomic.AtomicReference<ServerWebExchange> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        TestPlugin fallback = new TestPlugin("cap", "cap", "PRE", 0) {
+            @Override
+            public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+                seen.set(exchange);
+                return Mono.empty();
+            }
+        };
+        MockServerWebExchange exchange = MockServerWebExchange.builder(
+                MockServerHttpRequest.get("/spi").build()).build();
+
+        fallback.execute(new DefaultPluginContext(exchange), ex -> Mono.empty()).block();
+
+        assertSame(exchange, seen.get(), "default 新重载必须以 ctx.exchange() 落回旧签名");
+    }
 }

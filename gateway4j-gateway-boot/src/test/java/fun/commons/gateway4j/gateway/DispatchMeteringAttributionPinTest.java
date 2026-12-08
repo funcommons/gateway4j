@@ -86,9 +86,14 @@ class DispatchMeteringAttributionPinTest {
                 .status("ENABLED").sortOrder(0).config("{}").build());
 
         RouteDispatcher dispatcher = new RouteDispatcher(new RoutePathMatcher(), new RouteConditionMatcher());
+        // S24 位置模型：metrics 行需要共享段位置（route_id IS NULL 的绑定）才进链
+        // （V1.9.0 迁移 ① 的测试内等价种子；此前 GLOBAL 行无绑定也进全局链）
+        List<fun.commons.gateway4j.common.model.RoutePluginBinding> bindings =
+                List.of(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                        .id(100L).routeId(null).pluginId(1L).sortOrder(0).build());
         configService = new ConfigService(new RouteConfigCache(), new PluginConfigCache(),
                 dispatcher, event -> {}, () -> routes, () -> conditions, () -> plugins,
-                () -> List.of(), new PluginInstanceRegistry());
+                () -> bindings, new PluginInstanceRegistry());
         configService.loadAllConfig();
         sharedDispatcher = dispatcher;
     }

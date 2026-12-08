@@ -35,11 +35,14 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S23-B2 引擎单链洋葱模型契约（契约 §16.6 目标模型 1/3/4）：
+ * S23-B2 引擎单链洋葱模型契约（契约 §16.6 目标模型 1/3/4）+ S24 位置模型（契约 §16.7）：
  *
  * <ul>
- *   <li>每请求一条链：全局行 sort 升序（同序 id 升序兜底）→ 路由绑定行 binding sort
- *       升序（同序 binding id 兜底）→ <b>终点 = 转发</b>；不再按 plugin_phase 过滤。</li>
+ *   <li>每请求一条链：<b>位置</b>装配——共享段（route_id IS NULL 的绑定，sort 升序、
+ *       同序 binding id 兜底）→ 路由段（route_id = r 的绑定，同款排序）→
+ *       <b>终点 = 转发</b>；一个定义只出一个生效位置（路由段覆盖共享段）。</li>
+ *   <li>每位置配置：生效配置 = 定义配置 ‖ binding_config（浅合并），插件经
+ *       ctx.config() 取（SPI 新重载）；on_error 同样取自生效配置。</li>
  *   <li>index 0 最外层：排前者<b>前置段先执行、后置段后执行</b>（前置正序、后置倒序）。</li>
  *   <li>短路 = 插件不调 chain.execute：不转发，外层插件后置段照常执行。</li>
  *   <li>转发失败标记（FORWARD_ERROR_ATTR / FORWARD_STATUS_KEY）在<b>转发终点</b>设置、
@@ -118,6 +121,23 @@ class PluginExecutionFilterTest {
                 .sortOrder(sortOrder).build();
     }
 
+    /** S24 位置模型：共享段位置 = route_id 为 null 的绑定（V1.9.0 迁移把 GLOBAL 行落成这种位置）。 */
+    private RoutePluginBinding sharedBinding(long id, long pluginRowId, int sortOrder) {
+        return RoutePluginBinding.builder().id(id).routeId(null).pluginId(pluginRowId)
+                .sortOrder(sortOrder).build();
+    }
+
+    /**
+     * S24 位置模型测试工厂：GLOBAL 行 + 它的共享段位置（迁移口径：binding sort 沿用行
+     * sort，binding id 独立编号 100+行 id）。旧测试「塞一行 GLOBAL 行就进全局链」的写法
+     * 一律改为「定义行 + 共享段位置」。
+     */
+    private Plugin globalRow(long id, String pluginId, String phase, int sortOrder) {
+        plugins.add(row(id, pluginId, phase, "GLOBAL", sortOrder));
+        bindings.add(sharedBinding(100L + id, id, sortOrder));
+        return plugins.get(plugins.size() - 1);
+    }
+
     private void seedRoute() {
         routes.add(Route.builder().id(7L).routeName("r7").routeType("BACKEND")
                 .path("/api/**").upstreamUrl("http://127.0.0.1:1").status("PUBLISHED").build());
@@ -140,19 +160,19 @@ class PluginExecutionFilterTest {
     // ==================== ① 链序：单链、前置正序、后置倒序、同序 id 兜底 ====================
 
     /**
-     * 单链洋葱：全局行 sort 升序 → 路由绑定行 binding sort 升序 → 转发终点。
-     * 会打点插件证明「排前者前置段先执行、后置段后执行」——PRE / POST 相位混排也按
-     * sort_order 一条链排（plugin_phase 不再参与排序，只作描述性元数据）。
+     * 单链洋葱（位置模型口径）：共享段（binding sort 升序）→ 路由段（binding sort 升序）
+     * → 转发终点。会打点插件证明「排前者前置段先执行、后置段后执行」——PRE / POST 相位
+     * 混排也按位置 sort 一条链排（plugin_phase 只作描述性元数据）。
      */
     @Test
     void singleChainRunsPreSegmentsInOrderAndPostSegmentsInReverse() {
-        registerChatty("pa", "PRE");    // 全局 sort 1（最外层）
-        registerChatty("pb", "POST");   // 全局 sort 2
-        registerChatty("pc", "PRE");    // 全局 sort 3
-        registerChatty("pd", "POST");   // 路由绑定 binding sort 1（最内层）
-        plugins.add(row(11L, "pa", "PRE", "GLOBAL", 1));
-        plugins.add(row(12L, "pb", "POST", "GLOBAL", 2));
-        plugins.add(row(13L, "pc", "PRE", "GLOBAL", 3));
+        registerChatty("pa", "PRE");    // 共享段 sort 1（最外层）
+        registerChatty("pb", "POST");   // 共享段 sort 2
+        registerChatty("pc", "PRE");    // 共享段 sort 3
+        registerChatty("pd", "POST");   // 路由段 binding sort 1（最内层）
+        globalRow(11L, "pa", "PRE", 1);
+        globalRow(12L, "pb", "POST", 2);
+        globalRow(13L, "pc", "PRE", 3);
         plugins.add(row(14L, "pd", "POST", "ROUTE", 1));
         bindings.add(binding(101L, 7L, 14L, 1));
         load();
@@ -164,7 +184,7 @@ class PluginExecutionFilterTest {
         }).block();
 
         assertEquals(List.of("pa:pre", "pb:pre", "pc:pre", "pd:pre"), execution.subList(0, 4),
-                "前置段按链序正序执行（全局 sort 升序 → 绑定 sort 升序），相位不参与排序");
+                "前置段按链序正序执行（共享段 sort 升序 → 路由段 sort 升序），相位不参与排序");
         assertEquals(List.of("forward"), forwards, "转发恰好一次、在链的终点");
         assertEquals(List.of("pd:post", "pc:post", "pb:post", "pa:post"),
                 execution.subList(4, 8),
@@ -172,22 +192,27 @@ class PluginExecutionFilterTest {
         assertEquals(8, execution.size(), "四个插件各记前置段 + 后置段各一次");
     }
 
-    /** 同 sort_order 的全局行按 id 升序兜底（旧行为：Caffeine asMap 顺序不确定）。 */
+    /**
+     * 同 sort_order 的共享段位置按 binding id 升序兜底（旧行为：全局行按「行 id」兜底——
+     * 位置模型下顺序只属于位置，兜底键自然是位置 id）。
+     */
     @Test
-    void sameSortOrderGlobalRowsTieBreakByRowIdAscending() {
-        registerPassThrough("second-by-id", "PRE");  // row id 22
-        registerPassThrough("first-by-id", "PRE");   // row id 21
+    void sameSortOrderSharedEntriesTieBreakByBindingIdAscending() {
+        registerPassThrough("second-by-id", "PRE");  // binding id 202
+        registerPassThrough("first-by-id", "PRE");   // binding id 201
         plugins.add(row(22L, "second-by-id", "PRE", "GLOBAL", 5));
         plugins.add(row(21L, "first-by-id", "PRE", "GLOBAL", 5));
+        bindings.add(sharedBinding(202L, 22L, 5));
+        bindings.add(sharedBinding(201L, 21L, 5));
         load();
 
         filter.filter(exchange(), ex -> Mono.empty()).block();
 
         assertEquals(List.of("first-by-id:PRE", "second-by-id:PRE"), execution,
-                "同 sort_order 按 gw_plugin.id 升序兜底（确定性链序）");
+                "同 sort_order 的共享段位置按 binding id 升序兜底（确定性链序）");
     }
 
-    /** 同 sort_order 的路由绑定按 binding id 升序兜底。 */
+    /** 同 sort_order 的路由段绑定按 binding id 升序兜底。 */
     @Test
     void sameSortOrderBindingsTieBreakByBindingIdAscending() {
         registerPassThrough("bind-second", "PRE");  // binding id 202
@@ -208,7 +233,7 @@ class PluginExecutionFilterTest {
     void routeBoundRowsDoNotRunForOtherRoutes() {
         registerPassThrough("gpre", "PRE");
         registerPassThrough("rpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 5));
+        globalRow(1L, "gpre", "PRE", 5);
         plugins.add(row(3L, "rpre", "PRE", "ROUTE", 1));
         bindings.add(binding(102L, 7L, 3L, 1));
         load();
@@ -220,35 +245,38 @@ class PluginExecutionFilterTest {
                         .asyncPredicate(e -> Mono.just(true)).build());
         filter.filter(exchange, ex -> Mono.empty()).block();
 
-        assertFalse(execution.contains("rpre:PRE"));
-        assertTrue(execution.contains("gpre:PRE"));
+        assertFalse(execution.contains("rpre:PRE"), "路由段位置只对该路由生效");
+        assertTrue(execution.contains("gpre:PRE"), "共享段位置对所有路由生效");
     }
 
     /**
-     * S14-B4 绑定到 GLOBAL 行双跑修复（保留锚）：GLOBAL 作用域行只经全局位执行一次。
+     * S24 覆盖规则（原 S14-B4 双跑防线的位置模型等价）：一个定义同时有共享段位置与
+     * 路由段位置 → 该路由的有效链只出路由段那份（共享段那份被覆盖去掉），恰好执行一次。
      */
     @Test
-    void globallyScopedPluginBoundToRouteRunsExactlyOnce() {
+    void sharedPositionOverriddenByRoutePositionRunsExactlyOnce() {
         registerPassThrough("gpre", "PRE");
         registerPassThrough("rpre", "PRE");
         plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 5));
         plugins.add(row(3L, "rpre", "PRE", "ROUTE", 1));
-        bindings.add(binding(103L, 7L, 1L, 0));
-        bindings.add(binding(104L, 7L, 3L, 1));
+        bindings.add(sharedBinding(103L, 1L, 0));
+        bindings.add(binding(104L, 7L, 1L, 0));
+        bindings.add(binding(105L, 7L, 3L, 1));
         load();
 
         filter.filter(exchange(), ex -> Mono.empty()).block();
 
         assertEquals(1, execution.stream().filter("gpre:PRE"::equals).count(),
-                "绑定到路由的 GLOBAL 行不得经路由位二次执行（全局位已执行）");
-        assertTrue(execution.contains("rpre:PRE"), "ROUTE 作用域绑定照常执行");
+                "路由段有该定义的位置 → 只经路由段执行一次（共享段那份被覆盖）");
+        assertTrue(execution.contains("rpre:PRE"), "路由段其余位置照常执行");
     }
 
     @Test
     void unknownPluginIdIsSkippedNotFatal() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         plugins.add(row(2L, "no-such-plugin", "PRE", "GLOBAL", 2));
+        bindings.add(sharedBinding(102L, 2L, 2));
         load();
 
         filter.filter(exchange(), ex -> Mono.empty()).block();
@@ -256,12 +284,50 @@ class PluginExecutionFilterTest {
         assertEquals(List.of("gpre:PRE"), execution);
     }
 
+    // ==================== S24 位置模型：共享段（route_id IS NULL 的绑定） ====================
+
+    /**
+     * 位置模型核心（契约 §16.7 目标模型 2/3）：执行只看位置——没有任何位置（绑定）的
+     * 定义行不执行（旧行为：scope=GLOBAL 的行不问绑定就进全局链，本用例在旧引擎下红）。
+     */
+    @Test
+    void definitionWithoutAnyPositionDoesNotExecute() {
+        registerPassThrough("placed", "PRE");
+        registerPassThrough("orphan", "PRE");
+        plugins.add(row(1L, "placed", "PRE", "GLOBAL", 1));
+        plugins.add(row(2L, "orphan", "PRE", "GLOBAL", 2));
+        bindings.add(sharedBinding(100L, 1L, 1));
+        load();
+
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+
+        assertEquals(List.of("placed:PRE"), execution,
+                "无位置的定义行不得执行（旧引擎：GLOBAL 行无绑定也进全局链——RED）");
+    }
+
+    /**
+     * 共享段位置对所有路由生效（契约 §16.7 目标模型 2/3）：绑定 route_id 为 null = 共享段，
+     * 对任意命中路由（含无路由段绑定的路由）都执行。
+     */
+    @Test
+    void sharedSegmentBindingExecutesForEveryRoute() {
+        registerPassThrough("shared", "PRE");
+        plugins.add(row(1L, "shared", "PRE", "GLOBAL", 1));
+        bindings.add(sharedBinding(100L, 1L, 1));
+        load();
+
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+
+        assertEquals(List.of("shared:PRE"), execution,
+                "共享段位置（route_id null）必须对命中路由执行");
+    }
+
     // ==================== ② 转发终点：恰好一次、收到链的最终 exchange、rewrite 生效 ====================
 
     @Test
     void forwardRunsExactlyOnceWithTheFinalChainExchange() {
         registerChatty("p1", "PRE");
-        plugins.add(row(41L, "p1", "PRE", "GLOBAL", 1));
+        globalRow(41L, "p1", "PRE", 1);
 
         java.util.concurrent.atomic.AtomicInteger forwardCalls = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicReference<ServerWebExchange> forwarded = new java.util.concurrent.atomic.AtomicReference<>();
@@ -280,7 +346,7 @@ class PluginExecutionFilterTest {
                 return chain.execute(mutated);
             }
         });
-        plugins.add(row(42L, "mutator", "PRE", "GLOBAL", 2));
+        globalRow(42L, "mutator", "PRE", 2);
         load();
 
         filter.filter(exchange(), ex -> {
@@ -298,7 +364,7 @@ class PluginExecutionFilterTest {
     @Test
     void rewriteAttributeRewritesForwardUrlPathOnly() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(PluginExecutionFilter.REWRITE_URI_ATTR, "/real/x");
@@ -312,7 +378,7 @@ class PluginExecutionFilterTest {
     @Test
     void forwardUrlUntouchedWithoutRewriteAttribute() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
@@ -325,7 +391,7 @@ class PluginExecutionFilterTest {
     @Test
     void s20b3RewriteUriAttrReplacesForwardPathKeepingAuthority() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
@@ -376,8 +442,8 @@ class PluginExecutionFilterTest {
                         .wrap("short-circuited".getBytes())));
             }
         });
-        plugins.add(row(51L, "outer", "PRE", "GLOBAL", 1));
-        plugins.add(row(52L, "shortcircuit", "PRE", "GLOBAL", 2));
+        globalRow(51L, "outer", "PRE", 1);
+        globalRow(52L, "shortcircuit", "PRE", 2);
         load();
 
         MockServerWebExchange exchange = exchange();
@@ -398,7 +464,7 @@ class PluginExecutionFilterTest {
     @Test
     void committedResponseBeforeChainSkipsForwardWithoutError() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         exchange.getResponse().setStatusCode(HttpStatus.I_AM_A_TEAPOT);
@@ -426,7 +492,7 @@ class PluginExecutionFilterTest {
     @Test
     void forwardFailureMarksAtTerminalAndOuterPostSegmentSeesIt() {
         registerChatty("outer", "PRE");
-        plugins.add(row(61L, "outer", "PRE", "GLOBAL", 1));
+        globalRow(61L, "outer", "PRE", 1);
         load();
 
         MockServerWebExchange exchange = exchange();
@@ -449,7 +515,7 @@ class PluginExecutionFilterTest {
     @Test
     void forwardStatusKeyMatchesUpstreamFailureClassification() {
         registerChatty("outer", "PRE");
-        plugins.add(row(61L, "outer", "PRE", "GLOBAL", 1));
+        globalRow(61L, "outer", "PRE", 1);
         load();
         List<Throwable> errors = List.of(
                 reactor.netty.http.client.PrematureCloseException.TEST_EXCEPTION,
@@ -495,7 +561,7 @@ class PluginExecutionFilterTest {
                 return chain.execute(ex).retryWhen(Retry.maxInARow(1));
             }
         });
-        plugins.add(row(71L, "retry-once", "PRE", "GLOBAL", 1));
+        globalRow(71L, "retry-once", "PRE", 1);
         load();
 
         java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
@@ -538,7 +604,7 @@ class PluginExecutionFilterTest {
                 }));
             }
         });
-        plugins.add(row(81L, "post-boom", "PRE", "GLOBAL", 1));
+        globalRow(81L, "post-boom", "PRE", 1);
         load();
 
         MockServerWebExchange exchange = exchange();
@@ -563,7 +629,7 @@ class PluginExecutionFilterTest {
                 return chain.execute(ex).then(Mono.error(new IllegalStateException("post segment exploded")));
             }
         });
-        plugins.add(row(81L, "post-boom", "PRE", "GLOBAL", 1));
+        globalRow(81L, "post-boom", "PRE", 1);
         load();
 
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
@@ -604,8 +670,8 @@ class PluginExecutionFilterTest {
             }
         });
         registerPassThrough("after", "PRE");
-        plugins.add(row(91L, "boom-before", "PRE", "GLOBAL", 1));
-        plugins.add(row(92L, "after", "PRE", "GLOBAL", 2));
+        globalRow(91L, "boom-before", "PRE", 1);
+        globalRow(92L, "after", "PRE", 2);
         load();
 
         java.util.concurrent.atomic.AtomicBoolean forwarded = new java.util.concurrent.atomic.AtomicBoolean();
@@ -633,6 +699,7 @@ class PluginExecutionFilterTest {
         plugins.add(Plugin.builder().id(9L).pluginId("strict").pluginName("strict")
                 .pluginType("BUILTIN").scope("GLOBAL")
                 .status("ENABLED").sortOrder(1).config("{\"on_error\":\"close\"}").build());
+        bindings.add(sharedBinding(109L, 9L, 1));
         load();
 
         MockServerWebExchange exchange = exchange();
@@ -652,7 +719,7 @@ class PluginExecutionFilterTest {
     @Test
     void startTimeAttributeIsSet() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         filter.filter(exchange, ex -> Mono.empty()).block();
@@ -662,7 +729,7 @@ class PluginExecutionFilterTest {
     @Test
     void routePathPatternExposedForMetricTagging() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         filter.filter(exchange, ex -> Mono.empty()).block();
@@ -676,7 +743,7 @@ class PluginExecutionFilterTest {
         filter = new PluginExecutionFilter(configService, registry, tracker,
                 new fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats());
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
 
         java.util.concurrent.atomic.AtomicLong seenDuringRequest = new java.util.concurrent.atomic.AtomicLong(-1);
@@ -695,7 +762,7 @@ class PluginExecutionFilterTest {
                 new fun.commons.gateway4j.engine.metrics.InFlightRequestTracker();
         filter = new PluginExecutionFilter(configService, registry, tracker, null);
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
 
         assertThrows(RuntimeException.class, () ->
@@ -710,7 +777,7 @@ class PluginExecutionFilterTest {
                 new fun.commons.gateway4j.engine.metrics.InFlightRequestTracker();
         filter = new PluginExecutionFilter(configService, registry, tracker, null);
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         // no route attribute → no pattern → "_other"
         MockServerWebExchange noRoute = MockServerWebExchange.builder(
@@ -733,9 +800,9 @@ class PluginExecutionFilterTest {
         filter = new PluginExecutionFilter(configService, registry, null, stats);
 
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         // no runtime instance for "ghost" → composition-time skip, counted per request
-        plugins.add(row(2L, "ghost", "PRE", "GLOBAL", 2));
+        globalRow(2L, "ghost", "PRE", 2);
         load();
 
         filter.filter(exchange(), ex -> Mono.empty()).block();
@@ -753,7 +820,7 @@ class PluginExecutionFilterTest {
     @Test
     void preResponseDecoratorReachesTheForwardChain() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         MockServerWebExchange exchange = exchange();
         java.util.concurrent.atomic.AtomicInteger decoratorWrites = new java.util.concurrent.atomic.AtomicInteger();
         registry.register(new GatewayPlugin() {
@@ -774,7 +841,7 @@ class PluginExecutionFilterTest {
                 return chain.execute(ex.mutate().response(decorator).build());
             }
         });
-        plugins.add(row(10L, "decorator-pre", "PRE", "GLOBAL", 900));
+        globalRow(10L, "decorator-pre", "PRE", 900);
         load();
 
         java.util.concurrent.atomic.AtomicReference<ServerWebExchange> seen =
@@ -796,7 +863,7 @@ class PluginExecutionFilterTest {
     @Test
     void s20b3NonNumericScgRouteIdFallsBackToNullWithoutFailure() {
         registerPassThrough("gpre", "PRE");
-        plugins.add(row(1L, "gpre", "PRE", "GLOBAL", 1));
+        globalRow(1L, "gpre", "PRE", 1);
         load();
         MockServerWebExchange exchange = exchange();
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
@@ -814,5 +881,145 @@ class PluginExecutionFilterTest {
     void s20b3FilterOrderContract() {
         org.junit.jupiter.api.Assertions.assertEquals(10020, filter.getOrder(),
                 "插件链 filter order 合同（晚于 SCG 路由转发、早于响应写回）");
+    }
+
+    // ==================== S24 位置模型：每位置配置（binding_config 生效） ====================
+
+    /** 记下引擎交给自己的 ctx.config() 的插件（新重载形态）。 */
+    private void registerCtxCapturing(String pluginId, List<String> execution,
+                                      java.util.concurrent.atomic.AtomicReference<String> configSeen) {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return pluginId; }
+            @Override public String pluginName() { return pluginId; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(fun.commons.gateway4j.plugin.api.PluginContext ctx,
+                                                PluginChain chain) {
+                execution.add(pluginId + ":pre");
+                fun.commons.gateway4j.plugin.api.PluginConfig config = ctx.config();
+                configSeen.set(config == null ? null : config.config());
+                return chain.execute(ctx.exchange());
+            }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                // 旧签名兜底（仅为满足接口；引擎走新重载路径）
+                return execute(new fun.commons.gateway4j.plugin.api.DefaultPluginContext(ex), chain);
+            }
+        });
+    }
+
+    private static String jsonValue(String json, String key) {
+        try {
+            return fun.commons.gateway4j.common.util.JsonUtils.mapper().readTree(json).path(key).asText(null);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * 每位置配置（契约目标模型 4）：路由段位置的生效配置 = 定义配置 ‖ binding_config
+     * （浅合并，同名键位置覆盖），插件经 ctx.config() 拿到它。旧行为 RED 点：
+     * binding_config 引擎从不读、PluginContext 在请求路径上是死代码。
+     */
+    @Test
+    void bindingConfigOverridesDefinitionConfigAtRoutePosition() {
+        java.util.concurrent.atomic.AtomicReference<String> configSeen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        registerCtxCapturing("rpre", execution, configSeen);
+        plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
+                .pluginType("BUILTIN").status("ENABLED")
+                .config("{\"max_requests\":10,\"window_seconds\":60}").build());
+        bindings.add(RoutePluginBinding.builder().id(103L).routeId(7L).pluginId(3L).sortOrder(1)
+                .bindingConfig("{\"max_requests\":100}").build());
+        load();
+
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+
+        assertEquals("100", jsonValue(configSeen.get(), "max_requests"),
+                "位置覆盖键覆盖定义配置（10 → 100）");
+        assertEquals("60", jsonValue(configSeen.get(), "window_seconds"),
+                "定义配置独有的键保留");
+    }
+
+    /**
+     * 覆盖规则端到端（契约目标模型 3）：定义同时有共享段与路由段位置 → 该路由只跑路由段
+     * 那份（拿路由段生效配置）；无路由段位置的路由跑共享段那份（拿共享段生效配置）。
+     */
+    @Test
+    void routePositionOverridesSharedPositionWithItsOwnEffectiveConfig() {
+        java.util.concurrent.atomic.AtomicReference<String> configSeen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "dual"; }
+            @Override public String pluginName() { return "dual"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(fun.commons.gateway4j.plugin.api.PluginContext ctx,
+                                                PluginChain chain) {
+                runs.incrementAndGet();
+                configSeen.set(ctx.config() == null ? null : ctx.config().config());
+                return chain.execute(ctx.exchange());
+            }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                // 旧签名兜底（仅为满足接口；引擎走新重载路径）
+                return execute(new fun.commons.gateway4j.plugin.api.DefaultPluginContext(ex), chain);
+            }
+        });
+        plugins.add(Plugin.builder().id(1L).pluginId("dual").pluginName("dual")
+                .pluginType("BUILTIN").status("ENABLED")
+                .config("{\"v\":\"def\"}").build());
+        bindings.add(RoutePluginBinding.builder().id(100L).routeId(null).pluginId(1L).sortOrder(0)
+                .bindingConfig("{\"v\":\"shared\"}").build());
+        bindings.add(RoutePluginBinding.builder().id(101L).routeId(7L).pluginId(1L).sortOrder(1)
+                .bindingConfig("{\"v\":\"route7\"}").build());
+        load();
+
+        // 路由 7：路由段位置覆盖共享段 → 一次、路由段生效配置
+        filter.filter(exchange(), ex -> Mono.empty()).block();
+        assertEquals(1, runs.get(), "覆盖规则：一个定义在该路由的有效链里只出一个生效位置");
+        assertEquals("route7", jsonValue(configSeen.get(), "v"),
+                "生效的是路由段位置的生效配置");
+
+        // 路由 99：无路由段位置 → 共享段那份生效
+        MockServerWebExchange other = exchange();
+        other.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
+                org.springframework.cloud.gateway.route.Route.async().id("99")
+                        .uri(URI.create("http://127.0.0.1:1"))
+                        .asyncPredicate(e -> Mono.just(true)).build());
+        filter.filter(other, ex -> Mono.empty()).block();
+        assertEquals(2, runs.get());
+        assertEquals("shared", jsonValue(configSeen.get(), "v"), "共享段位置的生效配置");
+    }
+
+    /** 共享段位置同样携带生效配置（定义 ‖ 共享段 binding_config），on_error 一并从生效配置取。 */
+    @Test
+    void sharedPositionEffectiveConfigFeedsOnErrorClose() {
+        registry.register(new GatewayPlugin() {
+            @Override public String pluginId() { return "strict"; }
+            @Override public String pluginName() { return "strict"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            @Override public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                execution.add("strict:pre");
+                return Mono.error(new IllegalStateException("waf exploded"));
+            }
+        });
+        // 定义 open，共享段位置覆盖成 close → 生效配置决定短路
+        plugins.add(Plugin.builder().id(9L).pluginId("strict").pluginName("strict")
+                .pluginType("BUILTIN").status("ENABLED")
+                .config("{\"on_error\":\"open\"}").build());
+        bindings.add(RoutePluginBinding.builder().id(110L).routeId(null).pluginId(9L).sortOrder(1)
+                .bindingConfig("{\"on_error\":\"close\"}").build());
+        load();
+
+        MockServerWebExchange exchange = exchange();
+        java.util.concurrent.atomic.AtomicBoolean chained = new java.util.concurrent.atomic.AtomicBoolean();
+        filter.filter(exchange, ex -> {
+            chained.set(true);
+            return Mono.empty();
+        }).block();
+
+        assertFalse(chained.get(), "on_error 取自生效配置（位置覆盖 close）→ 转发前短路");
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exchange.getResponse().getStatusCode());
     }
 }

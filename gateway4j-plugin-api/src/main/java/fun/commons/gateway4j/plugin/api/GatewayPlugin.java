@@ -41,6 +41,17 @@ public interface GatewayPlugin {
      */
     Mono<Void> execute(ServerWebExchange exchange, PluginChain chain);
 
+    /**
+     * S24 位置模型（ADR-023）：<b>引擎与所有包装器的调用入口</b>。{@code ctx.config()}
+     * 是<b>当前链位置</b>的生效配置（定义配置 ‖ 位置覆盖配置，JSON 浅合并）——内置插件
+     * 自 B4/B5 起改为执行期经它取配置。默认实现落回旧签名 {@link #execute(ServerWebExchange,
+     * PluginChain)}（{@code ctx.exchange()}），只实现旧签名的第三方 JAR / Groovy 插件行为
+     * 不变——继续拿 {@code onConfigChange} 推来的定义配置，位置覆盖对它们不生效（设计内边界）。
+     */
+    default Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        return execute(ctx.exchange(), chain);
+    }
+
     default void onConfigChange(PluginConfig config) {}
 
     default void onDestroy() {}

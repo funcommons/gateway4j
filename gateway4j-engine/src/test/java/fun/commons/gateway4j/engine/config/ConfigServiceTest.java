@@ -7,6 +7,7 @@ import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.engine.config.cache.PluginConfigCache;
 import fun.commons.gateway4j.engine.config.cache.RouteConfigCache;
 import fun.commons.gateway4j.engine.config.event.ConfigChangeEvent;
+import fun.commons.gateway4j.engine.plugin.chain.ChainEntry;
 import fun.commons.gateway4j.engine.plugin.runtime.PluginInstanceRegistry;
 import fun.commons.gateway4j.engine.route.dispatcher.RouteDispatcher;
 import fun.commons.gateway4j.engine.route.matcher.RouteConditionMatcher;
@@ -26,12 +27,14 @@ class ConfigServiceTest {
     private List<Route> routes;
     private List<RouteCondition> conditions;
     private List<Plugin> plugins;
+    private List<RoutePluginBinding> bindings;
 
     @BeforeEach
     void setUp() {
         routes = new ArrayList<>();
         conditions = new ArrayList<>();
         plugins = new ArrayList<>();
+        bindings = new ArrayList<>();
 
         RouteConfigCache routeCache = new RouteConfigCache();
         PluginConfigCache pluginCache = new PluginConfigCache();
@@ -74,30 +77,127 @@ class ConfigServiceTest {
     }
 
     /**
-     * S23-B2 去相位：{@code getGlobalPlugins()} 无参——GLOBAL + ENABLED 全量返回，
-     * sort_order 升序、同序按行 id 升序兜底（plugin_phase 不再参与过滤/排序）。
+     * S24 位置模型：共享段 = route_id IS NULL 的绑定（位置），定义行存在且 ENABLED 才进链；
+     * binding sort_order 升序、同值按 binding id 升序兜底。scope 不再参与（引擎零读）。
      */
     @Test
-    void getGlobalPluginsReturnsAllEnabledGlobalRowsSortedWithIdTieBreak() {
-        // 同 sort_order=1 的两行：id 顺序与插入顺序故意相反 → 断言 id 兜底
-        plugins.add(Plugin.builder().id(22L).pluginId("second-by-id")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
-        plugins.add(Plugin.builder().id(21L).pluginId("first-by-id")
-                .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
-        // sort 0 严格在前
-        plugins.add(Plugin.builder().id(30L).pluginId("early")
-                .scope("GLOBAL").status("ENABLED").sortOrder(0).build());
-        // ROUTE 行与 DISABLED 行不进全局链（相位不影响）
-        plugins.add(Plugin.builder().id(31L).pluginId("route-row")
-                .scope("ROUTE").status("ENABLED").sortOrder(0).build());
-        plugins.add(Plugin.builder().id(32L).pluginId("disabled")
-                .scope("GLOBAL").status("DISABLED").sortOrder(0).build());
-        configService.loadAllConfig();
+    void sharedChainBuildsFromNullRouteBindingsWithSortAndBindingIdTieBreak() {
+        List<Plugin> pluginRows = List.of(
+                defRow(21L, "first-by-id", "ENABLED"),
+                defRow(22L, "second-by-id", "ENABLED"),
+                defRow(30L, "early", "ENABLED"),
+                defRow(31L, "disabled", "DISABLED"),
+                defRow(32L, "ghost-position", "ENABLED"));
+        // 同 sort=1 的两个位置：binding id 大的（22）先插 → id 兜底后应排后
+        List<RoutePluginBinding> bindingRows = List.of(
+                sharedBinding(202L, 22L, 1),
+                sharedBinding(201L, 21L, 1),
+                sharedBinding(200L, 30L, 0),
+                sharedBinding(203L, 31L, 2),   // DISABLED 定义 → 不进共享段
+                sharedBinding(204L, 999L, 3)); // 定义行不存在 → 不进共享段
 
-        List<Long> ids = configService.getGlobalPlugins().stream()
-                .map(Plugin::getId).toList();
-        assertEquals(List.of(30L, 21L, 22L), ids,
-                "GLOBAL+ENABLED 全量、sort 升序、同 sort 按 id 升序；plugin_phase 不过滤");
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        assertEquals(List.of(200L, 201L, 202L),
+                withBindings.getSharedChain().stream().map(ChainEntry::bindingId).toList(),
+                "共享段：route_id 为空的绑定、ENABLED 定义、binding sort 升序、同序按 binding id 升序");
+        assertTrue(withBindings.getSharedChain().stream()
+                        .noneMatch(e -> e.rowId() == 31L),
+                "DISABLED 定义（row 31）不进共享段（其所有位置都不执行）");
+    }
+
+    /** S24 位置模型：路由段 = route_id = r 的绑定，同款过滤与排序；无绑定路由 → 空链。 */
+    @Test
+    void routeChainBuildsFromRouteBindingsWithEnabledFilterAndSort() {
+        List<Plugin> pluginRows = List.of(
+                defRow(3L, "rpre", "ENABLED"),
+                defRow(4L, "disabled", "DISABLED"),
+                defRow(1L, "dual", "ENABLED"));
+        List<RoutePluginBinding> bindingRows = List.of(
+                RoutePluginBinding.builder().id(4L).routeId(7L).pluginId(4L).sortOrder(2).build(),
+                sharedBinding(100L, 1L, 0),
+                RoutePluginBinding.builder().id(3L).routeId(7L).pluginId(3L).sortOrder(1).build(),
+                RoutePluginBinding.builder().id(5L).routeId(8L).pluginId(3L).sortOrder(0).build());
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        assertEquals(List.of(3L),
+                withBindings.getRouteChain(7L).stream().map(ChainEntry::bindingId).toList(),
+                "路由段=route_id=7 的绑定：DISABLED 定义（binding 4）不进、binding sort 升序");
+        assertEquals(1, withBindings.getRouteChain(8L).size(), "别的路由的绑定不串");
+        assertTrue(withBindings.getRouteChain(9L).isEmpty(), "无绑定路由 → 空链");
+        assertTrue(withBindings.getRouteChain(null).isEmpty(), "routeId=null → 无路由段（null → 空）");
+    }
+
+    /**
+     * S24 覆盖规则（契约 §16.7 目标模型 3）：一条链里一个定义只出一个生效位置——路由段有
+     * 该定义的位置就用它，共享段那份被去掉；否则共享段的照常生效。
+     */
+    @Test
+    void composeChainDropsSharedEntriesCoveredByRouteSegment() {
+        List<Plugin> pluginRows = List.of(
+                defRow(21L, "dual", "ENABLED"),
+                defRow(22L, "shared-only", "ENABLED"));
+        List<RoutePluginBinding> bindingRows = List.of(
+                sharedBinding(100L, 21L, 0),
+                sharedBinding(101L, 22L, 1),
+                RoutePluginBinding.builder().id(200L).routeId(7L).pluginId(21L).sortOrder(5).build());
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        assertEquals(List.of(101L, 200L),
+                withBindings.composeChain(7L).stream().map(ChainEntry::bindingId).toList(),
+                "有效链 = 共享段去掉被路由段覆盖的定义(21) + 路由段；共享段在前、路由段在后");
+        assertEquals(List.of(100L, 101L),
+                withBindings.composeChain(8L).stream().map(ChainEntry::bindingId).toList(),
+                "没有路由段位置的路由：共享段原样（不覆盖）");
+        assertEquals(List.of(100L, 101L),
+                withBindings.composeChain(null).stream().map(ChainEntry::bindingId).toList(),
+                "routeId=null 的 composeChain 只有共享段");
+    }
+
+    /** S24 每位置配置：ChainEntry 携带生效配置 = 定义配置 ‖ binding_config（浅合并）。 */
+    @Test
+    void chainEntriesCarryMergedEffectiveConfig() {
+        List<Plugin> pluginRows = List.of(
+                Plugin.builder().id(41L).pluginId("with-override").pluginName("w")
+                        .pluginType("BUILTIN").status("ENABLED")
+                        .config("{\"a\":1,\"b\":2}").build(),
+                Plugin.builder().id(42L).pluginId("no-override").pluginName("n")
+                        .pluginType("BUILTIN").status("ENABLED")
+                        .config("{\"keep\":true}").build());
+        List<RoutePluginBinding> bindingRows = List.of(
+                sharedBindingWithConfig(100L, 41L, 0, "{\"b\":3,\"c\":4}"),
+                RoutePluginBinding.builder().id(101L).routeId(7L).pluginId(42L).sortOrder(0)
+                        .bindingConfig(null).build());
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        assertEquals("{\"a\":1,\"b\":3,\"c\":4}", withBindings.getSharedChain().get(0).effectiveConfig(),
+                "共享段位置：生效配置 = 定义 ‖ 位置覆盖（同名键位置覆盖）");
+        assertEquals("{\"keep\":true}", withBindings.getRouteChain(7L).get(0).effectiveConfig(),
+                "binding_config 为 null → 生效配置就是定义配置");
+    }
+
+    /** ChainEntry 三要素：定义行 + 位置 id（binding id）+ 顺序（binding sort，null 视 0）。 */
+    @Test
+    void chainEntryCarriesDefinitionRowPositionIdAndOrder() {
+        List<Plugin> pluginRows = List.of(defRow(51L, "p", "ENABLED"));
+        List<RoutePluginBinding> bindingRows = List.of(
+                RoutePluginBinding.builder().id(300L).routeId(7L).pluginId(51L).build()); // sort_order 缺省 0
+
+        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
+        withBindings.loadAllConfig();
+
+        ChainEntry entry = withBindings.getRouteChain(7L).get(0);
+        assertEquals(51L, entry.rowId(), "ChainEntry 定格定义行主键");
+        assertEquals("p", entry.pluginId(), "ChainEntry.pluginId = 定义行类型键");
+        assertEquals(300L, entry.bindingId(), "ChainEntry.bindingId = 位置 id（绑定 id）");
+        assertEquals(0, entry.order(), "binding sort_order 缺省视 0");
     }
 
     @Test
@@ -227,7 +327,7 @@ class ConfigServiceTest {
         assertEquals("staging", configService.getEnvironment(), "gateway4j.env 应经 EnvironmentAware 注入");
     }
 
-    // ==================== S14-B4：路由绑定不装 GLOBAL 作用域行（防双跑） ====================
+    // ==================== S24 位置模型：共享段 / 路由段索引（原 S14-B4 双跑防线的位置模型等价） ====================
 
     private ConfigService serviceWithBindings(java.util.function.Supplier<List<Plugin>> pluginRows,
                                               java.util.function.Supplier<List<RoutePluginBinding>> bindingRows) {
@@ -236,71 +336,21 @@ class ConfigServiceTest {
                 () -> routes, () -> conditions, pluginRows, bindingRows, new PluginInstanceRegistry());
     }
 
-    @Test
-    void routeBoundRowsExcludeGlobalScopeButKeepRouteRowsAndEnabledFilter() {
-        List<Plugin> pluginRows = List.of(
-                // 历史 seed 场景：GLOBAL 作用域插件同时被路由绑定（若不过滤会对命中路由双跑）
-                Plugin.builder().id(1L).pluginId("logging").pluginName("logging")
-                        .pluginType("BUILTIN").scope("GLOBAL")
-                        .status("ENABLED").sortOrder(1).config("{}").build(),
-                Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
-                        .pluginType("BUILTIN").scope("ROUTE")
-                        .status("ENABLED").sortOrder(1).config("{}").build(),
-                Plugin.builder().id(4L).pluginId("disabled").pluginName("disabled")
-                        .pluginType("BUILTIN").scope("ROUTE")
-                        .status("DISABLED").sortOrder(2).config("{}").build());
-        List<RoutePluginBinding> bindingRows = List.of(
-                RoutePluginBinding.builder().id(2L).routeId(7L).pluginId(1L).sortOrder(0).build(),
-                RoutePluginBinding.builder().id(3L).routeId(7L).pluginId(3L).sortOrder(1).build(),
-                RoutePluginBinding.builder().id(4L).routeId(7L).pluginId(4L).sortOrder(2).build());
-
-        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
-        withBindings.loadAllConfig();
-
-        List<Plugin> rows = withBindings.getRouteBoundPluginRows(7L);
-        assertEquals(1, rows.size(),
-                "GLOBAL 行不进路由链（全局位已执行）；既有 ENABLED 过滤不变");
-        assertEquals(3L, rows.get(0).getId(), "ROUTE 作用域的 ENABLED 行照常返回");
-        assertEquals(1, withBindings.getGlobalPlugins().size(),
-                "全局位不受影响：GLOBAL ENABLED 行仍由 getGlobalPlugins 装配");
+    /** 位置模型下的定义行：scope/sort_order 引擎不再读（字段 B2a 才删），测试一律不给。 */
+    private Plugin defRow(long id, String pluginId, String status) {
+        return Plugin.builder().id(id).pluginId(pluginId).pluginName(pluginId)
+                .pluginType("BUILTIN").status(status).config("{}").build();
     }
 
-    /** S23-B2：绑定 sort_order 升序之外，同序按 binding id 升序兜底（确定性链序）。 */
-    @Test
-    void routeBoundRowsTieBreakByBindingIdAscending() {
-        List<Plugin> pluginRows = List.of(
-                Plugin.builder().id(51L).pluginId("bind-second").pluginName("b2")
-                        .pluginType("BUILTIN").scope("ROUTE")
-                        .status("ENABLED").sortOrder(1).config("{}").build(),
-                Plugin.builder().id(52L).pluginId("bind-first").pluginName("b1")
-                        .pluginType("BUILTIN").scope("ROUTE")
-                        .status("ENABLED").sortOrder(1).config("{}").build());
-        // 同 binding sort_order=1，binding id 大的（plugin 51）先插 → id 兜底后应排后
-        List<RoutePluginBinding> bindingRows = List.of(
-                RoutePluginBinding.builder().id(202L).routeId(7L).pluginId(51L).sortOrder(1).build(),
-                RoutePluginBinding.builder().id(201L).routeId(7L).pluginId(52L).sortOrder(1).build());
-
-        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
-        withBindings.loadAllConfig();
-
-        assertEquals(List.of(52L, 51L),
-                withBindings.getRouteBoundPluginRows(7L).stream().map(Plugin::getId).toList(),
-                "同 binding sort_order 按 binding id 升序兜底");
+    /** 共享段位置：route_id 为 null 的绑定。 */
+    private RoutePluginBinding sharedBinding(long id, long pluginRowId, int sortOrder) {
+        return RoutePluginBinding.builder().id(id).routeId(null).pluginId(pluginRowId)
+                .sortOrder(sortOrder).build();
     }
 
-    @Test
-    void routeBoundRowsForOtherRouteUnaffected() {
-        List<Plugin> pluginRows = List.of(Plugin.builder().id(3L).pluginId("rpre").pluginName("rpre")
-                .pluginType("BUILTIN").scope("ROUTE")
-                .status("ENABLED").sortOrder(1).config("{}").build());
-        List<RoutePluginBinding> bindingRows = List.of(
-                RoutePluginBinding.builder().id(3L).routeId(8L).pluginId(3L).sortOrder(0).build());
-
-        ConfigService withBindings = serviceWithBindings(() -> pluginRows, () -> bindingRows);
-        withBindings.loadAllConfig();
-
-        assertTrue(withBindings.getRouteBoundPluginRows(7L).isEmpty(), "别的路由的绑定不串");
-        assertEquals(1, withBindings.getRouteBoundPluginRows(8L).size());
+    private RoutePluginBinding sharedBindingWithConfig(long id, long pluginRowId, int sortOrder, String bindingConfig) {
+        return RoutePluginBinding.builder().id(id).routeId(null).pluginId(pluginRowId)
+                .sortOrder(sortOrder).bindingConfig(bindingConfig).build();
     }
 
     // ---------------- S20-B3 覆盖率补齐：SCG 行装载 fail-safe / 事件分发全分支 ----------------
@@ -399,27 +449,34 @@ class ConfigServiceTest {
     // ==================== S20-B5 / ADR-021：配置缓存无 TTL（行为钉 + 一致性巡检） ====================
 
     @Test
-    void globalPluginsKeepServingAfterExplicitReloadWithoutTimeAdvancement() {
+    void sharedChainKeepsServingAfterExplicitReloadWithoutTimeAdvancement() {
         // 行为钉：刷新语义只由 loadAllConfig → refreshAll 显式驱动，不依赖任何
         // TTL 过期/时间推进（结构钉「无 expireAfterWrite」见 ConfigCacheNoTtlPinTest；
         // Caffeine Ticker 注入需给缓存类加构造参数，未做，说明见 ADR-021）。
+        // S24 位置模型：断言对象从「全局行」换为「共享段位置」（GLOBAL 行需有共享段绑定才执行）。
         plugins.add(Plugin.builder().id(1L).pluginId("logging")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        bindings.add(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                .id(100L).routeId(null).pluginId(1L).sortOrder(1).build());
+        configService = serviceWithBindings(() -> plugins, () -> bindings);
         configService.loadAllConfig();
 
-        // 无任何时间推进，重复读持续返回全局插件链（修复前语义依赖 5 分钟 TTL 窗口）
+        // 无任何时间推进，重复读持续返回共享段插件链（修复前语义依赖 5 分钟 TTL 窗口）
         for (int i = 1; i <= 3; i++) {
-            assertEquals(1, configService.getGlobalPlugins().size(),
-                    "第 " + i + " 次读仍应返回全局插件链");
+            assertEquals(1, configService.getSharedChain().size(),
+                    "第 " + i + " 次读仍应返回共享段链");
         }
 
         // 换一行插件再显式 reload：立即生效，不等任何过期窗口
         plugins.clear();
+        bindings.clear();
         plugins.add(Plugin.builder().id(2L).pluginId("logging2")
                 .scope("GLOBAL").status("ENABLED").sortOrder(1).build());
+        bindings.add(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                .id(101L).routeId(null).pluginId(2L).sortOrder(1).build());
         configService.loadAllConfig();
-        assertEquals(1, configService.getGlobalPlugins().size());
-        assertEquals(2L, configService.getGlobalPlugins().get(0).getId(),
+        assertEquals(1, configService.getSharedChain().size());
+        assertEquals(2L, configService.getSharedChain().get(0).rowId(),
                 "显式 reload 后立即生效（不等 TTL）");
     }
 

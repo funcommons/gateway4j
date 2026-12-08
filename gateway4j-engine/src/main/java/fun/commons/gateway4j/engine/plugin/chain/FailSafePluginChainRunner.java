@@ -3,8 +3,10 @@ package fun.commons.gateway4j.engine.plugin.chain;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats;
 import fun.commons.gateway4j.engine.web.GatewayErrorResponses;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -95,6 +97,11 @@ public class FailSafePluginChainRunner {
      * <p>标记落在入口 exchange 的 attribute map 上（mutate/decorated 视图共享同一
      * map）。</p>
      *
+     * <p>S24 位置模型：这里只建<b>一个请求级 PluginContext</b>（绑定入口 exchange、
+     * 无配置，{@code config() == null}）；每个链位置的生效配置由各 {@link ConfiguredPlugin}
+     * 以不可变视图（{@code ctx.withConfig(effective)}）绑定给委托——runner 不持任何
+     * 「当前配置」。</p>
+     *
      * @param continuation function executed after the last plugin (the SCG forward);
      *                     receives the final chain exchange
      */
@@ -103,25 +110,26 @@ public class FailSafePluginChainRunner {
         Function<ServerWebExchange, Mono<Void>> guarded = ex -> continuation.apply(ex)
                 .doOnSubscribe(s -> exchange.getAttributes().put(CONTINUATION_STARTED_ATTR, Boolean.TRUE))
                 .doOnSuccess(v -> exchange.getAttributes().put(CONTINUATION_SUCCEEDED_ATTR, Boolean.TRUE));
-        return executeFrom(0, exchange, guarded);
+        return executeFrom(0, new DefaultPluginContext(exchange), guarded);
     }
 
-    private Mono<Void> executeFrom(int index, ServerWebExchange exchange,
+    private Mono<Void> executeFrom(int index, PluginContext ctx,
                                    Function<ServerWebExchange, Mono<Void>> continuation) {
         if (index >= plugins.size()) {
             // End of the chain: hand the continuation the exchange this level
             // received — the final (possibly plugin-mutated) view.
-            return continuation.apply(exchange);
+            return continuation.apply(ctx.exchange());
         }
         GatewayPlugin plugin = plugins.get(index);
+        ServerWebExchange exchange = ctx.exchange();
 
         Mono<Void> step;
         try {
             if (plugin.skip(exchange)) {
                 record(plugin, PluginExecutionStats.Result.SKIPPED);
-                step = executeFrom(index + 1, exchange, continuation);
+                step = executeFrom(index + 1, ctx, continuation);
             } else {
-                step = plugin.execute(exchange, new RemainingChain(index + 1, continuation))
+                step = plugin.execute(ctx, new RemainingChain(index + 1, ctx, continuation))
                         .doOnSuccess(v -> record(plugin, PluginExecutionStats.Result.OK));
             }
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 插件隔离边界：Error 也必须拦下，fail-open 既有语义
@@ -131,7 +139,7 @@ public class FailSafePluginChainRunner {
             if (closeOnError(plugin)) {
                 return shortCircuit(exchange, plugin, t);
             }
-            step = executeFrom(index + 1, exchange, continuation);
+            step = executeFrom(index + 1, ctx, continuation);
         }
 
         return step.onErrorResume(t -> {
@@ -160,7 +168,7 @@ public class FailSafePluginChainRunner {
             if (closeOnError(plugin)) {
                 return shortCircuit(exchange, plugin, t);
             }
-            return executeFrom(index + 1, exchange, continuation);
+            return executeFrom(index + 1, ctx, continuation);
         });
     }
 
@@ -194,20 +202,32 @@ public class FailSafePluginChainRunner {
         }
     }
 
-    /** PluginChain view over the plugins after {@code index}. */
+    /**
+     * PluginChain view over the plugins after {@code index}。下游交给本段的可能是
+     * mutate 后的 exchange——与请求级 ctx 绑定的 exchange 不是同一实例时重建一个
+     * 视图（S11-4d 语义：插件经旧签名默认落回时拿到的 exchange 与单链模型一致）。
+     */
     private final class RemainingChain implements PluginChain {
 
         private final int index;
+        private final PluginContext ctx;
         private final Function<ServerWebExchange, Mono<Void>> continuation;
 
-        private RemainingChain(int index, Function<ServerWebExchange, Mono<Void>> continuation) {
+        private RemainingChain(int index, PluginContext ctx,
+                               Function<ServerWebExchange, Mono<Void>> continuation) {
             this.index = index;
+            this.ctx = ctx;
             this.continuation = continuation;
         }
 
         @Override
         public Mono<Void> execute(ServerWebExchange chainExchange) {
-            return executeFrom(index, chainExchange, continuation);
+            // 身份比较（同一 exchange 实例 → 复用请求级 ctx 视图；mutate 后的新实例才重建）
+            // ——exchange 没有 equals 语义，比较的就是引用
+            PluginContext next = chainExchange == ctx.exchange() // NOPMD CompareObjectsWithEquals 身份比较是有意为之
+                    ? ctx
+                    : new DefaultPluginContext(chainExchange);
+            return executeFrom(index, next, continuation);
         }
     }
 }

@@ -191,6 +191,9 @@ class PluginChainOnionHttpE2ETest {
     private PluginMapper pluginMapper;
 
     @Autowired
+    private fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper bindingMapper;
+
+    @Autowired
     private ConfigService configService;
 
     @Autowired
@@ -211,13 +214,19 @@ class PluginChainOnionHttpE2ETest {
         configService.loadAllConfig();
     }
 
-    /** 插一行 GLOBAL ENABLED 插件行并重载配置（S23-B4a 起行模型无 plugin_phase 列）。 */
+    /** 插一行 GLOBAL ENABLED 插件行 + 它的共享段位置并重载配置（S23-B4a 起无 plugin_phase 列）。 */
     private void seedGlobalPlugin(String pluginId, int sortOrder, String configJson) {
-        // S23-B4a：plugin_phase 列已删——行模型去相位后 GLOBAL ENABLED 行只按 sort_order 进单链
-        pluginMapper.insert(Plugin.builder()
+        // S24 位置模型：GLOBAL 行只在有共享段位置（route_id IS NULL 的绑定）时执行——
+        // binding sort 沿用行 sort、binding_config '{}'（V1.9.0 迁移 ① 的测试内等价种子；
+        // reset 只删插件行，旧位置指向已删行 → 定义行不存在不进链，无残留影响）
+        Plugin row = Plugin.builder()
                 .pluginId(pluginId).pluginName(pluginId).pluginType("BUILTIN")
                 .scope("GLOBAL").status("ENABLED")
-                .sortOrder(sortOrder).config(configJson).configVersion(1L).build());
+                .sortOrder(sortOrder).config(configJson).configVersion(1L).build();
+        pluginMapper.insert(row);
+        bindingMapper.insert(fun.commons.gateway4j.common.model.RoutePluginBinding.builder()
+                .routeId(null).pluginId(row.getId())
+                .sortOrder(sortOrder).bindingConfig("{}").build());
         configService.loadAllConfig();
     }
 

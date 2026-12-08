@@ -31,21 +31,19 @@ class PluginConfigCacheTest {
     }
 
     /**
-     * S23-B2 去相位：{@code getGlobalPlugins()} 无参——GLOBAL + ENABLED 全量、
-     * sort_order 升序、同序按行 id 升序兜底；plugin_phase 不再参与过滤/排序。
+     * S24 位置模型：插件缓存退化为「定义行快照」——只管 put/get/invalidate/refreshAll，
+     * 不再按 scope 出链（共享段 / 路由段索引在 {@code ConfigService} 装载期建，见
+     * ConfigServiceTest 的 getSharedChain / getRouteChain / composeChain 用例）。
      */
     @Test
-    void getGlobalPluginsReturnsEnabledGlobalRowsSortedWithIdTieBreak() {
+    void cacheKeepsAllDefinitionRowsRegardlessOfScope() {
         cache.refreshAll(List.of(
                 Plugin.builder().id(22L).scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(21L).scope("GLOBAL").status("ENABLED").sortOrder(1).build(),
-                Plugin.builder().id(30L).scope("GLOBAL").status("ENABLED").sortOrder(0).build(),
                 Plugin.builder().id(31L).scope("ROUTE").status("ENABLED").sortOrder(0).build(),
                 Plugin.builder().id(32L).scope("GLOBAL").status("DISABLED").sortOrder(0).build()
         ));
-        assertEquals(List.of(30L, 21L, 22L),
-                cache.getGlobalPlugins().stream().map(Plugin::getId).toList(),
-                "GLOBAL+ENABLED 全量（不分相位）、sort 升序、同 sort 按 id 升序");
+        assertEquals(3, cache.getAllPlugins().size(), "缓存保留全部定义行（scope 只是行数据，不再参与过滤）");
+        assertEquals(22L, cache.getPlugin(22L).getId());
     }
 
     @Test

@@ -11,6 +11,8 @@ import fun.commons.gateway4j.engine.config.cache.RouteConfigCache;
 import fun.commons.gateway4j.engine.config.cache.RouteFilterCache;
 import fun.commons.gateway4j.engine.config.cache.RoutePredicateCache;
 import fun.commons.gateway4j.engine.config.event.ConfigChangeEvent;
+import fun.commons.gateway4j.engine.plugin.chain.ChainEntry;
+import fun.commons.gateway4j.engine.plugin.chain.EffectiveConfigs;
 import fun.commons.gateway4j.engine.plugin.runtime.PluginInstanceRegistry;
 import fun.commons.gateway4j.engine.route.dispatcher.RouteDispatcher;
 import org.slf4j.Logger;
@@ -21,7 +23,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -53,6 +59,15 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
     private final Supplier<List<RouteFilter>> routeFilterLoader;
     private final PluginInstanceRegistry pluginRegistry;
     private volatile List<RoutePluginBinding> bindings = List.of();
+
+    /**
+     * S24 位置模型（ADR-023）：共享段位置索引（route_id IS NULL 的绑定，定义行存在且
+     * ENABLED；binding sort_order 升序、同值按 binding id 升序）。装载期建、请求期 O(1) 读。
+     */
+    private volatile List<ChainEntry> sharedChain = List.of();
+
+    /** S24 位置模型：路由段位置索引（route_id = r 的绑定，同款过滤与排序），按路由 id 分组。 */
+    private volatile Map<Long, List<ChainEntry>> routeChains = Map.of();
 
     /** 一致性巡检开关配置项（{@code gateway4j.config.consistency-patrol.enabled}，默认开）。 */
     public static final String PATROL_ENABLED_PROPERTY = "gateway4j.config.consistency-patrol.enabled";
@@ -149,10 +164,14 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         routeDispatcher.updateRoutes(publishedRoutes, conditions);
 
         this.bindings = bindings == null ? List.of() : bindings;
+        // S24 位置模型：装载期建共享段 / 路由段位置索引（定义行 ENABLED、位置顺序与
+        // 生效配置都在此定格，请求期只读）。
+        this.sharedChain = buildChainEntries(this.bindings, null);
+        this.routeChains = buildRouteChains(this.bindings);
 
-        log.info("Config loaded: environment={}, routes={} (published={}), conditions={}, plugins={}, bindings={}, routePredicates={}, routeFilters={}",
+        log.info("Config loaded: environment={}, routes={} (published={}), conditions={}, plugins={}, bindings={}, sharedChain={}, routePredicates={}, routeFilters={}",
                 environment, envRoutes.size(), publishedRoutes.size(), conditions.size(), plugins.size(),
-                this.bindings.size(), routePredicateCache.size(), routeFilterCache.size());
+                this.bindings.size(), this.sharedChain.size(), routePredicateCache.size(), routeFilterCache.size());
         eventPublisher.publishEvent(new fun.commons.gateway4j.engine.config.event.ConfigLoadedEvent(
                 this, plugins, maxConfigVersion(envRoutes, plugins)));
         eventPublisher.publishEvent(new org.springframework.cloud.gateway.event.RefreshRoutesEvent(this));
@@ -310,35 +329,94 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
         return route != null && "DISPATCH".equals(route.getRouteType());
     }
 
-    /**
-     * 全局插件行（S23-B2 去相位）：GLOBAL + ENABLED 全量，sort_order 升序、同序按行
-     * id 升序兜底。{@code plugin_phase} 不再参与过滤/排序。
-     */
-    public List<Plugin> getGlobalPlugins() {
-        return pluginCache.getGlobalPlugins();
-    }
+    // ==================== S24 位置模型：共享段 / 路由段链索引（ADR-023） ====================
 
     /**
-     * Enabled plugin rows bound to the given route, ordered by binding sort_order
-     * （同序按 binding id 升序兜底，S23-B2 单链化链序确定性）。
-     *
-     * <p>S14-B4 绑定到 GLOBAL 行双跑修复：单行模型下一个插件要么 GLOBAL（全局位
-     * 已执行，见 {@link #getGlobalPlugins()}）要么 ROUTE；历史上绑定到路由的
-     * GLOBAL 行在此排除，避免同一插件对命中路由执行两次。既有 ENABLED 过滤不变。</p>
+     * 共享段位置（只读快照）：route_id IS NULL 的绑定、定义行存在且 ENABLED，
+     * binding sort_order 升序、同值按 binding id 升序。对所有路由生效。
      */
-    public List<Plugin> getRouteBoundPluginRows(Long routeId) {
+    public List<ChainEntry> getSharedChain() {
+        return List.copyOf(sharedChain);
+    }
+
+    /** 某路由的路由段位置：route_id = routeId 的绑定，同款过滤与排序；无绑定 → 空链（null → 空）。 */
+    public List<ChainEntry> getRouteChain(Long routeId) {
         if (routeId == null) {
             return List.of();
         }
-        return bindings.stream()
-                .filter(b -> routeId.equals(b.getRouteId()))
-                .sorted(Comparator
-                        .comparing((RoutePluginBinding b) -> b.getSortOrder() != null ? b.getSortOrder() : 0)
-                        .thenComparing(b -> b.getId() != null ? b.getId() : Long.MAX_VALUE))
-                .map(b -> pluginCache.getPlugin(b.getPluginId()))
-                .filter(p -> p != null && "ENABLED".equals(p.getStatus())
-                        && !"GLOBAL".equals(p.getScope()))
-                .toList();
+        return routeChains.getOrDefault(routeId, List.of());
+    }
+
+    /**
+     * 有效链（契约 §16.7 目标模型 3）：<b>共享段去掉被本路由覆盖的位置 → 路由段 → 转发</b>。
+     * 覆盖规则：一条链里一个定义只出一个生效位置——路由段有该定义（按定义行 id）的位置
+     * 就用它（配置与位置都以路由段为准），没有才用共享段的（否则 logging / metrics 双跑，
+     * 正是 S14-B4 修的病，在位置模型下的等价物）。{@code routeId = null} → 只有共享段。
+     */
+    public List<ChainEntry> composeChain(Long routeId) {
+        List<ChainEntry> shared = sharedChain;
+        List<ChainEntry> routeSegment = getRouteChain(routeId);
+        if (routeSegment.isEmpty()) {
+            return List.copyOf(shared);
+        }
+        Set<Long> coveredRowIds = new LinkedHashSet<>();
+        for (ChainEntry entry : routeSegment) {
+            coveredRowIds.add(entry.rowId());
+        }
+        List<ChainEntry> composed = new ArrayList<>(shared.size() + routeSegment.size());
+        for (ChainEntry entry : shared) {
+            if (!coveredRowIds.contains(entry.rowId())) {
+                composed.add(entry);
+            }
+        }
+        composed.addAll(routeSegment);
+        return List.copyOf(composed);
+    }
+
+    /**
+     * 从绑定行建一段链位置：定义行存在且 ENABLED 才进链（DISABLED 定义的所有位置都不
+     * 执行）；binding sort_order 升序、同值按 binding id 升序兜底（确定性链序）；
+     * 生效配置 = 定义配置 ‖ binding_config（{@link EffectiveConfigs#merge} 浅合并）。
+     *
+     * @param routeId 目标路由 id；{@code null} = 共享段（只取 route_id IS NULL 的绑定）
+     */
+    private List<ChainEntry> buildChainEntries(List<RoutePluginBinding> bindingRows, Long routeId) {
+        List<RoutePluginBinding> positions = new ArrayList<>();
+        for (RoutePluginBinding b : bindingRows) {
+            if (routeId == null ? b.getRouteId() == null : routeId.equals(b.getRouteId())) {
+                positions.add(b);
+            }
+        }
+        positions.sort(Comparator
+                .comparing((RoutePluginBinding b) -> b.getSortOrder() != null ? b.getSortOrder() : 0)
+                .thenComparing(b -> b.getId() != null ? b.getId() : Long.MAX_VALUE));
+        List<ChainEntry> entries = new ArrayList<>(positions.size());
+        for (RoutePluginBinding b : positions) {
+            Plugin row = pluginCache.getPlugin(b.getPluginId());
+            if (row == null || !"ENABLED".equals(row.getStatus())) {
+                continue;
+            }
+            long bindingId = b.getId() != null ? b.getId() : 0L;
+            int order = b.getSortOrder() != null ? b.getSortOrder() : 0;
+            entries.add(ChainEntry.of(row, bindingId, order,
+                    EffectiveConfigs.merge(row.getConfig(), b.getBindingConfig())));
+        }
+        return List.copyOf(entries);
+    }
+
+    /** 按 route_id 分组建路由段索引（route_id 为 null 的绑定不属于任何路由段）。 */
+    private Map<Long, List<ChainEntry>> buildRouteChains(List<RoutePluginBinding> bindingRows) {
+        Map<Long, List<RoutePluginBinding>> grouped = new HashMap<>();
+        for (RoutePluginBinding b : bindingRows) {
+            if (b.getRouteId() != null) {
+                grouped.computeIfAbsent(b.getRouteId(), k -> new ArrayList<>()).add(b);
+            }
+        }
+        Map<Long, List<ChainEntry>> chains = new HashMap<>(grouped.size());
+        for (Map.Entry<Long, List<RoutePluginBinding>> e : grouped.entrySet()) {
+            chains.put(e.getKey(), buildChainEntries(e.getValue(), e.getKey()));
+        }
+        return Map.copyOf(chains);
     }
 
     @EventListener

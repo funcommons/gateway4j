@@ -105,7 +105,10 @@ class PluginExecutionFilterShadowTest {
         plugins.add(Plugin.builder().id(3L).pluginId("rpre").pluginName("r")
                 .pluginType("BUILTIN").scope("ROUTE")
                 .status("ENABLED").sortOrder(1).config("{}").build());
-        bindings.add(RoutePluginBinding.builder().routeId(7L).pluginId(3L).sortOrder(1).build());
+        // S24 位置模型：GLOBAL 行需要共享段位置（route_id IS NULL 的绑定）才执行
+        bindings.add(RoutePluginBinding.builder().id(101L).routeId(null).pluginId(1L).sortOrder(5).build());
+        bindings.add(RoutePluginBinding.builder().id(102L).routeId(null).pluginId(2L).sortOrder(5).build());
+        bindings.add(RoutePluginBinding.builder().id(103L).routeId(7L).pluginId(3L).sortOrder(1).build());
         routes.add(Route.builder().id(7L).routeName("r7").routeType("BACKEND")
                 .path("/api/**").upstreamUrl("http://127.0.0.1:1").status("PUBLISHED").build());
         configService.loadAllConfig();
@@ -242,6 +245,7 @@ class PluginExecutionFilterShadowTest {
         plugins.add(Plugin.builder().id(4L).pluginId("ghost").pluginName("ghost-name")
                 .pluginType("GROOVY").scope("GLOBAL")
                 .status("ENABLED").sortOrder(2).config("{}").build());
+        bindings.add(RoutePluginBinding.builder().id(104L).routeId(null).pluginId(4L).sortOrder(2).build());
         seed();
         configService.loadAllConfig();
 

@@ -103,8 +103,26 @@ public class TimeoutGuardedPlugin implements GatewayPlugin {
         return delegate.skip(exchange);
     }
 
+    /**
+     * S24 位置模型：引擎调用入口——把（可能携带链位置生效配置的）ctx <b>原样</b>交给
+     * 委托的新重载，动态插件（新重载形态）才能拿到 {@code ctx.config()}；两段窗口
+     * 语义不变（探针链照旧包在 chain 外层）。
+     */
+    @Override
+    public Mono<Void> execute(fun.commons.gateway4j.plugin.api.PluginContext ctx, PluginChain chain) {
+        return guardedExecution(ctx, chain);
+    }
+
+    /** 旧签名入口：包成请求级无配置 ctx 后走同一条守卫路径（行为与 S23 一致）。 */
     @Override
     public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return guardedExecution(
+                new fun.commons.gateway4j.plugin.api.DefaultPluginContext(exchange), chain);
+    }
+
+    /** 两段窗口守卫本体（ctx 形态；探针链包在 chain 外层，超时只量插件自身工作）。 */
+    private Mono<Void> guardedExecution(fun.commons.gateway4j.plugin.api.PluginContext ctx,
+                                        PluginChain chain) {
         return Mono.defer(() -> {
             GuardState state = new GuardState();
             // 窗口一起算：defer 体在订阅时刻执行——插件 Mono 被订阅即开始计时
@@ -115,7 +133,7 @@ public class TimeoutGuardedPlugin implements GatewayPlugin {
                     chain.execute(probeExchange)
                             .doOnSubscribe(s -> state.onDownstreamSubscribed())
                             .doFinally(signal -> state.onDownstreamTerminated());
-            Mono<Void> pluginWork = delegate.execute(exchange, probeChain)
+            Mono<Void> pluginWork = delegate.execute(ctx, probeChain)
                     .doFinally(signal -> state.onPluginTerminated());
             // merge 的是 Mono<Void>×Mono<Void> → Flux<Void>；.then() 收回 Mono 形状，
             // 终止信号（含取消）原样向下游传播

@@ -97,6 +97,26 @@ class ConfigFingerprintTest {
                 plugins(), reordered, predicates(), filters()));
     }
 
+    /**
+     * S24 位置模型：共享段位置（route_id 为 NULL 的绑定）同样参与指纹——
+     * bindingRowHash 对 null route_id 安全（nvl 0），共享段增删 / 改配置必须被网关感知。
+     */
+    @Test
+    void sharedChainBindingWithNullRouteIdAltersFingerprint() {
+        List<RoutePluginBinding> withShared = bindings();
+        withShared.add(RoutePluginBinding.builder().id(23L).routeId(null).pluginId(7L)
+                .sortOrder(0).bindingConfig("{}").isDeleted(0).build());
+        long withAdd = ConfigFingerprint.compute(routes(), conditions(), plugins(),
+                withShared, predicates(), filters());
+        assertNotEquals(baseline(), withAdd, "共享段位置（route_id NULL）必须参与指纹");
+
+        // null route_id 与同 id 行删除（回到基线）指纹一致：行内容驱动，无 NPE
+        List<RoutePluginBinding> removed = new ArrayList<>(withShared);
+        removed.remove(removed.size() - 1);
+        assertEquals(baseline(), ConfigFingerprint.compute(routes(), conditions(), plugins(),
+                removed, predicates(), filters()));
+    }
+
     /** 新增 / 删除一条绑定 → 指纹变。 */
     @Test
     void bindingAddOrRemoveAltersFingerprint() {

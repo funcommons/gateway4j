@@ -1,14 +1,15 @@
 package fun.commons.gateway4j.engine.filter;
 
 import fun.commons.gateway4j.common.constant.GatewayConstants;
-import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.engine.config.ConfigService;
 import fun.commons.gateway4j.engine.metrics.InFlightRequestTracker;
+import fun.commons.gateway4j.engine.plugin.chain.ChainEntry;
 import fun.commons.gateway4j.engine.plugin.chain.ConfiguredPlugin;
 import fun.commons.gateway4j.engine.plugin.chain.FailSafePluginChainRunner;
 import fun.commons.gateway4j.engine.plugin.metrics.PluginExecutionStats;
 import fun.commons.gateway4j.engine.plugin.runtime.PluginInstanceRegistry;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
+import fun.commons.gateway4j.plugin.api.PluginConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -25,17 +26,21 @@ import java.util.Objects;
 
 /**
  * Bridges the gateway plugin chain into the SCG filter chain —— <b>S23-B2 单链洋葱模型</b>
- * （契约 §16.6 目标模型 1/3/4，ADR-022）：
+ * （契约 §16.6 目标模型 1/3/4，ADR-022）+ <b>S24 位置模型</b>（契约 §16.7，ADR-023）：
  *
- * <pre>全局行（sort 升序）→ 路由绑定行（binding sort 升序）→ [转发（SCG routing filter）]</pre>
+ * <pre>共享段（route_id IS NULL 的位置，sort 升序）→ 路由段（route_id = r 的位置，sort 升序）→ [转发（SCG routing filter）]</pre>
  *
  * <ul>
- *   <li><b>每请求只装配一条链</b>：全局行（{@code configService.getGlobalPlugins()}，
- *       ENABLED + GLOBAL，sort_order 升序、同序按行 id 升序兜底）→ 路由绑定行
- *       （{@code getRouteBoundPluginRows(routeId)}，绑定 sort_order 升序、同序按
- *       binding id 升序兜底）。{@code plugin_phase} 不再参与过滤与排序——它只是
- *       描述性元数据（统计标签 / 运行态目录）。index 0 最外层：排前者<b>前置段先
- *       执行、后置段后执行</b>（「前置正序、后置倒序」）。</li>
+ *   <li><b>每请求只装配一条链（按位置）</b>：{@code configService.composeChain(routeId)}
+ *       —— 装载期建好的位置索引（{@link ChainEntry} = 定义行 + 位置 id + 顺序 + 生效配置）
+ *       里取「共享段去掉被本路由覆盖的位置 → 路由段」。<b>覆盖规则</b>：一条链里一个定义
+ *       只出一个生效位置——路由段有该定义的位置就用它（配置与位置都以路由段为准），没有
+ *       才用共享段的。scope / plugin_phase 都不参与过滤与排序（前者引擎零读，后者只是
+ *       描述性元数据）。index 0 最外层：排前者<b>前置段先执行、后置段后执行</b>。</li>
+ *   <li><b>每位置配置</b>：{@code appendInstances} 把位置生效配置（定义 ‖ binding_config
+ *       浅合并）包进 {@link ConfiguredPlugin}；执行时 runner 只建一个请求级无配置
+ *       PluginContext，位置配置由 ConfiguredPlugin 以不可变视图（{@code ctx.withConfig}
+ *       ）绑给委托，插件经 {@code ctx.config()} 读取。</li>
  *   <li><b>终点 = 转发</b>：{@code FailSafePluginChainRunner.executeFn(exchange,
  *       this::forward)} 的续体就是 SCG 转发本身——Retry / CircuitBreaker 等算子包住
  *       的是整条下游（含转发），对上游故障可达（旧模型 PRE 链终点是 {@code Mono.empty()}，
@@ -158,7 +163,7 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
         // 编排期 skipped 由 appendInstances 走 exchange-aware record 守卫。
         PluginExecutionStats activeStats = shadow ? null : executionStats;
 
-        // S23-B2 单链：全局行（外→内）→ 路由绑定行 → 转发终点；不再按 plugin_phase 分链
+        // S24 位置模型单链：共享段（外→内）→ 路由段 → 转发终点；scope 引擎零读
         List<GatewayPlugin> plugins = compose(routeId, exchange);
         if (log.isDebugEnabled() && !plugins.isEmpty()) {
             log.debug("Plugin chain for route {}: chain={}", routeId, ids(plugins));
@@ -288,16 +293,13 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
     }
 
     /**
-     * S23-B2 单链装配：全局行（sort 升序、同序 id 兜底）→ 路由绑定行（binding sort
-     * 升序、同序 binding id 兜底）。index 0 最外层。不再按 plugin_phase 过滤——相位
-     * 只是描述性元数据（统计标签 / 运行态目录）。
+     * S24 位置模型装配（装载期索引 + 请求期 O(1) 组装）：共享段去掉被本路由路由段
+     * 覆盖的位置 → 路由段（覆盖规则：一条链里一个定义只出一个生效位置）。
+     * {@code routeId = null} → 只有共享段。index 0 最外层。
      */
     private List<GatewayPlugin> compose(Long routeId, ServerWebExchange exchange) {
         List<GatewayPlugin> composed = new ArrayList<>();
-        appendInstances(composed, configService.getGlobalPlugins(), exchange);
-        if (routeId != null) {
-            appendInstances(composed, configService.getRouteBoundPluginRows(routeId), exchange);
-        }
+        appendInstances(composed, configService.composeChain(routeId), exchange);
         return composed;
     }
 
@@ -313,32 +315,36 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
     }
 
     /**
-     * Maps persisted plugin rows to runtime instances; rows without an instance
-     * are skipped (counted as {@code skipped} in the execution stats) and the
-     * row's raw config JSON travels along on the ConfiguredPlugin for the
-     * generic on_error policy extraction.
+     * Maps chain positions ({@link ChainEntry}) to runtime instances; positions
+     * whose plugin_id has no instance are skipped (counted as {@code skipped}
+     * in the execution stats). Each position's <b>effective config</b>
+     * (definition ‖ binding override, merged at load time) travels along on the
+     * ConfiguredPlugin — used both for the generic on_error policy extraction
+     * and, at execution time, bound to the delegate via
+     * {@code ctx.withConfig(...)} (S24 位置模型：每位置配置).
      */
-    private void appendInstances(List<GatewayPlugin> target, List<Plugin> rows, ServerWebExchange exchange) {
-        if (rows == null) {
+    private void appendInstances(List<GatewayPlugin> target, List<ChainEntry> entries,
+                                 ServerWebExchange exchange) {
+        if (entries == null) {
             return;
         }
-        for (Plugin row : rows) {
-            GatewayPlugin instance = pluginRegistry.find(row.getPluginId());
+        for (ChainEntry entry : entries) {
+            GatewayPlugin instance = pluginRegistry.find(entry.pluginId());
             if (instance == null) {
                 log.debug("Plugin row {} (plugin_id={}, type={}) has no runtime instance, skipping",
-                        row.getId(), row.getPluginId(), row.getPluginType());
+                        entry.rowId(), entry.pluginId(), entry.pluginType());
                 if (executionStats != null) {
                     // exchange-aware 守卫：影子请求的编排期 skipped 一并豁免。
                     // S23-B4a：plugin_phase 列已删（行模型去相位），编排期 skipped 无相位
                     // 可标 → null（Meter 的 phase 标签退化为 unknown）；链内执行仍由
                     // FailSafePluginChainRunner 以实例 phase() 打标。
-                    executionStats.record(exchange, row.getPluginId(), row.getPluginName(),
+                    executionStats.record(exchange, entry.pluginId(), entry.pluginName(),
                             null, PluginExecutionStats.Result.SKIPPED);
                 }
                 continue;
             }
-            int order = row.getSortOrder() != null ? row.getSortOrder() : 0;
-            target.add(new ConfiguredPlugin(instance, order, row.getConfig()));
+            target.add(new ConfiguredPlugin(instance, entry.order(),
+                    new PluginConfig(entry.pluginId(), entry.effectiveConfig(), entry.configVersion())));
         }
     }
 

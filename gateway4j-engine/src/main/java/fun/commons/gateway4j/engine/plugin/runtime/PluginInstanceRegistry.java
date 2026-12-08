@@ -27,6 +27,13 @@ public class PluginInstanceRegistry {
 
     private final Map<String, GatewayPlugin> instances = new ConcurrentHashMap<>();
 
+    /**
+     * S24 位置模型：每个 plugin_id 最近一次被推的 {@link PluginConfig}（= 该定义行的
+     * 定义配置）。GROUP 成员执行时由此取「成员自己定义行的配置」（目标模型 7）；
+     * B4/B5 起也是内置插件「定义配置兜底」的来源。
+     */
+    private final Map<String, PluginConfig> lastConfigs = new ConcurrentHashMap<>();
+
     public void register(GatewayPlugin plugin) {
         instances.put(plugin.pluginId(), plugin);
     }
@@ -35,6 +42,8 @@ public class PluginInstanceRegistry {
      * Removes a runtime instance (dynamic GROOVY/JAR plugins: the loader
      * unregisters when a row is disabled/changed/removed, closing its
      * classloader). Builtins are never unregistered. No-op when absent.
+     * The last-pushed config snapshot for the id is dropped with it (a
+     * re-registered instance gets a fresh push from the next reload).
      *
      * @return the previously registered instance, or {@code null}
      */
@@ -42,7 +51,19 @@ public class PluginInstanceRegistry {
         if (pluginId == null) {
             return null;
         }
+        lastConfigs.remove(pluginId);
         return instances.remove(pluginId);
+    }
+
+    /**
+     * S24 位置模型：该 plugin_id 最近一次被推的定义配置（{@link #applyPluginConfigs}
+     * 推送时顺手记录）；无记录 → {@code null}（调用方原样透传）。
+     */
+    public PluginConfig lastConfig(String pluginId) {
+        if (pluginId == null) {
+            return null;
+        }
+        return lastConfigs.get(pluginId);
     }
 
     public GatewayPlugin find(String pluginId) {
@@ -89,7 +110,11 @@ public class PluginInstanceRegistry {
             }
             try {
                 long version = row.getConfigVersion() != null ? row.getConfigVersion() : 0L;
-                instance.onConfigChange(new PluginConfig(row.getPluginId(), row.getConfig(), version));
+                PluginConfig pushed = new PluginConfig(row.getPluginId(), row.getConfig(), version);
+                // S24：顺手记住每个 plugin_id 最近一次被推的定义配置（GROUP 成员取
+                // 自己定义行的配置用；fail-open——记录失败等同没记，成员透传）
+                lastConfigs.put(row.getPluginId(), pushed);
+                instance.onConfigChange(pushed);
             } catch (Exception e) {
                 log.warn("Failed to apply config to plugin {} (fail-open): {}",
                         row.getPluginId(), e.getMessage());

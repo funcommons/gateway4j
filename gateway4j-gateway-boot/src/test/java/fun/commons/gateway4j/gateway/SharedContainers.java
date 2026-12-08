@@ -101,14 +101,31 @@ public final class SharedContainers {
      * 自身不内嵌 Flyway（网关直读 DB + 事件失效缓存），旧「每类一套容器」形态下靠
      * 类内 {@code SCHEMA_MIGRATED} AtomicBoolean 在容器默认库跑一次；共享化后每类
      * 是独立空库，改为本方法按类各跑一遍（空库 → 全量迁移，约 1-2s）。
+     *
+     * <p>S24-B1 过渡 shim（B2a 的 V1.9.0 落地后可随之退役）：迁移后即刻
+     * {@code ALTER TABLE gw_route_plugin_binding ALTER COLUMN route_id DROP NOT NULL}
+     * ——与 V1.9.0 ③ 同一条语句。B1 引擎已按位置模型装载（共享段位置 = route_id
+     * IS NULL 的绑定），而现迁移里该列还是 NOT NULL，测试无法表达共享段位置。
+     * 列已可空时该语句是空操作（幂等）。</p>
      */
     public static void migrateSchema(Class<?> testClass) {
         SCHEMA_MIGRATED_BY_CLASS.computeIfAbsent(testClass.getSimpleName(), k -> {
+            String dbUrl = freshDatabaseUrl(testClass);
             Flyway.configure()
-                    .dataSource(freshDatabaseUrl(testClass), postgresUsername(), postgresPassword())
+                    .dataSource(dbUrl, postgresUsername(), postgresPassword())
                     .locations("filesystem:" + adminMigrationsDir().toAbsolutePath())
                     .load()
                     .migrate();
+            // 注意：必须连「类专属库」（容器默认库上没有业务表）
+            try (Connection connection = java.sql.DriverManager.getConnection(
+                    dbUrl, postgresUsername(), postgresPassword())) {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("ALTER TABLE gw_route_plugin_binding "
+                            + "ALTER COLUMN route_id DROP NOT NULL");
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException("S24-B1 过渡 shim 失败：gw_route_plugin_binding.route_id 放开 NOT NULL", e);
+            }
             return true;
         });
     }

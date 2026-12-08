@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * 动态插件超时两段窗口契约（S23-B2 / 契约 §16.6 目标模型 6 / F5 修正）。
@@ -219,5 +221,47 @@ class TimeoutGuardedPluginTest {
         assertEquals(delegate.phase(), plugin.phase());
         plugin.onConfigChange(new PluginConfig("row-id", "{}", 1L));
         plugin.onDestroy();
+    }
+
+    // ------------------------------------------------------------------
+    // S24 位置模型：新重载把（携带位置配置的）ctx 原样交给委托的新重载——
+    // 动态插件（新重载形态）才能拿到链位置生效配置；两段窗口语义不变
+    // ------------------------------------------------------------------
+
+    @Test
+    void contextOverloadForwardsToDelegateWithSameContext() {
+        java.util.concurrent.atomic.AtomicReference<fun.commons.gateway4j.plugin.api.PluginContext> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean oldSignatureCalled =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        GatewayPlugin delegate = new GatewayPlugin() {
+            @Override public String pluginId() { return "dyn"; }
+            @Override public String pluginName() { return "dyn"; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+
+            @Override
+            public Mono<Void> execute(fun.commons.gateway4j.plugin.api.PluginContext ctx, PluginChain chain) {
+                seen.set(ctx);
+                return chain.execute(ctx.exchange());
+            }
+
+            @Override
+            public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                oldSignatureCalled.set(true);
+                return chain.execute(ex);
+            }
+        };
+        PluginConfig effective = new PluginConfig("dyn", "{\"t\":1}", 1);
+        // 生产调度器 + 宽松超时：及时委派 → 两段定时器全部取消，不超时
+        TimeoutGuardedPlugin plugin = new TimeoutGuardedPlugin(delegate, "dyn", Duration.ofSeconds(30));
+        fun.commons.gateway4j.plugin.api.PluginContext ctx =
+                new fun.commons.gateway4j.plugin.api.DefaultPluginContext(exchange()).withConfig(effective);
+
+        StepVerifier.create(plugin.execute(ctx, ex -> Mono.empty())).verifyComplete();
+
+        assertSame(ctx, seen.get(), "包装器必须把 ctx 原样交给委托的新重载");
+        assertSame(effective, seen.get().config(), "位置配置穿透超时包装器");
+        assertFalse(oldSignatureCalled.get(), "新重载路径不得落回旧签名");
     }
 }

@@ -516,4 +516,97 @@ class FailSafePluginChainRunnerTest {
                 .verifyError(IllegalStateException.class);
         assertEquals(1, forwarded.get(), "转发不被重试");
     }
+
+    // ------------------------------------------------------------------
+    // S24 位置模型：请求级 PluginContext + 每位置生效配置（ConfiguredPlugin 绑定）
+    // ------------------------------------------------------------------
+
+    /** 经新重载捕获引擎交进来的 ctx 的插件（记下前置段与后置段各自看到的配置）。 */
+    private GatewayPlugin ctxCapturing(String id,
+                                       List<fun.commons.gateway4j.plugin.api.PluginConfig> preSeen,
+                                       List<fun.commons.gateway4j.plugin.api.PluginConfig> postSeen) {
+        return new GatewayPlugin() {
+            @Override public String pluginId() { return id; }
+            @Override public String pluginName() { return id; }
+            @Override public String phase() { return "PRE"; }
+            @Override public int order() { return 0; }
+            private fun.commons.gateway4j.plugin.api.PluginContext captured;
+
+            @Override
+            public Mono<Void> execute(fun.commons.gateway4j.plugin.api.PluginContext ctx, PluginChain chain) {
+                captured = ctx;
+                preSeen.add(ctx.config());
+                return chain.execute(ctx.exchange())
+                        .doOnSuccess(v -> postSeen.add(captured.config()));
+            }
+
+            @Override
+            public Mono<Void> execute(ServerWebExchange ex, PluginChain chain) {
+                // 旧签名兜底（测试插件只走引擎的新重载路径；兜底仅为满足接口）
+                return execute(new fun.commons.gateway4j.plugin.api.DefaultPluginContext(ex), chain);
+            }
+        };
+    }
+
+    /**
+     * 链上每个位置拿到各自的 ctx.config()（runner 只建一个请求级无配置 ctx，
+     * 位置配置由各 ConfiguredPlugin 以不可变视图绑定）。
+     */
+    @Test
+    void eachChainPositionSeesItsOwnEffectiveConfig() {
+        MockServerWebExchange exchange = exchange();
+        List<fun.commons.gateway4j.plugin.api.PluginConfig> preA = new ArrayList<>();
+        List<fun.commons.gateway4j.plugin.api.PluginConfig> preB = new ArrayList<>();
+        List<fun.commons.gateway4j.plugin.api.PluginConfig> ignored = new ArrayList<>();
+
+        ConfiguredPlugin a = new ConfiguredPlugin(ctxCapturing("a", preA, ignored), 0,
+                new fun.commons.gateway4j.plugin.api.PluginConfig("a", "{\"p\":\"A\"}", 1));
+        ConfiguredPlugin b = new ConfiguredPlugin(ctxCapturing("b", preB, ignored), 1,
+                new fun.commons.gateway4j.plugin.api.PluginConfig("b", "{\"p\":\"B\"}", 1));
+
+        StepVerifier.create(new FailSafePluginChainRunner(List.of(a, b))
+                        .executeFn(exchange, ex -> Mono.empty()))
+                .verifyComplete();
+
+        assertEquals(1, preA.size());
+        assertEquals(1, preB.size());
+        assertEquals("A", jsonValue(preA.get(0), "p"), "位置 A 的生效配置");
+        assertEquals("B", jsonValue(preB.get(0), "p"), "位置 B 的生效配置（不得串到 A 的）");
+        assertEquals("a", preA.get(0).pluginId());
+        assertEquals("b", preB.get(0).pluginId());
+    }
+
+    /**
+     * 洋葱回程：A 的后置段在 B 执行完<b>之后</b>仍读到 A 自己的配置——位置配置必须是
+     * 不可变视图（实现若用「当前配置」可变字段，此处会读到 B 的）。
+     */
+    @Test
+    void outerPostSectionStillReadsItsOwnConfigAfterInnerRan() {
+        MockServerWebExchange exchange = exchange();
+        List<fun.commons.gateway4j.plugin.api.PluginConfig> postA = new ArrayList<>();
+        List<fun.commons.gateway4j.plugin.api.PluginConfig> ignored = new ArrayList<>();
+
+        ConfiguredPlugin a = new ConfiguredPlugin(ctxCapturing("a", ignored, postA), 0,
+                new fun.commons.gateway4j.plugin.api.PluginConfig("a", "{\"p\":\"A\"}", 1));
+        ConfiguredPlugin b = new ConfiguredPlugin(
+                plugin("b", new ArrayList<>()), 1,
+                new fun.commons.gateway4j.plugin.api.PluginConfig("b", "{\"p\":\"B\"}", 1));
+
+        StepVerifier.create(new FailSafePluginChainRunner(List.of(a, b))
+                        .executeFn(exchange, ex -> Mono.empty()))
+                .verifyComplete();
+
+        assertEquals(1, postA.size());
+        assertEquals("A", jsonValue(postA.get(0), "p"),
+                "A 的后置段（内层 B 跑完之后执行）必须仍读到 A 的位置配置");
+    }
+
+    private static String jsonValue(fun.commons.gateway4j.plugin.api.PluginConfig config, String key) {
+        try {
+            return fun.commons.gateway4j.common.util.JsonUtils.mapper()
+                    .readTree(config.config()).path(key).asText();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }
