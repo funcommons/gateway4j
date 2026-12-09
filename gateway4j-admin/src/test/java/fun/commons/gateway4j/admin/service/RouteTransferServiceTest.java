@@ -214,6 +214,43 @@ class RouteTransferServiceTest {
         assertEquals("{\"ok\":1}", cap.getValue().getBindingConfig());
     }
 
+    /**
+     * S24-B6：导入包同一节点（同一路由）里同一插件的重复绑定条目 → 第二条记入既有
+     * errors 列表并跳过（不撞 {@code uk_binding_route_plugin}、不整包失败），其余条目照常落。
+     */
+    @Test
+    void importSkipsDuplicatePluginBindingPerNodeNotWholePackage() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/a", "http://a:8080", 0, null, List.of(),
+                List.of(new RoutePackage.PluginNode("jwt", "{}", 0),
+                        new RoutePackage.PluginNode("logging", "{\"x\":1}", 1),
+                        new RoutePackage.PluginNode("jwt", "{\"y\":2}", 2)),
+                List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
+
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
+        when(routeService.save(any(Route.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Route.class).setId(100L);
+            return true;
+        });
+        Plugin jwt = Plugin.builder().id(3L).pluginId("jwt").build();
+        Plugin logging = Plugin.builder().id(4L).pluginId("logging").build();
+        when(pluginMapper.selectList(null)).thenReturn(List.of(jwt, logging));
+
+        Map<String, Object> result = transferService.importRoutes(pkg, "SKIP");
+
+        assertEquals(1, result.get("created"), "包本身照常导入（非整包失败）");
+        List<?> errors = (List<?>) result.get("errors");
+        assertEquals(1, errors.size(), "同包重复恰好一条节点级错误");
+        assertTrue(String.valueOf(errors.get(0)).contains("重复"),
+                "错误文案指明重复绑定: " + errors.get(0));
+        org.mockito.ArgumentCaptor<RoutePluginBinding> cap =
+                org.mockito.ArgumentCaptor.forClass(RoutePluginBinding.class);
+        verify(bindingMapper, times(2)).insert(cap.capture());
+        assertEquals(3L, cap.getAllValues().get(0).getPluginId(), "首条 jwt 照常落库");
+        assertEquals(4L, cap.getAllValues().get(1).getPluginId(), "logging 照常落库");
+    }
+
     @Test
     void importSkipsExistingWithSkipStrategy() {
         RoutePackage.RouteNode node = new RoutePackage.RouteNode(

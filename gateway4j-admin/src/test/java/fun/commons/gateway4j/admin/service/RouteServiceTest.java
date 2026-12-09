@@ -149,6 +149,91 @@ class RouteServiceTest {
         verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
     }
 
+    // ------------------------------------------------------------------
+    // S24-B6：路由创建 / 更新 bindings[] 的重复绑定（F 步评审遗留）——
+    // ① 同一请求重复 plugin_id 保存前拒绝（10402「该插件已绑定该路由」，零写库）；
+    // ② 并发 / 既有行撞 uk_binding_route_plugin 的 DuplicateKeyException 翻 10402
+    //   （照 RouteBindingService.bindPlugin 的 catch + initCause 写法，只接该异常）。
+    // ------------------------------------------------------------------
+
+    /** 创建路径：同一请求 bindings[] 重复 plugin_id → 10402，零写库（不建路由、不插绑定）。 */
+    @Test
+    void createRouteWithBindingsRejectsDuplicatePluginIds() {
+        fun.commons.framework4j.web.ApiException ex = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRouteWithBindings(testRoute, null, List.of(
+                        new RouteService.BindingInput(3L, "{}"),
+                        new RouteService.BindingInput(4L, "{}"),
+                        new RouteService.BindingInput(3L, "{\"ttl\":5}"))));
+        assertEquals(10402, ex.getCode(), "重复绑定 = STATE_CONFLICT");
+        assertEquals("该插件已绑定该路由", ex.getMessage());
+        verify(routeMapper, never()).insert(any(Route.class));
+        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+        verify(eventPublisher, never())
+                .publishEvent(any(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent.class));
+    }
+
+    /** 更新路径：同一请求 bindings[] 重复 plugin_id → 10402，零写库（不改路由、不删不插绑定）。 */
+    @Test
+    void updateRouteWithBindingsRejectsDuplicatePluginIds() {
+        fun.commons.framework4j.web.ApiException ex = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.updateRouteWithBindings(testRoute, null, List.of(
+                        new RouteService.BindingInput(3L, "{}"),
+                        new RouteService.BindingInput(3L, "{}"))));
+        assertEquals(10402, ex.getCode());
+        assertEquals("该插件已绑定该路由", ex.getMessage());
+        verify(routeMapper, never()).updateById(any(Route.class));
+        verify(bindingMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(bindingMapper, never()).insert(any(RoutePluginBinding.class));
+    }
+
+    /** 创建路径：落库撞 uk_binding_route_plugin（并发 / 既有行）→ 10402 且保链，零事件。 */
+    @Test
+    void createRouteWithBindingsTranslatesDuplicateKeyToStateConflict() {
+        when(routeMapper.insert(any(Route.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Route.class).setId(1L);
+            return 1;
+        });
+        when(bindingMapper.insert(any(RoutePluginBinding.class)))
+                .thenReturn(1)
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_binding_route_plugin"));
+
+        fun.commons.framework4j.web.ApiException ex = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.createRouteWithBindings(testRoute, null, List.of(
+                        new RouteService.BindingInput(3L, "{}"),
+                        new RouteService.BindingInput(4L, "{}"))));
+        assertEquals(10402, ex.getCode(), "唯一索引冲突必须落 10402（非 framework4j 泛化码）");
+        assertEquals("该插件已绑定该路由", ex.getMessage());
+        assertNotNull(ex.getCause(), "S20-B3 PreserveStackTrace：initCause 保链");
+        verify(eventPublisher, never())
+                .publishEvent(any(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent.class));
+    }
+
+    /** 更新路径：删旧插新途中落库撞唯一索引（并发写同一路由同一插件）→ 10402，不再快照不发事件。 */
+    @Test
+    void updateRouteWithBindingsTranslatesDuplicateKeyToStateConflict() {
+        Route existing = Route.builder().id(1L).routeName("api").routeType("BACKEND")
+                .path("/a").upstreamUrl("http://a").status("DRAFT").build();
+        when(routeMapper.selectById(1L)).thenReturn(existing);
+        when(routeMapper.updateById(any(Route.class))).thenReturn(1);
+        when(bindingMapper.insert(any(RoutePluginBinding.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_binding_route_plugin"));
+
+        fun.commons.framework4j.web.ApiException ex = assertThrows(
+                fun.commons.framework4j.web.ApiException.class,
+                () -> routeService.updateRouteWithBindings(testRoute, null, List.of(
+                        new RouteService.BindingInput(3L, "{}"))));
+        assertEquals(10402, ex.getCode());
+        assertEquals("该插件已绑定该路由", ex.getMessage());
+        assertNotNull(ex.getCause());
+        // 异常在 insert 循环抛出：版本快照与事件都不发生（真库由事务回滚兜底）
+        verify(routeVersionService, never()).recordSnapshot(any(Route.class), any(), any(), any());
+        verify(eventPublisher, never())
+                .publishEvent(any(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent.class));
+    }
+
     @Test
     void createRouteWithConditions() {
         when(routeMapper.insert(any(Route.class))).thenAnswer(invocation -> {

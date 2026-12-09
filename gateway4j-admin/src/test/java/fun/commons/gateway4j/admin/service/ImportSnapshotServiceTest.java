@@ -347,9 +347,10 @@ class ImportSnapshotServiceTest {
                 Route.builder().id(2L).routeName("zzz_extra").build()));
         when(routeMapper.selectCount(isNull())).thenReturn(2L);
         when(conditionMapper.selectCount(isNull())).thenReturn(7L);
-        // S24-B3：bindings 只算路由段位置（wrapper 口径 selectCount(isNotNull(route_id))）
+        // S24-B3：bindings 只算路由段位置（第 1 次 selectCount(isNotNull(route_id))）；
+        // S24-B6：共享段计数永远查当前（第 2 次 selectCount(isNull(route_id))），与快照新旧无关
         when(bindingMapper.selectCount(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class)))
-                .thenReturn(3L);
+                .thenReturn(3L, 5L);
         when(canvasMapper.selectCount(isNull())).thenReturn(1L);
         when(predicateMapper.selectCount(isNull())).thenReturn(2L);
         when(filterMapper.selectCount(isNull())).thenReturn(1L);
@@ -366,11 +367,24 @@ class ImportSnapshotServiceTest {
         assertEquals(2L, current.get("routes"));
         assertEquals(7L, current.get("conditions"));
         assertEquals(3L, current.get("bindings"), "bindings 只算路由段位置（S24-B3 口径）");
-        assertEquals(0L, current.get("shared_chain"), "旧快照不带 shared_chain → 0");
+        assertEquals(5L, current.get("shared_chain"),
+                "S24-B6：current_counts 是当前事实——旧快照也照实报当前共享段数");
         assertEquals(1L, current.get("canvases"));
         assertEquals(3L, current.get("scg_definitions"));
 
-        assertSame(preview.get("current_counts"), preview.get("will_delete"), "将删=六表硬删清空=现状计数");
+        // S24-B6：will_delete 与 current_counts 拆开——旧快照不动共享段 → shared_chain 记 0，
+        // 其余键值 = current_counts 的副本（不再是同一个 Map）
+        @SuppressWarnings("unchecked")
+        Map<String, Object> willDelete = (Map<String, Object>) preview.get("will_delete");
+        assertNotSame(current, willDelete, "两张表不得再共用一个 Map");
+        assertEquals(0L, willDelete.get("shared_chain"), "旧快照不动共享段 → will_delete.shared_chain = 0");
+        for (Map.Entry<String, Object> en : current.entrySet()) {
+            if ("shared_chain".equals(en.getKey())) {
+                continue;
+            }
+            assertEquals(en.getValue(), willDelete.get(en.getKey()),
+                    "键 " + en.getKey() + " 其余值须 = current_counts 副本");
+        }
         @SuppressWarnings("unchecked")
         Map<String, Object> willRestore = (Map<String, Object>) preview.get("will_restore");
         assertEquals(1, willRestore.get("routes"));
@@ -385,12 +399,12 @@ class ImportSnapshotServiceTest {
         assertEquals(List.of("zzz_extra"), diff.get("to_delete"));
         assertEquals(List.of("api"), diff.get("unchanged"));
 
-        // 零写零事件：不硬删、不 save、不 insert；旧快照不查共享段计数（单次绑定计数查询）
+        // 零写零事件：不硬删、不 save、不 insert；共享段计数照查（S24-B6：旧快照也查当前）
         verify(routeMapper, never()).deleteAllHard();
         verify(routeService, never()).save(any(Route.class));
         verify(routeService, never()).updateById(any(Route.class));
         verify(conditionMapper, never()).insert(any(RouteCondition.class));
-        verify(bindingMapper, times(1)).selectCount(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class));
+        verify(bindingMapper, times(2)).selectCount(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class));
     }
 
     // ==================== S24-B3：快照 shared_chain 与分段回滚 ====================
@@ -457,6 +471,9 @@ class ImportSnapshotServiceTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> willDelete = (Map<String, Object>) preview.get("will_delete");
         assertEquals(5L, willDelete.get("shared_chain"), "带 shared_chain 的快照 → 当前共享段位置将被整体替换");
+        // S24-B6：新快照两者相等（整体替换=现状），但仍是两份独立的 Map
+        assertEquals(current, willDelete, "新快照 will_delete 各键值 = current_counts");
+        assertNotSame(current, willDelete, "两张表不得共用一个 Map");
         @SuppressWarnings("unchecked")
         Map<String, Object> willRestore = (Map<String, Object>) preview.get("will_restore");
         assertEquals(2, willRestore.get("shared_chain"), "将恢复的共享段位置数 = 快照携带数");

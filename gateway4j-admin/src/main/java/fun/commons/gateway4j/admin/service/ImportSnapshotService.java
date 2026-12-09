@@ -250,9 +250,12 @@ public class ImportSnapshotService {
         boolean hasSharedChain = pkg != null && pkg.sharedChain() != null;
         long currentBindings = nz(bindingMapper.selectCount(new LambdaQueryWrapper<RoutePluginBinding>()
                 .isNotNull(RoutePluginBinding::getRouteId)));
-        long currentShared = hasSharedChain ? nz(bindingMapper.selectCount(
+        // S24-B6（实播 V2 发现）：current_counts 是「现在库里有几条」的事实口径——
+        // 共享段计数永远照查当前（与快照新旧无关）；「旧快照不动共享段」的语义只落在
+        // will_delete（下方单独置 0），不再把 current_counts.shared_chain 一并写成 0
+        long currentShared = nz(bindingMapper.selectCount(
                 new LambdaQueryWrapper<RoutePluginBinding>()
-                        .isNull(RoutePluginBinding::getRouteId))) : 0L;
+                        .isNull(RoutePluginBinding::getRouteId)));
         long currentCanvases = nz(canvasMapper.selectCount(null));
         long currentScg = routeScgService.countDefinitions();
 
@@ -272,8 +275,13 @@ public class ImportSnapshotService {
         currentCounts.put("scg_definitions", currentScg);
         result.put("current_counts", currentCounts);
 
-        // 将删 = 回滚会硬删清空的六张表现状（旧快照不动共享段 → shared_chain 记 0）
-        result.put("will_delete", currentCounts);
+        // 将删 = 回滚会硬删清空的六张表现状。S24-B6：与 current_counts 拆成两份 Map——
+        // current_counts 照实报当前（含共享段数）；will_delete 的 shared_chain 按
+        // 「快照是否动共享段」折算（旧快照原样不动 → 0；带 shared_chain → 整体替换，
+        // 与当前数同值），其余键值与 current_counts 一致
+        Map<String, Object> willDelete = new LinkedHashMap<>(currentCounts);
+        willDelete.put("shared_chain", hasSharedChain ? currentShared : 0L);
+        result.put("will_delete", willDelete);
         Map<String, Object> willRestore = new LinkedHashMap<>();
         willRestore.put("routes", all.size());
         // S24-B3 回滚规则预览：快照带 shared_chain → 共享段整体替换（will_restore =

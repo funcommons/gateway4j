@@ -291,6 +291,41 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         }
     }
 
+    /**
+     * 直插绑定前的同请求重复绑定校验（S24-B6，F 步评审遗留）：同一请求 {@code bindings[]}
+     * 里重复 {@code plugin_id} 保存前即拒——STATE_CONFLICT(10402)「该插件已绑定该路由」
+     * （与落库撞 {@code uk_binding_route_plugin} 的 ② 同码同文案），零写库。null
+     * plugin_id 不入判重集（重复性只对「同一定义的两个位置」有意义，既有行为不动）。
+     */
+    private static void requireNoDuplicatePluginIds(List<BindingInput> bindings) {
+        if (bindings == null) {
+            return;
+        }
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (BindingInput bi : bindings) {
+            if (bi.pluginId() != null && !seen.add(bi.pluginId())) {
+                throw new ApiException(ApiCode.STATE_CONFLICT, "该插件已绑定该路由");
+            }
+        }
+    }
+
+    /**
+     * 绑定行直插（S24-B6）：并发 / 既有行撞 {@code uk_binding_route_plugin} 时把
+     * {@code DuplicateKeyException} 翻成 STATE_CONFLICT(10402)「该插件已绑定该路由」
+     * ——照 {@link RouteBindingService#bindPlugin} 的 catch + {@code initCause} 写法，
+     * 只接该异常，不让它落 framework4j 通用 DataAccessExceptionAdvice（码泛化、文案不
+     * 知所云）。事务回滚由调用方的 @Transactional 兜底，save 失败不发事件。
+     * S20-B3 PreserveStackTrace：ApiException 无 cause 构造器，initCause 保链。
+     */
+    private void insertBindingOrStateConflict(RoutePluginBinding binding) {
+        try {
+            bindingMapper.insert(binding);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw (ApiException) new ApiException(ApiCode.STATE_CONFLICT, "该插件已绑定该路由")
+                    .initCause(e);
+        }
+    }
+
     @Transactional
     public Route createRoute(Route route, List<RouteCondition> conditions, List<Long> pluginIds) {
         List<BindingInput> bindings = pluginIds == null ? null
@@ -306,6 +341,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         // 绑定端点同一口径的 JSON 对象校验（非对象 → 10100，零写库——校验在任何
         // insert 之前，不让坏配置落到半建状态）
         validateBindingConfigs(bindings);
+        // S24-B6：同一请求重复 plugin_id 保存前拒绝（10402，零写库）
+        requireNoDuplicatePluginIds(bindings);
         validateRequiredFields(route, conditions);
         // P2-2 多环境：缺省落 default；非法值在入库前拒绝（白名单 ^[a-z0-9_-]{1,20}$）
         route.setEnvironment(normalizeEnvironment(route.getEnvironment()));
@@ -329,7 +366,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                         .bindingConfig(bi.bindingConfig() != null ? bi.bindingConfig() : "{}")
                         .build();
                 order++;
-                bindingMapper.insert(binding);
+                insertBindingOrStateConflict(binding);
             }
         }
         publishRouteChange(route.getId(), route.getConfigVersion(), "CREATE");
@@ -350,6 +387,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         // S24-B3 A2：同创建路径——直插绑定（本方法是删旧插新的整体替换）前先校验
         // 全部 binding_config（非对象 → 10100，零写库，防「删完旧绑定才炸」的半替换态）
         validateBindingConfigs(bindings);
+        // S24-B6：同一请求重复 plugin_id 保存前拒绝（10402，零写库，同理防半替换态）
+        requireNoDuplicatePluginIds(bindings);
         Route existing = getById(route.getId());
         if (existing == null) {
             throw new BusinessException(ErrorCode.ROUTE_NOT_FOUND);
@@ -406,7 +445,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                         .bindingConfig(bi.bindingConfig() != null ? bi.bindingConfig() : "{}")
                         .build();
                 order++;
-                bindingMapper.insert(binding);
+                insertBindingOrStateConflict(binding);
             }
         }
         // 契约 §4 S5a：修改成功路径写 UPDATE 快照（同版本多次修改按替换语义；

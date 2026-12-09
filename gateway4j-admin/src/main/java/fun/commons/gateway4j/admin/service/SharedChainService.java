@@ -191,7 +191,9 @@ public class SharedChainService extends ServiceImpl<RoutePluginBindingMapper, Ro
             throw new ApiException(ApiCode.PARAM_ERROR,
                     "至少提供一个字段（binding_config / sort_order）");
         }
-        // S20-B1 口径：纯入参校验（10100）先行，零写库
+        // S20-B1 口径：纯入参校验（10100）——实际顺序：位置校验（BINDING_NOT_FOUND 10614）
+        // 在上方先行，其后才是这里的空体 10100 与 binding_config 非对象 10100；
+        // 三类校验都在任何写库之前（零写库）
         String config = bindingConfig != null ? BindingConfigs.requireObject(bindingConfig) : null;
         // 定义行先读（悬空定义 → 10608 fail-fast 零写库——item 的生效配置 / stages 都要定义行）
         Plugin definition = pluginService.getById(existing.getPluginId());

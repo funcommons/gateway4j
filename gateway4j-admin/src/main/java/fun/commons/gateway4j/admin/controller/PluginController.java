@@ -187,8 +187,11 @@ public class PluginController {
 
     /**
      * @deprecated S24-B2b：UI 已迁 /v2 插件链全局泳道（取数走
-     *             {@code GET /v1/plugins/global-chain}）。别名兼容：返回 global-chain 的
-     *             {@code chain} 列表（含 DISABLED 定义；不再返回 {@code List<Plugin>}）。
+     *             {@code GET /v1/plugins/global-chain}）。别名兼容：返回
+     *             {@code global-chain} 的 {@code chain} 数组——<b>裸列表，非信封</b>
+     *             （HTTP body 即 JSON 数组，不经 ApiResponse 包装），项形状与
+     *             {@code GET /v1/plugins/global-chain} 的 chain 项一致，含 DISABLED
+     *             定义（旧口径的 {@code List<Plugin>} 已不再返回）。
      *             S24-B3：过渡取数 {@code PluginService} 的「共享段取 ENABLED 定义」
      *             读方法已删（本端点自 B2b 起就透传 SharedChainService#listChain，
      *             方法名随之改为 {@code listGlobalChainAlias} 以清掉旧名），端点路径

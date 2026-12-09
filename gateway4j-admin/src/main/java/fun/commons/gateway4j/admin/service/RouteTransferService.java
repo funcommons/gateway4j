@@ -373,11 +373,20 @@ public class RouteTransferService {
                               Map<String, Plugin> pluginByPid, List<Map<String, Object>> errors) {
         if (node.plugins() == null) return;
         int order = 0;
+        // S24-B6（F 步评审遗留）：同一节点（同一路由）同一插件的重复绑定条目跳过第二条
+        // ——判重键 = 插件行主键（uk_binding_route_plugin 的唯一键口径），重复条记入既有
+        // errors 并 continue（不撞唯一索引、不整包失败）
+        java.util.Set<Long> seenPluginRowIds = new java.util.HashSet<>();
         for (RoutePackage.PluginNode p : node.plugins()) {
             Plugin plugin = pluginByPid.get(p.pluginId());
             if (plugin == null) {
                 errors.add(Map.of("route_name", node.routeName(),
                         "message", "插件不存在: " + p.pluginId()));
+                continue;
+            }
+            if (!seenPluginRowIds.add(plugin.getId())) {
+                errors.add(Map.of("route_name", node.routeName(),
+                        "message", "插件 " + p.pluginId() + " 重复绑定同一路由（该条已跳过）"));
                 continue;
             }
             // S24-B3 A2：binding_config 必须是 JSON 对象（与共享段 / 绑定端点 /
