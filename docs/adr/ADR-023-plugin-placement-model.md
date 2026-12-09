@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采纳（2026-12-08，S24 用户三方案裁决「实现 C 方案 直到测试通过」；契约 §16.7；引擎侧已落地 S24-B1 `1bfa014` / B2a `b608aaa` / B2b `bb1276f` / B3 `e744688`，内置插件按位置取配置 S24-B4 / B5 进行中——以最终实现为准）
+已采纳（2026-12-08，S24 用户三方案裁决「实现 C 方案 直到测试通过」；契约 §16.7；引擎侧已落地 S24-B1 `1bfa014` / B2a `b608aaa` / B2b `bb1276f` / B3 `e744688`，内置插件按位置取配置 S24-B4 `bbe25f9` / B5 `1dc66fd`（评审修复 `4cf585c`）、admin 收口 `50bd16f`、E2E `d09b087`）
 
 ## 背景
 
@@ -23,8 +23,8 @@ S23 单链化（ADR-022）解决了「怎么排」，没解决「在哪配、给
 2. **位置 = 绑定行**：`route_id IS NULL` = **共享段**位置（对所有路由生效）；`route_id = r` = 该路由的**路由段**位置；`binding_config` = 位置覆盖配置（`{}` = 全用定义配置）；`sort_order` = 段内顺序（升序、同值按 binding id）。唯一约束拆成两条部分唯一索引：共享段每个定义至多一条（`uk_binding_shared_plugin`）、每条路由每个定义至多一条（`uk_binding_route_plugin`）。一个定义可以既有共享段位置、又在多条路由各有路由段位置。
 3. **有效链与覆盖规则**：有效链 = 共享段（ENABLED 定义，位置序）**去掉被本路由覆盖的** → 路由段（位置序）→ 转发。一条链里一个定义只出一个生效位置——路由段有该定义的位置就用它（配置与位置都以路由段为准），没有才用共享段的（否则 logging / metrics 双跑，S14-B4 修的病在位置模型下的等价物）。分发路由仍只跑解析到的目标路由的路由段（S14-B4 口径不变）。引擎装载期把两段建成索引快照（`ChainEntry` = 定义行关键字段定格 + 位置 id + 顺序 + 生效配置），请求期 `composeChain(routeId)` O(1) 装配。
 4. **每位置配置**：生效配置 = 定义配置 ‖ 位置覆盖配置（JSON 对象**浅合并**，`EffectiveConfigs.merge`：override 同名键整体覆盖、不做深合并；两侧任一非法按 fail-open 边界退化）。`on_error` 等通用键同样从生效配置取。
-5. **SPI 向后兼容**：`GatewayPlugin` 新增 `default Mono<Void> execute(PluginContext ctx, PluginChain chain) { return execute(ctx.exchange(), chain); }`——**引擎与所有包装器只调新重载**；`PluginContext` 新增 `PluginConfig config()`（当前链位置的生效配置），`ConfiguredPlugin` 每次执行经 `ctx.withConfig(effective)` 以不可变视图绑定（洋葱后置段必须仍看到自己位置的配置，实现不得共享「当前配置」可变字段）。只实现旧 `execute(exchange, chain)` 的插件（第三方 JAR / Groovy）行为不变——继续拿 `onConfigChange` 推来的定义配置，位置覆盖对它们不生效（见后果 ②）。内置插件自 B4 / B5 起改为执行期经 `ctx.config()` 取配置：按生效配置字符串解析并有界缓存（键含配置串），`onConfigChange` 只留「定义配置兜底 + 资源初始化」，被直接以旧签名调用时退回定义配置（B4 / B5 最终实现为准）。
-6. **资源类插件按配置串建资源**：按生效配置字符串各建一份资源（键 = 配置串），定义变更时全部关闭重建、`onDestroy` 全关；rate-limiter 桶键带生效配置的 limit / period。两个例外写明：**cache** 本地存储一个类型一份（`maxEntries` 按当前执行位置读）；**sentinel** 规则只取定义配置（JVM 全局静态注册表，位置覆盖对规则不生效）。
+5. **SPI 向后兼容**：`GatewayPlugin` 新增 `default Mono<Void> execute(PluginContext ctx, PluginChain chain) { return execute(ctx.exchange(), chain); }`——**引擎与所有包装器只调新重载**；`PluginContext` 新增 `PluginConfig config()`（当前链位置的生效配置），`ConfiguredPlugin` 每次执行经 `ctx.withConfig(effective)` 以不可变视图绑定（洋葱后置段必须仍看到自己位置的配置，实现不得共享「当前配置」可变字段）。只实现旧 `execute(exchange, chain)` 的插件（第三方 JAR / Groovy）行为不变——继续拿 `onConfigChange` 推来的定义配置，位置覆盖对它们不生效（见后果 ②）。内置插件自 B4 / B5 起改为执行期经 `ctx.config()` 取配置：按生效配置字符串解析并有界缓存（键含配置串），`onConfigChange` 只留「定义配置兜底 + 资源初始化」，被直接以旧签名调用时退回定义配置。实现：`PluginConfigs.get(ctx, 类型, 兜底)`，有界 LRU 512、解析失败退定义配置并按配置串只告警一次（`PluginConfigsTest` / `PluginPositionConfigTest` 钉住）。
+6. **资源类插件按配置串建资源**：按生效配置字符串各建一份资源（键 = 配置串），定义变更时全部关闭重建、`onDestroy` 全关；rate-limiter 桶键带生效配置的 limit / period。实现：`BoundedResourcePool` 有界池（上限 64，键 = 生效配置串 SHA-256 前 16 位；cache 条目键带 `@<配置哈希>`、旧格式键的条目随 TTL 自然孤儿；kafka 生产者 `max.block.ms=2000` 防死 broker 卡后置段；ES 日志管道懒建于首次采集，停运后不可被在途 offer 复活）。两个例外写明：**cache** 本地存储一个类型一份（`maxEntries` 按当前执行位置读）；**sentinel** 规则只取定义配置（JVM 全局静态注册表，位置覆盖对规则不生效）。
 7. **GROUP 插件**：成员各取自己定义行的配置；组的位置配置只作用于组本身（通用键）。
 8. **段隔离取代作用域隔离**（ADR-014 改述）：共享段视图只看只改共享段位置；路由视图只看只改路由段位置（共享段锁定只读，并标出「被本路由覆盖」）；改共享段是全局性变更，权限边界不变。管理面 `plugin-chain` / 模拟链路的项里 `scope` 键保留但**只表示位置所在段**（`GLOBAL` = 共享段、`ROUTE` = 路由段），不再表达行的性质。
 
