@@ -2,9 +2,12 @@ package fun.commons.gateway4j.plugin.builtins.security;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,31 +29,37 @@ public class SecurityPlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.SECURITY, "安全插件", "PRE", 1);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——IP 黑白名单 / 必需头按本链位置的生效配置
+     * 行事（无配置 / 空白退回定义配置兜底）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        SecurityPluginConfig cfg = PluginConfigs.get(ctx, SecurityPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
         String clientIp = resolveClientIp(exchange);
 
-        if (config.getIpBlacklist() != null && isIpMatched(clientIp, config.getIpBlacklist())) {
+        if (cfg.getIpBlacklist() != null && isIpMatched(clientIp, cfg.getIpBlacklist())) {
             log.warn("IP blacklisted: {}", clientIp);
             exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
             return exchange.getResponse().setComplete();
         }
 
-        if (config.getIpWhitelist() != null && !config.getIpWhitelist().isEmpty()) {
-            if (!isIpMatched(clientIp, config.getIpWhitelist())) {
+        if (cfg.getIpWhitelist() != null && !cfg.getIpWhitelist().isEmpty()) {
+            if (!isIpMatched(clientIp, cfg.getIpWhitelist())) {
                 log.warn("IP not in whitelist: {}", clientIp);
                 exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
                 return exchange.getResponse().setComplete();
             }
         }
 
-        if (config.getRequiredHeaders() != null) {
+        if (cfg.getRequiredHeaders() != null) {
             HttpHeaders headers = exchange.getRequest().getHeaders();
-            for (Map.Entry<String, String> entry : config.getRequiredHeaders().entrySet()) {
+            for (Map.Entry<String, String> entry : cfg.getRequiredHeaders().entrySet()) {
                 String headerValue = headers.getFirst(entry.getKey());
                 if (headerValue == null || !headerValue.equals(entry.getValue())) {
                     log.warn("Required header missing or mismatched: {}", entry.getKey());
@@ -61,6 +70,12 @@ public class SecurityPlugin extends AbstractGatewayPlugin {
         }
 
         return chain.execute(exchange);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override

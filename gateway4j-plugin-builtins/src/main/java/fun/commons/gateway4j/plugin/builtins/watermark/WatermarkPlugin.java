@@ -3,11 +3,14 @@ package fun.commons.gateway4j.plugin.builtins.watermark;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.reactivestreams.Publisher;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
@@ -287,9 +290,17 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
     private static final String REGISTERED_ONCE_ATTR =
             GatewayConstants.PLUGIN_CONTEXT_PREFIX + "watermarkRegistered";
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——开关与脚本内容（org / cookie 名 / 尺寸 /
+     * CSP 剥离 / 注入上限）按本链位置的<b>生效配置</b>行事（无配置 / 空白退回定义配置
+     * 兜底）。{@code cfg} 在 execute 入口捕获进装饰器——写回时不再回读实例字段（ADR-022
+     * 洋葱后置段语义）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null || !config.isEnabled()) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        WatermarkPluginConfig cfg = PluginConfigs.get(ctx, WatermarkPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null || !cfg.isEnabled()) {
             return chain.execute(exchange);
         }
         // S11-4e 晚绑定装饰 + S23-B2 可叠加注册：不再 mutate().response()（SCG
@@ -300,9 +311,15 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         // 解析应用（详见 GatewayConstants 契约）；重试重订阅经 REGISTERED_ONCE_ATTR
         // 收口（只注册一次，水印不注入两次）。
         if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
-            ResponseDecoration.decorate(exchange, WatermarkDecorator::new);
+            ResponseDecoration.decorate(exchange, response -> new WatermarkDecorator(response, cfg));
         }
         return chain.execute(exchange);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override
@@ -310,25 +327,30 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         this.config = JsonUtils.parseObject(pluginConfig.config(), WatermarkPluginConfig.class);
     }
 
+    /** 定义配置兜底形态（既有测试直接调用）：按 onConfigChange 推来的定义配置生成脚本。 */
     String buildScriptTag() {
-        String scriptUrl = config.getScriptUrl();
+        return buildScriptTag(config);
+    }
+
+    String buildScriptTag(WatermarkPluginConfig cfg) {
+        String scriptUrl = cfg.getScriptUrl();
         if (scriptUrl != null && !scriptUrl.isEmpty()) {
-            return buildExternalBootstrap(scriptUrl);
+            return buildExternalBootstrap(scriptUrl, cfg);
         }
-        return "<script>(function(){" + inlineConfigLiteral() + INLINE_SCRIPT_BODY + "})();</script>";
+        return "<script>(function(){" + inlineConfigLiteral(cfg) + INLINE_SCRIPT_BODY + "})();</script>";
     }
 
     /** 内联脚本的 cfg 字面量：org/cookieName/nickCookie/color/width/height/fontSize/rotate/markId。 */
-    private String inlineConfigLiteral() {
+    private String inlineConfigLiteral(WatermarkPluginConfig cfg) {
         return "var cfg={"
-                + "org:'" + escape(config.getOrg()) + "',"
-                + "cookieName:'" + escape(config.getSessionCookieName()) + "',"
+                + "org:'" + escape(cfg.getOrg()) + "',"
+                + "cookieName:'" + escape(cfg.getSessionCookieName()) + "',"
                 + "nickCookie:'" + escape(NICK_COOKIE) + "',"
-                + "color:'" + escape(config.getColor()) + "',"
-                + "width:" + config.getWidth() + ","
-                + "height:" + config.getHeight() + ","
-                + "fontSize:" + config.getFontSize() + ","
-                + "rotate:" + config.getRotate() + ","
+                + "color:'" + escape(cfg.getColor()) + "',"
+                + "width:" + cfg.getWidth() + ","
+                + "height:" + cfg.getHeight() + ","
+                + "fontSize:" + cfg.getFontSize() + ","
+                + "rotate:" + cfg.getRotate() + ","
                 + "markId:'" + MARK_ID + "'"
                 + "};";
     }
@@ -338,17 +360,17 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
      * （org/color/width/height/fontSize/rotate）并附带 sessionCookieName 传导参数化 cookie 名、
      * nickCookie 传导展示 cookie 名（S11-6，与内联 cfg 同键）。
      */
-    private String buildExternalBootstrap(String scriptUrl) {
+    private String buildExternalBootstrap(String scriptUrl, WatermarkPluginConfig cfg) {
         return "<script src='" + escape(scriptUrl) + "'></script>"
                 + "<script>if(!window." + EXTERNAL_GUARD + "){window." + EXTERNAL_GUARD + "=new "
                 + EXTERNAL_GLOBAL_NAME + "({"
-                + "org:'" + escape(config.getOrg()) + "',"
-                + "color:'" + escape(config.getColor()) + "',"
-                + "width:" + config.getWidth() + ","
-                + "height:" + config.getHeight() + ","
-                + "fontSize:" + config.getFontSize() + ","
-                + "rotate:" + config.getRotate() + ","
-                + "sessionCookieName:'" + escape(config.getSessionCookieName()) + "',"
+                + "org:'" + escape(cfg.getOrg()) + "',"
+                + "color:'" + escape(cfg.getColor()) + "',"
+                + "width:" + cfg.getWidth() + ","
+                + "height:" + cfg.getHeight() + ","
+                + "fontSize:" + cfg.getFontSize() + ","
+                + "rotate:" + cfg.getRotate() + ","
+                + "sessionCookieName:'" + escape(cfg.getSessionCookieName()) + "',"
                 + "nickCookie:'" + escape(NICK_COOKIE) + "'"
                 + "})}</script>";
     }
@@ -359,8 +381,12 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
 
     private class WatermarkDecorator extends ServerHttpResponseDecorator {
 
-        WatermarkDecorator(ServerHttpResponse response) {
+        /** 生效配置（S24 位置模型：execute 入口捕获，写回时不再回读实例字段）。 */
+        private final WatermarkPluginConfig cfg;
+
+        WatermarkDecorator(ServerHttpResponse response, WatermarkPluginConfig cfg) {
             super(response);
+            this.cfg = cfg;
         }
 
         @Override
@@ -394,12 +420,12 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
                 return false;
             }
             long length = getHeaders().getContentLength();
-            return length < 0 || length <= config.getMaxBodyLength();
+            return length < 0 || length <= cfg.getMaxBodyLength();
         }
 
         /** stripCsp=true（且仅注入路径）才删除 CSP 头，缺省保留。 */
         private void stripCspIfNeeded() {
-            if (config.isStripCsp()) {
+            if (cfg.isStripCsp()) {
                 getHeaders().remove(CSP_HEADER);
             }
         }
@@ -412,7 +438,7 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         }
 
         private String injectScript(String html) {
-            String scriptTag = buildScriptTag();
+            String scriptTag = buildScriptTag(cfg);
             String trimmed = html.trim();
             int index = trimmed.toLowerCase(java.util.Locale.ROOT).lastIndexOf("</body>");
             if (index > 0) {

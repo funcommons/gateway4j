@@ -2,9 +2,12 @@ package fun.commons.gateway4j.plugin.builtins.sign;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -29,20 +32,26 @@ public class SignPlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.SIGN, "签名验证插件", "PRE", 4);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——appKey / appSecret / 头名 / 时效按本链
+     * 位置的生效配置行事（无配置 / 空白退回定义配置兜底）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        SignPluginConfig cfg = PluginConfigs.get(ctx, SignPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
-        if (config.getAppKey() == null || config.getAppKey().isBlank()
-                || config.getAppSecret() == null || config.getAppSecret().isBlank()) {
+        if (cfg.getAppKey() == null || cfg.getAppKey().isBlank()
+                || cfg.getAppSecret() == null || cfg.getAppSecret().isBlank()) {
             return chain.execute(exchange);
         }
 
-        String appKeyHeader = config.getAppKeyHeader() != null ? config.getAppKeyHeader() : "appKey";
-        String timestampHeader = config.getTimestampHeader() != null ? config.getTimestampHeader() : "timestamp";
-        String signHeader = config.getSignHeader() != null ? config.getSignHeader() : "sign";
+        String appKeyHeader = cfg.getAppKeyHeader() != null ? cfg.getAppKeyHeader() : "appKey";
+        String timestampHeader = cfg.getTimestampHeader() != null ? cfg.getTimestampHeader() : "timestamp";
+        String signHeader = cfg.getSignHeader() != null ? cfg.getSignHeader() : "sign";
 
         String appKey = exchange.getRequest().getHeaders().getFirst(appKeyHeader);
         String timestamp = exchange.getRequest().getHeaders().getFirst(timestampHeader);
@@ -54,13 +63,13 @@ public class SignPlugin extends AbstractGatewayPlugin {
             return exchange.getResponse().setComplete();
         }
 
-        if (!config.getAppKey().equals(appKey)) {
+        if (!cfg.getAppKey().equals(appKey)) {
             log.warn("Sign verification failed: appKey mismatch");
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
             return exchange.getResponse().setComplete();
         }
 
-        long delayMinutes = config.getDelayMinutes() != null ? config.getDelayMinutes() : DEFAULT_DELAY_MINUTES;
+        long delayMinutes = cfg.getDelayMinutes() != null ? cfg.getDelayMinutes() : DEFAULT_DELAY_MINUTES;
         try {
             long ts = Long.parseLong(timestamp);
             long diff = Math.abs(System.currentTimeMillis() - ts);
@@ -78,8 +87,8 @@ public class SignPlugin extends AbstractGatewayPlugin {
         String path = exchange.getRequest().getURI().getPath();
         String query = exchange.getRequest().getURI().getRawQuery();
         String fullPath = query != null ? path + "?" + query : path;
-        String algorithm = config.getAlgorithm() != null ? config.getAlgorithm() : HMAC_SHA256;
-        String expectedSign = generateSign(config.getAppSecret(), appKey, timestamp, fullPath, algorithm);
+        String algorithm = cfg.getAlgorithm() != null ? cfg.getAlgorithm() : HMAC_SHA256;
+        String expectedSign = generateSign(cfg.getAppSecret(), appKey, timestamp, fullPath, algorithm);
 
         if (!constantTimeEquals(expectedSign, sign)) {
             log.warn("Sign verification failed: signature mismatch");
@@ -88,6 +97,12 @@ public class SignPlugin extends AbstractGatewayPlugin {
         }
 
         return chain.execute(exchange);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override

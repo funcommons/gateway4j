@@ -3,11 +3,14 @@ package fun.commons.gateway4j.plugin.builtins.logging;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -67,29 +70,44 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
             GatewayConstants.PLUGIN_CONTEXT_PREFIX + "loggingBodyRegistered";
 
     private volatile LoggingPluginConfig config;
-    private volatile LogDesensitizer desensitizer;
 
     public LoggingPlugin() {
         super(BuiltinPluginConstants.LOGGING, "日志插件", GatewayPlugin.PHASE_AROUND, 5);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——开关与脱敏规则都按本链位置的<b>生效配置</b>
+     * 行事；脱敏器按生效规则串经 {@link LogDesensitizers} 取（S24-B5 外部日志插件共用）。
+     * {@code cfg} / {@code desensitizer} 在 execute 入口捕获并穿透所有闭包与装饰器——
+     * 洋葱后置段跑在内层位置完成之后，不得回读实例字段（ADR-022）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        LoggingPluginConfig cfg = PluginConfigs.get(ctx, LoggingPluginConfig.class, () -> config);
+        LogDesensitizer desensitizer = LogDesensitizers.of(cfg == null ? null : cfg.getDesensitizeRules());
+        ServerWebExchange exchange = ctx.exchange();
+
         exchange.getAttributes().put(GatewayConstants.REQUEST_START_TIME_KEY, System.nanoTime());
 
         if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
-            maybeRegisterResponseBodyCopier(exchange);
+            maybeRegisterResponseBodyCopier(exchange, cfg);
         }
 
-        if (config != null && config.isLogRequestBody()) {
+        if (cfg != null && cfg.isLogRequestBody()) {
             MediaType contentType = exchange.getRequest().getHeaders().getContentType();
             if (contentType != null && isTextBased(contentType)) {
-                return logRequestBodyAndDelegate(exchange, chain);
+                return logRequestBodyAndDelegate(exchange, chain, cfg, desensitizer);
             }
         }
 
         logRequestLine(exchange, null);
-        return delegateAndLogResponse(exchange, chain);
+        return delegateAndLogResponse(exchange, chain, cfg, desensitizer);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     /**
@@ -103,8 +121,9 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
      * {@code thenReturn(Boolean.TRUE)} 抬回值信号，无体兜底不再误触发，{@code then()}
      * 收尾还原 Void 形态（与 engine DispatchRoutingFilter 对同款陷阱的防御同源）。</p>
      */
-    private Mono<Void> logRequestBodyAndDelegate(ServerWebExchange exchange, PluginChain chain) {
-        int maxSize = config.getMaxBodySize() > 0 ? config.getMaxBodySize() : 4096;
+    private Mono<Void> logRequestBodyAndDelegate(ServerWebExchange exchange, PluginChain chain,
+                                                 LoggingPluginConfig cfg, LogDesensitizer desensitizer) {
+        int maxSize = cfg.getMaxBodySize() > 0 ? cfg.getMaxBodySize() : 4096;
         return DataBufferUtils.join(exchange.getRequest().getBody(), MAX_BODY_SIZE)
                 .flatMap(buffer -> {
                     byte[] bytes;
@@ -118,13 +137,13 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
                     if (body.length() > maxSize) {
                         body = body.substring(0, maxSize) + "...(truncated)";
                     }
-                    logRequestLine(exchange, desensitize(body));
-                    return delegateAndLogResponse(exchangeWithRestoredBody(exchange, bytes), chain)
+                    logRequestLine(exchange, desensitize(body, desensitizer));
+                    return delegateAndLogResponse(exchangeWithRestoredBody(exchange, bytes), chain, cfg, desensitizer)
                             .thenReturn(Boolean.TRUE);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     logRequestLine(exchange, null);
-                    return delegateAndLogResponse(exchange, chain).thenReturn(Boolean.TRUE);
+                    return delegateAndLogResponse(exchange, chain, cfg, desensitizer).thenReturn(Boolean.TRUE);
                 }))
                 .then();
     }
@@ -163,10 +182,11 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
     }
 
     /** 委派 + 洋葱后置段：成功与失败都打响应日志（失败时错误继续向上传播，不吞）。 */
-    private Mono<Void> delegateAndLogResponse(ServerWebExchange exchange, PluginChain chain) {
+    private Mono<Void> delegateAndLogResponse(ServerWebExchange exchange, PluginChain chain,
+                                              LoggingPluginConfig cfg, LogDesensitizer desensitizer) {
         return chain.execute(exchange)
-                .doOnSuccess(v -> logResponse(exchange, null))
-                .doOnError(e -> logResponse(exchange, e));
+                .doOnSuccess(v -> logResponse(exchange, null, cfg, desensitizer))
+                .doOnError(e -> logResponse(exchange, e, cfg, desensitizer));
     }
 
     /**
@@ -174,26 +194,27 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
      * 只拷贝不改写——响应体按原样写给客户端，同时把文本类内容累计进 {@code gw4j:response_body}
      * 属性（截断到 maxBodySize），后置段的响应日志把它带出来。SSE / 二进制不记录。
      */
-    private void maybeRegisterResponseBodyCopier(ServerWebExchange exchange) {
-        if (config == null || !config.isLogResponseBody()) {
+    private void maybeRegisterResponseBodyCopier(ServerWebExchange exchange, LoggingPluginConfig cfg) {
+        if (cfg == null || !cfg.isLogResponseBody()) {
             return;
         }
-        ResponseDecoration.decorate(exchange, response -> new ResponseBodyCopyingDecorator(response, exchange));
+        ResponseDecoration.decorate(exchange, response -> new ResponseBodyCopyingDecorator(response, exchange, cfg));
     }
 
-    private void logResponse(ServerWebExchange exchange, Throwable error) {
+    private void logResponse(ServerWebExchange exchange, Throwable error,
+                             LoggingPluginConfig cfg, LogDesensitizer desensitizer) {
         Long startTime = exchange.getAttribute(GatewayConstants.REQUEST_START_TIME_KEY);
         long durationMs = startTime != null ? (System.nanoTime() - startTime) / 1_000_000 : -1;
 
         String bodyLog = "";
-        if (config != null && config.isLogResponseBody()) {
-            int maxSize = config.getMaxBodySize() > 0 ? config.getMaxBodySize() : 4096;
+        if (cfg != null && cfg.isLogResponseBody()) {
+            int maxSize = cfg.getMaxBodySize() > 0 ? cfg.getMaxBodySize() : 4096;
             Object captured = exchange.getAttribute(RESPONSE_BODY_ATTR);
             if (captured instanceof String body) {
                 if (body.length() > maxSize) {
                     body = body.substring(0, maxSize) + "...(truncated)";
                 }
-                bodyLog = desensitize(body);
+                bodyLog = desensitize(body, desensitizer);
             }
         }
 
@@ -216,14 +237,9 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
     @Override
     public void onConfigChange(PluginConfig pluginConfig) {
         this.config = JsonUtils.parseObject(pluginConfig.config(), LoggingPluginConfig.class);
-        if (this.config != null && this.config.getDesensitizeRules() != null) {
-            this.desensitizer = new LogDesensitizer(this.config.getDesensitizeRules());
-        } else {
-            this.desensitizer = null;
-        }
     }
 
-    private String desensitize(String text) {
+    private String desensitize(String text, LogDesensitizer desensitizer) {
         if (desensitizer != null) return desensitizer.desensitize(text);
         return text;
     }
@@ -243,12 +259,16 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
     private final class ResponseBodyCopyingDecorator extends ServerHttpResponseDecorator {
 
         private final ServerWebExchange exchange;
+        /** 生效配置的截断上限（S24 位置模型：execute 入口捕获，写回时不再回读实例字段）。 */
+        private final int maxBodySize;
         private final List<String> pieces = new ArrayList<>();
         private int capturedBytes;
 
-        ResponseBodyCopyingDecorator(ServerHttpResponse delegate, ServerWebExchange exchange) {
+        ResponseBodyCopyingDecorator(ServerHttpResponse delegate, ServerWebExchange exchange,
+                                     LoggingPluginConfig cfg) {
             super(delegate);
             this.exchange = exchange;
+            this.maxBodySize = cfg.getMaxBodySize() > 0 ? cfg.getMaxBodySize() : 4096;
         }
 
         @Override
@@ -260,9 +280,8 @@ public class LoggingPlugin extends AbstractGatewayPlugin {
             if (contentType == null || !isTextBased(contentType)) {
                 return super.writeWith(body);
             }
-            int maxSize = config != null && config.getMaxBodySize() > 0 ? config.getMaxBodySize() : 4096;
             return super.writeWith(Flux.from(flux)
-                    .doOnNext(buffer -> copyInto(buffer, maxSize))
+                    .doOnNext(buffer -> copyInto(buffer, maxBodySize))
                     // 后置段（logResponse）在链完成后才读属性——拼接在写回完成时刻落位
                     .doOnComplete(() -> exchange.getAttributes().put(RESPONSE_BODY_ATTR, String.join("", pieces))));
         }

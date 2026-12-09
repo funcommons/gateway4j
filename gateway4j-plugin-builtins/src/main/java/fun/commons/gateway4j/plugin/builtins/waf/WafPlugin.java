@@ -2,9 +2,12 @@ package fun.commons.gateway4j.plugin.builtins.waf;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -25,14 +28,20 @@ public class WafPlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.WAF, "WAF防火墙插件", "PRE", 0);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——模式 / permission / 拒绝状态码按本链位置
+     * 的生效配置行事（无配置 / 空白退回定义配置兜底）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        WafPluginConfig cfg = PluginConfigs.get(ctx, WafPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
-        String model = config.getModel() != null ? config.getModel() : MODEL_BLACK;
-        String permission = config.getPermission();
+        String model = cfg.getModel() != null ? cfg.getModel() : MODEL_BLACK;
+        String permission = cfg.getPermission();
 
         if (permission == null || permission.isEmpty()) {
             if (MODEL_MIXED.equals(model)) {
@@ -44,7 +53,7 @@ public class WafPlugin extends AbstractGatewayPlugin {
         }
 
         if (PERMISSION_REJECT.equals(permission)) {
-            int statusCode = resolveStatusCode(config.getStatusCode(), HttpStatus.FORBIDDEN.value());
+            int statusCode = resolveStatusCode(cfg.getStatusCode(), HttpStatus.FORBIDDEN.value());
             log.debug("WAF rejecting request with status {}", statusCode);
             exchange.getResponse().setStatusCode(HttpStatus.valueOf(statusCode));
             return exchange.getResponse().setComplete();
@@ -55,6 +64,12 @@ public class WafPlugin extends AbstractGatewayPlugin {
         }
 
         return chain.execute(exchange);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override

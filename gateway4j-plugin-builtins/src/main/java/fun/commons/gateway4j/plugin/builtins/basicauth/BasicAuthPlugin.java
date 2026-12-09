@@ -2,9 +2,12 @@ package fun.commons.gateway4j.plugin.builtins.basicauth;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -28,9 +31,15 @@ public class BasicAuthPlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.BASIC_AUTH, "Basic认证插件", "PRE", 2);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——账号表按本链位置的生效配置行事（无配置 /
+     * 空白退回定义配置兜底）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null || config.getAccounts() == null || config.getAccounts().isEmpty()) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        BasicAuthPluginConfig cfg = PluginConfigs.get(ctx, BasicAuthPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null || cfg.getAccounts() == null || cfg.getAccounts().isEmpty()) {
             return chain.execute(exchange);
         }
 
@@ -59,7 +68,7 @@ public class BasicAuthPlugin extends AbstractGatewayPlugin {
         String username = decoded.substring(0, colonIndex);
         String password = decoded.substring(colonIndex + 1);
 
-        String expectedPassword = config.getAccounts().get(username);
+        String expectedPassword = cfg.getAccounts().get(username);
         if (expectedPassword == null) {
             log.debug("Basic auth unknown user: {}", username);
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
@@ -75,6 +84,12 @@ public class BasicAuthPlugin extends AbstractGatewayPlugin {
         var requestBuilder = exchange.getRequest().mutate();
         requestBuilder.header("X-User", username);
         return chain.execute(exchange.mutate().request(requestBuilder.build()).build());
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override

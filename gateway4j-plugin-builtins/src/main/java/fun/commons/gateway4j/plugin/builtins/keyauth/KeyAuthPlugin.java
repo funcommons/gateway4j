@@ -2,9 +2,12 @@ package fun.commons.gateway4j.plugin.builtins.keyauth;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -24,25 +27,37 @@ public class KeyAuthPlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.KEY_AUTH, "API Key认证插件", "PRE", 3);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——key 名与期望值按本链位置的生效配置行事
+     * （无配置 / 空白退回定义配置兜底）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        KeyAuthPluginConfig cfg = PluginConfigs.get(ctx, KeyAuthPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
-        if (config.getKeyName() == null || config.getKeyName().isBlank()
-                || config.getKey() == null || config.getKey().isBlank()) {
+        if (cfg.getKeyName() == null || cfg.getKeyName().isBlank()
+                || cfg.getKey() == null || cfg.getKey().isBlank()) {
             log.warn("KeyAuth plugin configured with blank keyName or key, skipping authentication");
             return chain.execute(exchange);
         }
 
-        if (checkKey(exchange, config.getKeyName(), config.getKey())) {
+        if (checkKey(exchange, cfg.getKeyName(), cfg.getKey())) {
             return chain.execute(exchange);
         }
 
-        log.warn("Key auth failed for keyName: {}", config.getKeyName());
+        log.warn("Key auth failed for keyName: {}", cfg.getKeyName());
         exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
         return exchange.getResponse().setComplete();
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override

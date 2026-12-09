@@ -3,10 +3,13 @@ package fun.commons.gateway4j.plugin.builtins.metrics;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -73,22 +76,30 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
         this.meterRegistry = meterRegistry;
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——开关 / 前缀 / 计数项按本链位置的<b>生效配置</b>
+     * 行事；生效配置空白 / 解析失败退回定义配置兜底（{@code this.config}，{@code onConfigChange}
+     * 对 null / 坏 JSON 的缺省语义保留——fallback 为 null（实例未经 onConfigChange）时照旧
+     * 直通）。{@code cfg} 在 execute 入口捕获并穿透洋葱后置段闭包（ADR-022）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        ServerWebExchange exchange = ctx.exchange();
         // S11a 影子请求早退（契约细则②）：admin 调试回放（X-Gw4j-Shadow 口令匹配，
         // 引擎置 gw4j:shadow attr）直通下游插件链，路由计数/时延/错误全部不记；
         // 早退只是跳过统计，LoggingPlugin 等其余插件照常执行（留痕是特性）。
         if (exchange.getAttribute(GatewayConstants.SHADOW_KEY) != null) {
             return chain.execute(exchange);
         }
-        if (config == null || !config.isEnabled() || meterRegistry == null) {
+        MetricsPluginConfig cfg = PluginConfigs.get(ctx, MetricsPluginConfig.class, () -> config);
+        if (cfg == null || !cfg.isEnabled() || meterRegistry == null) {
             return chain.execute(exchange);
         }
 
-        String prefix = config.getMetricsPrefix() != null ? config.getMetricsPrefix() : "gateway4j";
+        String prefix = cfg.getMetricsPrefix() != null ? cfg.getMetricsPrefix() : "gateway4j";
 
         // 前置段：请求数（委派前递增）+ 开始时间（单实例自己记，无 PRE/POST 兜底分支）
-        if (config.isLogRequestCount()) {
+        if (cfg.isLogRequestCount()) {
             Counter.builder(prefix + ".requests.total")
                     .description("Total requests")
                     .tag("method", exchange.getRequest().getMethod().name())
@@ -101,8 +112,14 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
         // 洋葱后置段：成功与失败都记时延/错误——此刻响应状态已渲染（或转发失败标记在
         // 场，见 statusCodeTag 的 502/504 读法）
         return chain.execute(exchange)
-                .doOnSuccess(v -> recordLatency(exchange, prefix, startNanos, null))
-                .doOnError(err -> recordLatency(exchange, prefix, startNanos, err));
+                .doOnSuccess(v -> recordLatency(exchange, cfg, prefix, startNanos, null))
+                .doOnError(err -> recordLatency(exchange, cfg, prefix, startNanos, err));
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override
@@ -118,7 +135,8 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
         this.config = newConfig != null ? newConfig : new MetricsPluginConfig();
     }
 
-    private void recordLatency(ServerWebExchange exchange, String prefix, long startNanos, Throwable error) {
+    private void recordLatency(ServerWebExchange exchange, MetricsPluginConfig cfg, String prefix,
+                               long startNanos, Throwable error) {
         long durationNanos = System.nanoTime() - startNanos;
         String path = metricPath(exchange);
         String method = exchange.getRequest().getMethod().name();
@@ -131,7 +149,7 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
         // engine marked it via FORWARD_ERROR_ATTR) is recorded exactly like a
         // success, tagged with the engine-mapped 502/504, so failed traffic shows
         // up in the monitor's hit counts and status-code distribution.
-        if (config.isLogLatency()) {
+        if (cfg.isLogLatency()) {
             Timer.builder(prefix + ".request.latency")
                     .description("Request latency")
                     .publishPercentiles(0.5, 0.95, 0.99)
@@ -142,7 +160,7 @@ public class MetricsPlugin extends AbstractGatewayPlugin {
                     .record(Duration.ofNanos(durationNanos));
         }
 
-        if (config.isLogErrorCount() && (error != null || forwardFailed
+        if (cfg.isLogErrorCount() && (error != null || forwardFailed
                 || (status != null && status.is5xxServerError()))) {
             Counter.builder(prefix + ".requests.errors")
                     .description("Request errors")

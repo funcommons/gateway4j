@@ -6,10 +6,13 @@ import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.Option;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,6 +33,10 @@ import java.util.List;
  * 经 {@link ResponseDecoration#decorate} 注册装饰工厂（可叠加）并<b>透传原
  * exchange</b>；{@code mutate().response()} 在本引擎任何相位都不可达（S11-4e），
  * 禁止再用。
+ *
+ * <p>S24 位置模型（ADR-023）：加密字段与密钥按本链位置的<b>生效配置</b>行事
+ * （无配置 / 空白退回定义配置兜底）；{@code cfg} 在 execute 入口捕获进装饰器——
+ * 写回时不再回读实例字段（ADR-022 洋葱后置段语义）。</p>
  */
 public class CryptorResponsePlugin extends AbstractGatewayPlugin {
 
@@ -57,15 +64,23 @@ public class CryptorResponsePlugin extends AbstractGatewayPlugin {
      * 禁止再用。重试重订阅经 {@link #REGISTERED_ONCE_ATTR} 收口（只注册一次）。
      */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null || config.getEncryptFields() == null || config.getEncryptFields().isEmpty()) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        CryptorPluginConfig cfg = PluginConfigs.get(ctx, CryptorPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null || cfg.getEncryptFields() == null || cfg.getEncryptFields().isEmpty()) {
             return chain.execute(exchange);
         }
 
         if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
-            ResponseDecoration.decorate(exchange, EncryptingDecorator::new);
+            ResponseDecoration.decorate(exchange, response -> new EncryptingDecorator(response, cfg));
         }
         return chain.execute(exchange);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override
@@ -73,17 +88,17 @@ public class CryptorResponsePlugin extends AbstractGatewayPlugin {
         this.config = JsonUtils.parseObject(config.config(), CryptorPluginConfig.class);
     }
 
-    private String encryptFields(String jsonBody) {
+    private String encryptFields(String jsonBody, CryptorPluginConfig cfg) {
         try {
             com.jayway.jsonpath.Configuration conf = com.jayway.jsonpath.Configuration.builder()
                     .options(Option.SUPPRESS_EXCEPTIONS)
                     .build();
             DocumentContext context = JsonPath.using(conf).parse(jsonBody);
 
-            for (String fieldPath : config.getEncryptFields()) {
+            for (String fieldPath : cfg.getEncryptFields()) {
                 Object value = context.read(fieldPath);
                 if (value instanceof String strValue) {
-                    String encrypted = encrypt(strValue);
+                    String encrypted = encrypt(strValue, cfg);
                     if (encrypted != null) {
                         context.set(fieldPath, encrypted);
                     }
@@ -96,10 +111,10 @@ public class CryptorResponsePlugin extends AbstractGatewayPlugin {
         }
     }
 
-    private String encrypt(String plainText) {
+    private String encrypt(String plainText, CryptorPluginConfig cfg) {
         try {
-            String algorithm = config.getAlgorithm() != null ? config.getAlgorithm() : "AES";
-            SecretKeySpec keySpec = new SecretKeySpec(config.getSecretKey().getBytes(StandardCharsets.UTF_8), algorithm);
+            String algorithm = cfg.getAlgorithm() != null ? cfg.getAlgorithm() : "AES";
+            SecretKeySpec keySpec = new SecretKeySpec(cfg.getSecretKey().getBytes(StandardCharsets.UTF_8), algorithm);
             Cipher cipher = Cipher.getInstance(algorithm);
             cipher.init(Cipher.ENCRYPT_MODE, keySpec);
             byte[] encrypted = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
@@ -112,14 +127,18 @@ public class CryptorResponsePlugin extends AbstractGatewayPlugin {
 
     private class EncryptingDecorator extends ServerHttpResponseDecorator {
 
-        EncryptingDecorator(ServerHttpResponse delegate) {
+        private final CryptorPluginConfig cfg;
+
+        EncryptingDecorator(ServerHttpResponse delegate, CryptorPluginConfig cfg) {
             super(delegate);
+            this.cfg = cfg;
         }
 
         @Override
         public Mono<Void> writeWith(org.reactivestreams.Publisher<? extends DataBuffer> body) {
             // S20-B3 CPD 提取：响应体装饰骨架入 PluginBodySupport
-            return super.writeWith(PluginBodySupport.transformedBodyOrSame(body, CryptorResponsePlugin.this::encryptFields, getHeaders()));
+            return super.writeWith(PluginBodySupport.transformedBodyOrSame(body,
+                    jsonBody -> encryptFields(jsonBody, cfg), getHeaders()));
         }
     }
 }

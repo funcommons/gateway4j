@@ -6,10 +6,13 @@ import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.Option;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.common.PluginBodySupport;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,19 +74,26 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
         super(BuiltinPluginConstants.MODIFY_RESPONSE, "响应修改插件", "POST", 1);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：引擎调用入口——头 / 状态 / 体改写按本链位置的<b>生效配置</b>
+     * 行事（无配置 / 空白退回定义配置兜底）。{@code cfg} 在 execute 入口捕获并穿透
+     * beforeCommit 闭包与体改写装饰器（ADR-022：洋葱后置段不回读实例字段）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        ModifyResponsePluginConfig cfg = PluginConfigs.get(ctx, ModifyResponsePluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
-        boolean hasHeaderOps = (config.getAddHeaders() != null && !config.getAddHeaders().isEmpty())
-                || (config.getReplaceHeaders() != null && !config.getReplaceHeaders().isEmpty())
-                || (config.getRemoveHeaders() != null && !config.getRemoveHeaders().isEmpty());
-        boolean hasStatusOp = config.getStatusCode() != null;
-        boolean hasBodyOps = (config.getAddBodyKeys() != null && !config.getAddBodyKeys().isEmpty())
-                || (config.getRemoveBodyKeys() != null && !config.getRemoveBodyKeys().isEmpty())
-                || (config.getReplaceBodyKeys() != null && !config.getReplaceBodyKeys().isEmpty());
+        boolean hasHeaderOps = (cfg.getAddHeaders() != null && !cfg.getAddHeaders().isEmpty())
+                || (cfg.getReplaceHeaders() != null && !cfg.getReplaceHeaders().isEmpty())
+                || (cfg.getRemoveHeaders() != null && !cfg.getRemoveHeaders().isEmpty());
+        boolean hasStatusOp = cfg.getStatusCode() != null;
+        boolean hasBodyOps = (cfg.getAddBodyKeys() != null && !cfg.getAddBodyKeys().isEmpty())
+                || (cfg.getRemoveBodyKeys() != null && !cfg.getRemoveBodyKeys().isEmpty())
+                || (cfg.getReplaceBodyKeys() != null && !cfg.getReplaceBodyKeys().isEmpty());
 
         if (!hasHeaderOps && !hasStatusOp && !hasBodyOps) {
             return chain.execute(exchange);
@@ -92,29 +102,35 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
         // 重订阅闸：本插件的头/状态/体登记只做一次（重订阅再注册体工厂会让改写叠加两次）
         if (exchange.getAttributes().putIfAbsent(APPLIED_ONCE_ATTR, Boolean.TRUE) == null) {
             // addHeaders：转发前立即加——上游响应头复制进来时本头已在，得以保留
-            if (config.getAddHeaders() != null) {
+            if (cfg.getAddHeaders() != null) {
                 HttpHeaders headers = exchange.getResponse().getHeaders();
-                for (Map.Entry<String, String> entry : config.getAddHeaders().entrySet()) {
+                for (Map.Entry<String, String> entry : cfg.getAddHeaders().entrySet()) {
                     headers.add(entry.getKey(), entry.getValue());
                 }
             }
             // replace / remove / statusCode：提交前一刻才应用——上游头/状态此刻才在场。
             // 动作本身幂等（set/remove/setStatusCode），且闸保证只注册一次。
-            if ((config.getReplaceHeaders() != null && !config.getReplaceHeaders().isEmpty())
-                    || (config.getRemoveHeaders() != null && !config.getRemoveHeaders().isEmpty())
+            if ((cfg.getReplaceHeaders() != null && !cfg.getReplaceHeaders().isEmpty())
+                    || (cfg.getRemoveHeaders() != null && !cfg.getRemoveHeaders().isEmpty())
                     || hasStatusOp) {
                 exchange.getResponse().beforeCommit(() -> {
-                    applyReplaceRemoveAndStatus(exchange);
+                    applyReplaceRemoveAndStatus(exchange, cfg);
                     return Mono.empty();
                 });
             }
             if (hasBodyOps) {
                 // 晚绑定桥：工厂在写回时才被解析应用（可叠加，经 ResponseDecoration 组合）
-                ResponseDecoration.decorate(exchange, BodyModifyingDecorator::new);
+                ResponseDecoration.decorate(exchange, response -> new BodyModifyingDecorator(response, cfg));
             }
         }
 
         return chain.execute(exchange);
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override
@@ -132,20 +148,20 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
      * abort 属性）在场即视为信封请求，改写会把统一错误出口（ADR-015）改写成假成功。
      * 头动作（replace/remove）不受此限（用户显式配置，只动头不动语义）。</p>
      */
-    private void applyReplaceRemoveAndStatus(ServerWebExchange exchange) {
+    private void applyReplaceRemoveAndStatus(ServerWebExchange exchange, ModifyResponsePluginConfig cfg) {
         ServerHttpResponse response = exchange.getResponse();
         HttpHeaders headers = response.getHeaders();
-        if (config.getReplaceHeaders() != null) {
-            for (Map.Entry<String, String> entry : config.getReplaceHeaders().entrySet()) {
+        if (cfg.getReplaceHeaders() != null) {
+            for (Map.Entry<String, String> entry : cfg.getReplaceHeaders().entrySet()) {
                 headers.set(entry.getKey(), entry.getValue());
             }
         }
-        if (config.getRemoveHeaders() != null) {
-            for (String key : config.getRemoveHeaders()) {
+        if (cfg.getRemoveHeaders() != null) {
+            for (String key : cfg.getRemoveHeaders()) {
                 headers.remove(key);
             }
         }
-        if (config.getStatusCode() != null) {
+        if (cfg.getStatusCode() != null) {
             // 网关错误信封保持引擎语义（见方法 javadoc 的错误响应口径）：
             // 转发失败（engine 在转发终点置 gw4j:forwardError）→ 502/504 信封；
             // on_error=close（runner 置 abort 属性，值 = plugin_id）→ 503 信封。
@@ -159,32 +175,32 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
             try {
                 // S23-B3：HttpStatusCode.valueOf 接受任意合法三位码（含非 HttpStatus 枚举项，
                 // 如 209）——HttpStatus.valueOf 会把非标准码误判为非法 WARN 丢弃
-                response.setStatusCode(org.springframework.http.HttpStatusCode.valueOf(config.getStatusCode()));
+                response.setStatusCode(org.springframework.http.HttpStatusCode.valueOf(cfg.getStatusCode()));
             } catch (IllegalArgumentException e) {
-                log.warn("Invalid status code: {}", config.getStatusCode());
+                log.warn("Invalid status code: {}", cfg.getStatusCode());
             }
         }
     }
 
-    private String applyBodyMappings(String jsonBody) {
+    private String applyBodyMappings(String jsonBody, ModifyResponsePluginConfig cfg) {
         try {
             com.jayway.jsonpath.Configuration conf = com.jayway.jsonpath.Configuration.builder()
                     .options(Option.SUPPRESS_EXCEPTIONS)
                     .build();
             DocumentContext context = JsonPath.using(conf).parse(jsonBody);
 
-            if (config.getAddBodyKeys() != null) {
-                for (Map.Entry<String, Object> entry : config.getAddBodyKeys().entrySet()) {
+            if (cfg.getAddBodyKeys() != null) {
+                for (Map.Entry<String, Object> entry : cfg.getAddBodyKeys().entrySet()) {
                     context.put("$", entry.getKey(), entry.getValue());
                 }
             }
-            if (config.getReplaceBodyKeys() != null) {
-                for (Map.Entry<String, String> entry : config.getReplaceBodyKeys().entrySet()) {
+            if (cfg.getReplaceBodyKeys() != null) {
+                for (Map.Entry<String, String> entry : cfg.getReplaceBodyKeys().entrySet()) {
                     context.renameKey("$", entry.getKey(), entry.getValue());
                 }
             }
-            if (config.getRemoveBodyKeys() != null) {
-                for (String path : config.getRemoveBodyKeys()) {
+            if (cfg.getRemoveBodyKeys() != null) {
+                for (String path : cfg.getRemoveBodyKeys()) {
                     context.delete(path);
                 }
             }
@@ -198,14 +214,18 @@ public class ModifyResponsePlugin extends AbstractGatewayPlugin {
     /** 晚绑定桥的体改写装饰器：工厂形态（被装饰对象 = 桥装饰器自身）。 */
     private class BodyModifyingDecorator extends ServerHttpResponseDecorator {
 
-        BodyModifyingDecorator(ServerHttpResponse delegate) {
+        private final ModifyResponsePluginConfig cfg;
+
+        BodyModifyingDecorator(ServerHttpResponse delegate, ModifyResponsePluginConfig cfg) {
             super(delegate);
+            this.cfg = cfg;
         }
 
         @Override
         public Mono<Void> writeWith(org.reactivestreams.Publisher<? extends DataBuffer> body) {
             // S20-B3 CPD 提取：响应体装饰骨架入 PluginBodySupport（S23-B2 起含 JSON 内容类型闸）
-            return super.writeWith(PluginBodySupport.transformedBodyOrSame(body, ModifyResponsePlugin.this::applyBodyMappings, getHeaders()));
+            return super.writeWith(PluginBodySupport.transformedBodyOrSame(body,
+                    jsonBody -> applyBodyMappings(jsonBody, cfg), getHeaders()));
         }
     }
 }
