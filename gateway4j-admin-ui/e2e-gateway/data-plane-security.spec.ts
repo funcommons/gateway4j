@@ -307,8 +307,9 @@ async function publishRoute(routeId: string): Promise<void> {
 /**
  * 确保 BUILTIN 插件行就位：存在即复用（PATCH 重置 config + 必要时 enable），不存在才创建。
  * plugin_id 必须是内置常量 id（运行时按它找单例实例）；plugin_name 用 gwtest_ 前缀供兜底清理。
- * scope=ROUTE（只随绑定生效）。S23 单链化（契约 §16.6）后行模型去相位：gw_plugin 行无
- * plugin_phase 字段，建行与形状断言一律不带相位。
+ * 行只随路由段绑定生效（本套件从不放置到共享段）。S23 单链化（契约 §16.6）后行模型去相位，
+ * S24 位置模型（契约 §16.7）后行模型再去 scope/sort_order：gw_plugin 行 = 纯定义，
+ * 建行与形状断言一律不带相位 / scope / sort_order。
  *
  * 为什么不能无条件创建：plugin_id 全局唯一且唯一性校验连软删行一起计数；BUILTIN 行的 API
  * DELETE 被「内置插件不可删除」拒绝 —— 上次运行若中途被杀（afterAll 兜底清理没跑成），
@@ -326,10 +327,12 @@ async function ensureEnabledPluginRow(builtinId: string, label: string, config: 
       String(existing.plugin_name ?? '').startsWith('gwtest'),
       `plugin_id=${builtinId} 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,
     ).toBe(true)
-    // S23（契约 §16.6）：行模型去相位，插件行无 plugin_phase 字段 —— 形状只钉 scope=ROUTE
+    // S24（契约 §16.7 位置模型）：行模型无 scope/sort_order —— 形状钉派生字段：本套件的
+    // 安全插件行只随绑定生效、从不进共享段（in_shared_chain=false），route_count 是数字即
+    // 行形状符合 S24 派生字段契约（复用判定从 scope=ROUTE 换轨）。
     expect(
-      existing.scope === 'ROUTE',
-      `已存在插件行 ${builtinId} 形状不符（scope=${existing.scope}，期望 ROUTE），无法按绑定语义复用`,
+      existing.in_shared_chain === false && typeof existing.route_count === 'number',
+      `已存在插件行 ${builtinId} 形状不符（in_shared_chain=${existing.in_shared_chain}, route_count=${existing.route_count}，期望 false/number），无法按绑定语义复用`,
     ).toBe(true)
     await patchPluginConfig(String(existing.id), config)
     const wasEnabled = String(existing.status ?? '') === 'ENABLED'
@@ -343,13 +346,12 @@ async function ensureEnabledPluginRow(builtinId: string, label: string, config: 
     console.log(`[setup] 复用已存在插件行 ${builtinId}（id=${existing.id}，PATCH 重置 config${wasEnabled ? '' : ' + enable'}）`)
     return String(existing.id)
   }
-  // S23（契约 §16.6）：POST /v1/plugins 的 plugin_phase 已可缺省（给了也忽略），不再携带
+  // S23（契约 §16.6）/ S24（契约 §16.7）：plugin_phase、scope、sort_order 均已废——
+  // 建行 = 纯定义（位置由放置 / 绑定决定），后两者给了也被忽略，spec 不再携带
   const created = await api('POST', '/v1/plugins', {
     plugin_name: uid(`sec_${label}`),
     plugin_id: builtinId,
     plugin_type: 'BUILTIN',
-    scope: 'ROUTE',
-    sort_order: 1,
     config: JSON.stringify(config),
   })
   const row = created.body?.id != null ? created.body : created.body?.data
@@ -483,7 +485,9 @@ test.beforeAll(async () => {
     }),
   )
 
-  // ── 2) 路由 + 绑定（gw_plugin.config 是唯一配置通道；binding_config 引擎不消费） ──
+  // ── 2) 路由 + 绑定（凭据/阈值注入点 = gw_plugin.config 定义配置；S24 位置模型后
+  //     binding_config 已是活配置（B4/B5 按位置取配置），本套件绑定不带 binding_config、
+  //     生效配置即定义配置——与既有场景语义一致） ──
   const mk = (label: string, path: string, bindings: { plugin_id: string }[]) =>
     createRoute({
       route_name: uid(`sec_${label}`),

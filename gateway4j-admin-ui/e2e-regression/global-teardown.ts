@@ -13,6 +13,8 @@
  *      POST /v1/routes/import/rollback，**没有快照 GET 列表与 DELETE 端点**，且
  *      rollback 是全表硬删重建、绝不许碰 —— 故 ② 只能走 SQL（票面已预案）。
  *   ③ 软删插件行物理清理（累计残留，非差集）。
+ *   ③b S24 位置模型兜底：e2e_ 前缀插件名行的全部「位置行」（含 route_id IS NULL 的共享段
+ *      位置——不随路由删除消失）与幸存 BUILTIN 夹具定义行一并物理清（见函数头注）。
  *   ④ S18-E1 证据兜底脱敏：REPORT_ROOT 下所有 *.txt / *.json 就地过 redactSecrets
  *     （writeEvidence 写入侧已逐行脱敏，此处兜住未来新增的写证据路径；见 redact.ts）。
  *
@@ -24,8 +26,8 @@
  *
  * 安全边界（铁律）：
  *   - 绝不调用 POST /v1/routes/import/rollback（全表硬删重建）。
- *   - 只碰名字前缀 e2e_ 的路由行 / plugin_id 前缀 e2e_ 的软删插件行 / snapshots-before.json
- *     中不存在（=本轮新增）的快照 id，其它一律不删。
+ *   - 只碰名字前缀 e2e_ 的路由行 / plugin_id 前缀 e2e_ 的软删插件行 / plugin_name 前缀 e2e_
+ *     的插件行及其位置行 / snapshots-before.json 中不存在（=本轮新增）的快照 id，其它一律不删。
  *   - 基线文件缺失或 snapshot_ids=null（setup 没跑成 / pg 不可达）→ 快照步整体跳过。
  *
  * 登录重试口径（framework4j）：
@@ -288,6 +290,44 @@ function purgeSoftDeletedE2ePlugins(): number {
   return 0
 }
 
+// ── ③b S24 位置模型兜底：e2e_ 前缀插件行的「位置行」与幸存行 ──────────────────
+//
+// S24（契约 §16.7）起位置 = gw_route_plugin_binding 一行：route_id IS NULL = 共享段位置
+// （对所有路由生效）。既有清理只覆盖路由段（e2e_ 路由删除级联）与软删行，两类新残留兜不住：
+//   - 用例中断留下的「还在共享段里的位置行」（如 S24-06d 的 BUILTIN 夹具行 API 不可删，
+//     定义行活着 → 其共享段位置一直对所有路由生效）；
+//   - BUILTIN 夹具定义行本身（plugin_id 是内置类型键如 param-mapping、plugin_name 是 e2e_
+//     前缀 → API DELETE 被「内置插件不可删除」拒绝，永远活着）。
+// 故按 plugin_name 前缀物理清：先删这些行的全部绑定（含共享段），再删行本身（含活着与软删）。
+// 与 ③ 同一安全边界：只碰 starts_with(plugin_name,'e2e_') 的行，其它一律不删。
+
+function purgeE2eNamedPluginRowsAndPlacements(): { bindings: number; plugins: number } {
+  const out = { bindings: 0, plugins: 0 }
+  if (!pgContainerUp()) {
+    console.warn(`[gateway4j-e2e][teardown] 容器 ${PG_CONTAINER} 不在运行，跳过 e2e_ 插件行/位置清理`)
+    return out
+  }
+  const bindPre = psqlSelect(
+    "select count(*) from gw_route_plugin_binding where plugin_id in (select id from gw_plugin where starts_with(plugin_name,'e2e_'))",
+  )
+  if (bindPre !== null && Number(bindPre.trim()) > 0) {
+    if (
+      psqlDelete(
+        'delete from gw_route_plugin_binding where plugin_id in (select id from gw_plugin where starts_with(plugin_name,\'e2e_\'))',
+      )
+    ) {
+      out.bindings = Number(bindPre.trim())
+    }
+  }
+  const rowPre = psqlSelect("select count(*) from gw_plugin where starts_with(plugin_name,'e2e_')")
+  if (rowPre !== null && Number(rowPre.trim()) > 0) {
+    if (psqlDelete("delete from gw_plugin where starts_with(plugin_name,'e2e_')")) {
+      out.plugins = Number(rowPre.trim())
+    }
+  }
+  return out
+}
+
 // ── ④ S18-E1 证据兜底脱敏（REPORT_ROOT 下所有 *.txt / *.json 就地重写）──
 //
 // writeEvidence 已在写入侧逐行脱敏（redact.ts），这里对报告目录再整树扫一遍，
@@ -352,7 +392,7 @@ export function redactReportTree(): { rewritten: number; unchanged: number } {
 // ── 入口：任何失败只 WARN，绝不让跑批变红 ──
 
 export default async function globalTeardown(): Promise<void> {
-  const counts = { routes: 0, snapshots: 0, plugins: 0 }
+  const counts = { routes: 0, snapshots: 0, plugins: 0, placements: 0 }
   let snapshotsSkipped = false
 
   try {
@@ -374,6 +414,13 @@ export default async function globalTeardown(): Promise<void> {
     console.warn(`[gateway4j-e2e][teardown] 软删插件行清理未完成（不影响跑批结果）: ${e}`)
   }
   try {
+    const purged = purgeE2eNamedPluginRowsAndPlacements()
+    counts.placements = purged.bindings
+    counts.plugins += purged.plugins
+  } catch (e) {
+    console.warn(`[gateway4j-e2e][teardown] e2e_ 插件行/共享段位置清理未完成（不影响跑批结果）: ${e}`)
+  }
+  try {
     const { rewritten, unchanged } = redactReportTree()
     console.log(`[gateway4j-e2e][teardown] 证据脱敏：重写 ${rewritten} 个 txt/json（${unchanged} 个无需改动）`)
   } catch (e) {
@@ -383,7 +430,7 @@ export default async function globalTeardown(): Promise<void> {
   console.log(
     `[gateway4j-e2e][teardown] 清理汇总：删 e2e_ 路由 ${counts.routes} 条 / 快照 ${
       snapshotsSkipped ? '跳过(无基线)' : `${counts.snapshots} 个`
-    } / 软删插件行 ${counts.plugins} 行`
+    } / 软删+幸存 e2e_ 插件行 ${counts.plugins} 行 / 其位置行 ${counts.placements} 条（含共享段）`
   )
   // 显式退出 0：清理失败绝不上抛成跑批红
   process.exitCode = 0

@@ -12,6 +12,16 @@
  *   4. 404 兜底          —— 未匹配路径 → 断言网关返回明确的非转发响应
  *   5. 插件链冒烟        —— 绑定 Mock 插件（可短路，外部可观察），观察是否生效
  *   6. S23-B1 绑定即推送 —— 路由发布后仅做一次 bind，零其它管理操作，15s 内数据面生效
+ *   7. S24 共享段+路由覆盖 —— modify-response 定义 + 共享段位置覆盖 + 路由段 binding_config：
+ *                            A（无绑定）拿 X-Mod: shared、B（绑定）拿 X-Mod: route，头只出现一次
+ *   8. S24 binding_config 真生效 —— rewrite 同一定义：A 走共享段（=定义配置）重写 /shared/、
+ *                            B 走路由段覆盖 /route/，echo 的 path 字段两路由不同
+ *   9. S24 共享段对全部路由生效 —— 共享段位置 X-Shared: 1 → 两条无绑定路由都带头；
+ *                            API 移出位置后都不带（网关热更新生效，记录耗时）
+ *
+ * S24 位置模型（契约 §16.7 / ADR-023）：行 = 定义（gw_plugin 无 scope / sort_order）；
+ * 位置 = gw_route_plugin_binding 一行（route_id IS NULL = 共享段 / 指向路由 = 路由段）；
+ * 生效链 = 共享段（ENABLED、未被覆盖）→ 路由段 → 转发；同一定义一条链只出一个生效位置。
  *
  * 已知机制（源码核实，仅用于解释结果，不改变断言）：
  *   - 配置同步（gateway4j-engine config/sync 包）：管理端每次写配置后经 Redis pub/sub
@@ -449,15 +459,14 @@ test('场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生
   // 1) 记录当前 ENABLED 插件清单（注意分页参数是 snake_case：page_size；pageSize 会被忽略按默认 20 处理）
   const plugins = await api('GET', '/v1/plugins?page=1&page_size=100&status=ENABLED')
   const enabled: any[] = plugins.body?.data?.records ?? []
-  console.log(`[场景5] ENABLED 插件: ${enabled.map((p) => `${p.plugin_id}(${p.scope})`).join(', ')}`)
+  // S24（契约 §16.7）：行模型无 scope —— 日志只打 plugin_id（定义是否在共享段看 in_shared_chain）
+  console.log(`[场景5] ENABLED 插件: ${enabled.map((p) => `${p.plugin_id}`).join(', ')}`)
 
-  // 2) 创建 ROUTE 级 Mock 插件行（短路返回；S23 契约 §16.6 行模型去相位，不再带 plugin_phase）
+  // 2) 创建 Mock 插件定义行（短路返回；S23 契约 §16.6 去相位、S24 契约 §16.7 去 scope/sort_order）
   const mk = await api('POST', '/v1/plugins', {
     plugin_name: uid('mock'),
     plugin_id: uid('mock'),
     plugin_type: 'BUILTIN',
-    scope: 'ROUTE',
-    sort_order: 1,
     config: JSON.stringify({
       statusCode: 200,
       responseContent: '{"mocked":true}',
@@ -565,8 +574,6 @@ async function ensureGwtestMockRow(): Promise<string> {
     plugin_name: uid('mock_row'),
     plugin_id: 'mock',
     plugin_type: 'BUILTIN',
-    scope: 'ROUTE',
-    sort_order: 1,
     config: JSON.stringify(MOCK_SHORT_CIRCUIT_CONFIG),
   })
   const row = created.body?.id != null ? created.body : created.body?.data
@@ -586,7 +593,7 @@ test('场景6 (S23钉) 绑定 mock 插件后零管理操作，15s 内数据面�
   const basePath = `/e2e/gw/${RUN}p6`
   const mockRowId = await ensureGwtestMockRow()
 
-  // 1) 基线：无绑定的 gwtest 路由发布并转发通过（mock 为 ROUTE scope、未绑定不参与链）
+  // 1) 基线：无绑定的 gwtest 路由发布并转发通过（mock 定义未绑定任何位置、不参与链）
   const route = await createRoute({
     route_name: uid('s23b1'),
     route_type: 'BACKEND',
@@ -653,5 +660,299 @@ test('场景6 (S23钉) 绑定 mock 插件后零管理操作，15s 内数据面�
     await api('POST', `/v1/plugins/${mockRowId}/disable`)
   } catch {
     /* 收尾 best-effort */
+  }
+})
+
+// ═════════════════════════════════════════════════════════════════════════
+// S24 场景 7/8/9：插件位置模型（契约 §16.7 / ADR-023，B4/B5「内置插件按位置取配置」）
+//
+// 钉三个数据面契约：
+//   ① 同一定义的共享段位置与路由段位置各拿各的生效配置（覆盖不双跑：X-Mod 头只出现一次）；
+//   ② 路由段 binding_config 真生效（B4 落地后内置插件执行期经 ctx.config() 取生效配置，
+//      不再是契约里写了但引擎从不读的死配置）——用 rewrite 的 path 重写做可观察判据；
+//   ③ 共享段位置对全部路由生效、API 移出后全部路由都失去（网关热更新生效，记录耗时）。
+//
+// 资源边界（刻意规避）：不动种子行 rate-limiter（全表唯一、定义配置 {}，启用即全站 429）；
+// 限流按配置隔离只有单测覆盖（BoundedResourcePool 桶键带 limit/period，无数据面用例）。
+// 夹具定义行 = gwtest_ 前缀 BUILTIN 行（plugin_id 必须等于内置常量 id，运行时实例按它找单例），
+// 用完由 dbSweepGwtest 物理清理；共享段位置（route_id IS NULL）不随路由删除而消失，
+// 每个用例的 finally 里必须显式 DELETE /v1/plugins/global-chain/{binding_id}。
+// ═════════════════════════════════════════════════════════════════════════
+
+/**
+ * 确保一个 gwtest_ 前缀的 BUILTIN 定义行就位（存在即复用 PATCH 重置 + 必要时 enable，
+ * 不存在才创建；S24 位置模型：行 = 定义，建行无 scope / sort_order——契约 §16.7 已废）。
+ * 与 ensureGwtestMockRow 同口径：plugin_id 占用者非本套件行时明确报错，不劫持也不硬删。
+ */
+async function ensureGwtestBuiltinRow(builtinId: string, label: string, config: unknown): Promise<string> {
+  const res = await api('GET', `/v1/plugins?page=1&page_size=100&keyword=${encodeURIComponent(builtinId)}`)
+  const records: any[] = res.body?.data?.records ?? []
+  const existing = records.find((p) => p.plugin_id === builtinId)
+  if (existing) {
+    expect(
+      String(existing.plugin_name ?? '').startsWith('gwtest'),
+      `plugin_id=${builtinId} 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,
+    ).toBe(true)
+    const patched = await api('PATCH', `/v1/plugins/${existing.id}`, { config: JSON.stringify(config) })
+    expect(patched.status, `PATCH ${builtinId} 定义行 http=${patched.status} body=${JSON.stringify(patched.body).slice(0, 200)}`).toBe(200)
+    if (String(existing.status ?? '') !== 'ENABLED') {
+      const en = await api('POST', `/v1/plugins/${existing.id}/enable`)
+      expect(en.status, `启用 ${builtinId} 定义行 http=${en.status}`).toBe(200)
+    }
+    return String(existing.id)
+  }
+  const created = await api('POST', '/v1/plugins', {
+    plugin_name: uid(`def_${label}`),
+    plugin_id: builtinId,
+    plugin_type: 'BUILTIN',
+    config: JSON.stringify(config),
+  })
+  const row = created.body?.id != null ? created.body : created.body?.data
+  expect(
+    created.status === 200 && row?.id,
+    `创建 ${builtinId} 定义行失败 http=${created.status} body=${JSON.stringify(created.body).slice(0, 200)}`,
+  ).toBeTruthy()
+  const en = await api('POST', `/v1/plugins/${row.id}/enable`)
+  expect(en.status, `启用 ${builtinId} 定义行 http=${en.status}`).toBe(200)
+  return String(row.id)
+}
+
+/** listGlobalChain 的 chain 数组（data 信封兼容） */
+async function sharedChainRows(): Promise<any[]> {
+  const res = await api('GET', '/v1/plugins/global-chain')
+  expect(res.status, `GET /v1/plugins/global-chain http=${res.status}`).toBe(200)
+  const data = res.body?.data ?? res.body
+  return Array.isArray(data?.chain) ? data.chain : []
+}
+
+/**
+ * 共享段位置就绪（幂等）：该定义已在共享段 → PUT 覆盖配置；不在 → POST 放置（段尾追加）。
+ * 返回位置行 binding_id。binding_config 是 JSON 字符串（{} = 全用定义配置）。
+ */
+async function ensureSharedPlacement(rowId: string, bindingConfig: Record<string, unknown>): Promise<string> {
+  const mine = (await sharedChainRows()).find((i) => String(i.plugin_id) === String(rowId))
+  if (mine) {
+    const put = await api('PUT', `/v1/plugins/global-chain/${mine.binding_id}`, {
+      binding_config: JSON.stringify(bindingConfig),
+    })
+    expect(put.status, `PUT 共享段位置 ${mine.binding_id} http=${put.status} body=${JSON.stringify(put.body).slice(0, 200)}`).toBe(200)
+    return String(mine.binding_id)
+  }
+  const placed = await api('POST', '/v1/plugins/global-chain', {
+    plugin_id: rowId,
+    binding_config: JSON.stringify(bindingConfig),
+  })
+  expect(
+    placed.status === 200,
+    `POST 共享段放置 plugin_id=${rowId} http=${placed.status} body=${JSON.stringify(placed.body).slice(0, 200)}`,
+  ).toBeTruthy()
+  const bindingId = placed.body?.data?.binding_id ?? placed.body?.binding_id
+  expect(bindingId, '共享段放置响应应回 binding_id').toBeTruthy()
+  return String(bindingId)
+}
+
+/** 移出共享段位置（幂等：不在段内即零操作）。只删位置，定义行保留。 */
+async function removeSharedPlacement(rowId: string): Promise<void> {
+  const mine = (await sharedChainRows()).find((i) => String(i.plugin_id) === String(rowId))
+  if (!mine) return
+  const del = await api('DELETE', `/v1/plugins/global-chain/${mine.binding_id}`)
+  expect(del.status, `DELETE 共享段位置 ${mine.binding_id} http=${del.status}`).toBe(200)
+}
+
+/**
+ * 数据面探针（node 原生 fetch，不用 Playwright request 上下文）：Headers.get 对同名多值头
+ * 按 RFC 合并成「v1, v2」——X-Mod 断言成单值即同时钉住「头只出现一次」（覆盖不双跑会得到
+ * "shared, shared" 这类合并串）。
+ */
+async function gwProbe(
+  urlPath: string,
+): Promise<{ status: number; json: any; xMod: string | null; xShared: string | null }> {
+  const res = await fetch(`${GATEWAY}${urlPath}`, { signal: AbortSignal.timeout(10_000) })
+  let json: any = null
+  try {
+    json = await res.json()
+  } catch {
+    json = null
+  }
+  return { status: res.status, json, xMod: res.headers.get('x-mod'), xShared: res.headers.get('x-shared') }
+}
+
+// ---------- 场景 7：共享段位置 + 路由段覆盖（X-Mod 三份配置两个落点，头只出现一次） ----------
+test('场景7 (S24钉) 同一定义共享段位置与路由段位置各拿各的生效配置：A=X-Mod:shared、B=X-Mod:route 且头只出现一次', async () => {
+  const pathA = `/e2e/gw/${RUN}p7a`
+  const pathB = `/e2e/gw/${RUN}p7b`
+
+  // 定义配置 X-Mod:def —— 两个位置都带覆盖，"def" 值不应在任何响应出现（浅合并：同名键整键覆盖）
+  const rowId = await ensureGwtestBuiltinRow('modify-response', 'modresp', { addHeaders: { 'X-Mod': 'def' } })
+  const bindingId = await ensureSharedPlacement(rowId, { addHeaders: { 'X-Mod': 'shared' } })
+
+  const routeA = await createRoute({
+    route_name: uid('s24_shared'),
+    route_type: 'BACKEND',
+    path: `${pathA}/**`,
+    upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
+    sort_order: 1,
+  })
+  const routeB = await createRoute({
+    route_name: uid('s24_route'),
+    route_type: 'BACKEND',
+    path: `${pathB}/**`,
+    upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
+    sort_order: 1,
+    // 路由段位置：binding_config 即覆盖配置（S24-B2b 起任何定义都可绑，绑共享段定义 = 覆盖）
+    bindings: [{ plugin_id: rowId, binding_config: JSON.stringify({ addHeaders: { 'X-Mod': 'route' } }) }],
+  })
+  try {
+    await ensurePublished(String(routeA.id), publishDeps)
+    await ensurePublished(String(routeB.id), publishDeps)
+
+    // 就绪轮询即断言本体：A 轮到 shared、B 轮到 route（等网关把两份生效配置都装载完）
+    await expect
+      .poll(async () => (await gwProbe(`${pathA}/ping`)).xMod, { timeout: 45_000, intervals: [2_000] })
+      .toBe('shared')
+    await expect
+      .poll(async () => (await gwProbe(`${pathB}/ping`)).xMod, { timeout: 45_000, intervals: [2_000] })
+      .toBe('route')
+
+    const ra = await gwProbe(`${pathA}/ping`)
+    const rb = await gwProbe(`${pathB}/ping`)
+    console.log(
+      `[场景7] A http=${ra.status} X-Mod=${JSON.stringify(ra.xMod)}；B http=${rb.status} X-Mod=${JSON.stringify(rb.xMod)}`,
+    )
+    // 严格单值：Headers.get 对双跑（共享段+路由段都执行）会给出 "route, route" 合并串
+    expect(ra.xMod, '路由 A（无绑定）应拿到共享段位置的覆盖配置').toBe('shared')
+    expect(rb.xMod, '路由 B（路由段绑定）应拿到 binding_config 的覆盖配置').toBe('route')
+    expect(rb.xMod?.includes(','), `覆盖不双跑：X-Mod 头只应出现一次，实际 ${JSON.stringify(rb.xMod)}`).toBeFalsy()
+    expect(rb.xMod?.includes('shared'), '路由 B 不应再出现共享段的值').toBeFalsy()
+    expect(rb.xMod?.includes('def'), '路由 B 不应出现定义配置的值').toBeFalsy()
+    expect(ra.xMod?.includes('def'), '路由 A 不应出现定义配置的值').toBeFalsy()
+  } finally {
+    // 共享段位置不随路由删除消失：必须显式移出（否则全站路由继续带 X-Mod 头）
+    await removeSharedPlacement(rowId)
+    await cleanupRoute(String(routeA.id))
+    await cleanupRoute(String(routeB.id))
+    console.log(`[场景7] 清理完成（共享段位置 ${bindingId} 已移出、路由 A/B 已删）`)
+  }
+})
+
+// ---------- 场景 8：binding_config 真生效（rewrite 同一定义，两路由两种重写） ----------
+test('场景8 (S24钉) rewrite 路由段 binding_config 覆盖定义配置：A 重写为 /shared/ping、B 重写为 /route/ping', async () => {
+  // 路径规划：A/B 两条路由同构路径（仅段尾 a/b 之差），定义配置的正则同时覆盖两条；
+  // echo 的 path 字段 = 转发后的路径 → 重写结果直接可观察。
+  const pathA = `/e2e/gw/${RUN}rwa`
+  const pathB = `/e2e/gw/${RUN}rwb`
+  const sharedRegex = `^/e2e/gw/${RUN}rw[ab]/(.*)$`
+
+  // 定义配置：重写到 /shared/$1；共享段位置 binding_config={} = 全用定义配置
+  const rowId = await ensureGwtestBuiltinRow('rewrite', 'rw', { regex: sharedRegex, replace: '/shared/$1' })
+  const bindingId = await ensureSharedPlacement(rowId, {})
+
+  const routeA = await createRoute({
+    route_name: uid('s24_rw_def'),
+    route_type: 'BACKEND',
+    path: `${pathA}/**`,
+    upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
+    sort_order: 1,
+  })
+  const routeB = await createRoute({
+    route_name: uid('s24_rw_ovr'),
+    route_type: 'BACKEND',
+    path: `${pathB}/**`,
+    upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
+    sort_order: 1,
+    // 路由段覆盖：同正则、replace 换成 /route/$1 —— 浅合并同名键整键覆盖
+    bindings: [{ plugin_id: rowId, binding_config: JSON.stringify({ regex: sharedRegex, replace: '/route/$1' }) }],
+  })
+  try {
+    await ensurePublished(String(routeA.id), publishDeps)
+    await ensurePublished(String(routeB.id), publishDeps)
+
+    // A：共享段位置生效配置 = 定义配置 → 转发路径被重写为 /shared/ping
+    await expect
+      .poll(
+        async () => {
+          const r = await gwProbe(`${pathA}/ping`)
+          return r.status === 200 && r.json?.path === '/shared/ping'
+        },
+        { timeout: 45_000, intervals: [2_000] },
+      )
+      .toBe(true)
+    // B：路由段 binding_config 覆盖 → /route/ping（若 binding_config 仍是死配置，这里会停在 /shared/ping）
+    await expect
+      .poll(
+        async () => {
+          const r = await gwProbe(`${pathB}/ping`)
+          return r.status === 200 && r.json?.path === '/route/ping'
+        },
+        { timeout: 45_000, intervals: [2_000] },
+      )
+      .toBe(true)
+
+    const ra = await gwProbe(`${pathA}/ping`)
+    const rb = await gwProbe(`${pathB}/ping`)
+    console.log(`[场景8] A path=${ra.json?.path}；B path=${rb.json?.path}`)
+    expect(ra.json?.path, '路由 A 应按定义配置（经共享段）重写').toBe('/shared/ping')
+    expect(rb.json?.path, '路由 B 应按路由段 binding_config 重写').toBe('/route/ping')
+    expect(String(rb.json?.path), '路由 B 不应残留定义配置的 /shared/ 重写').not.toContain('/shared')
+  } finally {
+    await removeSharedPlacement(rowId)
+    await cleanupRoute(String(routeA.id))
+    await cleanupRoute(String(routeB.id))
+    console.log(`[场景8] 清理完成（共享段位置 ${bindingId} 已移出、路由 A/B 已删）`)
+  }
+})
+
+// ---------- 场景 9：共享段位置对全部路由生效，API 移出后全部消失（网关热更新） ----------
+test('场景9 (S24钉) 共享段位置对全部路由生效：两条无绑定路由都带 X-Shared:1，API 移出后都不带', async () => {
+  const rowId = await ensureGwtestBuiltinRow('modify-response', 'modresp9', { addHeaders: { 'X-Mod': 'def' } })
+  const bindingId = await ensureSharedPlacement(rowId, { addHeaders: { 'X-Shared': '1' } })
+
+  const mk = (label: string, path: string) =>
+    createRoute({
+      route_name: uid(label),
+      route_type: 'BACKEND',
+      path: `${path}/**`,
+      upstream_url: `http://127.0.0.1:${ECHO_19001.port}`,
+      sort_order: 1,
+    })
+  const pathC = `/e2e/gw/${RUN}p9c`
+  const pathD = `/e2e/gw/${RUN}p9d`
+  const routeC = await mk('s24_all_c', pathC)
+  const routeD = await mk('s24_all_d', pathD)
+  try {
+    await ensurePublished(String(routeC.id), publishDeps)
+    await ensurePublished(String(routeD.id), publishDeps)
+
+    // 共享段位置对任意路由生效：两条无绑定路由都带头
+    await expect
+      .poll(async () => (await gwProbe(`${pathC}/ping`)).xShared, { timeout: 45_000, intervals: [2_000] })
+      .toBe('1')
+    await expect
+      .poll(async () => (await gwProbe(`${pathD}/ping`)).xShared, { timeout: 45_000, intervals: [2_000] })
+      .toBe('1')
+
+    // API 移出共享段位置（唯一管理操作）：两条路由的头都应随热更新消失
+    const removedAt = Date.now()
+    const del = await api('DELETE', `/v1/plugins/global-chain/${bindingId}`)
+    expect(del.status, `DELETE 共享段位置 http=${del.status}`).toBe(200)
+    await expect
+      .poll(
+        async () => {
+          const rc = await gwProbe(`${pathC}/ping`)
+          const rd = await gwProbe(`${pathD}/ping`)
+          return rc.xShared === null && rd.xShared === null && rc.status === 200 && rd.status === 200
+        },
+        { timeout: 15_000, intervals: [300] },
+      )
+      .toBe(true)
+    const elapsed = Date.now() - removedAt
+    console.log(`[场景9] 移出共享段位置后 ${elapsed}ms 两条路由都已失去 X-Shared（网关热更新生效）`)
+    expect(elapsed, `移出生效应在轮询窗口内完成（实际 ${elapsed}ms）`).toBeLessThan(15_000)
+  } finally {
+    // 幂等兜底：断言中途失败也不让共享段位置残留（否则全站路由持续带 X-Shared 头）
+    await removeSharedPlacement(rowId)
+    await cleanupRoute(String(routeC.id))
+    await cleanupRoute(String(routeD.id))
+    console.log(`[场景9] 清理完成（路由 C/D 已删、共享段位置已移出）`)
   }
 })

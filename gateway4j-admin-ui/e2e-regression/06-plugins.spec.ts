@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, loginV2, v2Confirm, writeEvidence, uniq, apiCall } from './helpers'
 
 // ── S23（契约 §16.6）钉的取数 / 取序助手 ──────────────────────────────────
@@ -30,9 +30,12 @@ async function cardOrder(lane: Locator): Promise<string[]> {
  * v2 页面事实（2026-11-09 核源码实播）：
  *   - /v2/plugins（plg-*）：语义表格 .plg-table，行 testid plg-row-{id}，
  *     行内动作直排 FcButton（plg-act-edit/enable/disable/delete-{id}，不再是「更多」下拉），
- *     筛选 keyword=FcInput(300ms 防抖自动触发)、type/status/scope=FcSegmented(radio)。
+ *     筛选 keyword=FcInput(300ms 防抖自动触发)、type/status/placement=FcSegmented(radio)
+ *     （S24 起 scope 筛选/列退役 → 位置列 plg-placement-{id}：共享段 / N 条路由 /
+ *     共享段 · N 条路由 / 未放置，S24-U1）。
  *   - 新建/编辑：/v2/plugins/editor/new 与 /v2/plugins/editor/{行主键 id}（ped-*），
- *     手写校验 Wizard 模式 → ped-err-{prop}；Groovy 脚本区随类型 GROOVY 显示（默认类型即 GROOVY）。
+ *     手写校验 Wizard 模式 → ped-err-{prop}；Groovy 脚本区随类型 GROOVY 显示（默认类型即 GROOVY）；
+ *     S24 起建行 = 纯定义（无 scope / sort_order，后端给了也忽略），位置由放置 / 绑定决定。
  *   - 内置插件目录：/v2/plugins/chain 市场区（chn-market / chn-mkt-{plugin_id}）。
  *     S14-1（2026-11-30）起市场是目录：安装钮拆除（无 chn-mkt-install-*），已安装内置
  *     显示「已安装」tag（chn-mkt-installed-{id}），「配置」保留（chn-mkt-config-{id}）；
@@ -62,17 +65,18 @@ test.describe('BL-06 插件管理', () => {
     await expect(page.getByTestId('plg-table-view')).toBeVisible({ timeout: 20_000 })
   })
 
-  test('06-01 插件列表加载：语义表格渲染且含名称/类型/阶段/作用域/状态列', async ({ page, shot, diag }) => {
+  test('06-01 插件列表加载：语义表格渲染且含名称/类型/阶段/位置/状态列', async ({ page, shot, diag }) => {
     await expect(page.getByTestId('plg-table-view')).toBeVisible({ timeout: 20_000 })
     const heads = await page.locator('.plg-table thead th').allInnerTexts()
     const rows = page.locator('[data-testid^="plg-row-"]')
     const n = await rows.count()
+    // S24（契约 §16.7）：作用域列退役 → 位置列 plg-placement-{id}（testid 换轨，列语义 = 位置摘要）
     const firstCells = n > 0
-      ? await rows.first().locator('[data-testid^="plg-name-"], [data-testid^="plg-type-"], [data-testid^="plg-stage-"], [data-testid^="plg-scope-"], [data-testid^="plg-status-"]').count()
+      ? await rows.first().locator('[data-testid^="plg-name-"], [data-testid^="plg-type-"], [data-testid^="plg-stage-"], [data-testid^="plg-placement-"], [data-testid^="plg-status-"]').count()
       : 0
     await shot('plugins', '06-01-plugin-list')
     expect(n, '插件列表应至少渲染 1 行').toBeGreaterThan(0)
-    expect(firstCells, '首行应含名称/类型/阶段/作用域/状态单元格').toBeGreaterThanOrEqual(5)
+    expect(firstCells, '首行应含名称/类型/阶段/位置/状态单元格').toBeGreaterThanOrEqual(5)
     writeEvidence('plugins', '06-01-plugin-list', diag, `行数=${n}, 表头=${heads.join(' | ')}`)
   })
 
@@ -122,9 +126,7 @@ test.describe('BL-06 插件管理', () => {
         plugin_name: id,
         plugin_id: id,
         plugin_type: 'GROOVY',
-        // S23（契约 §16.6）：行模型去相位，建行不带 plugin_phase（后端可缺省、给了也忽略）
-        scope: 'ROUTE',
-        sort_order: 1,
+        // S23（契约 §16.6）去相位 + S24（契约 §16.7）去 scope/sort_order：建行 = 纯定义
         config: '{}',
         script_content: 'def x = 1; return true',
       })
@@ -197,9 +199,7 @@ test.describe('BL-06 插件管理', () => {
       const res = await apiCall(page, 'POST', '/v1/plugins', {
         plugin_name: id,
         plugin_id: id,
-        plugin_type: 'GROOVY',
-        scope: 'ROUTE', // S23（契约 §16.6）：建行不带 plugin_phase
-        sort_order: 1,
+        plugin_type: 'GROOVY', // S23 去相位 + S24（契约 §16.7）去 scope/sort_order：建行 = 纯定义
         config: '{}',
         script_content: 'def x = 1; return true',
       })
@@ -296,8 +296,8 @@ test.describe('BL-06 插件管理', () => {
     let rowPk: number | null = null
     try {
       const created = await apiCall(page, 'POST', '/v1/plugins', {
-        plugin_name: id, plugin_id: id, plugin_type: 'GROOVY', // S23：建行不带 plugin_phase
-        scope: 'ROUTE', sort_order: 1, config: '{}', script_content: 'def x = 1; return true',
+        plugin_name: id, plugin_id: id, plugin_type: 'GROOVY', // S23 去相位 + S24 去 scope/sort_order
+        config: '{}', script_content: 'def x = 1; return true',
       })
       rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
       await page.reload()
@@ -416,9 +416,7 @@ test.describe('BL-06 插件管理', () => {
         plugin_name: id,
         plugin_id: id,
         plugin_type: 'GROOVY',
-        scope: 'ROUTE',
-        sort_order: 1,
-        config: '{}',
+        config: '{}', // S23 去相位 + S24（契约 §16.7）去 scope/sort_order：建行 = 纯定义
         script_content: 'def x = 1; return true',
       })
       rowPk = created.payload?.data?.id ?? created.payload?.id ?? null
@@ -493,9 +491,7 @@ test.describe('BL-06 插件管理', () => {
           plugin_name: name,
           plugin_id: name,
           plugin_type: 'GROOVY',
-          scope: 'ROUTE',
-          sort_order: 1,
-          config: '{}',
+          config: '{}', // S23 去相位 + S24（契约 §16.7）去 scope/sort_order：建行 = 纯定义
           script_content: 'def x = 1; return true',
         })
         const pk = created.payload?.data?.id ?? created.payload?.id ?? null
@@ -607,6 +603,406 @@ test.describe('BL-06 插件管理', () => {
           }
         } catch {
           // 页面/上下文已不可用时放弃清理，靠跑后 DB 残留检查兜底
+        }
+      }
+    }
+  })
+
+  // ── S24（契约 §16.7 插件位置模型批）端到端钉 ──────────────────────────────
+  //
+  // 共享段 = gw_plugin 定义在 gw_route_plugin_binding 里的 route_id IS NULL 位置行（至多一条，
+  // 对所有路由生效）；卡片 testid 仍按定义行主键（chn-card-{rowId}），写操作参数是位置行
+  // binding_id。夹具一律 GROOVY 定义行（可 API 删除）且保持 DISABLED——引擎只编排 ENABLED
+  // 定义，禁用夹具让全部 UI 钉都对数据面零影响。共享段位置不随定义行删除自动消失
+  // （deletePlugin 级联删绑定），但 finally 里仍显式 DELETE global-chain/{bindingId} 双保险。
+  // 共享段视图拖拽排序会以「整条泳道 binding_ids 全量」提交（PUT global-chain/sort 按 0..n
+  // 重排），会波及 7 条基线共享段位置的 sort_order —— finally 里按跑前捕获的基线序回写还原。
+
+  /** listGlobalChain 的 chain 数组（信封兼容），按 sort_order 升序 */
+  async function sharedChain(page: Page): Promise<any[]> {
+    const res = await apiCall(page, 'GET', '/v1/plugins/global-chain')
+    const data = res.payload?.data ?? res.payload
+    const chain: any[] = Array.isArray(data?.chain) ? data.chain : []
+    return [...chain].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+  }
+
+  /** 按 plugin_id（定义行主键）找共享段位置行 */
+  function placementOf(chain: any[], rowPk: string): any | null {
+    return chain.find((i) => String(i.plugin_id) === String(rowPk)) ?? null
+  }
+
+  /** 移出共享段位置（幂等：不在段内即零操作） */
+  async function removeSharedPlacement(page: Page, rowPk: string): Promise<void> {
+    const mine = placementOf(await sharedChain(page), rowPk)
+    if (mine) await apiCall(page, 'DELETE', `/v1/plugins/global-chain/${mine.binding_id}`)
+  }
+
+  test('S24-06a (S24钉) 共享段拖拽排序：PUT global-chain/sort 即时生效、刷新后保持、API sort_order 对账一致', async ({ page, shot, diag }) => {
+    // S24-U2：共享段泳道卡序 = 位置 sort_order 升序（DISABLED 置灰沉尾，桶内仍按 sort）。
+    // 钉四点：① 页签文案已换轨（共享段 / 按路由）；② 拖拽触发 PUT /v1/plugins/global-chain/sort
+    // 且本地序即时翻转；③ 刷新重进共享段视图顺序保持（持久化，非前端内存态）；④ GET
+    // global-chain 按 sort_order 升序与界面一致。夹具两张 DISABLED Groovy 卡沉尾、只在其
+    // 间拖动 —— 基线共享段位置的相对序不变，finally 里再按跑前捕获序回写还原 sort_order。
+    const id = uniq('e2e_shr')
+    const pluginPks: string[] = []
+    let baselineBindingIds: string[] = [] // 跑前共享段基线序（还原用）
+    const myBindingIds = (): Promise<string[]> =>
+      sharedChain(page).then((chain) =>
+        chain.filter((i) => pluginPks.includes(String(i.plugin_id))).map((i) => String(i.binding_id)),
+      )
+    try {
+      // 夹具：两条 GROOVY 定义行（DISABLED），依次放入共享段（段尾追加 → sort 7、8）
+      baselineBindingIds = (await sharedChain(page)).map((i) => String(i.binding_id))
+      for (const label of ['a', 'b']) {
+        const name = `${id}_${label}`
+        const created = await apiCall(page, 'POST', '/v1/plugins', {
+          plugin_name: name,
+          plugin_id: name,
+          plugin_type: 'GROOVY',
+          config: '{}',
+          script_content: 'def x = 1; return true',
+        })
+        const pk = String(created.payload?.data?.id ?? created.payload?.id ?? '')
+        expect(pk, `夹具插件 ${name} 应创建成功`).toBeTruthy()
+        pluginPks.push(pk)
+        const placed = await apiCall(page, 'POST', '/v1/plugins/global-chain', { plugin_id: pk })
+        expect(placed.ok, `夹具插件 ${name} 应成功放入共享段`).toBe(true)
+      }
+      const [pkA, pkB] = pluginPks
+      const [bindingA] = await myBindingIds()
+
+      // 共享段视图（默认）泳道渲染；页签文案 S24 换轨：共享段 / 按路由
+      await page.goto('/v2/plugins/chain')
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('chn-scope-global')).toContainText('共享段')
+      await expect(page.getByTestId('chn-scope-route')).toContainText('按路由')
+      const lane = page.getByTestId('chn-lane-global')
+      await expect(lane, '共享段视图应渲染共享段泳道').toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-card-${pkA}`)).toBeVisible({ timeout: 20_000 })
+      const order0 = await cardOrder(lane)
+      expect(order0.slice(-2), '两张 DISABLED 夹具卡应沉尾且按放置序 [pkA, pkB]').toEqual([
+        `chn-card-${pkA}`,
+        `chn-card-${pkB}`,
+      ])
+      expect(order0.length, '共享段泳道应含 7 条基线位置 + 2 条夹具位置').toBe(9)
+
+      // 拖拽：pkA 拖到 pkB 位置 → PUT sort（binding_ids 全泳道）+ 本地序即时翻转
+      const sortPut = page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && r.url().includes('/v1/plugins/global-chain/sort'),
+        { timeout: 20_000 },
+      )
+      await page.getByTestId(`chn-card-${pkA}`).dragTo(page.getByTestId(`chn-card-${pkB}`))
+      const sortRes = await sortPut
+      expect(sortRes.status(), `拖拽应触发 PUT global-chain/sort 且成功，实际 http=${sortRes.status()}`).toBe(200)
+      expect((await cardOrder(lane)).slice(-2), '拖拽后夹具卡序应即时翻转为 [pkB, pkA]').toEqual([
+        `chn-card-${pkB}`,
+        `chn-card-${pkA}`,
+      ])
+
+      // 刷新后重进共享段视图：顺序保持（sort_order 已持久化）
+      await page.reload()
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      const laneAfter = page.getByTestId('chn-lane-global')
+      await expect(laneAfter).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-card-${pkB}`)).toBeVisible({ timeout: 20_000 })
+      expect((await cardOrder(laneAfter)).slice(-2), '刷新后夹具卡序应保持 [pkB, pkA]').toEqual([
+        `chn-card-${pkB}`,
+        `chn-card-${pkA}`,
+      ])
+
+      // API 对账：GET global-chain 按 sort_order 升序，夹具两位置的序 = 界面序（pkB 在前）
+      const chainAfter = await sharedChain(page)
+      const mineAfter = chainAfter.filter((i) => pluginPks.includes(String(i.plugin_id)))
+      await shot('plugins', 'S24-06a-shared-chain-after-reload', true)
+      writeEvidence('plugins', 'S24-06a-shared-chain-drag-sort', diag,
+        `route-夹具=${id}; 基线位置数=${baselineBindingIds.length}; PUT sort http=${sortRes.status()}; ` +
+        `夹具位置序=[${mineAfter.map((i) => i.plugin_id).join(' -> ')}]（期望 ${pkB} -> ${pkA}）`)
+      expect(mineAfter.map((i) => String(i.plugin_id)), 'listGlobalChain 按 sort_order 升序应与界面一致').toEqual([
+        pkB,
+        pkA,
+      ])
+      expect(bindingA, '夹具应持有共享段位置 binding_id').toBeTruthy()
+    } finally {
+      // 还原三步：移出夹具位置 → 基线序回写（拖拽的全量重排会动基线 sort_order）→ 删夹具行
+      for (const pk of pluginPks) {
+        try {
+          await removeSharedPlacement(page, pk)
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (baselineBindingIds.length > 0) {
+        try {
+          await apiCall(page, 'PUT', '/v1/plugins/global-chain/sort', { binding_ids: baselineBindingIds })
+        } catch {
+          /* best-effort */
+        }
+      }
+      for (const pk of pluginPks) {
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${pk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${pk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${pk}`)
+          }
+        } catch {
+          /* 页面/上下文已不可用时放弃清理，靠 global-teardown 兜底 */
+        }
+      }
+    }
+  })
+
+  test('S24-06b (S24钉) 共享段位置配置弹窗：非法覆盖被守卫报错，合法覆盖保存后生效配置回显（定义配置浅合并）', async ({ page, shot, diag }) => {
+    // S24-U2 (A/B)：chn-placecfg-{rowId} 打开 chn-placecfg-dialog —— 编辑位置的 binding_config
+    // （覆盖配置），只读区 chn-placecfg-effective 显示后端合并的生效配置。反面：非 JSON 对象
+    // （数组 / 烂 JSON）→ 输入即报 chn-placecfg-error、保存守卫不落库；正面：合法覆盖保存后
+    // 弹窗保持并按重拉结果刷新生效配置（定义配置键 + 覆盖键同屏 = 浅合并可见）。
+    const id = uniq('e2e_pcfg')
+    let rowPk: string | null = null
+    try {
+      // 定义配置带一个键：生效配置 = 定义配置 ‖ 位置覆盖配置（同名键覆盖、其余保留）
+      const created = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id,
+        plugin_id: id,
+        plugin_type: 'GROOVY',
+        config: JSON.stringify({ e2e_def_key: 'def' }),
+        script_content: 'def x = 1; return true',
+      })
+      rowPk = String(created.payload?.data?.id ?? created.payload?.id ?? '')
+      expect(rowPk, '夹具 Groovy 定义行应创建成功').toBeTruthy()
+      const placed = await apiCall(page, 'POST', '/v1/plugins/global-chain', { plugin_id: rowPk })
+      expect(placed.ok, '夹具定义应成功放入共享段').toBe(true)
+
+      await page.goto('/v2/plugins/chain')
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      const card = page.getByTestId(`chn-card-${rowPk}`)
+      await expect(card).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId(`chn-placecfg-${rowPk}`).click()
+      const dialog = page.getByTestId('chn-placecfg-dialog')
+      await expect(dialog, '位置配置弹窗应打开').toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('chn-placecfg-effective')).toContainText('e2e_def_key')
+
+      // 反面 1：数组不是 JSON 对象 → 输入即报错（S24-U3b 输入即校验）
+      await page.getByTestId('chn-placecfg-input').fill('[1,2]')
+      await expect(page.getByTestId('chn-placecfg-error'), '数组覆盖应报 placecfg-error').toBeVisible({ timeout: 10_000 })
+      // 保存守卫：错误态点保存不落库（弹窗保持、生效配置不变）
+      await page.getByTestId('chn-placecfg-save').click()
+      await expect(dialog, '非法覆盖保存被守卫，弹窗应保持打开').toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('chn-placecfg-effective')).toContainText('e2e_def_key')
+      const badStill = await sharedChain(page)
+      expect(
+        String((placementOf(badStill, rowPk!) as any)?.binding_config ?? ''),
+        '非法覆盖不应落库（binding_config 仍为 {}）',
+      ).toBe('{}')
+      // 反面 2：烂 JSON 同样报错
+      await page.getByTestId('chn-placecfg-input').fill('{not-json')
+      await expect(page.getByTestId('chn-placecfg-error')).toBeVisible({ timeout: 10_000 })
+
+      // 正面：合法覆盖 → 错误条退场、保存后生效配置回显（定义键 + 覆盖键同屏）
+      await page.getByTestId('chn-placecfg-input').fill('{"e2e_marker":"s24"}')
+      await expect(page.getByTestId('chn-placecfg-error')).toBeHidden({ timeout: 10_000 })
+      await page.getByTestId('chn-placecfg-save').click()
+      await expect(page.getByTestId('chn-placecfg-effective'), '保存后生效配置应回显覆盖键').toContainText('e2e_marker', { timeout: 15_000 })
+      await expect(page.getByTestId('chn-placecfg-effective'), '生效配置应保留定义配置键（浅合并非整串替换）').toContainText('e2e_def_key')
+      await shot('plugins', 'S24-06b-placecfg-effective', false)
+
+      // API 对账：位置行 binding_config = 覆盖串、effective_config 含两键
+      const mine: any = placementOf(await sharedChain(page), rowPk!)
+      writeEvidence('plugins', 'S24-06b-placecfg-dialog', diag,
+        `夹具=${id}(pk=${rowPk}); binding_config=${mine?.binding_config}; effective_config=${mine?.effective_config}`)
+      expect(String(mine?.binding_config ?? ''), '位置行 binding_config 应持久化覆盖配置').toContain('e2e_marker')
+      expect(String(mine?.effective_config ?? ''), '生效配置应同时含定义键与覆盖键').toContain('e2e_def_key')
+      expect(String(mine?.effective_config ?? '')).toContain('e2e_marker')
+    } finally {
+      if (rowPk) {
+        try {
+          await removeSharedPlacement(page, rowPk)
+        } catch {
+          /* best-effort */
+        }
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          }
+        } catch {
+          /* 靠 global-teardown 兜底 */
+        }
+      }
+    }
+  })
+
+  test('S24-06c (S24钉) 移出共享段：卡消失、定义保留且列表位置列变「未放置」', async ({ page, shot, diag }) => {
+    // S24-U2 (A)：chn-remove-{rowId} = confirm(danger) → DELETE global-chain/{bindingId}，
+    // 只删位置不动定义。钉三点：① 移出确认后共享段卡消失；② 定义行仍在（列表 keyword 命中）；
+    // ③ 位置列 plg-placement-{id} 文案按 S24 四态换轨——放置时「共享段」、移出后「未放置」。
+    const id = uniq('e2e_rmsh')
+    let rowPk: string | null = null
+    try {
+      const created = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id,
+        plugin_id: id,
+        plugin_type: 'GROOVY',
+        config: '{}',
+        script_content: 'def x = 1; return true',
+      })
+      rowPk = String(created.payload?.data?.id ?? created.payload?.id ?? '')
+      expect(rowPk, '夹具 Groovy 定义行应创建成功').toBeTruthy()
+      expect((await apiCall(page, 'POST', '/v1/plugins/global-chain', { plugin_id: rowPk })).ok, '夹具应成功放入共享段').toBe(true)
+
+      // 放置态：列表位置列 = 「共享段」（S24-U1 四态文案钉之一）
+      const kwHit = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes(`keyword=${id}`))
+      await page.getByTestId('plg-f-keyword').fill(id)
+      await kwHit
+      await expect(page.locator(`[data-testid="plg-row-${rowPk}"]`)).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByTestId(`plg-placement-${rowPk}`), '放置后位置列应为「共享段」').toHaveText('共享段')
+
+      // 链路页共享段视图 → 移出（danger 确认）
+      await page.goto('/v2/plugins/chain')
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-card-${rowPk}`)).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId(`chn-remove-${rowPk}`).click()
+      await expect(v2Confirm(page), '移出共享段应弹 danger 确认弹窗').toBeVisible({ timeout: 10_000 })
+      await v2Confirm(page).click()
+      await expect(page.getByTestId(`chn-card-${rowPk}`), '确认移出后共享段卡应消失').toHaveCount(0, { timeout: 15_000 })
+      await shot('plugins', 'S24-06c-after-remove', true)
+
+      // 定义保留：列表 keyword 仍命中、位置列变「未放置」
+      const kwHit2 = page.waitForResponse((r) => r.url().includes('/v1/plugins') && r.url().includes(`keyword=${id}`))
+      await page.goto('/v2/plugins')
+      await expect(page.getByTestId('plg-table-view')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('plg-f-keyword').fill(id)
+      await kwHit2
+      const row = page.locator(`[data-testid="plg-row-${rowPk}"]`)
+      await expect(row, '移出只删位置，定义行应仍在列表').toBeVisible({ timeout: 15_000 })
+      await expect(page.getByTestId(`plg-placement-${rowPk}`), '移出后位置列应为「未放置」').toHaveText('未放置')
+
+      // API 对账：派生字段 in_shared_chain=false / route_count=0
+      const list = await apiCall(page, 'GET', `/v1/plugins?page=1&page_size=20&keyword=${id}`)
+      const records: any[] = list.payload?.data?.records ?? list.payload?.records ?? []
+      const mine = records.find((r) => String(r.id) === rowPk)
+      writeEvidence('plugins', 'S24-06c-remove-shared', diag,
+        `夹具=${id}(pk=${rowPk}); in_shared_chain=${mine?.in_shared_chain}; route_count=${mine?.route_count}`)
+      expect(mine?.in_shared_chain, '移出后 in_shared_chain 应为 false').toBe(false)
+      expect(mine?.route_count, '移出后 route_count 应为 0').toBe(0)
+    } finally {
+      if (rowPk) {
+        // 位置已在用例内移出；幂等兜底一次再删行（DISABLED 可直删）
+        try {
+          await removeSharedPlacement(page, rowPk)
+        } catch {
+          /* best-effort */
+        }
+        try {
+          const del = await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          if (!del.ok) {
+            await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+            await apiCall(page, 'DELETE', `/v1/plugins/${rowPk}`)
+          }
+        } catch {
+          /* 靠 global-teardown 兜底 */
+        }
+      }
+    }
+  })
+
+  test('S24-06d (S24钉) 路由视图绑定共享段定义 = 覆盖：选择器「绑定即覆盖」态、共享段卡被覆盖标记', async ({ page, shot, diag }) => {
+    // S24-U2 (C/D)：路由段泳道选择器对「已在共享段且未绑本路由」的定义显示 chn-pick-override-
+    // {plugin_id}（绑定即覆盖）；点击后 bindPlugin 落路由段位置，锁定共享段泳道的同名卡带
+    // chn-overridden-{rowId} + data-overridden="true"。夹具用 BUILTIN 定义行（plugin_id 必须
+    // 等于内置类型键 param-mapping 才会出现在选择器目录里）；BUILTIN 行 API 不可删，
+    // 跑后物理清理由 global-teardown 的 e2e_ 前缀插件行清扫兜底。路由夹具保持 DRAFT（不发布，
+    // 对数据面零影响）。路由段绑定不落 binding_config（{} = 全用定义配置），本用例只钉 UI 契约。
+    const id = uniq('e2e_ovr')
+    const TYPE_KEY = 'param-mapping' // 内置目录键：当前库无同 id 定义行，选它不撞 10617
+    let rowPk: string | null = null
+    let routeId: string | null = null
+    let bindingId: string | null = null
+    try {
+      const created = await apiCall(page, 'POST', '/v1/plugins', {
+        plugin_name: id,
+        plugin_id: TYPE_KEY,
+        plugin_type: 'BUILTIN',
+        config: '{}',
+      })
+      rowPk = String(created.payload?.data?.id ?? created.payload?.id ?? '')
+      expect(rowPk, `夹具 BUILTIN 定义行（plugin_id=${TYPE_KEY}）应创建成功`).toBeTruthy()
+      expect((await apiCall(page, 'POST', '/v1/plugins/global-chain', { plugin_id: rowPk })).ok, '夹具定义应成功放入共享段').toBe(true)
+      const route = await apiCall(page, 'POST', '/v1/routes', {
+        route_name: id,
+        route_type: 'BACKEND',
+        path: `/e2e/ovr/${id}/**`,
+        upstream_url: 'http://127.0.0.1:19001',
+        sort_order: 1,
+      })
+      routeId = String(route.payload?.data?.id ?? route.payload?.id ?? '')
+      expect(routeId, '夹具路由应创建成功').toBeTruthy()
+
+      // 路由视图 → 选中夹具路由 → 路由段泳道「从市场添加」选择器
+      await page.goto('/v2/plugins/chain')
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('chn-scope-route').click()
+      await expect(page.getByTestId('chn-route-picker')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('chn-route-search').fill(id)
+      await expect(page.getByTestId(`chn-route-opt-${routeId}`)).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId(`chn-route-opt-${routeId}`).click()
+      await expect(page.getByTestId('chn-lane-route'), '路由视图应渲染路由段泳道').toBeVisible({ timeout: 20_000 })
+      // 路由视图下共享段泳道锁定（只读）+ 夹具卡在场
+      await expect(page.getByTestId('chn-lane-locked-global'), '路由视图共享段泳道应带锁定标').toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-card-${rowPk}`)).toBeVisible({ timeout: 20_000 })
+
+      await page.getByTestId('chn-add-route').click()
+      await expect(page.getByTestId('chn-add-picker'), '选择器应打开').toBeVisible({ timeout: 10_000 })
+      // 覆盖态：定义在共享段、未绑本路由 → 「绑定即覆盖」标记（原 chn-pick-global- 态已废）
+      const overrideFlag = page.getByTestId(`chn-pick-override-${TYPE_KEY}`)
+      await expect(overrideFlag, '已在共享段的定义在选择器应显示「绑定即覆盖」态').toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId(`chn-pick-${TYPE_KEY}`)).toContainText('绑定（覆盖共享段）')
+      await shot('plugins', 'S24-06d-pick-override', false)
+      await page.getByTestId(`chn-pick-${TYPE_KEY}`).click()
+      await expect(page.getByTestId('chn-add-picker'), '绑定成功后选择器应关闭').toBeHidden({ timeout: 15_000 })
+
+      // 路由段卡出现（按 binding_id）+ 共享段锁定卡带被覆盖标记
+      const bindingsRes = await apiCall(page, 'GET', `/v1/routes/${routeId}/plugins`)
+      const data = bindingsRes.payload?.data ?? bindingsRes.payload
+      const list: any[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+      bindingId = list.map((b) => String(b.binding_id ?? b.id ?? '')).find(Boolean) ?? null
+      expect(bindingId, 'listBindings 应回夹具绑定行').toBeTruthy()
+      await expect(page.getByTestId(`chn-lane-route`).getByTestId(`chn-card-${bindingId}`), '路由段泳道应出现夹具绑定卡').toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-overridden-${rowPk}`), '共享段锁定卡应带「被本路由覆盖」标记').toBeVisible({ timeout: 20_000 })
+      await expect(page.locator(`[data-testid="chn-card-${rowPk}"]`), '共享段卡应带 data-overridden=true').toHaveAttribute('data-overridden', 'true')
+      await shot('plugins', 'S24-06d-overridden-tag', true)
+      writeEvidence('plugins', 'S24-06d-bind-overrides-shared', diag,
+        `夹具=${id}(pk=${rowPk}, type=${TYPE_KEY}); route=${routeId}; binding=${bindingId}; overridden 标记已渲染`)
+    } finally {
+      // 清理序：解绑 → 移出共享段位置 → 删路由（DRAFT 直删）→ 删定义行（BUILTIN 拒删即放弃，
+      // e2e_ 前缀行由 global-teardown 物理清扫兜底）
+      if (routeId && bindingId) {
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}/plugins/${bindingId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (rowPk) {
+        try {
+          await removeSharedPlacement(page, rowPk)
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (routeId) {
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (rowPk) {
+        try {
+          await apiCall(page, 'POST', `/v1/plugins/${rowPk}/disable`)
+        } catch {
+          /* best-effort */
         }
       }
     }
