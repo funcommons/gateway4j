@@ -1262,7 +1262,8 @@ async function ensureDefinitionRow(item: BuiltinTypeMeta): Promise<string> {
 
 /**
  * 选择器「添加」·共享段泳道：placeGlobal(定义行主键)——后端契约：已在该段 → 10402；
- * 定义不存在 → 10102。成功后 reload 落泳道；失败 action-error，弹窗保持。
+ * 定义不存在 → 10608（S24-U4 纠错，ADR-018 口径：领域 not-found 归 106xx）。成功后
+ * reload 落泳道；失败 action-error，弹窗保持。
  */
 async function placeShared(item: BuiltinTypeMeta) {
   const rowId = await ensureDefinitionRow(item)

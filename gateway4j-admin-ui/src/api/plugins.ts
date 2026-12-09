@@ -78,7 +78,7 @@ export function listGlobalChain() {
   return envelope<{ chain: SharedChainItem[] }>(http.get('/v1/plugins/global-chain'))
 }
 
-/** 放置到共享段（已在该段 → 10402；定义不存在 → 10102）。返回新建的位置行（id 即 binding_id，两种形状都兼容） */
+/** 放置到共享段（已在该段 → 10402；定义不存在 → 10608，ADR-018 口径：领域 not-found 归 106xx）。返回新建的位置行（id 即 binding_id，两种形状都兼容） */
 export function placeGlobal(pluginId: string, bindingConfig?: string) {
   const body: Record<string, unknown> = { plugin_id: pluginId }
   if (bindingConfig !== undefined) body.binding_config = bindingConfig

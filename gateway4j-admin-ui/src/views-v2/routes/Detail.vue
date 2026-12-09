@@ -818,23 +818,50 @@ function overriddenNode(o: ChainOverriddenItem): RouteChainNode {
 
 /**
  * 有效链插件节点序：chain 原序直用（共享段未被覆盖的在前、路由段在后，后端已排好）；
- * overridden 项以「被覆盖」态插回共享段块内——契约只给 {plugin_id, plugin_name, binding_id}
- * 无 sort_order，段内原位不可考，取「最后一个 GLOBAL 项之后」（共享段块尾）即共享段位置。
+ * overridden 项以「被覆盖」态插回共享段**原位**——S24-U4（契约 §16.7）：overridden 项
+ * 带 sort_order（共享段位置序），与共享段有效位置一起按 sort_order 升序归并（同值有效
+ * 位置在前；缺 sort_order 的旧形状落段尾 = 原「块尾」口径兜底，稳定排序保持各自相对序）。
  * 无有效链源（getPluginChain 失败 / 旧后端缺成员）→ null = 调用方回退树节点渲染。
  */
 const chainPluginNodes = computed<RouteChainNode[] | null>(() => {
   const entries = chainEntries.value
   if (entries === null) return null
   const nodes = entries.map(chainEntryNode)
-  const overridden = overriddenEntries.value.map(overriddenNode)
-  if (overridden.length > 0) {
-    let lastSharedIdx = -1
-    entries.forEach((e, i) => {
-      if (String(e.scope ?? '') === 'GLOBAL') lastSharedIdx = i
-    })
-    nodes.splice(lastSharedIdx + 1, 0, ...overridden)
-  }
-  return nodes
+  const overridden = overriddenEntries.value
+  if (overridden.length === 0) return nodes
+  // 共享段槽位 = scope GLOBAL 的有效位置（契约：连续位于链首；防御式全扫不假设连续）
+  const sharedIdxs: number[] = []
+  entries.forEach((e, i) => {
+    if (String(e.scope ?? '') === 'GLOBAL') sharedIdxs.push(i)
+  })
+  const orderOf = (v: number | undefined): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : Number.POSITIVE_INFINITY
+  const slots = [
+    ...sharedIdxs.map((i) => ({ node: nodes[i], sort: orderOf(entries[i].sort_order), effective: true })),
+    ...overridden.map((o) => ({ node: overriddenNode(o), sort: orderOf(o.sort_order), effective: false }))
+  ]
+  slots.sort((a, b) => {
+    if (a.sort !== b.sort) return a.sort - b.sort
+    if (a.effective !== b.effective) return a.effective ? -1 : 1
+    return 0
+  })
+  const mergedShared = slots.map((s) => s.node)
+  // 回填：首个共享段槽位处整段落归并序列（替换原共享段块），其余共享段槽位让位；
+  // 无共享段有效位置（全被覆盖 / 旧形状）时共享段块仍在链首 → 落链首
+  const out: RouteChainNode[] = []
+  let placed = false
+  entries.forEach((e, i) => {
+    if (String(e.scope ?? '') !== 'GLOBAL') {
+      out.push(nodes[i])
+      return
+    }
+    if (!placed) {
+      out.push(...mergedShared)
+      placed = true
+    }
+  })
+  if (!placed) out.unshift(...mergedShared)
+  return out
 })
 
 const chainNodes = computed<RouteChainNode[]>(() => {
@@ -854,9 +881,9 @@ const chainNodes = computed<RouteChainNode[]>(() => {
       tone: 'is-filter'
     })
   }
-  // S24-U3：有效链在场 = 主源（共享段未被覆盖项在前、路由段在后，被覆盖共享段项以
-  // 「被覆盖」态插回共享段块尾）；回退 = S23-U2 既有形状（树节点绑定按 sort_order 升序
-  // 排在转发之前）。两种源都排在转发之前、不拆相位组。
+  // S24-U3：有效链在场 = 主源（共享段未被覆盖项在前、路由段在后，被覆盖共享段项按
+  // sort_order 以「被覆盖」态插回共享段原位——S24-U4）；回退 = S23-U2 既有形状（树节点
+  // 绑定按 sort_order 升序排在转发之前）。两种源都排在转发之前、不拆相位组。
   const pluginNodes = chainPluginNodes.value
   if (pluginNodes) {
     list.push(...pluginNodes)

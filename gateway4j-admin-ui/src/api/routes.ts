@@ -285,7 +285,8 @@ export function sortRoutePlugins(routeId: string, bindingIds: string[]) {
  * S24-U3（契约 §16.7）：chain = 有效链（共享段未被覆盖的位置在前、路由段在后，各按 sort
  * 升序）；scope 在此只表示位置所在段（GLOBAL = 共享段 / ROUTE = 路由段），不再是行属性；
  * 项新增 binding_config / effective_config（该位置的位置覆盖配置与生效配置）；顶层新增
- * overridden = 被本路由同名路由段位置覆盖掉的共享段位置（不在 chain 里）。
+ * overridden = 被本路由同名路由段位置覆盖掉的共享段位置（不在 chain 里；S24-U4 起带
+ * sort_order = 共享段位置序，前端据此把被覆盖位置渲染回共享段原位）。
  */
 export interface PluginChainEntry {
   plugin_id: string
@@ -310,6 +311,8 @@ export interface ChainOverriddenItem {
   plugin_id: string
   plugin_name: string
   binding_id: string
+  /** S24-U4（契约 §16.7）：共享段位置序——与共享段有效位置一起升序归并 = 原位渲染 */
+  sort_order: number
 }
 
 export interface PluginChain {

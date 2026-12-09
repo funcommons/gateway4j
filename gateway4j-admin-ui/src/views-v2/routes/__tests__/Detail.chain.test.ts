@@ -4,7 +4,8 @@
  * 数据源切换：请求链路新增第七源 GET /v1/routes/{id}/plugin-chain（line = 有效链：
  * 共享段未被覆盖的在前、路由段在后，各按 sort 升序；项含 binding_config / effective_config /
  * stages；scope 在此只表示位置所在段 GLOBAL=共享段 / ROUTE=路由段）。顶层新增
- * overridden = 被本路由同名路由段位置覆盖掉的共享段位置（{plugin_id, plugin_name, binding_id}）。
+ * overridden = 被本路由同名路由段位置覆盖掉的共享段位置（S24-U4 起带 sort_order =
+ * 共享段位置序：{plugin_id, plugin_name, binding_id, sort_order}）。
  *
  * 用例（先红是预期：C 步落 Detail.vue + src/api/routes.ts 类型）：
  * ① chain 源在场 → 链路节点来自有效链（dtl-chain-node-plugin-{id} 形状不变；树节点
@@ -122,7 +123,7 @@ function makeTimeseries() {
 /**
  * GET /v1/routes/{id}/plugin-chain（契约 §16.7 线上契约表）：
  * chain = 有效链（共享段 g1 在前、路由段 p1/p2 在后）；overridden = 被本路由路由段
- * 位置覆盖掉的共享段位置 g2（不在 chain 里）。
+ * 位置覆盖掉的共享段位置 g2（不在 chain 里；S24-U4 起带 sort_order = 共享段位置序）。
  */
 function defaultPluginChain() {
   return {
@@ -134,7 +135,7 @@ function defaultPluginChain() {
       { plugin_id: 'p2', plugin_name: 'rate-limit', scope: 'ROUTE', sort_order: 2, binding_config: '{}', effective_config: '{"q":5}', stages: [] }
     ],
     overridden: [
-      { plugin_id: 'g2', plugin_name: 'audit', binding_id: '97' }
+      { plugin_id: 'g2', plugin_name: 'audit', binding_id: '97', sort_order: 9 }
     ]
   }
 }
@@ -299,5 +300,81 @@ describe('S24-U3⑤ — 回退：plugin-chain 源失败（含旧 mock 缺成员�
     ])
     expect(wrapper.findAll('[data-testid^="dtl-chain-overridden-"]')).toHaveLength(0)
     expect(byTestid(wrapper, 'dtl-page').exists()).toBe(true)
+  })
+})
+
+// ── S24-U4：overridden 按 sort_order 插回共享段原位（S24-U3「块尾」口径退役）──
+
+/**
+ * S24-U4（契约 §16.7）：overridden 项带 sort_order（共享段位置序）后段内原位可考——
+ * 与共享段有效位置一起按 sort_order 升序归并；同值时有效位置在前。
+ *
+ * 基座 fixture：共享段三条位置 sort 0 / 2 / 5，其中 sort 2 的定义被本路由路由段位置
+ * 覆盖（不进 chain、列 overridden）→ 渲染序应插回原位 = 共享段第二条（s0 › ov2 › s5）。
+ */
+function sharedChainFixture() {
+  return {
+    route_id: 'r1',
+    route_name: 'user_service',
+    chain: [
+      { plugin_id: 's0', plugin_name: 'trace', scope: 'GLOBAL', sort_order: 0, binding_config: '{}', effective_config: '{}', stages: ['PRE'] },
+      { plugin_id: 's5', plugin_name: 'metrics', scope: 'GLOBAL', sort_order: 5, binding_config: '{}', effective_config: '{}', stages: ['POST'] },
+      { plugin_id: 'r9', plugin_name: 'signature', scope: 'ROUTE', sort_order: 1, binding_config: '{"m":"route"}', effective_config: '{"m":"route"}', stages: [] }
+    ],
+    overridden: [
+      { plugin_id: 'ov2', plugin_name: 'audit', binding_id: '31', sort_order: 2 }
+    ]
+  }
+}
+
+describe('S24-U4 — overridden 按 sort_order 插回共享段原位', () => {
+  it('共享段三条 sort 0/2/5、sort 2 被覆盖 → 原位插在第二条（s0 › ov2 › s5 › 路由段），被覆盖态标签照旧', async () => {
+    mocks.getPluginChain.mockResolvedValue(sharedChainFixture())
+    const { wrapper } = await factory()
+    const nodes = wrapper.findAll('[data-testid^="dtl-chain-node-"]')
+    expect(nodes.map((n) => n.attributes('data-testid'))).toEqual([
+      'dtl-chain-node-client', 'dtl-chain-node-match',
+      'dtl-chain-node-plugin-s0', 'dtl-chain-node-plugin-ov2', 'dtl-chain-node-plugin-s5',
+      'dtl-chain-node-plugin-r9',
+      'dtl-chain-node-forward', 'dtl-chain-node-upstream', 'dtl-chain-node-response'
+    ])
+    // 原位渲染 = 「被覆盖」态不丢（灰显 + 标签），只是位置不再统一钉在共享段块尾
+    const node = byTestid(wrapper, 'dtl-chain-node-plugin-ov2')
+    expect(node.find('.dtl-chain-chip').classes()).toContain('is-disabled')
+    expect(byTestid(wrapper, 'dtl-chain-overridden-ov2').exists()).toBe(true)
+  })
+
+  it('同值 sort_order（有效 s2 与被覆盖 ov2 同为 2）→ 有效位置在前（s0 › s2 › ov2 › 路由段）', async () => {
+    mocks.getPluginChain.mockResolvedValue({
+      ...sharedChainFixture(),
+      chain: [
+        { plugin_id: 's0', plugin_name: 'trace', scope: 'GLOBAL', sort_order: 0, binding_config: '{}', effective_config: '{}', stages: [] },
+        { plugin_id: 's2', plugin_name: 'waf', scope: 'GLOBAL', sort_order: 2, binding_config: '{}', effective_config: '{}', stages: [] },
+        { plugin_id: 'r9', plugin_name: 'signature', scope: 'ROUTE', sort_order: 1, binding_config: '{"m":"route"}', effective_config: '{"m":"route"}', stages: [] }
+      ]
+    })
+    const { wrapper } = await factory()
+    const nodes = wrapper.findAll('[data-testid^="dtl-chain-node-"]')
+    expect(nodes.map((n) => n.attributes('data-testid'))).toEqual([
+      'dtl-chain-node-client', 'dtl-chain-node-match',
+      'dtl-chain-node-plugin-s0', 'dtl-chain-node-plugin-s2', 'dtl-chain-node-plugin-ov2',
+      'dtl-chain-node-plugin-r9',
+      'dtl-chain-node-forward', 'dtl-chain-node-upstream', 'dtl-chain-node-response'
+    ])
+  })
+
+  it('旧形状缺 sort_order → 落共享段块尾（原 S24-U3 口径兜底），页面不崩', async () => {
+    mocks.getPluginChain.mockResolvedValue({
+      ...sharedChainFixture(),
+      overridden: [{ plugin_id: 'ov9', plugin_name: 'audit', binding_id: '31' }]
+    })
+    const { wrapper } = await factory()
+    const nodes = wrapper.findAll('[data-testid^="dtl-chain-node-"]')
+    expect(nodes.map((n) => n.attributes('data-testid'))).toEqual([
+      'dtl-chain-node-client', 'dtl-chain-node-match',
+      'dtl-chain-node-plugin-s0', 'dtl-chain-node-plugin-s5', 'dtl-chain-node-plugin-ov9',
+      'dtl-chain-node-plugin-r9',
+      'dtl-chain-node-forward', 'dtl-chain-node-upstream', 'dtl-chain-node-response'
+    ])
   })
 })
