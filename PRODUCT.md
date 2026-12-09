@@ -73,11 +73,11 @@ sequenceDiagram
 
     U->>GW: HTTP 请求
     GW->>GW: 分发路由决策（条件匹配）
-    GW->>P: 前置段（外→内：全局插件 → 路由绑定插件）
+    GW->>P: 前置段（外→内：共享段插件 → 路由段插件）
     P-->>GW: 插件处理完成（短路则转发不发生，外层后置段照常执行）
     GW->>B: 转发请求（SCG 原生转发，链的终点）
     B-->>GW: 后端响应
-    GW->>P: 后置段（内→外回程：路由绑定插件 → 全局插件）
+    GW->>P: 后置段（内→外回程：路由段插件 → 共享段插件）
     P-->>GW: 插件处理完成
     GW-->>U: HTTP 响应
 ```
@@ -284,12 +284,12 @@ stateDiagram-v2
 |---|---|---|---|---|---|---|
 | 插件名称 | Input | 是 | 2-50 位，字母数字下划线 | "插件名称需 2-50 位字母数字下划线" | `plugin_name VARCHAR(50)` | - |
 | 插件类型 | Select | 是 | 必选 | "请选择插件类型" | `plugin_type VARCHAR(20)` | `PLUGIN_TYPE` |
-| 插件阶段 | Select | 否 | 可多选（前置 / 后置 / 前后），缺省按插件类型默认 | 阶段仅作描述展示，不参与执行排序 | `stages`（由 `phase()` 推导） | `PLUGIN_STAGE` |
+| 插件阶段 | 展示标签 | 否 | 由插件目录（`stages`）给出，不可编辑 | 仅作描述展示（前置 / 后置 / 前后），不参与排序 | - | `PLUGIN_STAGE` |
+| 位置摘要 | 展示标签 | 否 | 只读 | "共享段 / N 条路由 / 未放置"（**S24 起**：定义行无排序值，位置与顺序在链路页与路由绑定处管理） | `in_shared_chain` / `route_count`（派生） | - |
 | 插件状态 | Tag | 否 | 显示当前状态 | - | `status VARCHAR(20)` | `PLUGIN_STATUS` |
-| 排序值 | InputNumber | 否 | 1-9999 | "排序值范围 1-9999" | `sort_order INT` | - |
 | JAR 文件 | Upload | 条件必填（JAR 插件时） | .jar，≤ 50MB | "仅支持 .jar 文件，≤ 50MB" | `jar_path VARCHAR(500)` | - |
 | Groovy 脚本 | Code Editor | 条件必填（Groovy 插件时） | 合法 Groovy 语法 | "脚本语法错误" | `script_content TEXT` | - |
-| 配置参数 | JSON Editor | 否 | 合法 JSON | "配置参数格式错误" | `config TEXT` | - |
+| 配置参数 | JSON Editor | 否 | 合法 JSON | "配置参数格式错误" | `config TEXT`（定义配置） | - |
 | 描述 | Textarea | 否 | ≤ 200 字 | "描述不超过 200 字" | `remark VARCHAR(200)` | - |
 
 #### 5. 边界逻辑
@@ -309,16 +309,16 @@ stateDiagram-v2
 
 - **JAR 插件安装**：上传后后端校验 JAR 是否实现 SDK 接口，校验失败返回具体原因
 - **Groovy 脚本校验**：保存前前端调用后端编译校验接口，语法错误高亮行号
-- **分组插件**：选择多个已有插件组合，分组内插件按排序值执行
+- **分组插件**：选择多个已有插件组合，分组内成员按各自定义行的组内 `sort_order` 执行
 - **热加载**：插件启用/禁用后实时生效，无需重启网关
 
 #### 6. 接口需求
 
 | # | URL | Method | 用途 | 关键字段 |
 |---|---|---|---|---|
-| 1 | /v1/plugins | GET | 插件列表 | plugin_type, status |
-| 2 | /v1/plugins | POST | 创建插件 | plugin_name, plugin_type, config（`plugin_phase` 可缺省，给了也忽略） |
-| 3 | /v1/plugins/{id} | PATCH | 修改插件 | plugin_name, config, sort_order |
+| 1 | /v1/plugins | GET | 插件列表 | plugin_type, placement（SHARED/ROUTE/NONE，S24）, status |
+| 2 | /v1/plugins | POST | 创建插件 | plugin_name, plugin_type, config（`plugin_phase` / `scope` / `sort_order` 可缺省，给了也忽略） |
+| 3 | /v1/plugins/{id} | PATCH | 修改插件 | plugin_name, config, remark |
 | 4 | /v1/plugins/{id} | DELETE | 删除插件（已禁用/已卸载） | - |
 | 5 | /v1/plugins/{id}/enable | POST | 启用插件 | - |
 | 6 | /v1/plugins/{id}/disable | POST | 禁用插件 | - |
@@ -329,13 +329,13 @@ stateDiagram-v2
 
 ---
 
-### F-PLUGIN-002 - 全局过滤器插件
+### F-PLUGIN-002 - 共享段插件链（原「全局过滤器插件」，S24 位置模型）
 
 #### 1. 入口与路由
 
-- 菜单路径：插件管理 → 全局插件
-- 前端路由：@/views/plugin/global.vue
-- 路由名：GlobalPlugin
+- 菜单路径：插件管理 → 链路页（共享段泳道）
+- 前端路由：/v2/plugins/chain（全局视图）
+- 路由名：PluginChain
 - 是否需登录：是
 - 所需权限：`plugin:global`
 
@@ -345,8 +345,11 @@ stateDiagram-v2
 
 #### 3. 交互要素
 
-- 展示全局插件单链列表（一条链、从外到内），支持拖拽排序调整执行顺序
-- 全局插件对所有后置路由生效，占单链最外段（天然先处理请求、后处理响应）
+- **一句话模型（S24，ADR-023）**：插件行 = 定义（类型与默认配置），位置 = 放进链里的一次放置——共享段位置对所有路由生效，路由段位置只对所在路由生效；一条链里路由段覆盖同名定义的共享段位置
+- 展示共享段单链列表（一条链、从外到内），支持拖拽排序调整执行顺序（按**位置**排序，`binding_ids` 全量提交）
+- 共享段位置卡片：定义总开关（启用/禁用）、**位置配置**弹窗（覆盖配置 JSON 编辑 + 生效配置只读回显）、移出共享段（只删位置、定义保留）
+- 路由视图下共享段泳道锁定只读，被本路由覆盖的卡片带「被覆盖」标记
+- 添加到共享段：选择器对已在共享段的定义显示「绑定即覆盖」提示态（去路由段放置即覆盖共享段）
 
 #### 4. 数据元素与输入校验表
 
@@ -354,23 +357,31 @@ stateDiagram-v2
 
 | 字段名称 | 元素类型 | 必填 | 前端校验规则 | 异常提示文字 | 后端字段映射 | 字典 Code |
 |---|---|---|---|---|---|---|
-| 作用范围 | Select | 是 | 必选 | "请选择作用范围" | `scope VARCHAR(20)` | `PLUGIN_SCOPE` |
+| 位置覆盖配置 | JSON Editor | 否 | 合法 JSON 对象（`{}` = 全用定义配置） | "必须是 JSON 对象" | `binding_config JSONB`（gw_route_plugin_binding，S24 起真正生效） | - |
+| 段内顺序 | 拖拽 | 否 | 全量提交升序 | - | `sort_order INT`（位置 sort_order） | - |
 | 阶段 | 展示标签 | 否 | 由插件目录（`stages`）给出，不可编辑 | 仅作描述展示（前置 / 后置 / 前后），不参与排序 | - | `PLUGIN_STAGE` |
+
+> 作用范围（`scope`，`PLUGIN_SCOPE` 字典）自 S24 起删除——「全局 / 路由级」由放置的段表达，不再是行的属性。
 
 #### 5. 边界逻辑
 
 - **防重提交**：排序保存按钮点击后置灰，后端幂等（Idempotency-Key Header）
-- 全局插件不可删除，仅可启用/禁用
+- 共享段每个定义至多一个位置（重复放置 → `10402`）；移出共享段不动定义，定义未放置时不进任何链
 - 单链洋葱：排在前面的插件先处理请求、后处理响应（前置段正序、后置段倒序）
-- 排序变更后实时推送至网关实例
-- **排序冲突**：插件排序值不可重复，后端自动按提交顺序重排（同值按行 id 兜底）
+- 位置增删改 / 排序后实时推送至网关实例（global-plugin 事件 → 全量重载）
+- **覆盖**：路由段有同名定义的位置时，共享段位置对该路由不生效（链视图 `overridden` 列出）
 
 #### 6. 接口需求
 
 | # | URL | Method | 用途 | 关键字段 |
 |---|---|---|---|---|
-| 1 | /v1/plugins/global | GET | 全局插件列表 | status（`phase` 过滤参数忽略） |
-| 2 | /v1/plugins/global/sort | PUT | 调整全局插件排序 | plugin_ids (有序) |
+| 1 | /v1/plugins/global-chain | GET | 共享段列表（含 DISABLED 定义） | - |
+| 2 | /v1/plugins/global-chain | POST | 放置到共享段 | plugin_id（定义行主键）, binding_config |
+| 3 | /v1/plugins/global-chain/{bindingId} | PUT | 更新位置（覆盖配置 / 顺序） | binding_config, sort_order |
+| 4 | /v1/plugins/global-chain/{bindingId} | DELETE | 移出共享段（不动定义） | - |
+| 5 | /v1/plugins/global-chain/sort | PUT | 共享段排序 | binding_ids (有序) |
+| 6 | /v1/plugins/global | GET | **Deprecated 别名** = 端点 1 的 chain | - |
+| 7 | /v1/plugins/global/sort | PUT | **Deprecated 别名** = 按共享段位置重排 | plugin_ids (有序) |
 
 契约维护：Apifox（项目链接待项目启动后补充）
 
@@ -415,7 +426,7 @@ stateDiagram-v2
 | | 钉钉认证 | dingtalk | PRE | 钉钉 SSO OAuth2 登录，用户信息注入 X-User 头 |
 | | 安全水印 | watermark | PRE | HTML 响应注入水印 JS（防截屏泄密），移除 CSP 头 |
 
-> **单链口径（S23 起，见 ADR-022）**：上表「阶段」列是描述性元数据（目录展示与统计标签），不参与执行排序——插件链只有一条，排在前面的插件先处理请求、后处理响应，执行序只由 `sort_order`（全局行 / 路由绑定行）决定。成对插件（`cache`+`cache-post` 等七类）已合并为单行，`-post` 不再是合法 plugin_id。**缓存插件须排在鉴权之后**（默认只缓存 GET / 200，缓存 key 默认带凭据 `Authorization` / `Cookie`，响应带 `Set-Cookie` 或 `Cache-Control: no-store|no-cache|private` 不缓存）；**重试插件只对无体请求生效**（带 POST/PUT 等请求体的请求不重试，对齐 SCG 官方 Retry 默认）。
+> **单链口径（S23 起，见 ADR-022）+ 位置口径（S24 起，见 ADR-023）**：上表「阶段」列是描述性元数据（目录展示与统计标签），不参与执行排序——插件链只有一条，排在前面的插件先处理请求、后处理响应；执行序只由**位置**的 `sort_order` 决定（共享段位置 → 路由段位置，各段升序；本路由路由段有某定义的位置时，共享段的同名位置被覆盖不进链）。成对插件（`cache`+`cache-post` 等七类）已合并为单行，`-post` 不再是合法 plugin_id。**缓存插件须排在鉴权之后**（默认只缓存 GET / 200，缓存 key 默认带凭据 `Authorization` / `Cookie`，响应带 `Set-Cookie` 或 `Cache-Control: no-store|no-cache|private` 不缓存）；**重试插件只对无体请求生效**（带 POST/PUT 等请求体的请求不重试，对齐 SCG 官方 Retry 默认）。**同一插件可以给不同路由不同配置**：定义配置是默认值，路由段 / 共享段位置的覆盖配置同名键覆盖（`binding_config` S24 起真正生效）。
 
 #### 1. 入口与路由
 
@@ -812,7 +823,11 @@ ShenYu 插件与框架深度耦合，无法直接复用：
 | JAR 插件 | 基于 SDK 开发的 Java 插件，打包为 JAR 安装 |
 | Groovy 插件 | 通过配置界面编写的 Groovy 脚本插件，热加载执行 |
 | 分组插件 | 虚拟插件，组合多个插件为一个整体 |
-| 全局插件 | 对所有后置路由生效的插件，占单链最外段 |
+| 插件定义 | 插件行（gw_plugin）提供的类型与默认配置（S24 位置模型：行 = 定义，本身不进链） |
+| 共享段位置 | 放进共享段的插件位置（gw_route_plugin_binding 行、route_id 为空），对所有路由生效，占单链最外段 |
+| 路由段位置 | 某路由的插件位置（route_id 指向该路由），只对该路由生效 |
+| 覆盖 | 本路由路由段有某定义的位置时，该定义的共享段位置对本路由不生效（配置与位置都以路由段为准） |
+| 生效配置 | 定义配置 ‖ 位置覆盖配置浅合并（同名键位置覆盖）后的实际执行配置 |
 | 插件链 | 请求经过的插件有序执行序列（单链洋葱：排在前面的先处理请求、后处理响应） |
 | 配置推送 | 配置变更后实时下发到网关实例的机制 |
 
@@ -829,8 +844,6 @@ ShenYu 插件与框架深度耦合，无法直接复用：
 | `PLUGIN_STAGE` | `PRE` | 前置（描述性阶段元数据，不参与排序） |
 | `PLUGIN_STAGE` | `POST` | 后置（描述性阶段元数据，不参与排序） |
 | `PLUGIN_STAGE` | `AROUND` | 前后置（描述性阶段元数据，不参与排序） |
-| `PLUGIN_SCOPE` | `GLOBAL` | 全局作用域 |
-| `PLUGIN_SCOPE` | `ROUTE` | 路由作用域 |
 | `COND_TYPE` | `HEADER` | 请求头条件 |
 | `COND_TYPE` | `PATH` | 路径条件 |
 | `COND_TYPE` | `QUERY` | 查询参数条件 |

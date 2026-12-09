@@ -515,23 +515,24 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | page | Integer | 否 | 页码，默认 1 |
 | page_size | Integer | 否 | 每页条数，默认 20 |
 | plugin_type | String | 否 | BUILTIN/JAR/GROOVY/GROUP |
-| scope | String | 否 | GLOBAL/ROUTE |
+| placement | String | 否 | **S24 新增**：按位置过滤——`SHARED`（在共享段）/ `ROUTE`（有路由段位置）/ `NONE`（未放置）；其它值 → `10100` |
 | status | String | 否 | ENABLED/DISABLED/UNINSTALLED |
 
 > **S23 单链化**：`plugin_phase` 过滤参数已删除——旧客户端带该 query 参数由 Spring 忽略（Deprecated 兼容）。
+> **S24 位置模型（ADR-023）**：`scope` 过滤参数已删除（作用域概念退场，旧客户端携带时忽略， Deprecated 兼容）；行 = 定义——插件行无 `scope` / `sort_order`，位置与顺序属于 `gw_route_plugin_binding`（见 §5.12 共享段五端点与 §11 路由段绑定）。
 
-**响应 data**：分页列表
+**响应 data**：分页列表（**S24 起默认按 `id` 升序**）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| id | String | 插件 ID |
+| id | String | 插件 ID（定义行主键） |
 | plugin_name | String | 插件名称 |
 | plugin_id | String | 插件标识 |
 | plugin_type | String | 类型 |
-| scope | String | 作用域 |
-| status | String | 状态 |
-| sort_order | Integer | 排序 |
-| config | String | 配置参数 JSON |
+| status | String | 状态（定义总开关：DISABLED 则其所有位置都不执行） |
+| in_shared_chain | Boolean | **S24 新增（派生）**：该定义在共享段是否有位置 |
+| route_count | Integer | **S24 新增（派生）**：路由段位置数（不含悬空——定义行已删的位置不计；悬空位置本身不会出现，此为防御口径） |
+| config | String | 配置参数 JSON（定义配置） |
 | remark | String | 描述 |
 | group_members | Array | 分组插件成员（仅 GROUP 类型） |
 | jar_info | Object | JAR 插件信息（仅 JAR 类型） |
@@ -569,14 +570,14 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| id | String | 插件 ID |
+| id | String | 插件 ID（定义行主键） |
 | plugin_name | String | 插件名称 |
 | plugin_id | String | 插件标识 |
 | plugin_type | String | 类型 |
-| scope | String | 作用域 |
-| status | String | 状态 |
-| sort_order | Integer | 排序 |
-| config | String | 配置参数 JSON |
+| status | String | 状态（定义总开关） |
+| in_shared_chain | Boolean | **S24 新增（派生）**：在共享段是否有位置 |
+| route_count | Integer | **S24 新增（派生）**：路由段位置数 |
+| config | String | 配置参数 JSON（定义配置） |
 | remark | String | 描述 |
 | group_members | Array | 分组插件成员（仅 GROUP 类型） |
 | jar_info | Object | JAR 插件信息（仅 JAR 类型） |
@@ -587,6 +588,7 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 > 子对象 jar_info、groovy_info、group_members 结构同上方定义。
 >
 > **S23 单链化**：插件行不再有 `plugin_phase` 字段（阶段降为描述性元数据 `stages`，见 §12.1 内置目录）。
+> **S24 位置模型**：插件行不再有 `scope` / `sort_order` 字段——行 = 定义，放置与顺序见 §5.12（共享段）与 §11（路由段）。
 
 ### 5.2 POST /v1/plugins
 
@@ -600,14 +602,16 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | plugin_id | String | 是 | 插件标识 |
 | plugin_type | String | 是 | BUILTIN/JAR/GROOVY/GROUP |
 | plugin_phase | String | 否 | **S23 起废弃（Deprecated）**：行模型去相位，可缺省；旧客户端携带时忽略、不落库 |
-| scope | String | 否 | GLOBAL/ROUTE，默认 ROUTE |
-| sort_order | Integer | 否 | 排序 |
+| scope | String | 否 | **S24 起废弃（Deprecated）**：作用域模型退场（ADR-023），可缺省；给了也忽略、不落库 |
+| sort_order | Integer | 否 | **S24 起废弃（Deprecated）**：顺序只属于位置（共享段 / 路由段的 `sort_order`），可缺省；给了也忽略 |
 | config | String | 否 | 配置参数 JSON |
 | remark | String | 否 | 描述 |
 | group_member_ids | Array<String> | 条件必填 | GROUP 类型时必填 |
 | script_content | String | 条件必填 | GROOVY 类型时必填（缺失/空白拒绝，S20-B4 起信封 `10100 PARAM_ERROR`，原借 10605），内容落 `gw_plugin_groovy`（P2-1 落库修复） |
 
 **响应 data**：插件对象
+
+> **S24 位置模型**：新建的定义不带任何位置——不进任何链，先到链页共享段放置（§5.12）或路由绑定（§11.2）才生效。
 
 ### 5.3 PATCH /v1/plugins/{id}
 
@@ -618,6 +622,8 @@ API 侧可选**——不带 body 的旧调用完全兼容）。携带时随 fram
 | 字段 | 语义 |
 |---|---|
 | script_content | **P2-1**：非 null 时覆盖 `gw_plugin_groovy.script_content`（同步更新 script_md5、compile_status 复位 PENDING）；null = 本次不涉及脚本，**保留原脚本不清空**（PATCH 语义） |
+
+> **S24 位置模型**：可更新字段 = `plugin_name` / `config` / `remark` / `script_content`——`scope` / `sort_order` 已随作用域模型退场不再可改（顺序走路由绑定 / 共享段排序端点）；只携带这两个字段的 PATCH body → `10100`（零写库）。
 
 **响应 data**：插件对象
 
@@ -661,7 +667,7 @@ S20-B4 起独立码值，原借 `10605`。
 | plugin_name | String | 是 | 插件名称 |
 | plugin_id | String | 是 | 插件标识 |
 | plugin_phase | String | 否 | **S23 起废弃（Deprecated）**：行模型去相位，可缺省；旧客户端携带的 multipart 字段由 Spring 忽略 |
-| scope | String | 否 | GLOBAL/ROUTE |
+| scope | String | 否 | **S24 起废弃（Deprecated）**：作用域模型退场（ADR-023），可缺省；携带的 multipart 字段由 Spring 忽略 |
 | config | String | 否 | 配置参数 JSON |
 | remark | String | 否 | 描述 |
 
@@ -694,9 +700,9 @@ S20-B4 起独立码值，原借 `10605`。
 
 ### 5.9 GET /v1/plugins/global
 
-> **Deprecated**（S23 起端点级废弃）：前端已不再调用，保留只为兼容旧客户端；新代码请用 `GET /v1/plugins?scope=GLOBAL&status=ENABLED`（分页，行结构同 5.1）。后续版本可能移除。
+> **Deprecated**（S24 起为别名端点；S23 曾端点级废弃）：前端已不再调用，保留只为兼容旧客户端；新代码请用 `GET /v1/plugins/global-chain`（§5.12，响应 = 本端点返回的同一份 `chain` 列表）。后续版本可能移除。
 
-全局插件列表。
+全局插件列表（**S24 位置模型**：实现为共享段列表的透传——返回 `global-chain` 的 `chain`）。
 
 **请求参数**：
 
@@ -704,19 +710,20 @@ S20-B4 起独立码值，原借 `10605`。
 |---|---|---|---|
 | plugin_phase | String | 否 | **S23 起废弃（Deprecated）**：过滤参数已删除，携带时由 Spring 忽略 |
 
-**响应 data**：插件列表（同 5.1 响应 data 中 list 项结构，按 sort_order 排序（单链执行序：升序、同值按 id），非分页；行内无 `plugin_phase`）
+**响应 data**：`global-chain` 的 `chain` 数组（见 §5.12 项结构，含 DISABLED 定义、按位置 sort 升序；非分页）。
 
 ### 5.10 PUT /v1/plugins/global/sort
 
-调整全局插件排序（**S23 单链化**：排序即执行序，一个 `sort_order`）。**需携带 Idempotency-Key**
+调整全局插件排序（**S23 单链化**：排序即执行序，一个 `sort_order`；**S24 起为 `PUT /v1/plugins/global-chain/sort` 的 Deprecated 别名**——按行主键找到该定义的共享段位置后重排，没有共享段位置的 id 跳过、不占序号）。**需携带 Idempotency-Key**
 
 **请求**：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| plugin_ids | Array<String> | 是 | 插件 ID 有序列表（列表顺序即 sort_order 0..n-1，外→内执行序） |
+| plugin_ids | Array<String> | 是 | 插件行主键有序列表（列表顺序即共享段位置 sort_order 0..n-1，外→内执行序） |
 
 > 旧客户端多带的 `plugin_phase` 属性由 Jackson 忽略（Deprecated 兼容）。
+> **S24 起**：只作用于已放置在共享段的位置；未放置的 id 不报错也不占序号。空列表 → `10100`。
 
 **响应 data**：null
 
@@ -746,6 +753,90 @@ S20-B4 起独立码值，原借 `10605`。
 
 > 该端点此前未入契约，S23 补记（统计口径 `stats` 为 P1-2 增补）；跨 agent Redis 契约（键名 /
 > 条目形状）以 `PluginRuntimeCatalogPublisher` javadoc 为准，勿单方面改名。
+
+### 5.12 共享段（global-chain）五端点（S24 位置模型新增）
+
+共享段 = `gw_route_plugin_binding` 中 `route_id IS NULL` 的位置行——对所有路由生效（ADR-023）。
+一个定义在共享段至多一条（部分唯一索引兜底）；`binding_config` = 位置覆盖配置（`{}` = 全用定义配置）；
+`sort_order` = 段内顺序（升序、同值按 binding id）。写端点（放置 / 更新 / 移出 / 排序）按 ADR-005
+双钉限流（注解 + yml path-patterns）+ 审计注解；每次提交后广播
+`gateway4j:config:changed`（changedType=global-plugin → 网关全量重载；排序全跳过 = 数据零变化时不发事件）。
+
+#### 5.12.1 GET /v1/plugins/global-chain
+
+共享段列表（**含 DISABLED 定义**——总开关在定义行，位置照列、引擎装配期跳过；定义行已删的悬空位置不列）。
+
+**响应 data**：`{ "chain": [ item… ] }`（按位置 sort 升序、同值按 binding id 升序 = 执行的外→内序）
+
+**chain 项结构**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| binding_id | String | 位置行主键（**位置的操作句柄**——PUT / DELETE 都用它，不是插件行主键） |
+| route_id | String\|null | 恒 `null`（共享段标记） |
+| plugin_id | String | 插件**定义行主键**（数值串，如 `"-5"`；不是 builtin-types 目录里的字符串 plugin_id） |
+| plugin_name | String | 插件名称 |
+| plugin_type | String | 类型 |
+| plugin_status | String | 定义状态（ENABLED/DISABLED——DISABLED 的位置在列但不执行） |
+| sort_order | Integer | 段内顺序 |
+| binding_config | String | 位置覆盖配置 JSON（历史落库 null 归一 `"{}"`） |
+| effective_config | String | 生效配置 = 定义 config ‖ binding_config 浅合并（同名键位置覆盖） |
+| stages | String[] | 同 §11.6 口径（内置 → 目录 stages；其余 `[]`） |
+
+#### 5.12.2 POST /v1/plugins/global-chain
+
+放置到共享段（段尾追加，`sort_order` = 当前最大 + 1）。
+
+**请求**：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| plugin_id | String | 是 | 插件**定义行主键**（数值串） |
+| binding_config | String | 否 | 位置覆盖配置 JSON，缺省 = 无覆盖（全用定义配置） |
+
+**响应 data**：新建位置的 item（结构同 5.12.1 chain 项）
+
+**错误码**：`10402`（`STATE_CONFLICT`「该插件已在共享段」——业务先行校验，并发双放撞部分唯一索引同样翻成 `10402`）、`10608`（`PLUGIN_NOT_FOUND` 定义不存在——ADR-018 口径：领域 not-found 归 106xx，与路由绑定端点同码）、`10100`（binding_config 非法 / 非 JSON 对象）
+
+#### 5.12.3 PUT /v1/plugins/global-chain/{bindingId}
+
+更新共享段位置（只动位置：覆盖配置 / 段内顺序；不动定义）。
+
+**请求**（两字段至少一个）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| binding_config | String | 否 | 位置覆盖配置 JSON（合法 JSON 对象） |
+| sort_order | Integer | 否 | 段内顺序 |
+
+**响应 data**：更新后的 item（结构同 5.12.1 chain 项）
+
+**错误码**：`10614`（`BINDING_NOT_FOUND` 位置不存在**或属于路由段**——共享段端点只认 route_id IS NULL 的行）、`10100`（两字段全缺 / binding_config 非法）、`10608`（定义已删的悬空位置 fail-fast）
+
+#### 5.12.4 DELETE /v1/plugins/global-chain/{bindingId}
+
+移出共享段（只删位置行，**定义不动**）。
+
+**响应 data**：null
+
+**错误码**：`10614`（位置不存在或属于路由段）
+
+#### 5.12.5 PUT /v1/plugins/global-chain/sort
+
+共享段拖拽排序（binding_ids 全量提交，升序即执行序 0..n；非共享段位置 / 不存在的 id 跳过且不占序号；全跳过 = 零变化不发事件）。
+
+**请求**：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| binding_ids | Array<String> | 是 | 位置行主键有序列表 |
+
+**响应 data**：null
+
+**错误码**：`10100`（binding_ids 为空）
+
+> **Deprecated 别名**（§5.9 / §5.10）：`GET /v1/plugins/global` 透传本节 `chain`；
+> `PUT /v1/plugins/global/sort {plugin_ids}` 按行主键找共享段位置后重排。前端 / 旧脚本迁移后移除。
 
 ---
 
@@ -820,8 +911,8 @@ S20-B4 起独立码值，原借 `10605`。
 | edges[].source_id | String | 源路由 ID |
 | edges[].target_id | String | 目标路由 ID |
 | edges[].condition | String | 分发条件摘要 |
-| global_chain | Array&lt;String&gt;\|null | 插件链（全局位）：GLOBAL+ENABLED 插件名字列表，**单链外→内执行序**（`sort_order` 升序、同值按 id；S23-B4a 起不再分 PRE/POST 段）。插件链读取降级时为 null |
-| nodes[].route_plugins | Array&lt;String&gt; | 该路由的插件链（路由位）：绑定 ∧ 底层插件 ENABLED 的名字列表，单链绑定序（绑定 `sort_order` 升序、同值按 binding id）；键恒在、无绑定 = 空数组 |
+| global_chain | Array&lt;String&gt;\|null | 插件链（共享段，**S24 位置模型**）：`route_id IS NULL` 位置 ∧ 定义 ENABLED 的插件名字列表，**外→内执行序**（位置 `sort_order` 升序、同值按 binding id）。插件链读取降级时为 null |
+| nodes[].route_plugins | Array&lt;String&gt; | 该路由的插件链（路由段，S24 语义不变）：绑定 ∧ 定义 ENABLED 的名字列表，段内绑定序（绑定 `sort_order` 升序、同值按 binding id）；键恒在、无绑定 = 空数组 |
 | plugins_degraded | Boolean | **键恒在**：插件链读取失败 → `true`（`global_chain=null` + 各节点空链，拓扑其余部分照常）；与既有 `degraded`（指标快照语义，§20.9）互不相干 |
 
 ---
@@ -964,8 +1055,7 @@ S20-B4 起独立码值，原借 `10605`。
 | ROUTE_STATUS | 路由状态 |
 | PLUGIN_TYPE | 插件类型 |
 | PLUGIN_STAGE | 插件阶段（**S23-B4a 起替代 `PLUGIN_PHASE`**：`PRE` 前置阶段 / `POST` 后置阶段 / `AROUND` 前后置——描述性元数据，不参与链排序；`PLUGIN_PHASE` 字典已移除） |
-| PLUGIN_SCOPE | 插件作用域 |
-| PLUGIN_STATUS | 插件状态 |
+| PLUGIN_STATUS | 插件状态（**S24 注记：`PLUGIN_SCOPE` 字典已删除**——作用域概念退场，全仓无消费者；查询该 dict_code 走未知字典分支 → `10400`） |
 | COND_TYPE | 条件类型 |
 | CONDITION_OPERATOR | 条件操作符 |
 | BUILTIN_PLUGIN | 内置插件类型（value=plugin_id、label=名称） |
@@ -1055,6 +1145,9 @@ S20-B4 起独立码值，原借 `10601`）
 ## 11. 路由-插件绑定管理接口
 
 > 支持前端可视化编排插件链，独立管理路由与插件的绑定关系。
+> **S24 位置模型（ADR-023）**：绑定行 = 路由**段**位置（route_id 非空）；任何定义都可绑——
+> 绑定已有共享段位置的定义时，本路由的路由段位置**覆盖**它（配置与位置都以路由段为准，
+> 该共享段位置对本路由不生效，链视图 §11.6 把它列进 `overridden`）。
 
 ### 11.1 GET /v1/routes/{id}/plugins
 
@@ -1064,12 +1157,13 @@ S20-B4 起独立码值，原借 `10601`）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| binding_id | String | 绑定记录 ID |
+| binding_id | String | 绑定记录 ID（位置行主键） |
 | route_id | String | 路由 ID |
-| plugin_id | String | 插件 ID |
+| plugin_id | String | 插件**定义行主键**（数值串） |
 | plugin_name | String | 插件名称 |
-| sort_order | Integer | 排序 |
-| binding_config | String | 路由级插件配置 JSON（覆盖插件全局 config） |
+| sort_order | Integer | 段内顺序 |
+| binding_config | String | 位置覆盖配置 JSON（**S24 语义**：与定义 config 浅合并、同名键位置覆盖，真正生效；`"{}"` = 全用定义配置） |
+| effective_config | String | **S24 新增**：生效配置 = 定义 config ‖ binding_config 浅合并（定义悬空时退化为位置覆盖配置） |
 
 ### 11.2 POST /v1/routes/{id}/plugins
 
@@ -1079,13 +1173,14 @@ S20-B4 起独立码值，原借 `10601`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| plugin_id | String | 是 | 插件 ID |
+| plugin_id | String | 是 | 插件定义行主键（数值串） |
 | sort_order | Integer | 否 | 排序，默认追加到末尾 |
-| binding_config | String | 否 | 路由级插件配置 JSON，覆盖插件全局 config |
+| binding_config | String | 否 | 位置覆盖配置 JSON（与定义 config 浅合并；必须是 JSON 对象，否则 `10100`） |
 
 **响应 data**：绑定对象
 
-**错误码**：`10106`（`BUSINESS_RULE_ERROR`，全局插件对所有路由生效，无需绑定——S14-B4 拒绝 GLOBAL 作用域绑定；S20-B1 起独立码值，原借 `10605`）
+**错误码**：`10608`（`PLUGIN_NOT_FOUND` 定义不存在）、`10100`（binding_config 非法 / 非 JSON 对象）、`10402`（并发双绑：两个请求同时把同一定义绑到同一路由，竞态输家撞唯一索引后翻成 `10402`）
+> **S24 变更**：原「全局插件对所有路由生效，无需绑定」的 `10106` 拒绝**已删除**——行 = 定义后任何定义都可绑，`binding_config` 即位置覆盖配置（对在共享段的定义而言，绑定即覆盖）。
 
 ### 11.3 PUT /v1/routes/{id}/plugins/{bindingId}
 
@@ -1096,11 +1191,11 @@ S20-B4 起独立码值，原借 `10601`）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | sort_order | Integer | 否 | 排序 |
-| binding_config | String | 否 | 路由级插件配置 JSON |
+| binding_config | String | 否 | 位置覆盖配置 JSON（必须是 JSON 对象） |
 
 **响应 data**：绑定对象
 
-**错误码**：`10614`（`BINDING_NOT_FOUND` 绑定不存在或不属于该路由——S20-B1 起独立码值，原借 `10601`）
+**错误码**：`10614`（`BINDING_NOT_FOUND` 绑定不存在、不属于该路由**或是共享段位置**（route_id 为空打到路由段端点）——S20-B1 起独立码值，原借 `10601`）
 
 ### 11.4 DELETE /v1/routes/{id}/plugins/{bindingId}
 
@@ -1121,6 +1216,7 @@ S20-B4 起独立码值，原借 `10601`）
 | binding_ids | Array<String> | 是 | 绑定 ID 有序列表（列表顺序即 sort_order 0..n-1） |
 
 > 旧客户端多带的 `plugin_phase` 属性由 Jackson 忽略（Deprecated 兼容）。
+> **S24 起**：共享段位置 id（route_id 为空）混入时跳过且不占序号（不再 NPE）。
 
 **响应 data**：null
 
@@ -1128,7 +1224,7 @@ S20-B4 起独立码值，原借 `10601`）
 
 ### 11.6 GET /v1/routes/{id}/plugin-chain
 
-预览路由的完整插件链（**S23-B4a 单链化**：`pre_chain` / `post_chain` 移除，改为一条有序列表 `chain`，顺序 = 执行的**外→内序**——全局 ENABLED 行在前（`gw_plugin.sort_order` 升序、同值按 id 升序），路由绑定行在后（绑定 `sort_order` 升序、同值按 binding id 升序；仅 ROUTE 作用域且 ENABLED，GLOBAL 作用域历史绑定行不重复进路由段），终点是转发；响应自内向外返回时后置段倒序执行，见 ADR-022）。
+预览路由的**有效链**（**S24 位置模型装配**，见 ADR-022 / ADR-023：`chain` = 共享段位置（定义 ENABLED、位置 sort 升序、同值按 binding id 升序）**去掉被本路由覆盖的**在前 + 路由段位置（绑定 sort 升序、同值按 binding id）在后，终点是转发；响应自内向外返回时后置段倒序执行。覆盖规则：一条链里一个定义只出一个生效位置——本路由路由段有该定义就用它（配置与位置都以路由段为准）；悬空位置（定义已删）与 DISABLED 定义不进链）。
 
 **响应 data**：
 
@@ -1136,17 +1232,19 @@ S20-B4 起独立码值，原借 `10601`）
 |---|---|---|
 | route_id | String | 路由 ID |
 | route_name | String | 路由名称 |
-| chain | Array | 单链有序列表（外→内执行序，结构见下） |
+| chain | Array | 有效链有序列表（外→内执行序，结构见下） |
+| overridden | Array | **S24 新增**：被本路由同名路由段位置覆盖掉的共享段位置列表（按共享段序，便于前端在共享段原位渲染），项 = `{plugin_id, plugin_name, binding_id, sort_order}` |
 
 **chain 项结构**（行内无 `plugin_phase`）：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| plugin_id | String | 插件**行主键**（数值串，如 `"-5"`；不是 `builtin-types` 目录里的字符串 plugin_id） |
+| plugin_id | String | 插件**定义行主键**（数值串，如 `"-5"`；不是 `builtin-types` 目录里的字符串 plugin_id） |
 | plugin_name | String | 插件名称 |
-| scope | String | GLOBAL/ROUTE |
-| sort_order | Integer | 排序（全局行取插件行值，绑定行取绑定值） |
-| binding_config | String | 路由级配置 JSON（绑定行为配置内容；全局行为 `"{}"`） |
+| scope | String | **S24 起只表示位置所在段**：`GLOBAL` = 共享段位置 / `ROUTE` = 路由段位置（不再表达插件行的性质） |
+| sort_order | Integer | 位置的 sort_order（共享段取位置值、路由段取绑定值） |
+| binding_config | String | 位置覆盖配置 JSON（无覆盖为 `"{}"`） |
+| effective_config | String | **S24 新增**：生效配置 = 定义 config ‖ 位置覆盖配置浅合并 |
 | stages | String[] | **S23-B6 内联**：该插件在链的哪一段产生效果（内置 → 目录 stages，如 `["PRE","POST"]`；JAR / Groovy / GROUP / 目录未收录 → `[]`）。前端徽章直接读本字段——不要拿 `plugin_id` 去查目录（行主键查不到，S23 实播打回过的缺陷） |
 
 ---
@@ -1259,14 +1357,19 @@ S20-B4 起独立码值，原借 `10601`）
 | POST /v1/routes/{id}/publish | ✅ 已实现 |
 | POST /v1/routes/{id}/offline | ✅ 已实现 |
 | POST /v1/routes/validate | ✅ 已实现 |
-| GET /v1/plugins | ✅ 已实现 |
-| POST /v1/plugins | ✅ 已实现 |
+| GET /v1/plugins | ✅ 已实现（S24：placement 过滤、派生 in_shared_chain / route_count） |
+| POST /v1/plugins | ✅ 已实现（S24：scope / sort_order 入参 Deprecated 忽略） |
 | PATCH /v1/plugins/{id} | ✅ 已实现 |
 | DELETE /v1/plugins/{id} | ✅ 已实现 |
 | POST /v1/plugins/{id}/enable | ✅ 已实现 |
 | POST /v1/plugins/{id}/disable | ✅ 已实现 |
-| GET /v1/plugins/global | ✅ 已实现 |
-| PUT /v1/plugins/global/sort | ✅ 已实现 |
+| GET /v1/plugins/global-chain | ✅ 已实现（S24 共享段列表，§5.12） |
+| POST /v1/plugins/global-chain | ✅ 已实现（S24 放置到共享段，§5.12） |
+| PUT /v1/plugins/global-chain/{bindingId} | ✅ 已实现（S24 更新共享段位置，§5.12） |
+| DELETE /v1/plugins/global-chain/{bindingId} | ✅ 已实现（S24 移出共享段，§5.12） |
+| PUT /v1/plugins/global-chain/sort | ✅ 已实现（S24 共享段排序，§5.12） |
+| GET /v1/plugins/global | ✅ 已实现（S24 起 Deprecated 别名 = global-chain 的 chain） |
+| PUT /v1/plugins/global/sort | ✅ 已实现（S24 起 Deprecated 别名 = 按共享段位置重排） |
 | GET /v1/users | ✅ 已实现 |
 | POST /v1/users | ✅ 已实现 |
 | PATCH /v1/users/{id} | ✅ 已实现 |
@@ -1401,14 +1504,16 @@ S20-B4 起独立码值，原借 `10601`）
 > 齐全）；预检 §14.3 以 `published_conflicts` 同步标注。OFFLINE/DRAFT 命中照旧原地覆盖
 >（覆盖后落 DRAFT，既有语义不变）。
 
-> **S23-B4b 导入兼容（行模型去相位）**：
-> - 旧工具 / 第三方按旧行模型导出的包，`plugins[]` 项可能多带 `plugin_phase`——导入包严格
->   校验（ADR-006 FAIL_ON_UNKNOWN_PROPERTIES）**只对这一个旧键豁免**（`RoutePackage` 的
->   `@JsonIgnoreProperties({"plugin_phase"})`），值被忽略、不落库（gw_plugin 已无该列）；
->   其余未知字段照旧整单拒收。
+> **S23-B4b / S24-B3 导入兼容（行模型去相位 + 作用域退场）**：
+> - 旧工具 / 第三方按旧行模型导出的包，`plugins[]` 项可能多带 `plugin_phase`（S23 行级旧键）与
+>   `scope`（**S24 起行级旧键**，`gw_plugin.scope` 列已删）——导入包严格校验（ADR-006
+>   FAIL_ON_UNKNOWN_PROPERTIES）**只对这两个旧键豁免**（`RoutePackage` 的
+>   `@JsonIgnoreProperties({"plugin_phase", "scope"})`），值被忽略、不落库；其余未知字段照旧整单拒收。
+>   **`sort_order` 不在豁免表**——它是绑定节点的活字段（路由段顺序），列入会把包内绑定序一并忽略（退化为位置序）。
 > - 包内引用 `-post` 后缀插件行（如 `logging-post`）的绑定：V1.8.0 迁移后这些 plugin_id
 >   不复存在，导入时按「插件不存在」记入该节点 `errors` 并跳过该绑定（路由本体照常导入），
 >   预检 §14.3 报进 `missing_plugins`——旧包应先改用合并后的基础 plugin_id 重新导出。
+> - **路由包不变（S24）**：`bindings` 保持路由段语义——包内只带路由段位置，共享段位置不经路由包导入 / 导出（走快照 `shared_chain`，§14.4）。
 
 **响应 data**：
 
@@ -1455,6 +1560,16 @@ S20-B4 起独立码值，原借 `10601`）
 > **S23 单链化后回滚旧快照**：快照绑定按 plugin 数值主键还原；V1.8.0 已把成对 `-post`
 > 行**物理删除**（合并进基础行），旧快照里指向这些已删行的绑定在回滚时**跳过**（代码口径
 > 「插件已不存在，绑定无法恢复」，其余绑定与路由照常还原），不会被重建为悬空引用。
+>
+> **S24 位置模型：快照版本 1.2 带共享段**：快照包新增顶层可选
+> 顶层 `sharedChain:[{pluginId, bindingConfig, sortOrder}]`（快照包体是内部 camelCase 格式，与 `routeName` 等既有键自洽；文档与 dry-run 响应字段写作 `shared_chain`；共享段位置整体入快照，插件定义
+> 不入快照——回滚时按 plugin_id 校验存在性，定义已删的位置跳过不重建）；`bindings` 计数只算
+> 路由段。**回滚规则**：快照带 `shared_chain` → 共享段**整体替换**（先硬删现有共享段位置再按
+> 快照序重建，完成后另发一条 global-plugin 变更事件触达网关）；**旧快照（不带）→ 共享段保持
+> 现状不动**（回滚管辖范围 = 路由 + 路由段，只重建路由与路由段绑定）。dry-run 预览同步给出
+> `current_counts.shared_chain` / `will_restore.shared_chain`（旧快照为 null）与
+> `will_restore.shared_chain_untouched`（true = 本快照不管共享段）。真回滚三重门不变
+>（dry-run + confirm_snapshot_id + 2/min，ADR-007）。
 
 ---
 
@@ -1543,6 +1658,7 @@ bodyMd5      = hex( MD5( 请求体原始字节 ) )；GET/空请求体 = hex( MD5
 | 模拟器重写：逐谓词真值表 / 转发预览 / 候选草稿（S13-B4，§20.8） | ✅ 已完成 |
 | 监控降级标记 / 健康探测 GET 兜底 / 审计操作人归因（S13-B5，§20.9 + §18.2/§18.3 注记） | ✅ 已完成 |
 | 插件链单链化：绑定写操作触达网关 + 指纹覆盖六表 / 引擎单链洋葱 / 成对插件合并 / 行模型去相位（Flyway V1.8.0）/ 视图与模拟链路单链收口 / 目录 stages（S23 B1–B5，契约 §16.6；§5/§8/§11/§12/§18.1 同步） | ✅ 已完成 |
+| 插件位置模型：行 = 定义（去 scope / sort_order，Flyway V1.9.0）/ 位置 = 绑定行（共享段 route_id NULL + 路由段）/ 共享段五端点（§5.12）/ 覆盖规则与 effective_config / plugin-chain 顶层 overridden / 模拟链路单链 + 顶层 overridden / 拓扑 global_chain 取共享段 / 快照 1.2 shared_chain 与分段回滚（S24 B1–B3，契约 §16.7；§5/§6/§8/§11/§14.4/§18.1/§20.8 同步；内置插件按位置取配置 B4/B5 进行中） | ✅ 已完成（B4/B5 除外） |
 
 ### 16.3 内置插件清单更新（30 种）
 
@@ -1684,18 +1800,21 @@ DISPATCH 排序在前（order = -1_000_000 + sort_order）、BACKEND 按 sort_or
 | route | Object\|null | 命中路由 `{id, route_name, route_type, path, upstream_url}` |
 | evaluated | Array | 按求值顺序逐路由 trace：`{route_id, route_name, route_type, matched, path_matched, reason}`。`matched`=实际接住（仅胜者 true）；`path_matched`=纯谓词结果；reason 说明落选/命中原因 |
 | dispatch | Object | 仅命中 DISPATCH 时出现：`{conditions:[{condition_type, operator, condition_key, condition_value, priority, matched, reason, target_route_id, target_route_name, target_resolvable}], weight_candidates:[...], resolved_target:Object\|null}`。HEADER/QUERY/PATH 条件现场求值；**BODY/GROOVY 需真实请求上下文，Trace-lite 跳过并注明**；WEIGHT 非请求谓词仅列 `{weight}` 候选不掷点（resolved_target 保持 null）；S10 批新增的 HOST/METHOD/COOKIE/REMOTE_ADDR/AFTER/BEFORE/BETWEEN 亦为请求谓词（engine 侧已支持），管理面 Trace-lite 暂不现场求值，模拟器后续同步 |
-| plugins | Array | **S23-B4b 起单链有序列表**（原 `{global_pre:[...], route:[...], global_post:[...]}` 三段桶移除），外→内序 = 全局行在前 + 路由绑定行在后（详见 §18.1 plugins 行说明与 §20.8 注记） |
+| plugins | Array | **S23-B4b 起单链有序列表**（原 `{global_pre:[...], route:[...], global_post:[...]}` 三段桶移除），**S24 位置模型**外→内序 = 共享段（未被覆盖的）在前 + 路由段在后，顶层另有 `overridden`（详见 §20.8 注记） |
+| overridden | Array | **S24 新增**：被路由段同名定义覆盖掉的共享段位置列表（plugin-chain 同形状 `{plugin_id, plugin_name, binding_id, sort_order}`）；无覆盖 = 空数组 |
 | request | Object | 回显 `{path, method}` |
 
-> **plugins 单链口径（S23-B4b，替换原三段桶说明）**：`plugins` 为**单链有序数组**，顺序 =
-> 执行的外→内序——全局行（GLOBAL+ENABLED，`sort_order` 升序、同值按 id）在前，路由绑定行
-> （绑定 `sort_order` 升序、同值按 binding id；DISPATCH 赢家合并**解析目标子路由**的绑定，
-> GLOBAL 作用域绑定行排除防双跑）在后，终点是转发。项内字段：
-> 全局行 = `{id, plugin_name, plugin_id, plugin_type, plugin_status, sort_order, stages}`；
-> 绑定行 = `{plugin_id, plugin_name, plugin_type, plugin_status, sort_order, binding_config,
-> bound_route_id, bound_route_name, stages}`。`stages`（S23 起，替代项内 `plugin_phase`）=
+> **plugins 单链口径（S23-B4b 单链化 + S24 位置模型，替换原三段桶说明）**：`plugins` 为**单链有序
+> 数组**，顺序 = 执行的外→内序——共享段位置（定义 ENABLED、位置 sort 升序、同值按 binding id，
+> 路由段里有同名定义的**不出现**、列进顶层 `overridden`）在前，路由段位置（绑定 `sort_order` 升序、
+> 同值按 binding id；DISPATCH 赢家取**解析到的目标子路由**的路由段）在后，终点是转发。项内字段：
+> 共享段项 = `{id, plugin_name, plugin_id, plugin_type, plugin_status, sort_order, binding_id,
+> binding_config, effective_config, stages}`；
+> 路由段项 = `{plugin_id, plugin_name, plugin_type, plugin_status, sort_order, binding_config,
+> effective_config, bound_route_id, bound_route_name, stages}`。`effective_config`（S24 起）=
+> 定义 config ‖ 位置覆盖配置浅合并。`stages`（S23 起，替代项内 `plugin_phase`）=
 > 内置类型取目录口径（`["PRE"]`/`["POST"]`/`["PRE","POST"]`），JAR/Groovy/GROUP 或目录未
-> 收录的历史行为空数组（前端不画阶段徽章）。候选草稿无绑定 → 仅全局段。
+> 收录的历史行为空数组（前端不画阶段徽章）。候选草稿无绑定 → 仅共享段（且无覆盖）。
 
 > **S13 指向注记（原文保留，部分表述已过期）**：S13-B4 起 `POST /v1/monitor/route-simulate`
 > 已重写为逐谓词真值表 + 转发预览 + 候选草稿（§20.8）——上文「S10 批新增的
@@ -2559,7 +2678,8 @@ gw_route_predicate / gw_route_filter   （各 mapper 的 deleteAllHard()）
 | route | Object\|null | 赢家摘要 `{id, route_name, route_type, path, upstream_url}`；**候选赢时追加 `candidate:true` 与 `parent_route_id`**（候选回显） |
 | evaluated | Array | 按引擎顺序逐路由 trace（既有），**每项新增五键**：`registered` / `note`（未注册时） / `candidate`（仅候选） / `predicates` / `filters`；原 `route_id`/`route_name`/`route_type`/`matched`/`path_matched`/`reason` 不变 |
 | dispatch | Object | 仅命中 DISPATCH（既有，结构不变）；**候选 DISPATCH 返回空段** `{conditions:[], weight_candidates:[], resolved_target:null}`（分发子路由不在本票范围） |
-| plugins | Array | 插件链装配预览（**S23-B4b 起单链有序数组**，形状与项内字段见 §18.1「plugins 单链口径」注记——原 `{global_pre, route, global_post}` 三段桶移除）；候选草稿无绑定 → 仅全局段 |
+| plugins | Array | 插件链装配预览（**S23-B4b 起单链有序数组**，**S24 位置模型**：共享段未被覆盖项在前 + 路由段在后，形状与项内字段见 §18.1「plugins 单链口径」注记——原 `{global_pre, route, global_post}` 三段桶移除）；候选草稿无绑定 → 仅共享段 |
+| overridden | Array | **S24 新增**：被路由段同名定义覆盖掉的共享段位置（plugin-chain 同形状 `{plugin_id, plugin_name, binding_id, sort_order}`）；键恒在、无覆盖 = 空数组 |
 | forward_preview | Object\|null | **S13-B4 新增**：赢家为**已注册 BACKEND** 时的转发预览，见下表；其余为 null |
 | skipped_filters | Array&lt;String&gt; | **S13-B4 新增**：顶层冗余键 = `forward_preview.skipped_filters`（无赢家 BACKEND 时空数组） |
 | request | Object | 回显 `{path, method, remote_address}`（remote_address 未给为 null） |
@@ -2632,12 +2752,15 @@ HEADER/QUERY/PATH/HOST/METHOD/AFTER/BEFORE/BETWEEN 现场求值；**REMOTE_ADDR 
   ],
   "plugins": [
     { "id": "3", "plugin_name": "安全插件", "plugin_id": "security", "plugin_type": "BUILTIN",
-      "plugin_status": "ENABLED", "sort_order": 0, "stages": ["PRE"] },
+      "plugin_status": "ENABLED", "sort_order": 0, "binding_id": "207",
+      "binding_config": "{}", "effective_config": "{\"mode\":\"black\"}", "stages": ["PRE"] },
     { "plugin_id": "8", "plugin_name": "日志插件", "plugin_type": "BUILTIN",
       "plugin_status": "ENABLED", "sort_order": 0, "binding_config": "{}",
+      "effective_config": "{\"level\":\"INFO\"}",
       "bound_route_id": "2124846057075699714", "bound_route_name": "api_gateway_1",
       "stages": ["PRE", "POST"] }
   ],
+  "overridden": [],
   "forward_preview": {
     "target_url": "http://user-service:8080/api/user/1",
     "applied_filters": ["StripPrefix=0", "AddRequestHeader=X-Foo, bar"],

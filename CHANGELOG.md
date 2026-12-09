@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S23 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S24 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
 
 ## 版本策略（建议，未执行）
 
@@ -47,6 +47,9 @@
 - **S22**（进行中）文档重构起步：`CHANGELOG.md` 建账、ADR-004…ADR-016 十三篇决策记录（`docs/adr/`）（契约 §16）
 - **S23-B3** `1e9a2eb` 缓存插件安全护栏五键：`methods`（缺省只 `GET`）、`statusCodes`（缺省只 `200`）、`keyHeaders`（缺省 `["Authorization","Cookie"]`——有则参与、无则不计，匿名共享、带凭据隔离）、`respectCacheHeaders`（缺省 `true`：带 `Set-Cookie` 或 `Cache-Control: no-store/no-cache/private` 不缓存）、`maxEntries`（本地条目上限，缺省 10000）——缓存自本批起才真正写入条目，启用前须把 cache 排到鉴权插件之后（契约 §16.6 目标模型 9）
 - **S23-B4a** `3b6ce65` 内置插件运行态目录条目增 `stages`（由 `phase()` 推导 `["PRE"]`/`["POST"]`/`["PRE","POST"]`；Redis `gateway4j:plugin:runtime` 条目契约扩展，`phase` 保留）（契约 §16.6）
+- **S24-B2b**（待回填）共享段五端点：`GET /v1/plugins/global-chain`（含 DISABLED 定义，位置 sort 升序，项带 `binding_id` / `effective_config` / `stages`）、`POST`（放置，已在段 → 10402 / 定义不存在 → 10608）、`PUT /{bindingId}`（更新覆盖配置 / 段内顺序）、`DELETE /{bindingId}`（移出，不动定义）、`PUT /global-chain/sort`（binding_ids 全量提交）；写端点 ADR-005 双钉限流 + 审计 + 恰好一条 `GLOBAL_PLUGIN` 事件（排序全跳过零变化不发事件）（契约 §16.7）
+- **S24-B2a**（待回填）插件行派生位置字段 `in_shared_chain`（共享段是否有位置）与 `route_count`（路由段位置数，不含悬空），列表新增 `placement=SHARED/ROUTE/NONE` 过滤（其它值 → 10100）；`GET /v1/routes/{id}/plugins` 行新增 `effective_config`；`GET /v1/routes/{id}/plugin-chain` 新增顶层 `overridden` 与行内 `effective_config`；模拟链路 `POST /v1/monitor/route-simulate` 项带 `binding_id` / `binding_config` / `effective_config`（路由段项另有 `bound_route_id` / `bound_route_name`）+ 顶层 `overridden`；快照版本 1.2 新增顶层 `shared_chain`（契约 §16.7）
+- **S24-B1**（待回填）插件 SPI 新重载 `GatewayPlugin.execute(PluginContext, PluginChain)`（default 落回旧签名，第三方 JAR / Groovy 插件不改即兼容）+ `PluginContext.config()`（当前链位置的生效配置）与 `withConfig` 不可变视图——内置插件自 B4/B5 起改为执行期经它取配置（契约 §16.7）
 
 ### Changed
 
@@ -84,10 +87,12 @@
 - **S23-D1a** `079f923` 模型类文档：新增 ADR-022（单链洋葱插件模型），`docs/TECHNICAL_DESIGN.md` / `PRODUCT.md` / `docs/RUNBOOK.md`（S23 升级注意）/ `CLAUDE.md` 改单链口径，ADR-014 加后续修订指向
 - **S23-U1 / U2 / U3 / U4** `97f9903` 前端单链化：链路页五泳道 → 三泳道（全局插件 → 路由插件 → 转发，路由视图全局泳道锁定只读）+ 卡片阶段徽章（前置 / 后置 / 前后）+ 一句话洋葱说明；插件列表「阶段」列改徽章、相位过滤与编辑页相位字段删除；路由详情「请求链路」、路由表单链路预览、总览拓扑、调试台预测链路全部改单链列表；`plugin_phase` 在前端类型层清零
 - **S23-E1a / E1b** `9274c9c` E2E 两套件适配单链模型（建行去 `plugin_phase`、阶段列徽章、链页单泳道；gateway 15 → 16、regression 122 → 124），新增三条端到端钉：绑定插件后零管理操作 15s 内数据面生效 / 解绑即失效（S23-B1）、链路页拖拽排序落库保序、阶段列徽章文案
+- **S24-B1/B2a/B3** `1bfa014` / `b608aaa` / `e744688` 插件链改**位置模型**（ADR-023，契约 §16.7）：行 = 定义、位置 = `gw_route_plugin_binding` 一行（`route_id IS NULL` = 共享段、非空 = 路由段），有效链 = 共享段（去掉被本路由路由段覆盖的）→ 路由段 → 转发，一条链里一个定义只出一个生效位置（否则 logging / metrics 双跑）；**绑定不再拒绝任何定义**——原「全局插件对所有路由生效，无需绑定」（10106）删除，绑在共享段的定义即建覆盖位置，`binding_config` 即位置覆盖配置；生效配置 = 定义配置 ‖ 位置覆盖配置（`EffectiveConfigs` JSON 浅合并、同名键位置覆盖，`on_error` 等通用键同源）；引擎装载期建共享段 / 路由段索引快照（`ChainEntry`）+ `composeChain` 覆盖规则，`plugin-chain` / 模拟链路 / 拓扑 `global_chain` 同口径；GROUP 成员各取自己定义行的配置。**行为变更（升级注意见 RUNBOOK §1.2）**：迁移 V1.9.0 后历史非空 GLOBAL 绑定作为路由段覆盖位置**升级即生效**；快照回滚按段拆分——带 `shared_chain` 的新快照整体替换共享段、旧快照共享段不动
 
 ### Removed
 
 - **S23-B4a** `3b6ce65` `gw_plugin.plugin_phase` 列与索引 `idx_plugin_scope_phase`、字典 `PLUGIN_PHASE`（改名 `PLUGIN_STAGE`）、`-post` 后缀 `plugin_id`（不再合法，存量行由 V1.8.0 合并 / 改名）；`GET /v1/routes/{id}/plugin-chain` 响应的 `pre_chain` / `post_chain` 字段（随 §11.6 单链化移除）；模拟链路与目录条目的 `plugin_phase` 字段（改 `stages`）（契约 §16.6 目标模型 7）
+- **S24-B2a** `b608aaa` `gw_plugin.scope` / `sort_order` 两列与索引 `idx_plugin_scope_sort`（行 = 定义：作用域与顺序退场，顺序只属于位置）、字典 `PLUGIN_SCOPE` 与枚举 `PluginScope`（全仓无消费者，查询该 dict_code → 10400）；插件行请求 / 响应中的 `scope` / `sort_order` 字段（入参可缺省、给了也忽略——Deprecated 兼容旧脚本）；导入包 `PluginNode` 的行级旧键 `scope` 随 `plugin_phase` 一并豁免忽略（**`sort_order` 是绑定节点活字段，不豁免**）（契约 §16.7 目标模型 1）
 
 ### Fixed
 
@@ -113,6 +118,7 @@
 - **S23-B2** `82ad9e4` **POST 相位响应体改写失效**：`mutate().response(decorator)` 在 SCG 写回闭包捕获 response 之后才装配，`addBodyKeys` 等体改写从不生效（实播实锤；V1.6.1 迁移注释预告的独立票）→ 改走晚绑定桥真实生效（Header / 状态码改写旧模型下本就生效，口径不变）；**retry / 熔断对上游故障不可达**：PRE 链终点是 `Mono.empty()`，`retryWhen` / 熔断算子只包住「PRE 链余下部分」，对上游故障结构上不可达（限流算子照常）→ 洋葱模型包住转发后真正生效，retry 只对无请求体的请求生效（对齐 SCG 官方 Retry 默认）并复位 SCG 路由状态（契约 §16.6 F3/F4）
 - **S23-B3** `1e9a2eb` **logging 开请求体日志（`logRequestBody=true`）后带体请求挂死**：读请求体的分支用 `flatMap(委派).switchIfEmpty(无体分支)`，而 `chain.execute` 返回的 `Mono<Void>` 以空值完成、`switchIfEmpty` 必然误触发——带体请求被委派两次（第二次体已耗尽，旧模型下上游等待永不完成）；`param-mapping` / `cryptor-request` 共用的 `PluginBodySupport.rewriteRequestBody` 同款双转发，一并收口；**cache 捕获与响应体聚合不 release 源 DataBuffer**（内存泄漏）；**sharing 传播死代码**（`exchange.getRequest().mutate(...).build()` 的结果被丢弃，共享数据从未传到下游请求头）→ 真正把 `gw4j:shared:*` 传播成 `X-Gw4j-<key>` 请求头；**Redis 模式缓存条目丢响应头**（恢复条目后缺 Content-Type 等头）（契约 §16.6）
 - **S23-B5** `091425d` **模拟请求对非法 IP 字面量做 DNS 解析**（`remote_address` 填非法字面量时 `InetAddress.getByName` 走解析，最坏可挂 12 分钟）→ IP 字面量严格校验、绝不触发 DNS（契约 §16.6）
+- **S24-B1** `1bfa014` **`binding_config` 从未生效（契约谎言，引擎从未读过）**：契约自始写着「路由级插件配置 JSON，覆盖插件全局 config」，路由表单可编辑、链视图 / 模拟 / 导入导出 / 快照都带着它，但引擎 `getRouteBoundPluginRows` 把绑定映射成行就丢了——全仓主代码只有配置指纹对它哈希（开发库实锤：binding 1 的 `{"max_requests":100,…}` 是纯死配置；而 S14-B4 的「全局插件无需绑定」拒绑 + `uk_plugin_id` 唯一又堵死了「建第二行」的绕路，**当时没有任何办法给单条路由单独限流**）→ 位置模型下 `binding_config` 成为一等的位置覆盖配置，装载期与定义配置浅合并为生效配置、经 SPI 新重载 `ctx.config()` 真正到达插件（内置插件自 B4/B5 起消费；第三方旧签名插件暂不生效，见 ADR-023 后果②）（契约 §16.7 F2）
 
 ### Security
 

@@ -9,7 +9,7 @@
 
 ## 1. 部署顺序硬约束：admin 必须先于 gateway 起
 
-**为什么**：19 个 Flyway 迁移只在 admin-boot（`spring.flyway` 仅配在
+**为什么**：全部 Flyway 迁移（V1.0.0–V1.9.0，21 个）只在 admin-boot（`spring.flyway` 仅配在
 `gateway4j-admin-boot/src/main/resources/application.yml`）。gateway 启动期第一次
 `ConfigService.loadAllConfig()`（ServerAutoConfiguration 的 ApplicationRunner）**没有
 try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上下文，JVM 非零退出。
@@ -47,6 +47,43 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
 - **排障提示**：日志里的 `[POST]` 行现在来自合并后的 logging 插件（单链一条，
   请求首尾各一行）——看到成对 `[PRE]` + `[POST]` 属正常，别当成两行插件。
 
+### 1.2 S24 升级注意（V1.9.0 位置迁移：admin 先升级 → **立刻**升级网关）
+
+插件位置模型（ADR-023，契约 §16.7）删了 `gw_plugin.scope` / `sort_order` 两列，把「全局插件」
+变成共享段**位置**（`gw_route_plugin_binding.route_id IS NULL`），升级窗口与 V1.8.0 同款：
+
+- **顺序**：先升级 admin（启动自动跑 Flyway `V1.9.0`）→ **立刻**升级网关。窗口内旧版网关的
+  配置轮询 / 装载会报「列不存在」，但**仍按内存里最后一份配置转发**——流量不断、配置变更
+  不收敛，窗口越短越好。
+- **历史非空 GLOBAL 绑定升级后会活（行为变更，升级前必须盘点）**：V1.9.0 把历史上绑到
+  GLOBAL 行的绑定按配置分流——`binding_config` 为空对象的**物理删除**（无配置意图）；
+  **非空的保留**为该路由的路由段覆盖位置，且**升级后即生效**（此前 `binding_config` 是
+  引擎从未读过的死配置）。升级前在维护窗口跑一遍清单，确认没有不想要的「复活」：
+
+  ```sql
+  -- 升级前盘点：将被保留为路由段覆盖位置的历史 GLOBAL 绑定（升级后即生效）
+  SELECT b.id AS binding_id, b.route_id, b.plugin_id,
+         p.plugin_id AS plugin_key, b.binding_config
+  FROM gw_route_plugin_binding b
+  JOIN gw_plugin p ON p.id = b.plugin_id
+  WHERE p.scope = 'GLOBAL' AND p.is_deleted = 0
+    AND b.route_id IS NOT NULL AND b.is_deleted = 0
+    AND COALESCE(b.binding_config, '{}'::jsonb) <> '{}'::jsonb;
+  ```
+
+  盘出不该生效的，升级前先把 `binding_config` 清成 `'{}'`（会被删）或解绑。
+- **回滚到旧快照时共享段不动（管辖范围变更）**：S24 起快照版本 1.2 带顶层 `shared_chain`
+  （共享段位置整体入快照）——**只有带 `shared_chain` 的新快照**回滚才会整体替换共享段；
+  **旧快照（1.1 及以前）回滚只重建路由与路由段绑定，共享段保持现状不动**。用快照做止血
+  前先看 dry-run 预览的 `shared_chain` / `shared_chain_untouched` 计数，别以为回滚能把
+  全局插件链一并还原。
+- **`PLUGIN_SCOPE` 字典消失**：作用域概念退场，字典 `PLUGIN_SCOPE` 与枚举 `PluginScope`
+  删除——查询该 dict_code 返回 `10400`；依赖它的旧脚本 / 报表需要改。插件「全局 / 路由级」
+  的判别改看位置：`gw_route_plugin_binding.route_id` 是否为 NULL（共享段 / 路由段）。
+- **排障提示**：网关 `Config loaded` 日志行新增 `sharedChain=N`（共享段位置数）；一条链里
+  一个插件只出现一次（路由段覆盖共享段）——排查「为什么全局插件没跑这条路由」先看该路由
+  路由段是否放了同名定义。
+
 
 ## 2. 凭证清单与轮换（全量登出语义）
 
@@ -76,6 +113,8 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
 - 路由/插件导入与发布都落版本快照（`gw_route_version` / `V1.3.0__import_snapshot`）；
   回滚入口 `POST /v1/routes/import/rollback`（S18-B5 起：先 `dry_run:true` 看差异，
   真回滚必须带 `confirm_snapshot_id`，限额 2/min/IP）。
+- **S24 起（ADR-023）回滚管辖范围 = 路由 + 路由段**：旧快照回滚**不动共享段位置**；
+  只有带 `shared_chain` 的 1.2 快照才整体替换共享段——详见 §1.2。
 - 配置错误发布后的快速止血 = 回滚快照 → Redis pub/sub 推送 → gateway 秒级重载。
 - 应用镜像回滚：`IMAGE_TAG` 指回上一个镜像 tag（`deploy/.env.example` 的
   `IMAGE_TAG`），`docker compose up -d` 重建。fat jar 回滚不会动 DB schema

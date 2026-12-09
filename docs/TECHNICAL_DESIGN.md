@@ -250,14 +250,15 @@ Condition（分发条件）
   ▼
 插件链（S23 单链洋葱：每请求一条，终点是转发，见 5.2.2）
   │
-  ├─ 前置段（外→内）：全局行 → 路由绑定行（各按 sort_order 升序）
+  ├─ 前置段（外→内）：共享段位置 → 路由段位置（各按位置 sort_order 升序；
+  │   路由段有同名定义的共享段位置被覆盖、不进链，见 5.2.2 与 ADR-023）
   │   └─ 插件不调 chain.execute 即短路：转发不发生，外层后置段照常执行
   │      （命中 / 鉴权拒绝 / Mock 都进日志与指标）
   ▼
 转发至后端服务（Spring Cloud Gateway 原生转发 = 链终点）
   │   失败标记在转发终点设置（每次尝试前清空），错误上抛最外层统一信封 502/504
   ▼
-后置段（内→外回程）：路由绑定行 → 全局行
+后置段（内→外回程）：路由段位置 → 共享段位置
   │   转发成功之后插件后置段抛错 → 吞掉（fail-open），响应照常写回
   ▼
 返回响应（响应体改写走晚绑定桥；响应头 / 状态码改写走 beforeCommit）
@@ -307,7 +308,17 @@ public interface GatewayPlugin {
      */
     Mono<Void> execute(ServerWebExchange exchange, PluginChain chain);
 
-    /** 插件配置变更回调 */
+    /**
+     * S24 位置模型（ADR-023）：引擎与所有包装器的调用入口。ctx.config() 是当前链
+     * 位置的生效配置（定义配置 ‖ 位置覆盖配置，浅合并）——内置插件自 B4/B5 起改为
+     * 执行期经它取配置。默认实现落回旧签名：只实现旧签名的第三方 JAR / Groovy 插件
+     * 行为不变，但位置覆盖配置对它们不生效（设计内边界，见 ADR-023 后果②）。
+     */
+    default Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        return execute(ctx.exchange(), chain);
+    }
+
+    /** 插件配置变更回调（S24 起只留「定义配置兜底 + 资源初始化」） */
     void onConfigChange(PluginConfig config);
 
     /** 插件销毁回调 */
@@ -319,29 +330,49 @@ public interface PluginChain {
     Mono<Void> execute(ServerWebExchange exchange);
 }
 
-/** 插件上下文：ServerWebExchange attributes 的类型安全封装 */
+/** 插件上下文：ServerWebExchange attributes 的类型安全封装 + 当前链位置的生效配置（S24） */
 public interface PluginContext {
     <T> T get(String key, Class<T> type);
     void set(String key, Object value);
     ServerWebExchange exchange();
+
+    /** 当前链位置的生效配置（定义配置 ‖ 位置覆盖配置）；请求级 ctx 无配置 → null */
+    PluginConfig config();
+
+    /** 共享同一 exchange、携带给定生效配置的新视图（get/set 语义不变，原 ctx 不受影响） */
+    default PluginContext withConfig(PluginConfig config) { ... }
 }
 ```
 
 #### 5.2.2 插件链执行
 
-S23 单链洋葱模型（ADR-022）：每请求只装配一条链，终点是转发。装配顺序 = 全局行（ENABLED + GLOBAL，`sort_order` 升序、同值按行 id 兜底）→ 路由绑定行（绑定 `sort_order` 升序、同值按 binding id 兜底）；`plugin_phase` 不参与装配与排序。index 0 最外层：排前者**前置段先执行、后置段后执行**。
+S23 单链洋葱模型（ADR-022）+ S24 位置模型（ADR-023）：每请求只装配一条链，终点是转发。
+执行的最小单位是 `gw_route_plugin_binding` 的一个**位置**（`ChainEntry`：定义行关键字段定格 +
+位置 bindingId + 段内顺序 + 生效配置），装配顺序 = **共享段位置**（`route_id IS NULL`、定义 ENABLED，
+位置 `sort_order` 升序、同值按 binding id 兜底）**去掉被本路由路由段覆盖的** → **该路由的路由段位置**
+（绑定 `sort_order` 升序、同值按 binding id 兜底）；`plugin_phase` 不参与装配与排序。index 0 最外层：
+排前者**前置段先执行、后置段后执行**。
+
+**覆盖规则**（一条链里一个定义只出一个生效位置）：本路由的路由段有某定义的位置，就用它
+（配置与位置都以路由段为准），共享段的同名位置不进链——否则 logging / metrics 双跑
+（S14-B4 修的病在位置模型下的等价物）。分发路由只装解析到的目标路由的路由段。
+
+**每位置配置**：生效配置 = 定义配置（`gw_plugin.config`）‖ 位置覆盖配置（`binding_config`），
+JSON 对象浅合并（`EffectiveConfigs.merge`，同名键位置覆盖、非法输入 fail-open 退化）。
+`ConfiguredPlugin` 在每次执行时把生效配置以不可变视图（`ctx.withConfig(effective)`）绑给委托，
+插件经 `ctx.config()` 读取；通用键 `on_error` 同样从生效配置取。
 
 ```
 请求（自上而下）
   │
   ▼
-┌ 全局插件 A ──────────────────────────┐  最外层（index 0）
+┌ 共享段插件 A ─────────────────────────┐  最外层（index 0）
 │  前置段 A                             │
-│  ┌ 全局插件 B ────────────────────┐  │
+│  ┌ 共享段插件 B ──────────────────┐  │
 │  │  前置段 B                       │  │
-│  │  ┌ 路由绑定插件 X ─────────┐   │  │
+│  │  ┌ 路由段插件 X ──────────┐   │  │
 │  │  │  前置段 X                │   │  │
-│  │  │  ┌ 路由绑定插件 Y ──┐   │   │  │
+│  │  │  ┌ 路由段插件 Y ───┐   │   │  │
 │  │  │  │  前置段 Y         │   │   │  │
 │  │  │  │  ┌───────────┐  │   │   │  │
 │  │  │  │  │ 转发终点   │  │   │   │  │  ← SCG 原生转发（链的终点）
@@ -365,7 +396,7 @@ S23 单链洋葱模型（ADR-022）：每请求只装配一条链，终点是转
 - **错误**：转发失败标记在转发终点设置（每次尝试前清空，重试成功不误标），错误上抛最外层 `UpstreamErrorMappingFilter`（502/504 统一信封）；转发成功之后插件后置段抛错 → 吞掉（fail-open），响应照常写回。
 - **响应体改写唯一路径 = 晚绑定桥**（`PluginResponseDecorationBridgeFilter`，order=-2）：插件经 `ResponseDecoration.decorate(exchange, factory)` 注册装饰工厂，写回时才解析应用，多插件按「包住已有工厂」叠加（后注册者 = 写回链最外层）；`mutate().response()` 在本引擎任何相位都不可达，禁止再用。响应**头 / 状态码**改写走 `beforeCommit`（上游头提交前一刻才在场）。
 - **动态插件超时两段窗口**（`TimeoutGuardedPlugin`，默认 1000ms）：调 `chain.execute` 之前 ≤ T（插件自身工作）、下游终止后插件收尾 ≤ T——委派型 Groovy / JAR 插件不把超时压到上游响应上。
-- 插件行 / 绑定行变更经配置指纹触达网关（S23-B1 起指纹覆盖全部六类配置表，见 5.3.2）。
+- 插件行 / 位置行（绑定行与共享段位置）变更经配置指纹触达网关（S23-B1 起指纹覆盖全部六类配置表；S24 起共享段写操作另发 global-plugin 事件 → 网关全量重载，见 5.3.2）。
 
 #### 5.2.3 插件类型实现
 
@@ -437,6 +468,9 @@ public class GroupPlugin implements GatewayPlugin {
 }
 ```
 
+> **S24 位置模型**：成员各取**自己定义行**的配置（成员的生效配置 = 成员定义 ‖ 成员自己的
+> 位置覆盖配置）；组的位置覆盖配置只作用于组本身（通用键，如 `on_error`），不下渗给成员。
+
 ### 5.3 配置中心
 
 #### 5.3.1 配置加载
@@ -446,21 +480,25 @@ public class GroupPlugin implements GatewayPlugin {
   │
   ▼
 从数据库加载全量配置
-  ├─ 路由配置（含条件、插件绑定）
-  ├─ 插件配置（含 JAR/Groovy/分组）
-  └─ 全局插件排序
+  ├─ 路由配置（含条件、插件位置）
+  ├─ 插件定义（含 JAR/Groovy/分组）
+  └─ 插件位置（共享段 + 各路由路由段）
   │
   ▼
-写入 Caffeine 本地缓存
+写入 Caffeine 本地缓存（无 TTL，刷新只由装载显式驱动，ADR-021）
   │
   ▼
 构建路由匹配树（Trie + 条件索引）
   │
   ▼
-构建插件链（全局 + 每条路由）
+构建链位置索引（S24 位置模型，ADR-023）
+  ├─ 共享段索引：route_id IS NULL 的位置 → List<ChainEntry>
+  │  （定义行存在且 ENABLED，位置 sort 升序、同值按 binding id）
+  └─ 路由段索引：Map<routeId, List<ChainEntry>>（同款过滤与排序；
+     生效配置 = 定义配置 ‖ binding_config 在装载期合并好）
   │
   ▼
-网关就绪，开始接收请求
+网关就绪，开始接收请求（请求期 composeChain(routeId) O(1) 装配有效链）
 ```
 
 #### 5.3.2 配置热更新
@@ -491,7 +529,10 @@ public class GroupPlugin implements GatewayPlugin {
 > **S23-B1 起的触达口径（ADR-022 决策 11）**：绑定写操作（bind / update / unbind / sort）
 > 也发布 `ConfigChangeEvent` 并广播 Redis pub/sub `gateway4j:config:changed`
 > （changedType=route）——此前四个绑定写方法既不推送也不改指纹，单独一次绑定变更在网关
-> 侧从不生效。网关侧指纹（`ConfigFingerprint`）覆盖引擎装载的**全部六类表**：
+> 侧从不生效。**S24-B2b 起（ADR-023）**：共享段位置写操作（放置 / 更新 / 移出 / 排序）各发
+> 恰好一条 `GLOBAL_PLUGIN` 事件（changedType=global-plugin → 网关全量重载；排序全跳过 =
+> 数据零变化时不发事件），快照回滚替换共享段后同样补发。网关侧指纹（`ConfigFingerprint`）
+> 覆盖引擎装载的**全部六类表**：
 > gw_route / gw_route_condition / gw_plugin / gw_route_plugin_binding /
 > gw_route_predicate / gw_route_filter；合并规则 = 逐行哈希先经 fmix64 非线性扩散、
 > 再对行求和——求和可交换（行序无关，UPDATE 改物理行序不假报警）、fmix64 扩散保证
@@ -588,9 +629,12 @@ fun.commons.gateway4j
 | `GatewayWebHandler` | 实现 `WebHandler`，网关请求入口，编排插件链（单链）→ 路由决策 → 转发 |
 | `RouteDispatcher` | 分发路由决策引擎，评估条件、处理嵌套、深度控制 |
 | `RouteMatcher` | 路径匹配，基于 Trie 树快速定位入口分发路由 |
-| `PluginChainFactory` | 根据配置构建插件链（全局 + 路由级） |
+| `PluginChainFactory` | 根据配置构建插件链（共享段 + 每条路由路由段，S24 位置模型） |
 | `DefaultPluginChain` | 插件链默认实现，按序执行插件 |
-| `PluginExecutionFilter` | S23 单链装配与转发终点（全局行 → 路由绑定行 → forward；失败标记在终点设置） |
+| `PluginExecutionFilter` | S23 单链装配与转发终点（共享段位置 → 路由段位置 → forward；S24 走 `ConfigService.composeChain` 的覆盖规则；失败标记在终点设置） |
+| `ChainEntry` | S24 链位置不可变索引快照（定义行关键字段定格 + 位置 bindingId + 段内顺序 + 生效配置） |
+| `EffectiveConfigs` | S24 生效配置合并（定义配置 ‖ 位置覆盖配置，JSON 对象浅合并，fail-open 边界） |
+| `ConfiguredPlugin` | 把位置顺序与生效配置（`ctx.withConfig` 不可变视图）钉到共享插件实例上的适配器；`on_error` 从生效配置提取 |
 | `FailSafePluginChainRunner` | 单链执行与三类错误边界（fail-open / 转发错误传播 / 转发成功后吞后置段错误） |
 | `PluginResponseDecorationBridgeFilter` | 响应体改写晚绑定桥（order=-2，写回时解析装饰工厂，唯一体改写路径） |
 | `TimeoutGuardedPlugin` | 动态插件两段超时窗口（委派前 ≤ T、下游终止后收尾 ≤ T） |
@@ -613,10 +657,10 @@ fun.commons.gateway4j
 请求 → GatewayWebHandler（自定义）
          │
          ├─ RouteDispatcher（分发路由决策）
-         ├─ PluginExecutionFilter：插件链（S23 单链洋葱）
-         │     前置段（外→内）：全局行 → 路由绑定行
+         ├─ PluginExecutionFilter：插件链（S23 单链洋葱；S24 位置模型装配）
+         │     前置段（外→内）：共享段位置 → 路由段位置（路由段覆盖同名共享段）
          │     └─ [转发续体 = SCG 原生转发]  ← 链的终点
-         │     后置段（内→外回程）：路由绑定行 → 全局行
+         │     后置段（内→外回程）：路由段位置 → 共享段位置
          │
          ▼
        Spring Cloud Gateway 原生 RouteLocator

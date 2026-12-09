@@ -78,7 +78,7 @@ cd gateway4j-admin-ui && npm run build
 
 - **分发路由**：不指向后端服务，根据条件分发到不同后置路由，支持嵌套（最大 5 层）
 - **后置路由**：指向实际后端服务，必须跟在分发路由后面
-- **插件链**：单链洋葱——全局行（外）→ 路由绑定行（内）→ 转发终点；排前者先处理请求、后处理响应，短路不跑转发但外层后置段照常执行（ADR-022）
+- **插件链**：单链洋葱 + 位置模型（S24）——插件行 = 定义、`gw_route_plugin_binding` 一行 = 位置（route_id NULL = 共享段 / 非空 = 路由段），有效链 = 共享段（去掉被本路由路由段覆盖的）→ 路由段 → 转发终点；排前者先处理请求、后处理响应，短路不跑转发但外层后置段照常执行（ADR-022 / ADR-023）；生效配置 = 定义配置 ‖ 位置覆盖配置（浅合并，内置插件经 `ctx.config()` 取）
 - **配置热更新**：数据库持久化 + Redis pub/sub `gateway4j:config:changed` 推送（绑定变更即时推送）+ 60s 指纹轮询兜底 + 5min 一致性巡检自愈；配置指纹覆盖引擎装载的六类配置表；配置缓存（Caffeine）**无 TTL**，只由装载显式刷新（ADR-021）
 
 ## 文档索引
@@ -112,4 +112,5 @@ cd gateway4j-admin-ui && npm run build
 | ADR-020 配置水位语义（锚「最近一次成功同步检查」而非「最近装载」，空闲不再单调增长误报） | docs/adr/ADR-020-config-watermark-semantics.md |
 | ADR-021 配置缓存无 TTL（空闲 5 分钟插件链静默消失的根因；显式刷新 + 巡检自愈） | docs/adr/ADR-021-config-cache-no-ttl.md |
 | ADR-022 单链洋葱插件模型（单链排序 / 短路与错误语义 / 晚绑定桥 / 去相位与合并迁移） | docs/adr/ADR-022-single-chain-onion-plugin-model.md |
+| ADR-023 插件位置模型（行 = 定义 / 位置 = 绑定行 / 共享段·路由段与覆盖规则 / 每位置配置 SPI / 资源按配置串；ADR-014 改述为段隔离、ADR-022 全局行表述取代、ADR-007 回滚补段规则） | docs/adr/ADR-023-plugin-placement-model.md |
 | Flyway 初始迁移 | gateway4j-admin-boot/src/main/resources/db/migration/V1.0.0__init_schema.sql |

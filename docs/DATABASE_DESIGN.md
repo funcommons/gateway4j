@@ -1,4 +1,4 @@
-# 可视化网关 - 数据库设计 V1.8.1
+# 可视化网关 - 数据库设计 V1.9.0
 
 ## 1. 基础信息
 
@@ -22,6 +22,7 @@
 | V1.7.0 | 2026-11-23 | 修订 | 新增表 gw_route_predicate（路由级 SCG 原生谓词，S12-1）：迁移 V1.7.0__route_predicate.sql 幂等建表 + idx_route_predicate_route 索引 + set_updated_at 触发器；§3/§4/§5.15/§7/§8 同步 | S12-1 | - |
 | V1.8.0 | 2026-11-23 | 修订 | S12 路由创建 SCG 1:1 形态（S12-7b）：新增表 gw_route_filter（路由级 SCG 原生 filter 定义串）+ gw_route 新增列 metadata（JSONB；迁移 V1.7.1__route_filter_and_metadata.sql 未建 GIN 索引，见 §5.1）；§3/§4/§5.1/§5.16/§7/§8 同步 | S12-7b | - |
 | V1.8.1 | 2026-12-08 | 修订 | S23 插件链单链化（S23-B4a，ADR-022）：迁移 V1.8.0__plugin_single_chain.sql 删 gw_plugin.plugin_phase 列与 idx_plugin_scope_phase、建 idx_plugin_scope_sort，存量 `-post` 成对行按合并规则收敛（config 并集 / 合并启用语义 / 绑定改指·合并·删除 / 分组成员改指 / 孤儿改名），sort_order 注释改单链口径；§5.3/§7/§9.4/§10.2 同步（§9.4 字典 PLUGIN_PHASE 改名 PLUGIN_STAGE） | S23-D1b | - |
+| V1.9.0 | 2026-12-08 | 修订 | S24 插件位置模型（S24-B2a，ADR-023）：迁移 V1.9.0__plugin_placement.sql——行 = 定义（删 gw_plugin.scope / sort_order 列与 idx_plugin_scope_sort）、位置 = gw_route_plugin_binding 行（route_id 放开 NOT NULL，NULL = 共享段位置；uk_binding_route_plugin 拆为共享段 / 路由段两条部分唯一索引；GLOBAL 行迁移为共享段位置、空配置历史 GLOBAL 绑定删除 / 非空保留为路由段覆盖位置）；§3/§4/§5.3/§5.7/§9.5/§10.2 同步（§9.5 字典 PLUGIN_SCOPE 删除） | S24-D1 | - |
 
 ## 2. 全局规范
 
@@ -114,7 +115,7 @@ CREATE UNIQUE INDEX uk_route_name ON gw_route (route_name) WHERE is_deleted = 0;
 ```mermaid
 erDiagram
     gw_route ||--o{ gw_route_condition : "1:N 分发条件"
-    gw_route ||--o{ gw_route_plugin_binding : "1:N 绑定插件"
+    gw_route ||--o{ gw_route_plugin_binding : "1:N 路由段位置（S24；共享段位置 route_id 为空，不入此关系）"
     gw_route ||--|| gw_route_canvas : "1:1 画布数据"
     gw_route ||--o{ gw_route_predicate : "1:N 路由级 SCG 谓词"
     gw_route ||--o{ gw_route_filter : "1:N 路由级 SCG 过滤器"
@@ -148,9 +149,9 @@ erDiagram
     }
 
     gw_route_plugin_binding {
-        BIGSERIAL id PK "主键"
-        BIGINT route_id FK "路由ID"
-        BIGINT plugin_id FK "插件ID"
+        BIGSERIAL id PK "主键（位置行）"
+        BIGINT route_id FK "位置所属路由（NULL=共享段位置，对所有路由生效）"
+        BIGINT plugin_id FK "插件定义ID"
     }
 
     gw_route_predicate {
@@ -246,11 +247,11 @@ erDiagram
 |---|---|---|---|---|---|
 | 1 | gw_route | 事务表 | ≤ 1,000 | BIGINT 雪花 | 5 |
 | 2 | gw_route_condition | 关系表 | ≤ 10,000 | BIGSERIAL | 3 |
-| 3 | gw_plugin | 实体表 | ≤ 200 | BIGINT 雪花 | 5 |
+| 3 | gw_plugin | 实体表 | ≤ 200 | BIGINT 雪花 | 4 |
 | 4 | gw_plugin_jar | 扩展表 | ≤ 100 | BIGSERIAL | 1 |
 | 5 | gw_plugin_groovy | 扩展表 | ≤ 100 | BIGSERIAL | 1 |
 | 6 | gw_plugin_group_item | 关系表 | ≤ 500 | BIGSERIAL | 2 |
-| 7 | gw_route_plugin_binding | 关系表 | ≤ 10,000 | BIGSERIAL | 3 |
+| 7 | gw_route_plugin_binding | 关系表 | ≤ 10,000 | BIGSERIAL | 4 |
 | 8 | gw_route_canvas | 扩展表 | ≤ 1,000 | BIGSERIAL | 2 |
 | 9 | gw_config_push_log | 日志表 | ≤ 1,000,000/月 | BIGSERIAL | 2 |
 | 10 | gw_user | 实体表 | ≤ 100 | BIGINT 雪花 | 1 |
@@ -374,10 +375,8 @@ CREATE TABLE gw_plugin (
     plugin_name    VARCHAR(50)  NOT NULL,
     plugin_id      VARCHAR(50)  NOT NULL,       -- 如 security、rate-limiter（'-post' 后缀已废止）
     plugin_type    VARCHAR(20)  NOT NULL,       -- BUILTIN / JAR / GROOVY / GROUP
-    scope          VARCHAR(20)  NOT NULL DEFAULT 'ROUTE',  -- GLOBAL / ROUTE
-    status         VARCHAR(20)  NOT NULL DEFAULT 'DISABLED',  -- ENABLED / DISABLED / UNINSTALLED
-    sort_order     INT          NOT NULL DEFAULT 0,  -- 单链内执行顺序（升序，同值按 id）
-    config         JSONB        NOT NULL DEFAULT '{}'::jsonb,  -- [ENCRYPT: AES-256-GCM]
+    status         VARCHAR(20)  NOT NULL DEFAULT 'DISABLED',  -- ENABLED / DISABLED / UNINSTALLED（定义总开关）
+    config         JSONB        NOT NULL DEFAULT '{}'::jsonb,  -- 定义配置 [ENCRYPT: AES-256-GCM]
     remark         VARCHAR(200) DEFAULT NULL,
     config_version BIGINT       NOT NULL DEFAULT 0,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -389,22 +388,19 @@ CREATE TABLE gw_plugin (
 CREATE UNIQUE INDEX uk_plugin_name ON gw_plugin (plugin_name) WHERE is_deleted = 0;
 CREATE UNIQUE INDEX uk_plugin_id ON gw_plugin (plugin_id) WHERE is_deleted = 0;
 CREATE INDEX idx_plugin_type ON gw_plugin (plugin_type);
-CREATE INDEX idx_plugin_scope_sort ON gw_plugin (scope, sort_order);
 CREATE INDEX idx_plugin_config ON gw_plugin USING GIN (config);
 
 CREATE TRIGGER trg_gw_plugin_updated_at
     BEFORE UPDATE ON gw_plugin
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE gw_plugin IS '插件';
+COMMENT ON TABLE gw_plugin IS '插件（S24 起 = 定义：类型与默认配置；放置与顺序见 gw_route_plugin_binding）';
 COMMENT ON COLUMN gw_plugin.id IS '主键（雪花ID）';
 COMMENT ON COLUMN gw_plugin.plugin_name IS '插件名称';
 COMMENT ON COLUMN gw_plugin.plugin_id IS '插件唯一标识';
 COMMENT ON COLUMN gw_plugin.plugin_type IS '插件类型：BUILTIN/JAR/GROOVY/GROUP';
-COMMENT ON COLUMN gw_plugin.scope IS '作用范围：GLOBAL/ROUTE';
-COMMENT ON COLUMN gw_plugin.status IS '状态：ENABLED/DISABLED/UNINSTALLED';
-COMMENT ON COLUMN gw_plugin.sort_order IS '排序值（单链内执行顺序，升序：全局行在外、路由绑定行在内；同值按 id 升序）';
-COMMENT ON COLUMN gw_plugin.config IS '插件配置参数（JSONB）[ENCRYPT: AES-256-GCM]';
+COMMENT ON COLUMN gw_plugin.status IS '状态（定义总开关）：ENABLED/DISABLED/UNINSTALLED——DISABLED 则其所有位置都不执行';
+COMMENT ON COLUMN gw_plugin.config IS '定义配置（JSONB）[ENCRYPT: AES-256-GCM]——与位置覆盖配置浅合并为生效配置';
 COMMENT ON COLUMN gw_plugin.remark IS '备注';
 COMMENT ON COLUMN gw_plugin.config_version IS '配置版本号（单调递增）';
 COMMENT ON COLUMN gw_plugin.created_at IS '创建时间';
@@ -441,6 +437,12 @@ COMMENT ON COLUMN gw_plugin.is_deleted IS '逻辑删除 0=未删除 1=已删除'
 > **滚动升级注意**：列删除后旧版网关的配置轮询会报「列不存在」，只影响其配置同步
 > （继续按内存里最后一份配置转发），须在 admin 升级后**立刻**升级网关（ADR-012 部署顺序
 > 不变：admin 先起）。
+>
+> **S24-B2a 位置迁移（`V1.9.0__plugin_placement.sql`，2026-12-08）**：行模型去作用域
+> （ADR-023 位置模型，契约 §16.7 目标模型 1）——上方 SQL 块已同步为迁移后的现值
+> （`scope` / `sort_order` 两列删除、`idx_plugin_scope_sort` 删除）。**行 = 定义**：本表只剩
+> 类型与默认配置；「在哪生效、什么顺序、什么覆盖配置」全部是
+> `gw_route_plugin_binding` 位置行（§5.7）的属性。迁移规则见 §5.7 注记。
 
 ### 5.4 gw_plugin_jar - JAR 插件（扩展表）
 
@@ -531,22 +533,23 @@ COMMENT ON COLUMN gw_plugin_group_item.sort_order IS '组内排序值';
 COMMENT ON COLUMN gw_plugin_group_item.created_at IS '创建时间';
 ```
 
-### 5.7 gw_route_plugin_binding - 路由-插件绑定（关系表）
+### 5.7 gw_route_plugin_binding - 插件位置（关系表，S24 起承载共享段 / 路由段）
 
 ```sql
 CREATE TABLE gw_route_plugin_binding (
     id             BIGSERIAL,
-    route_id       BIGINT NOT NULL,
-    plugin_id      BIGINT NOT NULL,
+    route_id       BIGINT DEFAULT NULL,   -- NULL = 共享段位置（对所有路由生效）；非空 = 该路由的路由段位置
+    plugin_id      BIGINT NOT NULL,       -- 插件定义行 id（gw_plugin.id）
     sort_order     INT    NOT NULL DEFAULT 0,
-    binding_config JSONB  NOT NULL DEFAULT '{}'::jsonb,  -- [ENCRYPT: AES-256-GCM]
+    binding_config JSONB  NOT NULL DEFAULT '{}'::jsonb,  -- 位置覆盖配置 [ENCRYPT: AES-256-GCM]
     created_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     is_deleted     SMALLINT    NOT NULL DEFAULT 0,
     PRIMARY KEY (id)
 );
 
-CREATE UNIQUE INDEX uk_binding_route_plugin ON gw_route_plugin_binding (route_id, plugin_id) WHERE is_deleted = 0;
+CREATE UNIQUE INDEX uk_binding_shared_plugin ON gw_route_plugin_binding (plugin_id) WHERE route_id IS NULL AND is_deleted = 0;
+CREATE UNIQUE INDEX uk_binding_route_plugin ON gw_route_plugin_binding (route_id, plugin_id) WHERE route_id IS NOT NULL AND is_deleted = 0;
 CREATE INDEX idx_binding_route ON gw_route_plugin_binding (route_id);
 CREATE INDEX idx_binding_config ON gw_route_plugin_binding USING GIN (binding_config);
 
@@ -554,16 +557,42 @@ CREATE TRIGGER trg_gw_route_plugin_binding_updated_at
     BEFORE UPDATE ON gw_route_plugin_binding
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE gw_route_plugin_binding IS '路由-插件绑定';
-COMMENT ON COLUMN gw_route_plugin_binding.id IS '主键';
-COMMENT ON COLUMN gw_route_plugin_binding.route_id IS '路由ID';
-COMMENT ON COLUMN gw_route_plugin_binding.plugin_id IS '插件ID';
-COMMENT ON COLUMN gw_route_plugin_binding.sort_order IS '绑定排序值';
-COMMENT ON COLUMN gw_route_plugin_binding.binding_config IS '路由级插件配置覆盖（JSONB）[ENCRYPT: AES-256-GCM]';
+COMMENT ON TABLE gw_route_plugin_binding IS '插件位置（S24 位置模型：行 = 定义、本表一行 = 一个位置）';
+COMMENT ON COLUMN gw_route_plugin_binding.id IS '主键（位置行 id，共享段 / 路由段操作句柄）';
+COMMENT ON COLUMN gw_route_plugin_binding.route_id IS '位置所属路由：NULL = 共享段位置（对所有路由生效）；非空 = 该路由的路由段位置';
+COMMENT ON COLUMN gw_route_plugin_binding.plugin_id IS '插件定义行 id（gw_plugin.id）';
+COMMENT ON COLUMN gw_route_plugin_binding.sort_order IS '段内顺序（共享段 / 路由段各自升序，同值按 id 升序）';
+COMMENT ON COLUMN gw_route_plugin_binding.binding_config IS '位置覆盖配置：{} = 全用定义配置；与 gw_plugin.config 浅合并，同名键位置覆盖 [ENCRYPT: AES-256-GCM]';
 COMMENT ON COLUMN gw_route_plugin_binding.created_at IS '创建时间';
 COMMENT ON COLUMN gw_route_plugin_binding.updated_at IS '更新时间';
 COMMENT ON COLUMN gw_route_plugin_binding.is_deleted IS '逻辑删除 0=未删除 1=已删除';
 ```
+
+> **S24-B2a 位置迁移（`V1.9.0__plugin_placement.sql`，2026-12-08）**：`route_id` 放开
+> NOT NULL（NULL = 共享段位置），`uk_binding_route_plugin` 拆成两条部分唯一索引——
+> `uk_binding_shared_plugin (plugin_id) WHERE route_id IS NULL AND is_deleted = 0`
+> （共享段每个定义至多一条）、`uk_binding_route_plugin (route_id, plugin_id) WHERE
+> route_id IS NOT NULL AND is_deleted = 0`（每条路由每个定义至多一条）。迁移五规则
+>（整文件单事务、可重入——①② 读 scope 列的语句包在列存在性守卫里）：
+>
+> **⓪ 序列校准**：绑定表 id 是 BIGSERIAL，库里既有种子小 id（如 1、2）又有应用写的
+>    雪花 id——先 `setval` 到 `max(id)` 再走默认值（nextval），此后不与雪花 id 相撞。
+> **⓪½ route_id DROP NOT NULL**——必须先于 ①（共享段位置 route_id 为 NULL）。
+> **① 每个 GLOBAL 活行（scope='GLOBAL' AND is_deleted=0）→ 一条共享段位置**：
+>    route_id NULL、sort_order = 行 sort_order、binding_config `'{}'`；NOT EXISTS
+>   （同定义已有共享段活位置）防重。
+> **② 历史上绑到 GLOBAL 活行的绑定**：`COALESCE(binding_config,'{}') = '{}'` 的**物理删除**
+>   （无配置意图、只会改执行位置）；非空的**保留**为该路由的路由段覆盖位置，**升级后即生效**
+>   （RUNBOOK §1.2 明示，升级前先盘点）。只看 `p.is_deleted=0` 的 GLOBAL 行：绑到软删行的
+>    绑定两侧都不再可见，不在迁移处置范围，留待数据清理。
+> **③ 唯一约束拆分** + route_id / binding_config / sort_order 三列注释改位置口径。
+> **④ gw_plugin 删 scope / sort_order 列与 idx_plugin_scope_sort**（§5.3）。
+>
+> **滚动升级注意**：gw_plugin 列删除后旧版网关的配置轮询会报「列不存在」（同 V1.8.0），
+> admin 先升并**立刻**升网关。**开发库基线变化（S24 实播）**：绑定 3 → **9**（共享段 7 +
+> 路由段 2，其中 binding 210 仍是历史悬空位置——不进任何有效链）；
+> 原 binding 1（GLOBAL 行的非空覆盖配置绑定）按规则 2 保留为路由段覆盖位置，空配置
+> 历史绑定（binding 2）删除。
 
 ### 5.8 gw_route_canvas - 路由画布数据（扩展表）
 
@@ -920,7 +949,7 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 | gw_user | phone | MASK: 186****1234 | 手机号脱敏，保留前3后4位 |
 | gw_user | real_name | MASK: *明 | 姓名脱敏，保留末位 |
 | gw_plugin | config | ENCRYPT: AES-256-GCM | 插件配置中含密钥、Token等敏感参数 |
-| gw_route_plugin_binding | binding_config | ENCRYPT: AES-256-GCM | 路由级插件配置覆盖，同上 |
+| gw_route_plugin_binding | binding_config | ENCRYPT: AES-256-GCM | 位置覆盖配置（共享段 / 路由段），同上 |
 
 > 实现方式：使用 framework4j-sensitive 的 `EncryptedFieldTypeHandler` 处理加密字段，查询返回时由框架层统一脱敏。
 
@@ -942,12 +971,12 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 | uk_plugin_name | gw_plugin | plugin_name | UNIQUE PARTIAL (WHERE is_deleted=0) | 插件名称唯一性校验 | 高 |
 | uk_plugin_id | gw_plugin | plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | 插件标识唯一性校验 | 高 |
 | idx_plugin_type | gw_plugin | plugin_type | B-Tree | 按插件类型筛选 | 低（4值） |
-| idx_plugin_scope_sort | gw_plugin | scope, sort_order | B-Tree 复合 | 查询全局/路由插件及排序（单链执行序，S23 V1.8.0 起替代 idx_plugin_scope_phase） | 中 |
 | idx_plugin_config | gw_plugin | config | GIN | JSONB 配置键检索 | 中 |
 | uk_plugin_jar_plugin_id | gw_plugin_jar | plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | JAR插件一对一关联 | 高 |
 | uk_plugin_groovy_plugin_id | gw_plugin_groovy | plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | Groovy插件一对一关联 | 高 |
 | idx_group_plugin | gw_plugin_group_item | group_plugin_id | B-Tree | 查询分组内成员 | 高 |
-| uk_binding_route_plugin | gw_route_plugin_binding | route_id, plugin_id | UNIQUE PARTIAL (WHERE is_deleted=0) | 同一路由不重复绑定插件 | 高 |
+| uk_binding_shared_plugin | gw_route_plugin_binding | plugin_id | UNIQUE PARTIAL (WHERE route_id IS NULL AND is_deleted=0) | 共享段每个定义至多一条位置（S24 V1.9.0） | 高 |
+| uk_binding_route_plugin | gw_route_plugin_binding | route_id, plugin_id | UNIQUE PARTIAL (WHERE route_id IS NOT NULL AND is_deleted=0) | 每条路由每个定义至多一条位置（S24 V1.9.0 同名重建，原为无 WHERE route_id 条件的全绑定的唯一索引） | 高 |
 | idx_binding_route | gw_route_plugin_binding | route_id | B-Tree | 查询路由绑定的插件 | 高 |
 | idx_binding_config | gw_route_plugin_binding | binding_config | GIN | JSONB 配置键检索 | 中 |
 | idx_canvas_data | gw_route_canvas | canvas_data | GIN | JSONB 画布数据检索（当前查询模式可能不需要，见 DDL 注释） | 低 |
@@ -1028,12 +1057,17 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 | POST | 后置阶段（只在响应段生效） | 字典 PLUGIN_STAGE / 运行态目录 `stages` |
 | AROUND | 前后置（前后段都生效，S23-B3 成对合并类口径） | 字典 PLUGIN_STAGE / 运行态目录 `stages`（目录展开为 `["PRE","POST"]`） |
 
-### 9.5 PLUGIN_SCOPE - 插件作用范围
+### 9.5 PLUGIN_SCOPE - 插件作用范围（**S24 起已删除**）
 
-| 枚举值 | 含义 | 使用表 |
+> **S24-B2a 起删除**（位置模型，ADR-023）：作用域概念退场、`gw_plugin.scope` 列删除，
+> 字典 `PLUGIN_SCOPE` 与枚举 `PluginScope` 全仓无消费者——查询该 dict_code 走未知字典
+> 分支（`10400`）。「全局 / 路由级」的语义由 `gw_route_plugin_binding.route_id` 是否为空
+> 表达（共享段 / 路由段位置，§5.7），不再是一行的性质。下表为历史口径（V1.9.0 前），仅存档：
+
+| 枚举值 | 含义 | 使用表（已删列） |
 |---|---|---|
-| GLOBAL | 全局作用域 | gw_plugin |
-| ROUTE | 路由作用域 | gw_plugin |
+| GLOBAL | 全局作用域 | gw_plugin.scope（已删） |
+| ROUTE | 路由作用域 | gw_plugin.scope（已删） |
 
 ### 9.6 PLUGIN_STATUS - 插件状态
 
@@ -1150,17 +1184,21 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 > SnowflakeDistributor 生成。新库按序执行全部迁移后同样收敛为本表，不残留
 > `plugin_id LIKE '%-post'` 的行。
 
-| plugin_id | plugin_name | plugin_type | scope | 来源迁移 |
-|---|---|---|---|---|
-| security | 安全插件 | BUILTIN | GLOBAL | V1.0.0 |
-| cache | 缓存插件 | BUILTIN | GLOBAL | V1.0.0（`cache-post` 已并入） |
-| rate-limiter | 限流插件 | BUILTIN | GLOBAL | V1.0.0 |
-| sharing | 共享插件 | BUILTIN | GLOBAL | V1.0.0（`sharing-post` 已并入） |
-| logging | 日志插件 | BUILTIN | GLOBAL | V1.0.0（`logging-post` 已并入） |
-| tracing | 跟踪插件 | BUILTIN | GLOBAL | V1.0.0（`tracing-post` 已并入） |
-| metrics | 指标采集插件 | BUILTIN | GLOBAL | V1.3.3（`metrics-post` 已并入，保持 ENABLED） |
-| dingtalk | 钉钉认证插件 | BUILTIN | GLOBAL | V1.6.0 |
-| watermark | 安全水印插件 | BUILTIN | GLOBAL | V1.6.0 |
+| plugin_id | plugin_name | plugin_type | 来源迁移 |
+|---|---|---|---|
+| security | 安全插件 | BUILTIN | V1.0.0 |
+| cache | 缓存插件 | BUILTIN | V1.0.0（`cache-post` 已并入） |
+| rate-limiter | 限流插件 | BUILTIN | V1.0.0 |
+| sharing | 共享插件 | BUILTIN | V1.0.0（`sharing-post` 已并入） |
+| logging | 日志插件 | BUILTIN | V1.0.0（`logging-post` 已并入） |
+| tracing | 跟踪插件 | BUILTIN | V1.0.0（`tracing-post` 已并入） |
+| metrics | 指标采集插件 | BUILTIN | V1.3.3（`metrics-post` 已并入，保持 ENABLED） |
+| dingtalk | 钉钉认证插件 | BUILTIN | V1.6.0 |
+| watermark | 安全水印插件 | BUILTIN | V1.6.0 |
+
+> **S24-B2a 注**：`scope` 列已删（上表该列随之移除）——这 9 行 GLOBAL 定义经 V1.9.0 迁移
+> 各获得一条共享段位置（`gw_route_plugin_binding.route_id IS NULL`，sort_order 沿用行
+> sort_order、binding_config `'{}'`），见 §5.7 注记。
 
 ### 10.3 权限
 

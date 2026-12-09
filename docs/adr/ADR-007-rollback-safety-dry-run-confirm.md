@@ -35,3 +35,5 @@
 - **负面（诚实边界）**：真回滚形态目前**只在单测钉**（confirm 缺失 / 不符 → 零写），未在开发库实跑——契约 §16.1 遗留池记录「compose 冒烟后可在一次性库实跑」；dry-run 审计行的语义归类待 S20 收口
 - **被否决**：方案 1（后端裸奔）；方案 2（语义错位 + 六表级联恢复不成比例）；补快照列表 / DELETE 端点（现状只有 `POST import/snapshot` / `import/rollback`，清理走 SQL——S16-B2 查证，端点扩充归后续票）
 - **实播证据**：契约 §16.1 S18-B5（dry-run 实播 7/7：快照 #25 共 227 条 vs 当前 7 → to_add 220 / unchanged 7 / to_delete 0，六表零写，第 3 次 429）；`RouteController` rollback javadoc
+
+> 后续修订（S24 位置模型，ADR-023）：「清空当前路由数据后按快照恢复」的管辖范围按段拆分——绑定表只硬删**路由段**位置；共享段位置（route_id IS NULL）仅当快照带 `shared_chain`（版本 1.2 起）时一并硬删并按快照整体替换（完成后另发 global-plugin 变更事件），**旧快照回滚时共享段保持现状不动**。dry-run 预览同步给出 `shared_chain` 的 current / will_restore / `shared_chain_untouched` 计数。三重门（dry-run + confirm_snapshot_id + 2/min）不变。
