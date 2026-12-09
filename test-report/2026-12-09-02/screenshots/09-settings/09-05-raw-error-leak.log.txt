@@ -1,0 +1,23 @@
+用例: 09-05-raw-error-leak
+时间: 2026-12-09T03:48:19.559Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/dict/ROUTE_TYPE
+200 GET /v1/changes?limit=50
+200 GET /v1/config/system
+200 GET /v1/audit/logs?page=1&pageSize=20
+
+--- Extra ---
+页面文本片段: 站点配置 字典查询 变更记录 审计日志

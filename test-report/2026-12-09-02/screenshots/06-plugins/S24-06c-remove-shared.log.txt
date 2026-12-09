@@ -1,0 +1,37 @@
+用例: S24-06c-remove-shared
+时间: 2026-12-09T03:46:11.853Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+200 POST /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=20&keyword=e2e_rmsh_mxfl5yau438
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 DELETE /v1/plugins/global-chain/421
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins?page=1&page_size=20
+200 GET /v1/plugins?page=1&page_size=20&keyword=e2e_rmsh_mxfl5yau438
+200 GET /v1/plugins?page=1&page_size=20&keyword=e2e_rmsh_mxfl5yau438
+
+--- Extra ---
+夹具=e2e_rmsh_mxfl5yau438(pk=2130509278152151041); in_shared_chain=false; route_count=0

@@ -1,0 +1,21 @@
+用例: 04-06-prop-label-edited
+时间: 2026-12-09T03:41:39.157Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/routes/2130508141629984770/canvas
+200 GET /v1/routes/2130508141629984770
+
+--- Extra ---
+画布节点文本: 节点_mxfl05bw66

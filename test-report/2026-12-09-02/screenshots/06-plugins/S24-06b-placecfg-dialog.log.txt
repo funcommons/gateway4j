@@ -1,0 +1,32 @@
+用例: S24-06b-placecfg-dialog
+时间: 2026-12-09T03:46:09.079Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+200 POST /v1/plugins/global-chain
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/plugins/global-chain
+200 PUT /v1/plugins/global-chain/420
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/plugins/global-chain
+
+--- Extra ---
+夹具=e2e_pcfg_mxfl5x62134(pk=2130509271999107073); binding_config={"e2e_marker": "s24"}; effective_config={"e2e_def_key":"def","e2e_marker":"s24"}
