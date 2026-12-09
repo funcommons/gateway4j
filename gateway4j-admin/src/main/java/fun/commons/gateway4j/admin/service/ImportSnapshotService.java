@@ -149,7 +149,9 @@ public class ImportSnapshotService {
         }
         // S24-B3 位置模型：绑定表 = 位置表——route_id IS NULL 的行是共享段位置（不属
         // 任何路由，入顶层 shared_chain），其余按路由分组进各路由的 bindings。
-        // selectList(null) 一次查询承载两路（组内按 sort 升序、id 升序重排，禁依赖 DB 返回序）
+        // selectList(null) 一次查询承载两路；共享段位置显式按 sort 升序 / id 升序重排
+        //（禁依赖 DB 返回序），路由段组不重排——组内顺序由每行的 sort_order 随行携带
+        //（回滚按行还原 sort_order，JSON 数组序不承载语义）
         List<RoutePluginBinding> allBindings = bindingMapper.selectList(null);
         Map<Long, List<RoutePluginBinding>> bindByRoute = new HashMap<>();
         List<RoutePluginBinding> sharedPositions = new ArrayList<>();

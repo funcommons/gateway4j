@@ -18,11 +18,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 拓扑接口的插件链单链数据（S23-B4a 单链化，docs/ui-v2/实施契约.md §16.6）：
- * 顶层 {@code global_chain} = 名字列表（gw_plugin 中 scope=GLOBAL ∧ status=ENABLED
- * ∧ 未逻辑删除，执行的外→内序 = sort_order 升序再 id 升序）+ 每路由
- * {@code route_plugins} = 名字列表（gw_route_plugin_binding 绑定 ∧ 底层插件 ENABLED，
- * 绑定 sort_order 升序再 binding id 升序；键恒在、无则空数组）。
+ * 拓扑接口的插件链单链数据（S23-B4a 单链化，docs/ui-v2/实施契约.md §16.6；S24-B3 起
+ * 位置模型口径）：
+ * 顶层 {@code global_chain} = 名字列表（gw_route_plugin_binding 中 route_id IS NULL 的
+ * <b>共享段位置</b> ∧ 定义 status=ENABLED ∧ 未逻辑删除，执行的外→内序 = 位置 sort_order
+ * 升序再 binding id 升序）+ 每路由
+ * {@code route_plugins} = 名字列表（route_id = 路由 id 的路由段位置 ∧ 底层插件 ENABLED，
+ * 位置 sort_order 升序再 binding id 升序；键恒在、无则空数组；不做共享段覆盖折叠）。
  *
  * <p><b>查询纪律</b>：插件与绑定各<b>一次</b>查询（禁 N+1）——插件一次取全部
  * ENABLED（全局链在内存再按 scope=GLOBAL 过滤，路由绑定按 plugin_id join 内存

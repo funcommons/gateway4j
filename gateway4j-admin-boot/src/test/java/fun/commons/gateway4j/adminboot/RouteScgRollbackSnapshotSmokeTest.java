@@ -1,12 +1,23 @@
 package fun.commons.gateway4j.adminboot;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import fun.commons.gateway4j.admin.mapper.ConfigPushLogMapper;
+import fun.commons.gateway4j.admin.mapper.ImportSnapshotMapper;
 import fun.commons.gateway4j.admin.service.ImportSnapshotService;
 import fun.commons.gateway4j.admin.service.RouteScgService;
 import fun.commons.gateway4j.admin.service.RouteService;
+import fun.commons.gateway4j.admin.service.SharedChainService;
+import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteFilterMapper;
+import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.mapper.RoutePredicateMapper;
+import fun.commons.gateway4j.common.model.ConfigPushLog;
+import fun.commons.gateway4j.common.model.ImportSnapshot;
+import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.Route;
+import fun.commons.gateway4j.common.model.RoutePluginBinding;
+import fun.commons.gateway4j.common.util.JsonUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -73,6 +84,28 @@ class RouteScgRollbackSnapshotSmokeTest {
 
     @Autowired
     private RouteFilterMapper filterMapper;
+
+    /** S24-B3 共享段规则真库钉：位置写操作 / 绑定表 / 定义表 / 快照行 / 推送审计直查。 */
+    @Autowired
+    private SharedChainService sharedChainService;
+
+    @Autowired
+    private RoutePluginBindingMapper bindingMapper;
+
+    @Autowired
+    private PluginMapper pluginMapper;
+
+    @Autowired
+    private ImportSnapshotMapper snapshotMapper;
+
+    @Autowired
+    private ConfigPushLogMapper pushLogMapper;
+
+    /** 该类推送到 gw_config_push_log 的 GLOBAL_PLUGIN 审计行数（AFTER_COMMIT 后可查）。 */
+    private long globalPluginPushCount() {
+        return pushLogMapper.selectCount(new LambdaQueryWrapper<ConfigPushLog>()
+                .eq(ConfigPushLog::getConfigType, "GLOBAL_PLUGIN"));
+    }
 
     @Test
     void rollbackHardDeletesScgTablesAndRestoresSnapshotDefinitions() {
@@ -149,5 +182,175 @@ class RouteScgRollbackSnapshotSmokeTest {
                 new LambdaQueryWrapper<fun.commons.gateway4j.common.model.RoutePredicate>()
                         .eq(fun.commons.gateway4j.common.model.RoutePredicate::getRouteId, restored.getId()));
         assertThat(totalLivePredicates).isEqualTo(2);
+    }
+
+    // ==================== S24-B3：回滚的共享段规则（真库钉） ====================
+
+    /**
+     * S24-B3 契约「导入快照」行 · 替换路径真库钉：快照带 {@code shared_chain}（1.2 格式）
+     * → 回滚对共享段<b>整体替换</b>——快照后对共享段的漂移（改覆盖配置 + 新放位置）被抹平，
+     * 恢复到快照时点；提交后广播<b>恰好一条</b> GLOBAL_PLUGIN 推送审计
+     * （{@code ConfigChangeNotifier} AFTER_COMMIT 落 {@code gw_config_push_log}，
+     * changedType=global-plugin → 网关全量重载）；路由与路由段重建逻辑不变。
+     *
+     * <p>种子断言按 pluginId 圈定到本用例自建的定义行——Flyway V1.9.0 迁移会给种子
+     * GLOBAL 插件行各建一条共享段位置，整表计数断言会把它们误算进来。</p>
+     */
+    @Test
+    void rollbackWithSharedChainSnapshotReplacesSharedSegmentInRealDb() {
+        // ① 两个真实定义（显式高位 id，避开种子负 id 与雪花段）
+        pluginMapper.insert(Plugin.builder().id(910_001L).pluginId("smoke-share-a")
+                .pluginName("共享段回滚冒烟A").pluginType("BUILTIN").status("ENABLED").build());
+        pluginMapper.insert(Plugin.builder().id(910_002L).pluginId("smoke-share-b")
+                .pluginName("共享段回滚冒烟B").pluginType("BUILTIN").status("ENABLED").build());
+
+        // ② 共享段放 A（覆盖配置 {"limit":5}）+ 建路由（路由段绑 A）
+        Map<String, Object> placedA = sharedChainService.placePlugin(910_001L, "{\"limit\":5}");
+        Long sharedBindingIdA = Long.parseLong(String.valueOf(placedA.get("binding_id")));
+        Integer sharedSortOrderA = (Integer) placedA.get("sort_order");
+
+        Route seeded = Route.builder()
+                .routeName("shared_rollback_smoke")
+                .routeType("BACKEND")
+                .path("/smoke-shared/**")
+                .upstreamUrl("http://smoke-shared:8080")
+                .build();
+        seeded.setSortOrder(0);
+        routeService.createRouteWithBindings(seeded, null,
+                List.of(new RouteService.BindingInput(910_001L, "{}")));
+        Long oldRouteId = seeded.getId();
+
+        // ③ 建快照（1.2：shared_chain 含种子位置 + A）
+        Map<String, Object> snapshotResult = importSnapshotService.createSnapshot();
+        Long snapshotId = ((Number) snapshotResult.get("snapshot_id")).longValue();
+
+        // ④ 快照后漂移：改 A 的覆盖配置 + 新放 B（共享段漂移出快照态）
+        sharedChainService.updatePosition(sharedBindingIdA, "{\"limit\":99}", null);
+        sharedChainService.placePlugin(910_002L, "{}");
+        List<RoutePluginBinding> driftedShared = bindingMapper.selectList(
+                new LambdaQueryWrapper<RoutePluginBinding>()
+                        .isNull(RoutePluginBinding::getRouteId)
+                        .eq(RoutePluginBinding::getPluginId, 910_001L));
+        assertThat(driftedShared).hasSize(1);
+        assertThat(jsonOf(driftedShared.get(0).getBindingConfig()).get("limit").asInt())
+                .as("前置自检：漂移确实把 A 的覆盖配置改成了 99").isEqualTo(99);
+
+        // ⑤ 回滚（真事务提交 → AFTER_COMMIT 监听器同步跑完，推送审计行随即可查）
+        long globalPushBefore = globalPluginPushCount();
+        Map<String, Object> rollbackResult = importSnapshotService.rollback(snapshotId,
+                String.valueOf(snapshotId));
+        assertThat(((Number) rollbackResult.get("restored")).intValue()).isPositive();
+        assertThat(globalPluginPushCount() - globalPushBefore)
+                .as("共享段整体替换后恰好一条 GLOBAL_PLUGIN 推送审计（AFTER_COMMIT）")
+                .isEqualTo(1);
+
+        // ⑥ 共享段 = 快照态：B 的漂移位置被删；A 回到快照覆盖配置与位置序
+        assertThat(bindingMapper.selectCount(new LambdaQueryWrapper<RoutePluginBinding>()
+                .isNull(RoutePluginBinding::getRouteId)
+                .eq(RoutePluginBinding::getPluginId, 910_002L)))
+                .as("快照后新放的共享段位置被整体替换抹掉").isZero();
+        List<RoutePluginBinding> sharedAfter = bindingMapper.selectList(
+                new LambdaQueryWrapper<RoutePluginBinding>()
+                        .isNull(RoutePluginBinding::getRouteId)
+                        .eq(RoutePluginBinding::getPluginId, 910_001L));
+        assertThat(sharedAfter).hasSize(1);
+        assertThat(jsonOf(sharedAfter.get(0).getBindingConfig()).get("limit").asInt())
+                .as("覆盖配置回到快照时点（漂移的 99 被抹平）").isEqualTo(5);
+        assertThat(sharedAfter.get(0).getSortOrder()).isEqualTo(sharedSortOrderA);
+        assertThat(sharedAfter.get(0).getRouteId()).isNull();
+
+        // ⑦ 路由与路由段重建逻辑不变：恢复路由 = 新 id，路由段绑定还原
+        Route restored = routeService.getOne(new LambdaQueryWrapper<Route>()
+                .eq(Route::getRouteName, "shared_rollback_smoke"), false);
+        assertThat(restored).isNotNull();
+        assertThat(restored.getId()).isNotEqualTo(oldRouteId);
+        assertThat(bindingMapper.selectCount(new LambdaQueryWrapper<RoutePluginBinding>()
+                .eq(RoutePluginBinding::getRouteId, restored.getId())
+                .eq(RoutePluginBinding::getPluginId, 910_001L)))
+                .as("路由段位置照常按快照重建").isEqualTo(1);
+    }
+
+    /**
+     * S24-B3 契约「导入快照」行 · 旧快照路径真库钉：1.1 及更早格式（顶层无
+     * {@code sharedChain} 键，反序列化为 null）→ 回滚<b>只重建路由与路由段</b>，
+     * 共享段<b>一行不动</b>——快照后新放的漂移位置<b>不被替换掉</b>（若误用整体替换，
+     * 它会随「快照里没有的共享段」一起消失），快照前已有位置的覆盖配置也<b>不被快照
+     * 改写</b>；且<b>不发</b> GLOBAL_PLUGIN 推送（共享段不在旧快照管辖内）。
+     */
+    @Test
+    void rollbackLegacySnapshotLeavesSharedSegmentUntouchedInRealDb() {
+        // ① 定义 + 共享段位置 + 路由（路由段绑同一定义）
+        pluginMapper.insert(Plugin.builder().id(910_101L).pluginId("smoke-legacy-a")
+                .pluginName("共享段回滚冒烟旧A").pluginType("BUILTIN").status("ENABLED").build());
+        pluginMapper.insert(Plugin.builder().id(910_102L).pluginId("smoke-legacy-b")
+                .pluginName("共享段回滚冒烟旧B").pluginType("BUILTIN").status("ENABLED").build());
+        Map<String, Object> placedA = sharedChainService.placePlugin(910_101L, "{\"legacy\":true}");
+
+        Route seeded = Route.builder()
+                .routeName("legacy_shared_rollback_smoke")
+                .routeType("BACKEND")
+                .path("/smoke-legacy/**")
+                .upstreamUrl("http://smoke-legacy:8080")
+                .build();
+        seeded.setSortOrder(0);
+        routeService.createRouteWithBindings(seeded, null,
+                List.of(new RouteService.BindingInput(910_101L, "{}")));
+        Long oldRouteId = seeded.getId();
+
+        // ② 手写 1.1 旧格式快照行（无 sharedChain 键；键名 = 旧版 JsonUtils camelCase 口径）
+        ImportSnapshot legacy = ImportSnapshot.builder()
+                .snapshotData("{\"version\":\"1.1\",\"exportedAt\":0,\"routes\":[{"
+                        + "\"routeName\":\"legacy_shared_rollback_smoke\",\"routeType\":\"BACKEND\","
+                        + "\"path\":\"/smoke-legacy/**\",\"upstreamUrl\":\"http://smoke-legacy:8080\","
+                        + "\"status\":\"DRAFT\",\"sortOrder\":0,\"parentRouteName\":null,"
+                        + "\"environment\":null,\"conditions\":null,"
+                        + "\"bindings\":[{\"pluginId\":910101,\"bindingConfig\":\"{}\",\"sortOrder\":0}]}]}")
+                .routeCount(1)
+                .build();
+        snapshotMapper.insert(legacy);
+
+        // ③ 快照后共享段漂移：再放 B（若回滚误把「无 shared_chain」当整体替换，B 会被删掉）
+        sharedChainService.placePlugin(910_102L, "{}");
+
+        // ④ 回滚（真事务提交）
+        long globalPushBefore = globalPluginPushCount();
+        Map<String, Object> rollbackResult = importSnapshotService.rollback(legacy.getId(),
+                String.valueOf(legacy.getId()));
+        assertThat(((Number) rollbackResult.get("restored")).intValue()).isPositive();
+        assertThat(globalPluginPushCount() - globalPushBefore)
+                .as("旧快照不动共享段 → 不发 GLOBAL_PLUGIN 推送").isZero();
+
+        // ⑤ 共享段一行不动：A 保留（覆盖配置未被改写）+ B 保留（漂移未被替换）
+        List<RoutePluginBinding> sharedA = bindingMapper.selectList(
+                new LambdaQueryWrapper<RoutePluginBinding>()
+                        .isNull(RoutePluginBinding::getRouteId)
+                        .eq(RoutePluginBinding::getPluginId, 910_101L));
+        assertThat(sharedA).hasSize(1);
+        assertThat(jsonOf(sharedA.get(0).getBindingConfig()).get("legacy").asBoolean())
+                .as("旧快照不携带共享段 → A 的覆盖配置原样保留").isTrue();
+        assertThat(sharedA.get(0).getSortOrder()).isEqualTo(placedA.get("sort_order"));
+        assertThat(bindingMapper.selectCount(new LambdaQueryWrapper<RoutePluginBinding>()
+                .isNull(RoutePluginBinding::getRouteId)
+                .eq(RoutePluginBinding::getPluginId, 910_102L)))
+                .as("快照后新放的共享段位置 B 不被旧快照回滚替换掉").isEqualTo(1);
+
+        // ⑥ 路由与路由段照常重建：新 id + 路由段绑定还原
+        Route restored = routeService.getOne(new LambdaQueryWrapper<Route>()
+                .eq(Route::getRouteName, "legacy_shared_rollback_smoke"), false);
+        assertThat(restored).isNotNull();
+        assertThat(restored.getId()).isNotEqualTo(oldRouteId);
+        assertThat(bindingMapper.selectCount(new LambdaQueryWrapper<RoutePluginBinding>()
+                .eq(RoutePluginBinding::getRouteId, restored.getId())
+                .eq(RoutePluginBinding::getPluginId, 910_101L)))
+                .as("旧快照回滚仍重建路由段位置").isEqualTo(1);
+    }
+
+    /** JSONB 读出的覆盖配置串 → JsonNode（PG jsonb 规范化文本，不做字符串等值断言）。 */
+    private static JsonNode jsonOf(String bindingConfig) {
+        try {
+            return JsonUtils.mapper().readTree(bindingConfig);
+        } catch (Exception e) {
+            throw new IllegalStateException("binding_config 不是合法 JSON: " + bindingConfig, e);
+        }
     }
 }
