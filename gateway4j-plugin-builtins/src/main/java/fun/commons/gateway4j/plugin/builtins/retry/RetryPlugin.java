@@ -3,10 +3,13 @@ package fun.commons.gateway4j.plugin.builtins.retry;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -58,20 +61,33 @@ public class RetryPlugin extends AbstractGatewayPlugin {
      * 对上游故障可达（F4 修正）。带体请求（POST/PUT 等）不武装重试（见
      * {@link #requestHasBody}）——官方 Retry 同款约束（{@code cacheBody} 默认 false、
      * 默认只重试 GET），带体重试在没有缓存体机制时必然发出残缺的第二次请求。
+     *
+     * <p>S24 位置模型（ADR-023）：无连接资源类——只迁读点，全部重试参数（retryCount /
+     * strategy / backoff / failover / retryStatusCodes）按<b>生效配置</b>行事；{@code cfg}
+     * 在入口捕获并穿透重试闭包（重订阅时读的是捕获值，不回读实例字段）。旧签名退回
+     * 定义配置兜底。</p>
      */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null || config.getRetryCount() <= 0 || requestHasBody(exchange)) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        RetryPluginConfig cfg = PluginConfigs.get(ctx, RetryPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null || cfg.getRetryCount() <= 0 || requestHasBody(exchange)) {
             return chain.execute(exchange);
         }
 
-        String strategy = config.getStrategy() != null ? config.getStrategy().toUpperCase(java.util.Locale.ROOT) : "FIXED";
+        String strategy = cfg.getStrategy() != null ? cfg.getStrategy().toUpperCase(java.util.Locale.ROOT) : "FIXED";
 
         return switch (strategy) {
-            case "EXPONENTIAL" -> executeWithExponentialBackoff(exchange, chain);
-            case "FAILOVER" -> executeWithFailover(exchange, chain);
-            default -> executeWithFixedRetry(exchange, chain);
+            case "EXPONENTIAL" -> executeWithExponentialBackoff(exchange, chain, cfg);
+            case "FAILOVER" -> executeWithFailover(exchange, chain, cfg);
+            default -> executeWithFixedRetry(exchange, chain, cfg);
         };
+    }
+
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
     }
 
     @Override
@@ -142,13 +158,13 @@ public class RetryPlugin extends AbstractGatewayPlugin {
         return transferEncoding != null && transferEncoding.toLowerCase(java.util.Locale.ROOT).contains("chunked");
     }
 
-    private Mono<Void> executeWithFixedRetry(ServerWebExchange exchange, PluginChain chain) {
-        Duration fixedDelay = config.getWaitDurationMs() != null
-                ? Duration.ofMillis(config.getWaitDurationMs()) : Duration.ofMillis(100);
+    private Mono<Void> executeWithFixedRetry(ServerWebExchange exchange, PluginChain chain, RetryPluginConfig cfg) {
+        Duration fixedDelay = cfg.getWaitDurationMs() != null
+                ? Duration.ofMillis(cfg.getWaitDurationMs()) : Duration.ofMillis(100);
 
         return chain.execute(exchange)
-                .retryWhen(Retry.fixedDelay(config.getRetryCount(), fixedDelay)
-                        .filter(this::shouldRetry)
+                .retryWhen(Retry.fixedDelay(cfg.getRetryCount(), fixedDelay)
+                        .filter(error -> shouldRetry(error, cfg))
                         .doBeforeRetry(signal -> {
                             resetRoutedState(exchange);
                             log.debug("Retry attempt {} for path {}",
@@ -163,18 +179,18 @@ public class RetryPlugin extends AbstractGatewayPlugin {
                         }));
     }
 
-    private Mono<Void> executeWithExponentialBackoff(ServerWebExchange exchange, PluginChain chain) {
-        Duration initialDelay = config.getWaitDurationMs() != null
-                ? Duration.ofMillis(config.getWaitDurationMs()) : Duration.ofMillis(100);
-        double multiplier = config.getMultiplier() != null ? config.getMultiplier() : 2.0;
-        Duration maxDelay = config.getMaxWaitDurationMs() != null
-                ? Duration.ofMillis(config.getMaxWaitDurationMs()) : Duration.ofSeconds(10);
+    private Mono<Void> executeWithExponentialBackoff(ServerWebExchange exchange, PluginChain chain, RetryPluginConfig cfg) {
+        Duration initialDelay = cfg.getWaitDurationMs() != null
+                ? Duration.ofMillis(cfg.getWaitDurationMs()) : Duration.ofMillis(100);
+        double multiplier = cfg.getMultiplier() != null ? cfg.getMultiplier() : 2.0;
+        Duration maxDelay = cfg.getMaxWaitDurationMs() != null
+                ? Duration.ofMillis(cfg.getMaxWaitDurationMs()) : Duration.ofSeconds(10);
 
         return chain.execute(exchange)
-                .retryWhen(Retry.backoff(config.getRetryCount(), initialDelay)
+                .retryWhen(Retry.backoff(cfg.getRetryCount(), initialDelay)
                         .maxBackoff(maxDelay)
                         .multiplier(multiplier)
-                        .filter(this::shouldRetry)
+                        .filter(error -> shouldRetry(error, cfg))
                         .doBeforeRetry(signal -> {
                             resetRoutedState(exchange);
                             log.debug("Exponential retry attempt {} for path {}",
@@ -189,36 +205,36 @@ public class RetryPlugin extends AbstractGatewayPlugin {
                         }));
     }
 
-    private Mono<Void> executeWithFailover(ServerWebExchange exchange, PluginChain chain) {
-        if (config.getFailoverUpstream() == null || config.getFailoverUpstream().isEmpty()) {
-            return executeWithFixedRetry(exchange, chain);
+    private Mono<Void> executeWithFailover(ServerWebExchange exchange, PluginChain chain, RetryPluginConfig cfg) {
+        if (cfg.getFailoverUpstream() == null || cfg.getFailoverUpstream().isEmpty()) {
+            return executeWithFixedRetry(exchange, chain, cfg);
         }
 
-        Duration fixedDelay = config.getWaitDurationMs() != null
-                ? Duration.ofMillis(config.getWaitDurationMs()) : Duration.ofMillis(100);
+        Duration fixedDelay = cfg.getWaitDurationMs() != null
+                ? Duration.ofMillis(cfg.getWaitDurationMs()) : Duration.ofMillis(100);
 
         return chain.execute(exchange)
-                .retryWhen(Retry.fixedDelay(config.getRetryCount(), fixedDelay)
-                        .filter(this::shouldRetry)
+                .retryWhen(Retry.fixedDelay(cfg.getRetryCount(), fixedDelay)
+                        .filter(error -> shouldRetry(error, cfg))
                         .doBeforeRetry(signal -> {
                             resetRoutedState(exchange);
                             if (signal.totalRetries() >= 1) {
                                 log.debug("Failover: switching to upstream {} for path {}",
-                                        config.getFailoverUpstream(),
+                                        cfg.getFailoverUpstream(),
                                         exchange.getRequest().getPath().value());
                                 exchange.getAttributes().put(
                                         GatewayConstants.PLUGIN_CONTEXT_PREFIX + "failover_upstream",
-                                        config.getFailoverUpstream());
+                                        cfg.getFailoverUpstream());
                             }
                         }));
     }
 
-    private boolean shouldRetry(Throwable error) {
+    private boolean shouldRetry(Throwable error, RetryPluginConfig cfg) {
         if (error instanceof java.net.ConnectException) return true;
         if (error instanceof java.util.concurrent.TimeoutException) return true;
         if (error instanceof java.io.IOException) return true;
 
-        List<Integer> retryCodes = config.getRetryStatusCodes();
+        List<Integer> retryCodes = cfg.getRetryStatusCodes();
         if (retryCodes != null && !retryCodes.isEmpty()) {
             String message = error.getMessage();
             if (message != null) {

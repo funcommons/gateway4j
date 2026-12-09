@@ -2,9 +2,13 @@ package fun.commons.gateway4j.plugin.builtins.dingtalk;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.BoundedResourcePool;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpCookie;
@@ -30,7 +34,6 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 钉钉 SSO 认证插件（S11-1 补强后口径）：
@@ -74,86 +77,131 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private volatile DingTalkPluginConfig config;
+    /**
+     * 旧签名路径（定义配置兜底）的 WebClient：{@code onConfigChange} 时 appKey 在场即建；
+     * 既有测试经反射注入替身也落在此字段（字段名/类型是测试契约，勿改）。
+     */
     private volatile WebClient webClient;
-    private final AtomicBoolean jwtSecretFallbackWarned = new AtomicBoolean(false);
+    /** 位置路径的 WebClient 池：键 = 生效配置串哈希，上限 64（定义变更 / onDestroy 清空）。 */
+    private final BoundedResourcePool<WebClient> webClients =
+            new BoundedResourcePool<>(64, client -> {
+                // WebClient 无需关闭资源；no-op
+            });
 
     public DingTalkPlugin() {
         super(BuiltinPluginConstants.DINGTALK, "钉钉认证插件", "PRE", 2);
     }
 
+    /**
+     * S24 位置模型（ADR-023）：执行期取<b>生效配置</b>——排除路径 / 出站域名 / state 与
+     * JWT 密钥 / corpId / cookie 名全部按本链位置行事；WebClient 按配置串缓存（有界池）；
+     * jwtSecret 缺省回落 appSecret 的告警按配置串去重（{@link PluginConfigs#warnOnce}）。
+     * 旧签名退回定义配置（WebClient 用 {@link #webClient} 字段，反射注入替身兼容）。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null || !config.isEnabled()) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        DingTalkPluginConfig cfg = PluginConfigs.get(ctx, DingTalkPluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null || !cfg.isEnabled()) {
             return chain.execute(exchange);
         }
-        if (isExcluded(exchange)) {
+        String configJson = PluginConfigs.json(ctx);
+        String resourceKey = configJson != null ? BoundedResourcePool.configHash(configJson) : "def";
+
+        if (isExcluded(exchange, cfg)) {
             return chain.execute(exchange);
         }
-        if (isLogoutPath(exchange)) {
-            return handleLogout(exchange);
+        if (isLogoutPath(exchange, cfg)) {
+            return handleLogout(exchange, cfg);
         }
 
         String authCode = exchange.getRequest().getQueryParams().getFirst("authCode");
         if (authCode != null && !authCode.isEmpty()) {
             return handleCallback(exchange, authCode,
-                    exchange.getRequest().getQueryParams().getFirst("state"));
+                    exchange.getRequest().getQueryParams().getFirst("state"), cfg, resourceKey);
         }
 
-        String token = resolveToken(exchange);
+        String token = resolveToken(exchange, cfg);
         if (token == null || token.isEmpty()) {
-            return redirectToLogin(exchange);
+            return redirectToLogin(exchange, cfg);
         }
 
-        Map<String, Object> claims = verifyJwt(token);
+        Map<String, Object> claims = verifyJwt(token, cfg, resourceKey);
         if (claims == null) {
             log.warn("DingTalk session token invalid or expired");
-            return authFailure(exchange, "session token invalid or expired");
+            return authFailure(exchange, "session token invalid or expired", cfg);
         }
 
         ServerHttpRequest mutatedRequest = injectUserHeaders(exchange, claims);
         return chain.execute(exchange.mutate().request(mutatedRequest).build());
     }
 
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
+    }
+
+    /** WebClient 工厂缝：测试经覆写注入替身（生产 = 默认 builder）。 */
+    protected WebClient createWebClient() {
+        return WebClient.builder().build();
+    }
+
+    /** 位置路径的出站客户端：键 = 生效配置串哈希；旧签名路径直接用 {@link #webClient} 字段。 */
+    private WebClient clientFor(String resourceKey) {
+        if ("def".equals(resourceKey)) {
+            return webClient;
+        }
+        return webClients.getOrCreate(resourceKey, key -> createWebClient());
+    }
+
     @Override
     public void onConfigChange(PluginConfig pluginConfig) {
         this.config = JsonUtils.parseObject(pluginConfig.config(), DingTalkPluginConfig.class);
         if (this.config != null && this.config.getAppKey() != null) {
-            this.webClient = WebClient.builder().build();
+            this.webClient = createWebClient();
         }
+        // 定义变更 → 位置 WebClient 池清空（懒重建；no-op 回收）
+        this.webClients.closeAll();
+    }
+
+    @Override
+    public void onDestroy() {
+        this.webClients.closeAll();
     }
 
     // ---------------------------------------------------------------- 排除/端点判定
 
-    private boolean isExcluded(ServerWebExchange exchange) {
+    private boolean isExcluded(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
         String method = exchange.getRequest().getMethod().name();
         if ("OPTIONS".equals(method)) {
             return true;
         }
         String path = exchange.getRequest().getPath().value();
-        if (config.getExcludePaths() != null) {
-            for (String p : config.getExcludePaths()) {
+        if (cfg.getExcludePaths() != null) {
+            for (String p : cfg.getExcludePaths()) {
                 if (path.startsWith(p)) return true;
             }
         }
-        if (config.getExcludeFileExt() != null) {
-            for (String ext : config.getExcludeFileExt()) {
+        if (cfg.getExcludeFileExt() != null) {
+            for (String ext : cfg.getExcludeFileExt()) {
                 if (path.endsWith(ext)) return true;
             }
         }
         return false;
     }
 
-    private boolean isLogoutPath(ServerWebExchange exchange) {
-        String basePath = config.getBasePath() == null ? "" : config.getBasePath().trim();
+    private boolean isLogoutPath(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
+        String basePath = cfg.getBasePath() == null ? "" : cfg.getBasePath().trim();
         while (basePath.endsWith("/")) {
             basePath = basePath.substring(0, basePath.length() - 1);
         }
         return (basePath + "/logout").equals(exchange.getRequest().getPath().value());
     }
 
-    /** 出站 API 域名前缀：config.apiBaseUrl 优先（剥尾 '/' 防拼接双斜杠），空缺省回落 api.dingtalk.com。 */
-    private String apiBaseUrl() {
-        String base = config.getApiBaseUrl() == null ? "" : config.getApiBaseUrl().trim();
+    /** 出站 API 域名前缀：cfg.apiBaseUrl 优先（剥尾 '/' 防拼接双斜杠），空缺省回落 api.dingtalk.com。 */
+    private String apiBaseUrl(DingTalkPluginConfig cfg) {
+        String base = cfg.getApiBaseUrl() == null ? "" : cfg.getApiBaseUrl().trim();
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
@@ -162,12 +210,12 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
 
     // ---------------------------------------------------------------- token 双源
 
-    private String resolveToken(ServerWebExchange exchange) {
+    private String resolveToken(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
         String header = exchange.getRequest().getHeaders().getFirst("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
             return header.substring(7);
         }
-        HttpCookie cookie = exchange.getRequest().getCookies().getFirst(config.getCookieName());
+        HttpCookie cookie = exchange.getRequest().getCookies().getFirst(cfg.getCookieName());
         return cookie != null ? cookie.getValue() : null;
     }
 
@@ -187,15 +235,15 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
 
     // ---------------------------------------------------------------- 302 跳登录（§1/§2/§7）
 
-    private Mono<Void> redirectToLogin(ServerWebExchange exchange) {
+    private Mono<Void> redirectToLogin(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
         String currentUrl = exchange.getRequest().getURI().toString();
-        String state = buildState(currentUrl);
+        String state = buildState(currentUrl, cfg);
         String redirectUri = URLEncoder.encode(currentUrl, StandardCharsets.UTF_8);
         String stateParam = URLEncoder.encode(state, StandardCharsets.UTF_8);
         String loginUrl = OAUTH_AUTHORIZE_URL
                 + "?redirect_uri=" + redirectUri
                 + "&response_type=code"
-                + "&client_id=" + config.getAppKey()
+                + "&client_id=" + cfg.getAppKey()
                 + "&scope=openid"
                 + "&state=" + stateParam
                 + "&prompt=consent";
@@ -205,17 +253,17 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return exchange.getResponse().setComplete();
     }
 
-    private String buildState(String currentUrl) {
+    private String buildState(String currentUrl, DingTalkPluginConfig cfg) {
         String random = newRandomSegment();
         long timestamp = Instant.now().getEpochSecond();
         String redirectB64 = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(currentUrl.getBytes(StandardCharsets.UTF_8));
-        String sig = hmacB64(stateSecretBytes(), random + "." + timestamp + "." + currentUrl);
+        String sig = hmacB64(stateSecretBytes(cfg), random + "." + timestamp + "." + currentUrl);
         return random + "." + timestamp + "." + redirectB64 + "." + sig;
     }
 
     /** 验签+时效，通过返回 redirect 原文（完整原 URL），否则 null。 */
-    private String verifyState(String state) {
+    private String verifyState(String state, DingTalkPluginConfig cfg) {
         if (state == null || state.isEmpty()) {
             return null;
         }
@@ -230,7 +278,7 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         } catch (NumberFormatException e) {
             return null;
         }
-        if (Math.abs(Instant.now().getEpochSecond() - timestamp) > stateTimeoutSeconds()) {
+        if (Math.abs(Instant.now().getEpochSecond() - timestamp) > stateTimeoutSeconds(cfg)) {
             return null;
         }
         byte[] redirectBytes;
@@ -240,7 +288,7 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
             return null;
         }
         String redirect = new String(redirectBytes, StandardCharsets.UTF_8);
-        String expectedSig = hmacB64(stateSecretBytes(), random + "." + timestamp + "." + redirect);
+        String expectedSig = hmacB64(stateSecretBytes(cfg), random + "." + timestamp + "." + redirect);
         if (!MessageDigest.isEqual(expectedSig.getBytes(StandardCharsets.UTF_8),
                 seg[3].getBytes(StandardCharsets.UTF_8))) {
             return null;
@@ -255,13 +303,13 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    /** state HMAC 密钥：config.stateSecret 优先，缺省派生 SHA-256(appSecret)（32 字节）。 */
-    private byte[] stateSecretBytes() {
-        String secret = config.getStateSecret();
+    /** state HMAC 密钥：cfg.stateSecret 优先，缺省派生 SHA-256(appSecret)（32 字节）。 */
+    private byte[] stateSecretBytes(DingTalkPluginConfig cfg) {
+        String secret = cfg.getStateSecret();
         if (secret == null || secret.isEmpty()) {
             try {
                 return MessageDigest.getInstance("SHA-256")
-                        .digest(str(config.getAppSecret()).getBytes(StandardCharsets.UTF_8));
+                        .digest(str(cfg.getAppSecret()).getBytes(StandardCharsets.UTF_8));
             } catch (NoSuchAlgorithmException e) {
                 throw new IllegalStateException("SHA-256 unavailable", e);
             }
@@ -269,35 +317,37 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return secret.getBytes(StandardCharsets.UTF_8);
     }
 
-    private long stateTimeoutSeconds() {
-        long t = config.getStateTimeout();
+    private long stateTimeoutSeconds(DingTalkPluginConfig cfg) {
+        long t = cfg.getStateTimeout();
         return t > 0 ? t : DEFAULT_STATE_TIMEOUT_SECONDS;
     }
 
     // ---------------------------------------------------------------- 回调（§2/§3）
 
-    private Mono<Void> handleCallback(ServerWebExchange exchange, String authCode, String state) {
+    private Mono<Void> handleCallback(ServerWebExchange exchange, String authCode, String state,
+                                      DingTalkPluginConfig cfg, String resourceKey) {
         // 先 state 四段验签/时效，通过前不得出站、不得下发凭据
-        String redirect = verifyState(state);
+        String redirect = verifyState(state, cfg);
         if (redirect == null) {
             log.warn("DingTalk callback state validation failed");
             return writeJson(exchange, 401, "state validation failed");
         }
-        if (webClient == null) {
+        WebClient client = clientFor(resourceKey);
+        if (client == null) {
             log.warn("DingTalk webClient not initialized");
-            return authFailure(exchange, "dingtalk auth not initialized");
+            return authFailure(exchange, "dingtalk auth not initialized", cfg);
         }
         Map<String, String> tokenRequest = Map.of(
-                "clientId", config.getAppKey(),
-                "clientSecret", config.getAppSecret(),
+                "clientId", cfg.getAppKey(),
+                "clientSecret", cfg.getAppSecret(),
                 "code", authCode,
                 "grantType", "authorization_code"
         );
 
         // 出站链抽成具名落点（tokenMono/userSession），规避 javac 对 lambda 套 lambda 的裸型归因
         // （内层 lambda 参数被三参方法消费时，外层 onErrorResume 的 e 会被推成 Object）
-        Mono<Map> tokenMono = webClient.post()
-                .uri(apiBaseUrl() + TOKEN_PATH)
+        Mono<Map> tokenMono = client.post()
+                .uri(apiBaseUrl(cfg) + TOKEN_PATH)
                 .bodyValue(tokenRequest)
                 .retrieve()
                 .bodyToMono(Map.class);
@@ -305,33 +355,35 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
             String accessToken = (String) tokenResp.get("accessToken");
             if (accessToken == null || accessToken.isEmpty()) {
                 log.warn("DingTalk token exchange failed: {}", tokenResp);
-                return authFailure(exchange, "dingtalk token exchange failed");
+                return authFailure(exchange, "dingtalk token exchange failed", cfg);
             }
-            Mono<Map> userMono = webClient.get()
-                    .uri(apiBaseUrl() + USER_PATH)
+            Mono<Map> userMono = client.get()
+                    .uri(apiBaseUrl(cfg) + USER_PATH)
                     .header("x-acs-dingtalk-access-token", accessToken)
                     .retrieve()
                     .bodyToMono(Map.class);
-            return userSession(exchange, userMono, redirect)
+            return userSession(exchange, userMono, redirect, cfg, resourceKey)
                     .onErrorResume(e -> {
                         log.warn("DingTalk user info error: {}", e.getMessage());
-                        return authFailure(exchange, "dingtalk user info fetch failed: " + e.getMessage());
+                        return authFailure(exchange, "dingtalk user info fetch failed: " + e.getMessage(), cfg);
                     });
         })
         .onErrorResume(e -> {
             log.warn("DingTalk auth error: {}", e.getMessage());
-            return authFailure(exchange, "dingtalk token exchange error: " + e.getMessage());
+            return authFailure(exchange, "dingtalk token exchange error: " + e.getMessage(), cfg);
         });
     }
 
     /** 用户信息消费落点：corpId 校验 → 签发 JWT → cookie → 302 回原 URL。 */
-    private Mono<Void> userSession(ServerWebExchange exchange, Mono<Map> userMono, String redirect) {
-        return userMono.flatMap(userInfo -> onUserInfo(exchange, userInfo, redirect));
+    private Mono<Void> userSession(ServerWebExchange exchange, Mono<Map> userMono, String redirect,
+                                   DingTalkPluginConfig cfg, String resourceKey) {
+        return userMono.flatMap(userInfo -> onUserInfo(exchange, userInfo, redirect, cfg, resourceKey));
     }
 
     /** corpId 校验（授权失败，无论浏览器/API 一律 401 JSON）→ 签发 JWT → cookie → 302 回原 URL。 */
-    private Mono<Void> onUserInfo(ServerWebExchange exchange, Map<String, Object> userInfo, String redirect) {
-        String configuredCorpId = config.getCorpId();
+    private Mono<Void> onUserInfo(ServerWebExchange exchange, Map<String, Object> userInfo, String redirect,
+                                  DingTalkPluginConfig cfg, String resourceKey) {
+        String configuredCorpId = cfg.getCorpId();
         if (configuredCorpId != null && !configuredCorpId.isEmpty()) {
             String userCorpId = str(userInfo.get("corpId"));
             if (!configuredCorpId.equals(userCorpId)) {
@@ -340,8 +392,8 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
                         "corpId mismatch: expected " + configuredCorpId + ", got " + userCorpId);
             }
         }
-        String jwt = issueJwt(userInfo);
-        exchange.getResponse().addCookie(ResponseCookie.from(sessionCookieName(), jwt)
+        String jwt = issueJwt(userInfo, cfg, resourceKey);
+        exchange.getResponse().addCookie(ResponseCookie.from(sessionCookieName(cfg), jwt)
                 .path("/").httpOnly(true).build());
         // §7（S11-6）：追加展示 cookie——非 HttpOnly（水印脚本 JS 可读），属性镜像 token cookie（Path=/），
         // 值为服务端预脱敏结果，原始 PII 不进浏览器（契约见类头 §7 与 WatermarkPlugin）
@@ -384,8 +436,8 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
 
     // ---------------------------------------------------------------- 会话 JWT（§4）
 
-    private String issueJwt(Map<String, Object> userInfo) {
-        long expiresAt = Instant.now().getEpochSecond() + tokenTimeoutSeconds();
+    private String issueJwt(Map<String, Object> userInfo, DingTalkPluginConfig cfg, String resourceKey) {
+        long expiresAt = Instant.now().getEpochSecond() + tokenTimeoutSeconds(cfg);
         Map<String, Object> claims = new LinkedHashMap<>();
         String unionId = nullable(userInfo.get("unionId"));
         String nick = nullable(userInfo.get("nick"));
@@ -402,17 +454,17 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
                 .encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
         String body = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(JsonUtils.toCompactJson(claims).getBytes(StandardCharsets.UTF_8));
-        return head + "." + body + "." + hmacB64(jwtSecretBytes(), head + "." + body);
+        return head + "." + body + "." + hmacB64(jwtSecretBytes(cfg, resourceKey), head + "." + body);
     }
 
     /** 验签+时效，通过返回 claims，否则 null。 */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> verifyJwt(String token) {
+    private Map<String, Object> verifyJwt(String token, DingTalkPluginConfig cfg, String resourceKey) {
         String[] parts = token.split("\\.");
         if (parts.length != 3) {
             return null;
         }
-        String expectedSig = hmacB64(jwtSecretBytes(), parts[0] + "." + parts[1]);
+        String expectedSig = hmacB64(jwtSecretBytes(cfg, resourceKey), parts[0] + "." + parts[1]);
         if (!MessageDigest.isEqual(expectedSig.getBytes(StandardCharsets.UTF_8),
                 parts[2].getBytes(StandardCharsets.UTF_8))) {
             return null;
@@ -434,38 +486,41 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return claims;
     }
 
-    /** 会话 JWT 密钥：config.jwtSecret 优先；缺省回落 appSecret 且警告一次。 */
-    private byte[] jwtSecretBytes() {
-        String secret = config.getJwtSecret();
+    /**
+     * 会话 JWT 密钥：cfg.jwtSecret 优先；缺省回落 appSecret 且<b>按配置串去重</b>告警一次
+     * （S24-B5：原 AtomicBoolean 实例级一次 → 位置模型下不同生效配置各告警一次，
+     * {@link PluginConfigs#warnOnce} 有界去重）。
+     */
+    private byte[] jwtSecretBytes(DingTalkPluginConfig cfg, String resourceKey) {
+        String secret = cfg.getJwtSecret();
         if (secret == null || secret.isEmpty()) {
-            if (jwtSecretFallbackWarned.compareAndSet(false, true)) {
-                log.warn("DingTalk jwtSecret not configured, falling back to appSecret for HS256 session JWT"
-                        + " - configure jwtSecret explicitly in production");
-            }
-            secret = config.getAppSecret();
+            PluginConfigs.warnOnce("dingtalk:jwt-fallback:" + resourceKey,
+                    "DingTalk jwtSecret not configured, falling back to appSecret for HS256 session JWT"
+                            + " - configure jwtSecret explicitly in production");
+            secret = cfg.getAppSecret();
         }
         return str(secret).getBytes(StandardCharsets.UTF_8);
     }
 
-    private long tokenTimeoutSeconds() {
-        long t = config.getTokenTimeout();
+    private long tokenTimeoutSeconds(DingTalkPluginConfig cfg) {
+        long t = cfg.getTokenTimeout();
         return t > 0 ? t : DEFAULT_TOKEN_TIMEOUT_SECONDS;
     }
 
     // ---------------------------------------------------------------- 401 分流 + logout（§5/§6）
 
     /** 浏览器（Accept 含 text/html）→ 302 重登；API → 清 cookie + 401 JSON。 */
-    private Mono<Void> authFailure(ServerWebExchange exchange, String message) {
+    private Mono<Void> authFailure(ServerWebExchange exchange, String message, DingTalkPluginConfig cfg) {
         if (isBrowser(exchange)) {
-            return redirectToLogin(exchange);
+            return redirectToLogin(exchange, cfg);
         }
-        clearSessionCookie(exchange);
+        clearSessionCookie(exchange, cfg);
         return writeJson(exchange, 401, message);
     }
 
-    private Mono<Void> handleLogout(ServerWebExchange exchange) {
-        clearSessionCookie(exchange);
-        String redirect = config.getLogoutRedirect();
+    private Mono<Void> handleLogout(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
+        clearSessionCookie(exchange, cfg);
+        String redirect = cfg.getLogoutRedirect();
         if (redirect != null && !redirect.isEmpty()) {
             exchange.getResponse().setStatusCode(HttpStatus.FOUND);
             exchange.getResponse().getHeaders().setLocation(URI.create(redirect));
@@ -474,16 +529,16 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return writeJson(exchange, 200, "logged out");
     }
 
-    private void clearSessionCookie(ServerWebExchange exchange) {
-        exchange.getResponse().addCookie(ResponseCookie.from(sessionCookieName(), "")
+    private void clearSessionCookie(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
+        exchange.getResponse().addCookie(ResponseCookie.from(sessionCookieName(cfg), "")
                 .path("/").httpOnly(true).maxAge(Duration.ZERO).build());
         // §7（S11-6）：展示 cookie 同步过期清除（非 HttpOnly，同一 maxAge=0 手法）
         exchange.getResponse().addCookie(ResponseCookie.from(NICK_COOKIE, "")
                 .path("/").maxAge(Duration.ZERO).build());
     }
 
-    private String sessionCookieName() {
-        return config.getCookieName() != null ? config.getCookieName() : "fu-gw-token";
+    private String sessionCookieName(DingTalkPluginConfig cfg) {
+        return cfg.getCookieName() != null ? cfg.getCookieName() : "fu-gw-token";
     }
 
     private boolean isBrowser(ServerWebExchange exchange) {

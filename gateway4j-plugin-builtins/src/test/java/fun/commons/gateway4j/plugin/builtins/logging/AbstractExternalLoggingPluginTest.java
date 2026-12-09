@@ -2,6 +2,7 @@ package fun.commons.gateway4j.plugin.builtins.logging;
 
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AbstractExternalLoggingPluginTest {
 
-    /** 收集型桩：记录 collectLog 入参，配置可编程。 */
+    /** 收集型桩：记录 collectLog 入参，配置可编程（S24-B5：取配置 / 采集签名带位置上下文）。 */
     private static final class RecordingPlugin extends AbstractExternalLoggingPlugin {
         ExternalLogConfig config;
         final List<Map<String, Object>> collected;
@@ -33,13 +34,14 @@ class AbstractExternalLoggingPluginTest {
             this.collected = collected;
         }
 
+        /** 无配置 ctx：直接给定义配置（桩不经 PluginConfigs，保持最简）。 */
         @Override
-        protected ExternalLogConfig getLogConfig() {
+        protected ExternalLogConfig getLogConfig(PluginContext ctx) {
             return config;
         }
 
         @Override
-        protected void collectLog(Map<String, Object> logData) {
+        protected void collectLog(ExternalLogConfig cfg, Map<String, Object> logData) {
             if (throwOnCollect) {
                 throw new IllegalStateException("collector down");
             }

@@ -3,11 +3,15 @@ package fun.commons.gateway4j.plugin.builtins.cache;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.GatewayPlugin;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.api.ResponseDecoration;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.BoundedResourcePool;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -86,21 +90,33 @@ public class CachePlugin extends AbstractGatewayPlugin {
         this.redisTemplate = redisTemplate;
     }
 
+    /**
+     * S24 位置模型（ADR-023）：执行期取<b>生效配置</b>——条目键带生效配置串的稳定哈希后缀
+     * （{@code @<sha256 前 16 位 hex>}），不同配置的位置互不共享条目（路由段覆盖了
+     * {@code ttl} / {@code statusCodes} 的位置不会命中共享段的旧条目）。旧签名（无配置
+     * ctx）无后缀 = 旧条目格式。{@code cfg} 在入口捕获并穿透捕获装饰器（ADR-022 后置段
+     * 不回读实例字段）；本地存储仍一个类型一份，{@code maxEntries} 按当前位置 cfg 读。
+     */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        CachePluginConfig cfg = PluginConfigs.get(ctx, CachePluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
         // 护栏①：只缓存允许的方法（缺省 GET）——其余直接透传，不查不存
-        if (!config.getMethods().contains(exchange.getRequest().getMethod().name())) {
+        if (!cfg.getMethods().contains(exchange.getRequest().getMethod().name())) {
             return chain.execute(exchange);
         }
 
-        String cacheKey = buildCacheKey(exchange);
+        // 生效配置串哈希后缀：位置路径才有（旧签名 = 无配置 ctx → 无后缀，旧格式兼容）
+        String configJson = PluginConfigs.json(ctx);
+        String configSuffix = configJson != null ? "@" + BoundedResourcePool.configHash(configJson) : "";
+        String cacheKey = buildCacheKey(exchange, cfg, configSuffix);
         exchange.getAttributes().put(CACHE_KEY_ATTR, cacheKey);
 
-        CachedResponse cached = resolveCachedResponse(cacheKey);
+        CachedResponse cached = resolveCachedResponse(cacheKey, cfg);
         if (cached != null && !cached.isExpired()) {
             log.debug("cache hit: key={}", cacheKey);
             exchange.getAttributes().put(CACHE_HIT_ATTR, Boolean.TRUE);
@@ -112,11 +128,22 @@ public class CachePlugin extends AbstractGatewayPlugin {
         // （可叠加）并透传原 exchange；mutate().response() 结构上不可达（S11-4e）。
         // 重试重订阅经 REGISTERED_ONCE_ATTR 收口（只注册一次）。
         if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
-            ResponseDecoration.decorate(exchange, resp -> new CacheCaptureDecorator(resp, cacheKey));
+            ResponseDecoration.decorate(exchange, resp -> new CacheCaptureDecorator(resp, cacheKey, cfg));
         }
         return chain.execute(exchange);
     }
 
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变，键无哈希后缀）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
+    }
+
+    /**
+     * S24 位置模型：只更新定义配置兜底，<b>不清缓存</b>——条目键按生效配置串哈希隔离，
+     * 定义变更后旧条目自然成为孤儿（本地随 {@code maxEntries} 驱逐、Redis 随 TTL 到期），
+     * 不做主动清理（契约 §16.7 目标模型 6 的 cache 例外口径）。
+     */
     @Override
     public void onConfigChange(PluginConfig pluginConfig) {
         this.config = JsonUtils.parseObject(pluginConfig.config(), CachePluginConfig.class);
@@ -128,19 +155,20 @@ public class CachePlugin extends AbstractGatewayPlugin {
     }
 
     /**
-     * cache key = {@code method:path?query} + 凭据指纹后缀 {@code #<sha256hex>}：
-     * {@code keyHeaders} 里<b>实际存在</b>的头按「小写头名=值」排序拼接后做 SHA-256
-     * hex——一个都没有（匿名请求）则不加后缀（匿名共享同一条目）；显式
-     * {@code keyHeaders: []} 关闭身份隔离（所有请求共享）。{@code cacheKeyTemplate}
-     * 保留字段，不实现。
+     * cache key = {@code method:path?query} + 凭据指纹后缀 {@code #<sha256hex>} + 生效配置
+     * 哈希后缀 {@code @<hash16>}（仅位置路径）：{@code keyHeaders} 里<b>实际存在</b>的头按
+     * 「小写头名=值」排序拼接后做 SHA-256 hex——一个都没有（匿名请求）则不加凭据后缀
+     * （匿名共享同一条目）；显式 {@code keyHeaders: []} 关闭身份隔离（所有请求共享）。
+     * {@code cacheKeyTemplate} 保留字段，不实现。
      */
-    private String buildCacheKey(ServerWebExchange exchange) {
+    private String buildCacheKey(ServerWebExchange exchange, CachePluginConfig cfg, String configSuffix) {
         String method = exchange.getRequest().getMethod().name();
         String path = exchange.getRequest().getPath().value();
         String query = exchange.getRequest().getURI().getRawQuery();
         String base = method + ":" + path + (query != null ? "?" + query : "");
-        String fingerprint = credentialFingerprint(exchange.getRequest().getHeaders(), config.getKeyHeaders());
-        return fingerprint.isEmpty() ? base : base + "#" + fingerprint;
+        String fingerprint = credentialFingerprint(exchange.getRequest().getHeaders(), cfg.getKeyHeaders());
+        String baseWithFingerprint = fingerprint.isEmpty() ? base : base + "#" + fingerprint;
+        return baseWithFingerprint + configSuffix;
     }
 
     /** 凭据指纹：实际存在的 keyHeaders 按「小写头名=值」排序拼接 → SHA-256 hex。 */
@@ -174,25 +202,25 @@ public class CachePlugin extends AbstractGatewayPlugin {
         }
     }
 
-    private CachedResponse resolveCachedResponse(String cacheKey) {
-        if (isDistributed()) {
+    private CachedResponse resolveCachedResponse(String cacheKey, CachePluginConfig cfg) {
+        if (isDistributed(cfg)) {
             return getFromRedis(cacheKey);
         }
         return localCache.get(cacheKey);
     }
 
-    private void storeCachedResponse(String cacheKey, CachedResponse response) {
-        if (isDistributed()) {
+    private void storeCachedResponse(String cacheKey, CachedResponse response, CachePluginConfig cfg) {
+        if (isDistributed(cfg)) {
             storeToRedis(cacheKey, response);
             return;
         }
-        evictLocalIfNeeded();
+        evictLocalIfNeeded(cfg);
         localCache.put(cacheKey, response);
     }
 
-    /** 本地条目上限（护栏⑥）：超出先清过期项，仍超则整体清空（旧实现只增不删）。 */
-    private void evictLocalIfNeeded() {
-        int maxEntries = config.getMaxEntries();
+    /** 本地条目上限（护栏⑥）：上限按当前执行位置的生效配置读；超出先清过期项，仍超则整体清空。 */
+    private void evictLocalIfNeeded(CachePluginConfig cfg) {
+        int maxEntries = cfg.getMaxEntries();
         if (maxEntries <= 0 || localCache.size() < maxEntries) {
             return;
         }
@@ -203,8 +231,8 @@ public class CachePlugin extends AbstractGatewayPlugin {
         }
     }
 
-    private boolean isDistributed() {
-        return config != null && "DISTRIBUTED".equals(config.getMode()) && redisTemplate != null;
+    private boolean isDistributed(CachePluginConfig cfg) {
+        return "DISTRIBUTED".equals(cfg.getMode()) && redisTemplate != null;
     }
 
     private CachedResponse getFromRedis(String cacheKey) {
@@ -281,10 +309,13 @@ public class CachePlugin extends AbstractGatewayPlugin {
     private class CacheCaptureDecorator extends ServerHttpResponseDecorator {
 
         private final String cacheKey;
+        /** execute 入口捕获的生效配置（ADR-022：后置段不回读实例字段）。 */
+        private final CachePluginConfig cfg;
 
-        CacheCaptureDecorator(ServerHttpResponse delegate, String cacheKey) {
+        CacheCaptureDecorator(ServerHttpResponse delegate, String cacheKey, CachePluginConfig cfg) {
             super(delegate);
             this.cacheKey = cacheKey;
+            this.cfg = cfg;
         }
 
         @Override
@@ -309,8 +340,8 @@ public class CachePlugin extends AbstractGatewayPlugin {
                             })
 
                     .doOnNext(bodyBytes -> {
-                        if (bodyBytes.length <= (config != null ? config.getMaxBodySize() : 1024 * 1024)) {
-                            int ttl = config != null ? config.getTtlSeconds() : 300;
+                        if (bodyBytes.length <= cfg.getMaxBodySize()) {
+                            int ttl = cfg.getTtlSeconds();
                             HttpStatus status = getStatusCode() instanceof HttpStatus hs ? hs : HttpStatus.OK;
                             HttpHeaders headers = new HttpHeaders();
                             getHeaders().forEach((name, values) -> {
@@ -320,7 +351,7 @@ public class CachePlugin extends AbstractGatewayPlugin {
                             });
                             CachedResponse cached = new CachedResponse(
                                     System.currentTimeMillis(), ttl, bodyBytes, headers, status);
-                            storeCachedResponse(cacheKey, cached);
+                            storeCachedResponse(cacheKey, cached, cfg);
                             log.debug("cache store: key={}, size={}bytes", cacheKey, bodyBytes.length);
                         }
                     })
@@ -330,14 +361,14 @@ public class CachePlugin extends AbstractGatewayPlugin {
         /** 写回时刻的可缓存判定：状态码闸 + 头闸（Set-Cookie / Cache-Control）+ 非流式。 */
         private boolean isCacheableResponse() {
             org.springframework.http.HttpStatusCode status = getStatusCode();
-            if (status == null || !config.getStatusCodes().contains(status.value())) {
+            if (status == null || !cfg.getStatusCodes().contains(status.value())) {
                 return false;
             }
             MediaType contentType = getHeaders().getContentType();
             if (contentType != null && contentType.isCompatibleWith(TEXT_EVENT_STREAM)) {
                 return false;
             }
-            return !config.isRespectCacheHeaders() || responseHeadersAllowCaching(getHeaders());
+            return !cfg.isRespectCacheHeaders() || responseHeadersAllowCaching(getHeaders());
         }
 
         /** 头闸：Set-Cookie 在场，或 Cache-Control 含 no-store/no-cache/private → 不可缓存。 */

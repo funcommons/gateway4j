@@ -2,9 +2,13 @@ package fun.commons.gateway4j.plugin.builtins.oauth2;
 
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.plugin.api.AbstractGatewayPlugin;
+import fun.commons.gateway4j.plugin.api.DefaultPluginContext;
 import fun.commons.gateway4j.plugin.api.PluginChain;
 import fun.commons.gateway4j.plugin.api.PluginConfig;
+import fun.commons.gateway4j.plugin.api.PluginContext;
 import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
+import fun.commons.gateway4j.plugin.builtins.common.BoundedResourcePool;
+import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -20,51 +24,80 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 
+/**
+ * OAuth2 认证插件（S24-B5 位置模型，ADR-023）：WebClient 按生效配置串缓存（有界 LRU
+ * 池，上限 64）——不同配置的位置各一份；定义变更（onConfigChange）→ 清空懒重建；
+ * onDestroy 清空（WebClient 无需关闭，no-op 回收）。旧签名退回定义配置（键 = def）。
+ */
 public class OAuth2Plugin extends AbstractGatewayPlugin {
 
     private static final Logger log = LoggerFactory.getLogger(OAuth2Plugin.class);
     private static final String BEARER_PREFIX = "Bearer ";
 
     private volatile OAuth2PluginConfig config;
-    private volatile WebClient webClient;
+    /** WebClient 池：键 = 生效配置串哈希（旧签名 = def），上限 64。 */
+    private final BoundedResourcePool<WebClient> webClients =
+            new BoundedResourcePool<>(64, client -> {
+                // WebClient 无需关闭资源；no-op
+            });
 
     public OAuth2Plugin() {
         super(BuiltinPluginConstants.OAUTH2, "OAuth2认证插件", "PRE", 2);
     }
 
+    /** S24 位置模型：执行期取生效配置；旧签名退回定义配置。 */
     @Override
-    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
-        if (config == null) {
+    public Mono<Void> execute(PluginContext ctx, PluginChain chain) {
+        OAuth2PluginConfig cfg = PluginConfigs.get(ctx, OAuth2PluginConfig.class, () -> config);
+        ServerWebExchange exchange = ctx.exchange();
+        if (cfg == null) {
             return chain.execute(exchange);
         }
 
-        String token = resolveToken(exchange);
+        String configJson = PluginConfigs.json(ctx);
+        String resourceKey = configJson != null ? BoundedResourcePool.configHash(configJson) : "def";
+
+        String token = resolveToken(exchange, cfg);
         if (token == null || token.isEmpty()) {
-            return redirectToAuthServer(exchange);
+            return redirectToAuthServer(exchange, cfg);
         }
 
-        if (config.getTokenUri() != null && !config.getTokenUri().isEmpty()) {
-            return validateToken(exchange, chain, token);
+        if (cfg.getTokenUri() != null && !cfg.getTokenUri().isEmpty()) {
+            return validateToken(exchange, chain, token, cfg, resourceKey);
         }
 
-        if (config.getUserInfoUri() != null && !config.getUserInfoUri().isEmpty()) {
-            return fetchUserInfo(exchange, chain, token);
+        if (cfg.getUserInfoUri() != null && !cfg.getUserInfoUri().isEmpty()) {
+            return fetchUserInfo(exchange, chain, token, cfg, resourceKey);
         }
 
         return chain.execute(exchange);
     }
 
+    /** 旧签名：无配置 ctx → 兜底定义配置（既有单测 / 第三方调用方语义不变）。 */
+    @Override
+    public Mono<Void> execute(ServerWebExchange exchange, PluginChain chain) {
+        return execute(new DefaultPluginContext(exchange), chain);
+    }
+
     @Override
     public void onConfigChange(PluginConfig config) {
         this.config = JsonUtils.parseObject(config.config(), OAuth2PluginConfig.class);
-        if (this.config != null) {
-            this.webClient = WebClient.builder().build();
-        }
+        // 定义变更 → 清空 WebClient 池（懒重建；no-op 回收）
+        this.webClients.closeAll();
     }
 
-    private String resolveToken(ServerWebExchange exchange) {
-        if (config.getTokenHeader() != null) {
-            String value = exchange.getRequest().getHeaders().getFirst(config.getTokenHeader());
+    @Override
+    public void onDestroy() {
+        this.webClients.closeAll();
+    }
+
+    private WebClient webClientFor(String resourceKey) {
+        return webClients.getOrCreate(resourceKey, key -> WebClient.create());
+    }
+
+    private String resolveToken(ServerWebExchange exchange, OAuth2PluginConfig cfg) {
+        if (cfg.getTokenHeader() != null) {
+            String value = exchange.getRequest().getHeaders().getFirst(cfg.getTokenHeader());
             if (value != null) {
                 if (value.startsWith(BEARER_PREFIX)) {
                     return value.substring(BEARER_PREFIX.length()).trim();
@@ -73,8 +106,8 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
             }
         }
 
-        if (config.getTokenQuery() != null) {
-            String value = exchange.getRequest().getQueryParams().getFirst(config.getTokenQuery());
+        if (cfg.getTokenQuery() != null) {
+            String value = exchange.getRequest().getQueryParams().getFirst(cfg.getTokenQuery());
             if (value != null) return value.trim();
         }
 
@@ -86,8 +119,9 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
         return null;
     }
 
-    private Mono<Void> validateToken(ServerWebExchange exchange, PluginChain chain, String token) {
-        return introspectToken(token)
+    private Mono<Void> validateToken(ServerWebExchange exchange, PluginChain chain, String token,
+                                     OAuth2PluginConfig cfg, String resourceKey) {
+        return introspectToken(token, cfg, resourceKey)
                 .flatMap(response -> {
                     if (response == null) {
                         log.debug("OAuth2 token introspection returned null");
@@ -112,9 +146,10 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
                 });
     }
 
-    private Mono<Void> fetchUserInfo(ServerWebExchange exchange, PluginChain chain, String token) {
-        return webClient.get()
-                .uri(config.getUserInfoUri())
+    private Mono<Void> fetchUserInfo(ServerWebExchange exchange, PluginChain chain, String token,
+                                     OAuth2PluginConfig cfg, String resourceKey) {
+        return webClientFor(resourceKey).get()
+                .uri(cfg.getUserInfoUri())
                 .header(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token)
                 .retrieve()
                 .bodyToMono(new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {})
@@ -134,9 +169,9 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
     }
 
     @SuppressWarnings("unchecked")
-    private Mono<Map<String, Object>> introspectToken(String token) {
-        String clientId = config.getClientId();
-        String clientSecret = config.getClientSecret();
+    private Mono<Map<String, Object>> introspectToken(String token, OAuth2PluginConfig cfg, String resourceKey) {
+        String clientId = cfg.getClientId();
+        String clientSecret = cfg.getClientSecret();
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
@@ -148,8 +183,8 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
 
         String body = "token=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
 
-        return webClient.post()
-                .uri(config.getTokenUri())
+        return webClientFor(resourceKey).post()
+                .uri(cfg.getTokenUri())
                 .headers(h -> h.addAll(headers))
                 .bodyValue(body)
                 .retrieve()
@@ -168,14 +203,14 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
         if (scope != null) requestBuilder.header("X-OAuth2-Scope", String.valueOf(scope));
     }
 
-    private Mono<Void> redirectToAuthServer(ServerWebExchange exchange) {
-        if (config.getAuthorizationUri() == null) {
+    private Mono<Void> redirectToAuthServer(ServerWebExchange exchange, OAuth2PluginConfig cfg) {
+        if (cfg.getAuthorizationUri() == null) {
             log.warn("OAuth2 authorization URI not configured, rejecting request");
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
             return exchange.getResponse().setComplete();
         }
 
-        String callbackUrl = config.getRedirectUri();
+        String callbackUrl = cfg.getRedirectUri();
         if (callbackUrl == null || callbackUrl.isEmpty()) {
             String scheme = exchange.getRequest().getURI().getScheme();
             String host = exchange.getRequest().getURI().getHost();
@@ -184,9 +219,9 @@ public class OAuth2Plugin extends AbstractGatewayPlugin {
         }
 
         String state = java.util.UUID.randomUUID().toString();
-        String redirectUri = config.getAuthorizationUri()
+        String redirectUri = cfg.getAuthorizationUri()
                 + "?response_type=code"
-                + "&client_id=" + URLEncoder.encode(config.getClientId() != null ? config.getClientId() : "", StandardCharsets.UTF_8)
+                + "&client_id=" + URLEncoder.encode(cfg.getClientId() != null ? cfg.getClientId() : "", StandardCharsets.UTF_8)
                 + "&redirect_uri=" + URLEncoder.encode(callbackUrl, StandardCharsets.UTF_8)
                 + "&state=" + state;
 
