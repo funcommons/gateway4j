@@ -88,6 +88,21 @@ class PluginConfigsTest {
         assertEquals("fallback", PluginConfigs.get(ctx(""), Sample.class, FALLBACK).getName());
     }
 
+    /**
+     * JSON {@code null} 字面量（S24-F 钉实现分叉）：Jackson 解析成功得 null（非异常）→
+     * 返回 null 而非 fallback——调用方按既有 {@code config == null} 口径「无配置直通」，
+     * 28 个迁移类的 execute 全部有 null 守卫（G 步 grep 复核）；解析结果不占缓存行
+     * （退化态每次重解析，不挤占正常位置）。可达状态上与 fallback 同果：生效串为
+     * {@code null} 时定义配置也必然同为退化（引擎合并对象浅合并出不了对象 → null）。
+     */
+    @Test
+    void jsonNullLiteralParsesToNullWithoutCaching() {
+        int before = PluginConfigs.cachedEntries();
+        assertNull(PluginConfigs.get(ctx("null"), Sample.class, FALLBACK),
+                "JSON null 字面量 → null（调用方按无配置直通），不退 fallback");
+        assertEquals(before, PluginConfigs.cachedEntries(), "null 解析结果不得占据缓存行");
+    }
+
     @Test
     void parseFailureFallsBackAndWarnsOnce() {
         String bad = "{\"name\":";

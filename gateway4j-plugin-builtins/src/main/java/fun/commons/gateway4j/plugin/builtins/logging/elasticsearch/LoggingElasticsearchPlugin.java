@@ -101,6 +101,15 @@ public class LoggingElasticsearchPlugin extends AbstractExternalLoggingPlugin {
         private final fun.commons.gateway4j.plugin.builtins.logging.LogDesensitizer desensitizer;
         private final BlockingQueue<Map<String, Object>> buffer = new LinkedBlockingQueue<>(DEFAULT_BUFFER_SIZE);
         private final AtomicBoolean running = new AtomicBoolean(false);
+        /**
+         * 停运闸（S24-F 复核补钉）：closeAll / 池逐出停掉本管道后，在途请求的后置段采集
+         * （collectLog → offer）仍可能拿着本实例到达——running CAS 单闸会让 offer 重新拉起
+         * 调度线程，而本管道已不在池里、永远无人再 stop = 线程 + 定时器泄漏。closed 一旦
+         * 置位：offer 直接丢件、ensureStarted 拒绝复活，不可逆。
+         */
+        private volatile boolean closed;
+        /** start/stop 互斥：防「ensureStarted 起线程」与「stop 关线程」交错留下无主调度线程。 */
+        private final Object startStopLock = new Object();
         private volatile ScheduledExecutorService scheduler;
 
         EsPipeline(ElasticsearchLogConfig cfg) {
@@ -121,8 +130,12 @@ public class LoggingElasticsearchPlugin extends AbstractExternalLoggingPlugin {
             return builder.build();
         }
 
-        /** 采集入缓冲（先脱敏）；缓冲满丢这条日志（旧口径）。 */
+        /** 采集入缓冲（先脱敏）；已停管道丢件（不复活），缓冲满丢这条日志（旧口径）。 */
         void offer(Map<String, Object> logData) {
+            if (closed) {
+                log.debug("ES pipeline stopped, dropping late log entry");
+                return;
+            }
             for (Map.Entry<String, Object> entry : logData.entrySet()) {
                 if (entry.getValue() instanceof String strVal) {
                     entry.setValue(desensitizer != null ? desensitizer.desensitize(strVal) : strVal);
@@ -134,9 +147,13 @@ public class LoggingElasticsearchPlugin extends AbstractExternalLoggingPlugin {
             ensureStarted();
         }
 
-        /** 首次入缓冲起刷写线程（懒建）；stop 后不再重启（running 闸）。 */
+        /** 首次入缓冲起刷写线程（懒建）；stop 后不再重启（closed 闸，见字段注释）。 */
         private void ensureStarted() {
-            if (running.compareAndSet(false, true)) {
+            synchronized (startStopLock) {
+                if (closed || running.get()) {
+                    return;
+                }
+                running.set(true);
                 scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
                     Thread t = new Thread(r, "es-log-consumer");
                     t.setDaemon(true);
@@ -147,16 +164,24 @@ public class LoggingElasticsearchPlugin extends AbstractExternalLoggingPlugin {
             }
         }
 
-        /** 停管道：停线程 → 冲一次缓冲 → 清缓冲（旧 stopConsumer 语义，按管道）。 */
+        /** 停管道：closed 先落（在途 offer 丢件不复活）→ 停线程 → 冲一次缓冲 → 清缓冲（旧 stopConsumer 语义，按管道）。 */
         void stop() {
-            if (running.compareAndSet(true, false)) {
-                ScheduledExecutorService current = scheduler;
+            ScheduledExecutorService current;
+            boolean wasRunning;
+            synchronized (startStopLock) {
+                closed = true;
+                current = scheduler;
+                scheduler = null;
+                wasRunning = running.getAndSet(false);
                 if (current != null) {
                     current.shutdown();
-                    scheduler = null;
                 }
+            }
+            if (wasRunning || !buffer.isEmpty()) {
                 flushBuffer();
                 buffer.clear();
+            }
+            if (wasRunning) {
                 log.info("ES log consumer stopped");
             }
         }

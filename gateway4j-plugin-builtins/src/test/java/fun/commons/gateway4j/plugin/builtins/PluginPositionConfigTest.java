@@ -375,6 +375,20 @@ class PluginPositionConfigTest {
         assertEquals("/a/orders", legacy.getAttribute(REWRITE_ATTR), "旧签名退回定义配置 A");
     }
 
+    /** 位置路径非法正则：请求不炸、不重写（告警按串去重）——S24-B4 设计分叉钉住。 */
+    @Test
+    void rewriteInvalidRegexOnPositionPathDisablesRewriteWithoutBreakingRequest() {
+        RewritePlugin plugin = new RewritePlugin();
+        plugin.onConfigChange(new PluginConfig("rewrite",
+                "{\"regex\":\"/svc-a/(.*)\",\"replace\":\"/a/$1\"}", 1));
+        String badRegex = "{\"regex\":\"[invalid\",\"replace\":\"/b/$1\"}";
+
+        MockServerWebExchange ex = get("/svc-a/orders");
+        StepVerifier.create(plugin.execute(ctx(ex, badRegex), PASS_THROUGH)).verifyComplete();
+        assertNull(ex.getAttribute(REWRITE_ATTR), "位置路径非法正则必须不重写");
+        assertNull(ex.getResponse().getStatusCode(), "非法正则不得炸请求（直通）");
+    }
+
     /** metrics：生效配置决定开关与前缀；空白/解析失败一律退回定义配置（缺省语义保留）。 */
     @Test
     void metricsFollowsPositionConfigAndKeepsDefaults() {
