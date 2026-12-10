@@ -274,6 +274,40 @@ test.describe('BL-02 监控大盘', () => {
     }
   })
 
+  // S26-F2（S26钉）路由拓扑页（/v2/routes/topology，总览拓扑的去指标变体）：节点数 = 后端
+  // /v1/monitor/topology nodes + 3（同 02-11 口径）；本页不渲染任何指标 / 健康 DOM（KPI 四卡 /
+  // 待处理 / 实时事件 / 上游健康 / 数据来源徽章同位不出现）。只读页不造夹具：单击页面上既有的
+  // 路由节点（dispatch-/backend- 前缀；开发库基线路由 ≥1，空库则跳过点击段）→ rt-side 侧栏
+  // rpp-panel 打开（S25-F2b 面板复用）→ rpp-close 关闭恢复整行。
+  test('S26-F2 (S26钉) 路由拓扑页：节点数=后端+3、无指标/健康 DOM，单击路由节点 → rpp-panel 打开', async ({ page, shot, diag }) => {
+    await page.goto('/v2/routes/topology')
+    await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
+    const nodes = page.locator('[data-testid^="topo-node-"]')
+    await expect(nodes.first()).toBeVisible({ timeout: 20_000 })
+    const api = await page.evaluate(async () => {
+      const tok = localStorage.getItem('gw4j_token')
+      const r = await fetch('/v1/monitor/topology', { headers: { Authorization: 'Bearer ' + tok } })
+      const j = await r.json()
+      return (j.nodes ?? (j.data ?? {}).nodes ?? []).length
+    })
+    await expect.poll(() => nodes.count(), { timeout: 20_000 }).toBe(api + 3)
+    for (const tid of ['kpi-requests', 'pending-card', 'events-card', 'upstream-card', 'overview-source-hint']) {
+      expect(await page.getByTestId(tid).count(), `${tid} 不应出现在路由拓扑页`).toBe(0)
+    }
+    const uiNodes = await nodes.count()
+    await shot('dashboard', 'S26-F2-route-topology', false)
+    writeEvidence('dashboard', 'S26-F2-route-topology', diag, `UI 节点数=${uiNodes}, 后端节点数=${api}`)
+
+    const routeNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
+    if ((await routeNode.count()) > 0) {
+      await routeNode.click()
+      await expect(page.getByTestId('rpp-panel')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('rt-side')).toBeVisible()
+      await page.getByTestId('rpp-close').click()
+      await expect(page.getByTestId('rpp-panel')).toBeHidden({ timeout: 10_000 })
+    }
+  })
+
   // ── c 类注释保留（v2 无对应面，缺口不造数，契约 §4.5）─────────────────
   // test('02-03 路由状态 Tab：关键词搜索过滤生效', async ({ page }) => {
   //   // 旧页 .status-toolbar input 过滤 el-table 行；v2 监控面无路由状态表 → 搜索无落点

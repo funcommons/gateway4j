@@ -124,10 +124,11 @@ export function useTopologyLayout(
 
     const laid: LaidNode[] = [
       base({ key: 'client', eid: 'client', kind: 'client', name: text('v2.overview.clientLabel'), icon: 'ri-global-line' }),
-      // 指标模式带统计（trafficFailed → —）；配置模式网关不带统计（其余形状不变）
+      // 指标模式带统计（trafficFailed → —）；配置模式网关不带统计（S26-F2 裁决①：
+      // 无统计行 → 高度与 client 同为 40，不留指标模式的 76；其余形状不变）
       base({
         key: 'gateway', eid: 'gw', kind: 'gateway', name: text('v2.overview.nodeGateway'), icon: 'ri-cpu-line',
-        showStats: isMetric, x: colX(1), w: KIND_W.gateway, h: 76,
+        showStats: isMetric, x: colX(1), w: KIND_W.gateway, h: isMetric ? 76 : 40,
         qpsText: isMetric ? (trafficFailed.value ? '—' : String(Math.round(sumQps.value))) : '',
         p95Text: isMetric ? (trafficFailed.value ? '—' : formatMs(Math.round(meanP95.value))) : ''
       }),

@@ -207,6 +207,9 @@ const NAV_GROUPS: V2NavGroup[] = [
     labelKey: 'v2.nav.group.routes',
     items: [
       { name: 'V2Routes', path: '/v2/routes', labelKey: 'v2.nav.routes', icon: 'ri-git-branch-line' },
+      // S26-F2：路由拓扑叶子（路由组第二叶子，排路由列表之后）。permission 字段 = 路由 meta
+      // 的同值兜底（测试桩路由不带 meta，canAccess 优先读 meta、缺省回退到这里）
+      { name: 'V2RouteTopology', path: '/v2/routes/topology', labelKey: 'v2.nav.routeTopology', icon: 'ri-node-tree', permission: 'route:read' },
       // S12-7c：创建入口叶子改指纯 SCG 路由列表编辑器（name/path 与 router/index.ts 的
       // V2RouteScg 注册行一致）；旧向导 /v2/routes/wizard 路由与页面保留，但不再是导航目标。
       { name: 'V2RouteScg', path: '/v2/routes/new', labelKey: 'v2.nav.routeScg', icon: 'ri-magic-line' },

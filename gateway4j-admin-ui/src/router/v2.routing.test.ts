@@ -51,6 +51,11 @@ import enUS from '@/locales/en-US'
 const V2_TABLE: Array<{ name: string; path: string; permission: string }> = [
   { name: 'V2Overview', path: '/v2/overview', permission: 'monitor:read' },
   { name: 'V2Routes', path: '/v2/routes', permission: 'route:read' },
+  // 【S26-F2-T 追加（2026-12-10）】路由拓扑页（路由组第二叶子，排路由列表之后）：
+  // path /v2/routes/topology（静态段，优先于 V2RouteDetail 的 ':id' 动态段，行序无关）、
+  // permission route:read（只读页）。既有行改动 = V2_TABLE 加行 +「恰好」计数标题改 18
+  // （P4a/P4c/P4d 惯例：裁决直接后果）。
+  { name: 'V2RouteTopology', path: '/v2/routes/topology', permission: 'route:read' },
   { name: 'V2RouteWizard', path: '/v2/routes/wizard', permission: 'route:edit' },
   // 【S12-7c-T 更新（2026-11-23）】V2RouteIngress 更名 V2RouteScg —— 纯 SCG 路由列表编辑器
   // （views-v2/routes/ScgRoutesForm.vue，path /v2/routes/new 不变（E2E 03-06 依赖），
@@ -112,7 +117,7 @@ describe('/v2 路由表 — 契约 §1', () => {
     expect((record!.meta as Record<string, unknown>).permission).toBe(permission)
   })
 
-  it('v2 路由 name 全部以 V2 前缀且恰好 17 条（S9a 注册 V2Canvas；P4a-1 注册 V2PluginEditor；P4a-2 注册 V2PluginList；P4c-1 注册 V2ImportExport；P4d-1 注册 V2Users；P4d-2 注册 V2Roles；P4d-3 注册 V2Settings；S12-7c 注册 V2RouteScg（原 V2RouteIngress 更名），契约 §1 + P4a/P4c/P4d 行 + §10 S12 批）', () => {
+  it('v2 路由 name 全部以 V2 前缀且恰好 18 条（S9a 注册 V2Canvas；P4a-1 注册 V2PluginEditor；P4a-2 注册 V2PluginList；P4c-1 注册 V2ImportExport；P4d-1 注册 V2Users；P4d-2 注册 V2Roles；P4d-3 注册 V2Settings；S12-7c 注册 V2RouteScg（原 V2RouteIngress 更名）；S26-F2 注册 V2RouteTopology，契约 §1 + P4a/P4c/P4d 行 + §10 S12 批 + S26 批）', () => {
     const v2Names = router.getRoutes()
       .map((r) => String(r.name))
       .filter((n) => n.startsWith('V2'))
@@ -604,5 +609,46 @@ describe('P4d-3 追加 — V2Settings meta 与组件接线', () => {
   it('/v2/settings 静态精确匹配：精确路径命中且不吞子路径（P4d-2 静态路径先例）', () => {
     expect(router.resolve('/v2/settings').name).toBe('V2Settings')
     expect(router.resolve('/v2/settings/extra').name, '子路径不得命中（静态段无通配）').not.toBe('V2Settings')
+  })
+})
+
+// ═══════════ S26-F2-T 追加：/v2/routes/topology 路由拓扑行 ═══════════
+// 票面 S26-F2（2026-12-10）。V2RouteTopology 行已在上方 V2_TABLE（path+permission，
+// it.each 自动覆盖）；本段追加 meta.title / 组件接线 / 静态段优先级。先红是预期：
+// V2RouteTopology 路由、v2.page.routeTopology key、src/views-v2/routes/Topology.vue 均未落。
+// 【component 接线走 fs 源码断言而非动态 import 身份比对，沿 P4d-1/P4a-2 手法】：动态
+// import 字面量会在 transform 期静态解析，Topology.vue 缺位时整个本文件套件收集失败；
+// fs 断言让既有用例全程可观测。permission=route:read 与路由列表一致（只读页）；
+// 页面本体契约见 src/views-v2/routes/__tests__/Topology.test.ts；侧栏路由组第二叶子断言见
+// src/layouts/__tests__/LayoutV2.test.ts S26-F2 追加段；⌘K 叶子断言见
+// src/components-v2/command/__tests__/CommandPalette.test.ts S26-F2 追加段。
+describe('S26-F2 追加 — V2RouteTopology meta 与组件接线', () => {
+  it('V2RouteTopology meta.title=v2.page.routeTopology（面包屑数据源）且 permission=route:read', () => {
+    const record = recordByName('V2RouteTopology')
+    expect(record, 'v2 路由 V2RouteTopology 未注册').toBeDefined()
+    expect((record!.meta as Record<string, unknown>).title).toBe('v2.page.routeTopology')
+    expect((record!.meta as Record<string, unknown>).permission).toBe('route:read')
+  })
+
+  it('v2.page.routeTopology 在 zh-CN 与 en-US 都存在（铁律 6）', () => {
+    expect(digNav(zhCN, 'v2.page.routeTopology'), 'zh-CN 缺少 v2.page.routeTopology').toBeDefined()
+    expect(digNav(enUS, 'v2.page.routeTopology'), 'en-US 缺少 v2.page.routeTopology').toBeDefined()
+  })
+
+  it('V2RouteTopology 注册行源码契约：path routes/topology + component 指向 @/views-v2/routes/Topology.vue + meta 三件（S26-F2-C 落行）', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, './index.ts'), 'utf-8')
+    const at = source.indexOf("name: 'V2RouteTopology'")
+    expect(at, "未在 src/router/index.ts /v2 children 找到 name: 'V2RouteTopology' 注册行").toBeGreaterThan(-1)
+    const row = source.slice(Math.max(0, at - 240), at + 420)
+    expect(row).toContain("path: 'routes/topology'")
+    expect(row).toMatch(/import\((['"])@\/views-v2\/routes\/Topology\.vue\1\)/)
+    expect(row).toContain('v2.page.routeTopology')
+    expect(row).toContain("permission: 'route:read'")
+  })
+
+  it('/v2/routes/topology 静态段优先于 :id 动态段：topology 不落 V2RouteDetail，其余 id 仍落详情（行序无关）', () => {
+    expect(router.resolve('/v2/routes/topology').name).toBe('V2RouteTopology')
+    expect(router.resolve('/v2/routes/7001/detail').name).toBe('V2RouteDetail')
+    expect(router.resolve('/v2/routes/topology/extra').name, '子路径不得命中（静态段无通配）').not.toBe('V2RouteTopology')
   })
 })

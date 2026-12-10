@@ -311,6 +311,8 @@ export default {
       },
       overview: '拓扑总览',
       routes: '路由列表',
+      // S26-F2：路由拓扑叶子（路由组第二叶子）
+      routeTopology: '路由拓扑',
       wizard: '新建路由向导',
       // S12-7c：侧栏/命令面板的创建入口叶子（指向纯 SCG 路由列表编辑器 /v2/routes/new）；
       // v2.nav.wizard 保留（旧向导页面与路由项仍在，仅不再是导航目标）
@@ -330,6 +332,8 @@ export default {
     page: {
       overview: '拓扑总览',
       routes: '路由列表',
+      // S26-F2：路由拓扑页标题（面包屑）
+      routeTopology: '路由拓扑',
       wizard: '新建路由向导',
       routeScg: '新建路由（SCG RouteDefinition）',
       importExport: '导入导出',
@@ -494,6 +498,12 @@ export default {
       streamRequests: '请求总量',
       // S17-U4 S-4：慢路由 Top5 无样本行（p95 null）
       slowNoSample: '暂无样本',
+    },
+    // S26-F2：路由拓扑页（总览拓扑的去指标变体；页面卡头文案 + 两源合一的加载失败条）
+    routeTopology: {
+      title: '路由拓扑',
+      hint: '单击路由管理插件 · 双击查看详情 · 连线标签为匹配路径',
+      loadFailed: '拓扑加载失败，地图与路由匹配路径暂不可用',
     },
     routes: {
       routeLoadFailed: '路由列表加载失败',

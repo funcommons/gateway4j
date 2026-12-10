@@ -314,6 +314,8 @@ export default {
       },
       overview: 'Topology Overview',
       routes: 'Route List',
+      // S26-F2: route topology leaf (second leaf of the routes group)
+      routeTopology: 'Route Topology',
       wizard: 'New Route Wizard',
       // S12-7c: sidebar / command palette create entry leaf (points to the pure SCG route list
       // editor at /v2/routes/new); v2.nav.wizard is kept (the old wizard page and route still exist)
@@ -333,6 +335,8 @@ export default {
     page: {
       overview: 'Topology Overview',
       routes: 'Route List',
+      // S26-F2: route topology page title (breadcrumb)
+      routeTopology: 'Route Topology',
       wizard: 'Route Wizard',
       routeScg: 'New Route (SCG RouteDefinition)',
       importExport: 'Import & Export',
@@ -497,6 +501,13 @@ export default {
       streamRequests: 'Total requests',
       // S17-U4 S-4: slow Top5 row with no samples (null p95)
       slowNoSample: 'No samples',
+    },
+    // S26-F2: route topology page (metrics-free overview variant; card header copy + the
+    // single load-failed bar covering both sources)
+    routeTopology: {
+      title: 'Route Topology',
+      hint: 'Click a route to manage plugins · double-click for details · edge labels show match paths',
+      loadFailed: 'Failed to load topology; the map and route match paths are unavailable',
     },
     routes: {
       routeLoadFailed: 'Failed to load the route list',

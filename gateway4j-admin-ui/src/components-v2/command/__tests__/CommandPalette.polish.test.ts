@@ -153,7 +153,7 @@ function dig(obj: unknown, dotPath: string): unknown {
   return dotPath.split('.').reduce<any>((acc, k) => (acc == null ? undefined : acc[k]), obj)
 }
 
-// —— 路由表桩：侧栏 12 叶子 + 4 个参数页 + /login（与冻结契约文件同形）——
+// —— 路由表桩：侧栏 13 叶子（S26-F2 起 +路由拓扑）+ 4 个参数页 + /login（与冻结契约文件同形）——
 interface PageRow {
   path: string
   name: string
@@ -162,6 +162,8 @@ interface PageRow {
 const SIDEBAR_PAGES: PageRow[] = [
   { path: '/v2/overview', name: 'V2Overview', permission: 'monitor:read' },
   { path: '/v2/routes', name: 'V2Routes', permission: 'route:read' },
+  // S26-F2：路由拓扑叶子（路由组第二叶子；与 router/index.ts + LayoutV2 NAV_GROUPS 同表同序）
+  { path: '/v2/routes/topology', name: 'V2RouteTopology', permission: 'route:read' },
   { path: '/v2/routes/new', name: 'V2RouteScg', permission: 'route:edit' },
   { path: '/v2/import-export', name: 'V2ImportExport', permission: 'route:edit' },
   { path: '/v2/plugins/chain', name: 'V2PluginChain', permission: 'plugin:read' },
@@ -494,15 +496,15 @@ describe('P3-a④ — query 态动作组排尾（首项=首个页/路由命中�
     )
   })
 
-  it('红线：空 query 浏览态顺序不变——12 页 + 5 动作（S13-U10 起 +create-dispatch-route），组序 pages→actions、首项 V2Overview', async () => {
+  it('红线：空 query 浏览态顺序不变——13 页（S26-F2 起 +路由拓扑）+ 5 动作（S13-U10 起 +create-dispatch-route），组序 pages→actions、首项 V2Overview', async () => {
     const { wrapper } = await factory({ open: true })
     expect(groupOrder(wrapper), '浏览态组序不得变化').toEqual(['cmd-group-pages', 'cmd-group-actions'])
     const ids = optionIds(wrapper)
-    expect(ids.length).toBe(17)
+    expect(ids.length).toBe(18)
     expect(ids[0], '浏览态首项=V2Overview（不得被排尾改动波及）').toBe('cmd-item-page-V2Overview')
-    expect(ids[12], '浏览态第 13 项起为动作组').toBe('cmd-action-create-route')
-    expect(ids[13], 'S13-U10：分发路由次级入口紧随 create-route 之后').toBe('cmd-action-create-dispatch-route')
-    expect(ids[16]).toBe('cmd-action-logout')
+    expect(ids[13], '浏览态第 14 项起为动作组').toBe('cmd-action-create-route')
+    expect(ids[14], 'S13-U10：分发路由次级入口紧随 create-route 之后').toBe('cmd-action-create-dispatch-route')
+    expect(ids[17]).toBe('cmd-action-logout')
   })
 
   it("红线 H2：query='monitor' 仅页命中（异步零命中）时动作组仍渲染且居于页组之后", async () => {

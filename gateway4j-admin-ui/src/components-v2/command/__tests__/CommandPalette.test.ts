@@ -191,6 +191,8 @@ interface PageRow {
 const SIDEBAR_PAGES: PageRow[] = [
   { path: '/v2/overview', name: 'V2Overview', permission: 'monitor:read' },
   { path: '/v2/routes', name: 'V2Routes', permission: 'route:read' },
+  // S26-F2：路由拓扑叶子（路由组第二叶子；与 router/index.ts + LayoutV2 NAV_GROUPS 同表同序）
+  { path: '/v2/routes/topology', name: 'V2RouteTopology', permission: 'route:read' },
   { path: '/v2/routes/new', name: 'V2RouteScg', permission: 'route:edit' },
   { path: '/v2/import-export', name: 'V2ImportExport', permission: 'route:edit' },
   { path: '/v2/plugins/chain', name: 'V2PluginChain', permission: 'plugin:read' },
@@ -293,15 +295,18 @@ describe('CommandPalette — v-model:open 开关与静态渲染', () => {
     expect(tid(wrapper, 'cmd-empty').exists()).toBe(false)
   })
 
-  it('空 query 浏览态：pages(12 项)+actions(5 项，S13-U10 起 +1) 两组渲染，routes/plugins 组与 cmd-empty 不渲染', async () => {
+  it('空 query 浏览态：pages(13 项，S26-F2 起 +路由拓扑)+actions(5 项，S13-U10 起 +1) 两组渲染，routes/plugins 组与 cmd-empty 不渲染', async () => {
     const { wrapper } = await factory({ open: true })
     expect(tid(wrapper, 'cmd-group-pages').exists()).toBe(true)
     expect(tid(wrapper, 'cmd-group-actions').exists()).toBe(true)
     expect(tid(wrapper, 'cmd-group-routes').exists()).toBe(false)
     expect(tid(wrapper, 'cmd-group-plugins').exists()).toBe(false)
     expect(tid(wrapper, 'cmd-empty').exists()).toBe(false)
-    // 12 侧栏叶子 + 5 动作（create-route / create-dispatch-route / import-export / theme-toggle / logout）
-    expect(options(wrapper).length).toBe(17)
+    // 13 侧栏叶子 + 5 动作（create-route / create-dispatch-route / import-export / theme-toggle / logout）
+    expect(options(wrapper).length).toBe(18)
+    // S26-F2：路由拓扑叶子可搜可点（labelKey 复用 v2.nav.routeTopology，同侧栏）
+    expect(tid(wrapper, 'cmd-item-page-V2RouteTopology').exists()).toBe(true)
+    expect(tid(wrapper, 'cmd-item-page-V2RouteTopology').text()).toContain(t('v2.nav.routeTopology'))
   })
 
   it('打开即聚焦 cmd-input（autofocus 契约）', async () => {
@@ -685,8 +690,8 @@ describe('CommandPalette — a11y 语义与源码契约', () => {
     const listbox = wrapper.find('[role="listbox"]')
     expect(listbox.exists()).toBe(true)
     const opts = options(wrapper)
-    // 12 侧栏叶子 + 5 动作（S13-U10 起 +create-dispatch-route）
-    expect(opts.length).toBe(17)
+    // 13 侧栏叶子（S26-F2 起 +路由拓扑）+ 5 动作（S13-U10 起 +create-dispatch-route）
+    expect(opts.length).toBe(18)
     for (const opt of opts) {
       expect(opt.attributes('id'), 'option 必须带 id').toBeTruthy()
     }

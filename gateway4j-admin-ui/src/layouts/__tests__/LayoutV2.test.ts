@@ -456,6 +456,91 @@ describe('P4d-3 追加 — 系统组「系统设置」第三叶子', () => {
   })
 })
 
+// ═══════════ S26-F2-T 追加：路由组「路由拓扑」第二叶子 ═══════════
+// 票面 S26-F2（2026-12-10）。裁决：排「路由列表」之后、「新建路由」之前（路由组中间叶子 ——
+// 拓扑是路由的只读视图、跟随列表；创建入口保持第二批次）。先红是预期：v2.nav.routeTopology
+// key 与 NAV_GROUPS routes 组 V2RouteTopology 条目均未落（C 步实现）。permission=route:read
+// 在默认权限集内（navAuth 种子），正/负向用例走动态改集 + finally 还原（P4d 先例）。
+// 路由行断言见 src/router/v2.routing.test.ts S26-F2 追加段；⌘K 叶子断言见
+// src/components-v2/command/__tests__/CommandPalette.test.ts S26-F2 追加段。
+function makeNavRouterS26f2(): Router {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/v2', component: LayoutV2, children: [
+        { path: 'overview', name: 'V2Overview', component: stub },
+        { path: 'routes', name: 'V2Routes', component: stub },
+        { path: 'routes/topology', name: 'V2RouteTopology', component: stub },
+        { path: 'routes/new', name: 'V2RouteScg', component: stub },
+        { path: 'import-export', name: 'V2ImportExport', component: stub }
+      ] },
+      { path: '/routes', name: 'Routes', component: stub }
+    ]
+  })
+}
+
+async function mountNavS26f2() {
+  const navRouter = makeNavRouterS26f2()
+  await navRouter.push('/v2/overview')
+  await navRouter.isReady()
+  const wrapper = mount(LayoutV2, { global: { plugins: [ElementPlus, i18n, navRouter] } })
+  await flushPromises()
+  return { wrapper, navRouter }
+}
+
+describe('S26-F2 追加 — 路由组「路由拓扑」第二叶子', () => {
+  it('v2.nav.routeTopology 在 zh-CN 与 en-US 都存在（铁律 6）', () => {
+    expect(dig(zhCN, 'v2.nav.routeTopology'), 'zh-CN 缺少 v2.nav.routeTopology').toBeDefined()
+    expect(dig(enUS, 'v2.nav.routeTopology'), 'en-US 缺少 v2.nav.routeTopology').toBeDefined()
+  })
+
+  it('NAV_GROUPS routes 组 items 源码契约：第二叶子 V2RouteTopology / /v2/routes/topology / v2.nav.routeTopology / 兜底 route:read（S26-F2-C 落行）', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../LayoutV2.vue'), 'utf-8')
+    const at = source.indexOf("key: 'routes'")
+    expect(at, '未找到 NAV_GROUPS routes 组').toBeGreaterThan(-1)
+    const block = source.slice(at, at + 900)
+    expect(block).toContain("name: 'V2RouteTopology'")
+    expect(block).toContain("path: '/v2/routes/topology'")
+    expect(block).toContain("labelKey: 'v2.nav.routeTopology'")
+    expect(block).toContain("permission: 'route:read'")
+  })
+
+  it('默认权限集含 route:read → 路由组渲染路由拓扑叶子（排路由列表之后、新建路由之前），点击跳 /v2/routes/topology 且 name=V2RouteTopology', async () => {
+    expect(navAuth.permissions.some((c: string) => c === 'route:read'), '前置：默认权限集含 route:read').toBe(true)
+    const { wrapper, navRouter } = await mountNavS26f2()
+    const label = String(dig(zhCN, 'v2.nav.routeTopology'))
+    const side = wrapper.find('#v2-side')
+    expect(side.exists()).toBe(true)
+    const groups = side.findAll('.v2-nav-group')
+    const routesGroup = groups.find((g) => g.text().includes(String(dig(zhCN, 'v2.nav.group.routes'))))
+    expect(routesGroup, '未找到路由分组').toBeDefined()
+    const listAt = routesGroup!.text().indexOf(String(dig(zhCN, 'v2.nav.routes')))
+    const topoAt = routesGroup!.text().indexOf(label)
+    const createAt = routesGroup!.text().indexOf(String(dig(zhCN, 'v2.nav.routeScg')))
+    expect(topoAt, '路由拓扑叶子未渲染').toBeGreaterThan(-1)
+    expect(topoAt, '路由拓扑应排路由列表之后').toBeGreaterThan(listAt)
+    expect(topoAt, '路由拓扑应排新建路由之前（路由组第二叶子）').toBeLessThan(createAt)
+    const leaf = wrapper.findAll('.el-menu-item, [role="menuitem"], a').find((n) => n.text().includes(label))
+    expect(leaf, `找不到文案为「${label}」(v2.nav.routeTopology) 的导航项`).toBeDefined()
+    await leaf!.trigger('click')
+    await flushPromises()
+    expect(navRouter.currentRoute.value.path).toBe('/v2/routes/topology')
+    expect(navRouter.currentRoute.value.name).toBe('V2RouteTopology')
+  })
+
+  it('无 route:read 权限 → 路由拓扑叶子被 canAccess 隐藏（动态摘除 + finally 还原，P4d 先例反向）', async () => {
+    navAuth.permissions = navAuth.permissions.filter((c: string) => c !== 'route:read')
+    try {
+      const { wrapper } = await mountNavS26f2()
+      const label = String(dig(zhCN, 'v2.nav.routeTopology'))
+      const leaf = wrapper.findAll('.el-menu-item, [role="menuitem"], a').find((n) => n.text().includes(label))
+      expect(leaf, '无 route:read 权限时路由拓扑叶子不应渲染').toBeUndefined()
+    } finally {
+      navAuth.permissions = ['monitor:read', 'route:read', 'route:edit', 'plugin:read', 'user:read', 'system:read']
+    }
+  })
+})
+
 // ═══════════ P4e-0-T 追加：顶栏三入口（登出/主题/语言）（契约 §4.5 P4e 行）═══════════
 // 契约：docs/ui-v2/实施契约.md §4.5 P4e（2026-11-09）。产品级缺口：LayoutV2 顶栏只有
 // 通知铃/头像占位，真实用户在 v2 无法登出、切主题、切语言 —— 本步补三入口。

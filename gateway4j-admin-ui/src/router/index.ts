@@ -37,6 +37,10 @@ const v2Routes: RouteRecordRaw[] = [
       { path: '', redirect: '/v2/overview' },
       { path: 'overview', name: 'V2Overview', component: () => import('@/views-v2/overview/Overview.vue'), meta: { title: 'v2.page.overview', permission: 'monitor:read' } },
       { path: 'routes', name: 'V2Routes', component: () => import('@/views-v2/routes/List.vue'), meta: { title: 'v2.page.routes', permission: 'route:read' } },
+      // S26-F2：路由拓扑页（路由组第二叶子）——总览拓扑的去指标变体（getTopology + listRoutes
+      // 配置模式，不调 traffic-summary / 审计）。静态段 'topology' 优先于 V2RouteDetail 的 ':id'
+      // 动态段（vue-router 路由排序，行序无关，S9a 'canvas' 先例）
+      { path: 'routes/topology', name: 'V2RouteTopology', component: () => import('@/views-v2/routes/Topology.vue'), meta: { title: 'v2.page.routeTopology', permission: 'route:read' } },
       { path: 'routes/wizard', name: 'V2RouteWizard', component: () => import('@/views-v2/routes/Wizard.vue'), meta: { title: 'v2.page.wizard', permission: 'route:edit' } },
       // S12-7c：路由创建单页（纯 SCG 路由列表编辑器 + SCG RouteDefinition YAML 视图，
       // 替代旧 K8s Ingress 表单）。入口路径 /v2/routes/new 不变

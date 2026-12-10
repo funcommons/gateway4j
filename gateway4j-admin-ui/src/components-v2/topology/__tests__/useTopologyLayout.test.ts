@@ -205,6 +205,14 @@ describe('useTopologyLayout 配置模式 — 无指标：showStats 全 false / u
     expect(byKey(nodes.value, 'gateway').showStats).toBe(false)
   })
 
+  it('S26-F2 裁决①：配置模式网关不带统计行 → 高度与 client 同为 40（指标模式仍 76，见上方高度公式用例）', () => {
+    const { nodes, edges } = layout()
+    expect(byKey(nodes.value, 'gateway').h).toBe(40)
+    expect(byKey(nodes.value, 'client').h).toBe(40)
+    // 网关矮了 36 → gw→chain 边几何随之收紧：sy=20+40/2=40、ty=20+72/2=56、中点 my=48
+    expect(edge(edges.value, 'topo-edge-gw-chain').my).toBe(48)
+  })
+
   it('meta = 路由配置 path；无配置的路由用同一占位文案；高度不含上游 +34（b1=84+22=106、b2=84）', () => {
     const { nodes } = layout()
     expect(byKey(nodes.value, 'dispatch-d1').meta).toBe('/cfg/**')

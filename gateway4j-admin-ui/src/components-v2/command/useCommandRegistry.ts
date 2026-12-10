@@ -56,6 +56,8 @@ export interface CmdPageDef {
 export const CMD_PAGES: CmdPageDef[] = [
   { name: 'V2Overview', path: '/v2/overview', labelKey: 'v2.nav.overview', icon: 'ri-dashboard-line', permission: 'monitor:read' },
   { name: 'V2Routes', path: '/v2/routes', labelKey: 'v2.nav.routes', icon: 'ri-git-branch-line', permission: 'route:read' },
+  // S26-F2：路由拓扑页（路由组第二叶子，与 LayoutV2 NAV_GROUPS 同表同序；侧栏 12 → 13 叶子）
+  { name: 'V2RouteTopology', path: '/v2/routes/topology', labelKey: 'v2.nav.routeTopology', icon: 'ri-node-tree', permission: 'route:read' },
   // S12-7c：创建主入口统一指向纯 SCG 路由列表编辑器（name/path 与 src/router/index.ts 的
   // V2RouteScg 注册行一致）；旧向导 /v2/routes/wizard 路由与页面保留、不入本页组（侧栏 12
   // 叶子契约不变），但仍是 create-dispatch-route 动作的目标（S13-U10 分发路由次级入口）。
