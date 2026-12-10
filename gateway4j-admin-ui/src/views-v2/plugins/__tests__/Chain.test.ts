@@ -651,6 +651,218 @@ describe('H11 — 拖拽排序（chn-card 自带 @dragstart/@drop 可编程入�
   })
 })
 
+// ── S25-F1（拖拽落点粗横线：chn-drop-line-{id}；data-pos 与 onDrop 真实落点一致）──
+describe('S25-F1 — 拖拽落点粗横线（拖动时可见落点；静止页面无此元素）', () => {
+  /** 全局泳道容器 .lane-b（间隙 dragover / 间隙 drop / dragleave 判定的入口） */
+  const laneBody = (w: VueWrapper<any>) => one(w, 'chn-lane-global').find('.lane-b')
+  /** 页面上任意落点线（「DOM 里不存在这个元素」用整页查，不锚具体卡） */
+  const anyLine = (w: VueWrapper<any>) => w.find('[data-testid^="chn-drop-line-"]')
+
+  it('下拖 0→2：线挂目标卡（tracing）下沿 data-pos=after + 原卡 data-dragging/is-dragging；drop 提交新序与线一致（sign 落在 tracing 后）；drop 后线与变淡清除', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[2].trigger('dragover')
+    const line = one(wrapper, 'chn-drop-line-tracing')
+    expect(line.exists(), '落点线应挂在 tracing 卡内').toBe(true)
+    expect(line.attributes('data-pos'), '下拖 0→2 = 目标卡下沿').toBe('after')
+    expect(line.attributes('aria-hidden')).toBe('true')
+    const src = one(wrapper, 'chn-card-sign')
+    expect(src.attributes('data-dragging')).toBe('true')
+    expect(src.classes(), '原卡拖拽中变淡').toContain('is-dragging')
+    await cards[2].trigger('drop')
+    await flushPromises()
+    // 线在哪落哪：after tracing = sign 插到 tracing 之后
+    expect(mocks.sortGlobalChain).toHaveBeenCalledWith([
+      'b-logging', 'b-tracing', 'b-sign', 'b-groovy', 'b-group', 'b-jar', 'b-security'
+    ])
+    expect(anyLine(wrapper).exists(), 'drop 后线清除').toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging')).toBeUndefined()
+    expect(one(wrapper, 'chn-card-sign').classes()).not.toContain('is-dragging')
+  })
+
+  it('上拖 3→1：线挂目标卡（logging）上沿 data-pos=before；drop 提交新序与线一致（groovy-split 落在 logging 前）', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[3].trigger('dragstart')
+    await cards[1].trigger('dragover')
+    const line = one(wrapper, 'chn-drop-line-logging')
+    expect(line.exists(), '落点线应挂在 logging 卡内').toBe(true)
+    expect(line.attributes('data-pos'), '上拖 3→1 = 目标卡上沿').toBe('before')
+    await cards[1].trigger('drop')
+    await flushPromises()
+    // 线在哪落哪：before logging = groovy-split 插到 logging 之前
+    expect(mocks.sortGlobalChain).toHaveBeenCalledWith([
+      'b-sign', 'b-groovy', 'b-logging', 'b-tracing', 'b-group', 'b-jar', 'b-security'
+    ])
+    expect(anyLine(wrapper).exists(), 'drop 后线清除').toBe(false)
+  })
+
+  it('拖起未悬停 / 悬停自己：线不存在；落点跟手（悬停别卡出现、回到自己又消失）', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    expect(anyLine(wrapper).exists(), 'dragover 之前无落点 → 线不存在').toBe(false)
+    await cards[0].trigger('dragover')
+    expect(anyLine(wrapper).exists(), '悬停自己 → 无线').toBe(false)
+    expect(one(wrapper, 'chn-drop-line-sign').exists()).toBe(false)
+    await cards[2].trigger('dragover')
+    expect(one(wrapper, 'chn-drop-line-tracing').exists(), '悬停别卡 → 线跟到该卡').toBe(true)
+    await cards[0].trigger('dragover')
+    expect(anyLine(wrapper).exists(), '回到自己 → 线消失').toBe(false)
+  })
+
+  it('dragend（含 Esc 取消）清除：线消失、原卡不再变淡；之后的 drop 兜底不再触发排序', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[1].trigger('dragover')
+    expect(one(wrapper, 'chn-drop-line-logging').exists()).toBe(true)
+    await cards[0].trigger('dragend')
+    expect(anyLine(wrapper).exists(), 'dragend 后线清除').toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging')).toBeUndefined()
+    expect(one(wrapper, 'chn-card-sign').classes()).not.toContain('is-dragging')
+    await cards[1].trigger('drop')
+    await flushPromises()
+    expect(mocks.sortGlobalChain).not.toHaveBeenCalled()
+  })
+
+  it('间隙 dragover 保持上一个落点（线不闪、不换位）；间隙 drop 落在该落点', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[1].trigger('dragover')
+    expect(one(wrapper, 'chn-drop-line-logging').attributes('data-pos')).toBe('after')
+    // 卡片之间的间隙 = .lane-b 自身收到 dragover：落点保持（不消失）
+    await laneBody(wrapper).trigger('dragover')
+    const line = one(wrapper, 'chn-drop-line-logging')
+    expect(line.exists(), '间隙里线保持上一个落点').toBe(true)
+    expect(line.attributes('data-pos'), '保持的不只是「有线」，方位也不变').toBe('after')
+    // 间隙里松手 = 落在该落点（sign 落在 logging 后）
+    await laneBody(wrapper).trigger('drop')
+    await flushPromises()
+    expect(mocks.sortGlobalChain).toHaveBeenCalledTimes(1)
+    expect(mocks.sortGlobalChain).toHaveBeenCalledWith([
+      'b-logging', 'b-sign', 'b-tracing', 'b-groovy', 'b-group', 'b-jar', 'b-security'
+    ])
+    expect(anyLine(wrapper).exists()).toBe(false)
+  })
+
+  it('dragleave：relatedTarget 仍在泳道容器内（卡片子元素进出）不清落点；真离开只清落点（S25-F1-FV2：来源态保留，原卡仍淡）', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[1].trigger('dragover')
+    const body = laneBody(wrapper)
+    // 经典坑：光标在卡间 / 卡内子元素间移动都会先冒 dragleave —— relatedTarget 在容器内 = 内部移动
+    await body.trigger('dragleave', { relatedTarget: one(wrapper, 'chn-card-tracing').element })
+    expect(one(wrapper, 'chn-drop-line-logging').exists(), '容器内移动不闪').toBe(true)
+    // relatedTarget 为空（离开窗口 / 落到容器外元素）= 真离开 → 只清落点（线消失）；
+    // 来源态（dragFrom/dragLane）保留到 drop/dragend 才清 —— 拖拽还在进行，原卡保持变淡
+    await body.trigger('dragleave')
+    expect(one(wrapper, 'chn-drop-line-logging').exists(), '离开泳道线消失').toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging'), '原卡保持变淡（拖拽未结束）').toBe('true')
+    expect(one(wrapper, 'chn-card-sign').classes(), 'is-dragging 同步保留').toContain('is-dragging')
+  })
+
+  it('S25-F1-FV2 越界往返：离开泳道（线消失、原卡仍淡）→ 回来悬停卡线复活 → 松手按复活线提交', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[2].trigger('dragover')
+    expect(one(wrapper, 'chn-drop-line-tracing').exists()).toBe(true)
+    const body = laneBody(wrapper)
+    // 越界：真离开 → 线消失，拖拽态保留（不是「越界即拖拽报废」的回归口径）
+    await body.trigger('dragleave')
+    expect(anyLine(wrapper).exists(), '离开泳道线消失').toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging')).toBe('true')
+    // 回到来源泳道悬停别的卡 → 线复活，方位按新落点（0→1 下拖 = after logging）
+    await cards[1].trigger('dragover')
+    const revived = one(wrapper, 'chn-drop-line-logging')
+    expect(revived.exists(), '回来悬停卡线复活').toBe(true)
+    expect(revived.attributes('data-pos'), '复活线的方位 = 新落点方位').toBe('after')
+    // 松手按复活线提交（sign 落在 logging 后），提交后线与变淡全清
+    await cards[1].trigger('drop')
+    await flushPromises()
+    expect(mocks.sortGlobalChain, '松手按线所指提交').toHaveBeenCalledTimes(1)
+    expect(mocks.sortGlobalChain).toHaveBeenCalledWith([
+      'b-logging', 'b-sign', 'b-tracing', 'b-groovy', 'b-group', 'b-jar', 'b-security'
+    ])
+    expect(anyLine(wrapper).exists()).toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging')).toBeUndefined()
+  })
+
+  it('S25-F1-FV2 离开后回到间隙：无落点无线，间隙松手不提交且拖拽态全清（drop 终结拖拽）', async () => {
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[1].trigger('dragover')
+    const body = laneBody(wrapper)
+    await body.trigger('dragleave') // 真离开：落点清、来源态保留
+    await body.trigger('dragover') // 回到间隙：泳道 preventDefault 可落，但无落点 → 线不出现
+    expect(anyLine(wrapper).exists(), '间隙无落点无线').toBe(false)
+    await body.trigger('drop') // 间隙松手：dropAt=-1 → 不提交；drop 本身终结拖拽 → 全清
+    await flushPromises()
+    expect(mocks.sortGlobalChain, '无落点松手不提交').not.toHaveBeenCalled()
+    expect(anyLine(wrapper).exists()).toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging')).toBeUndefined()
+  })
+
+  it('S25-F1-FV2 卡片级 dragover 只对来源泳道 preventDefault：锁定泳道卡不 preventDefault 且无线', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    const routeCards = one(wrapper, 'chn-lane-route').findAll('[data-testid^="chn-card-"]')
+    await routeCards[0].trigger('dragstart')
+    // 路由视图下共享段锁定：其卡上 dragover → handler 早退，不 preventDefault（浏览器示不可落）且无线
+    const lockedCard = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')[1].element
+    const evtLocked = new Event('dragover', { bubbles: true, cancelable: true })
+    lockedCard.dispatchEvent(evtLocked)
+    expect(evtLocked.defaultPrevented, '锁定泳道卡不 preventDefault').toBe(false)
+    expect(anyLine(wrapper).exists(), '锁定泳道不显示线').toBe(false)
+    // 来源泳道（路由段）卡：preventDefault（drop 被允许）且线挂上
+    const srcCards = one(wrapper, 'chn-lane-route').findAll('[data-testid^="chn-card-"]')
+    const evtSrc = new Event('dragover', { bubbles: true, cancelable: true })
+    srcCards[1].element.dispatchEvent(evtSrc)
+    expect(evtSrc.defaultPrevented, '来源泳道卡 preventDefault（可落）').toBe(true)
+    await flushPromises() // 裸 dispatch 不像 trigger 自带 nextTick，等 Vue 渲染落点线
+    expect(anyLine(wrapper).exists(), '来源泳道卡显示落点线').toBe(true)
+    await routeCards[0].trigger('dragend')
+    expect(anyLine(wrapper).exists(), 'dragend 后清除').toBe(false)
+  })
+
+  it('跨泳道不显示：路由卡拖动悬停共享段（锁定）泳道卡无线；锁定泳道自身 dragstart 被 guard 拦下无线无排序', async () => {
+    const { wrapper } = await factory()
+    await selectRoute(wrapper)
+    const routeCards = one(wrapper, 'chn-lane-route').findAll('[data-testid^="chn-card-"]')
+    await routeCards[0].trigger('dragstart')
+    // 悬停别的泳道（共享段，路由视图下锁定）的卡 → 不显示线
+    await one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')[1].trigger('dragover')
+    expect(anyLine(wrapper).exists(), '跨泳道悬停不显示线').toBe(false)
+    await routeCards[0].trigger('dragend')
+    // 锁定泳道自身：dragstart guard 直接拦下（dragFrom 不落）→ 悬停 / 松手无线无排序
+    const lockedCards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await lockedCards[0].trigger('dragstart')
+    await lockedCards[1].trigger('dragover')
+    expect(anyLine(wrapper).exists(), '锁定泳道拖起无线').toBe(false)
+    await lockedCards[1].trigger('drop')
+    await flushPromises()
+    expect(mocks.sortGlobalChain).not.toHaveBeenCalled()
+  })
+
+  it('无写权限不显示：canEdit=false 时 dragstart/dragover/drop 全程无线', async () => {
+    mocks.canEdit.mockReturnValue(false)
+    const { wrapper } = await factory()
+    const cards = one(wrapper, 'chn-lane-global').findAll('[data-testid^="chn-card-"]')
+    await cards[0].trigger('dragstart')
+    await cards[1].trigger('dragover')
+    expect(anyLine(wrapper).exists(), '只读用户无线').toBe(false)
+    expect(one(wrapper, 'chn-card-sign').attributes('data-dragging')).toBeUndefined()
+    await laneBody(wrapper).trigger('drop')
+    await flushPromises()
+    expect(mocks.sortGlobalChain).not.toHaveBeenCalled()
+  })
+})
+
 // ── H12 ───────────────────────────────────────────────────────────────────
 describe('H12 — loadEpoch 竞态', () => {
   it('慢 retry 挂起期间再点 retry（快）→ 快的生效；慢的后到不覆盖最新数据', async () => {

@@ -752,6 +752,56 @@ test.describe('BL-06 插件管理', () => {
     }
   })
 
+  test('S25-06a (S25钉) 链页拖拽落点粗横线：dragover 后 chn-drop-line-{id} 出现且 data-pos 与真实落点一致，dragend 清除且零排序写', async ({ page, shot, diag }) => {
+    // S25-F1：拖动插件卡时目标位置显示粗横线（chn-drop-line-{id}，data-pos=before/after，
+    // 与 onDrop 的真实落点一致：线在哪松手就落哪）。钉三点（全程 dispatchEvent 合成 DnD，
+    // 只 dragover / dragend、不 drop → 不产生真实排序写）：① 下拖 0→2 线挂目标卡下沿
+    // data-pos=after + 原卡 data-dragging=true / is-dragging；② dragend（含 Esc 取消同路径）
+    // 后线消失、拖拽态清除；③ 上拖 3→1 线挂目标卡上沿 data-pos=before。用共享段基线卡
+    // 只读驱动（无夹具、finally 无需清理），并全程监听 PUT */sort 断言零排序请求。
+    await page.goto('/v2/plugins/chain')
+    await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+    const lane = page.getByTestId('chn-lane-global')
+    await expect(lane, '共享段视图应渲染共享段泳道').toBeVisible({ timeout: 20_000 })
+    const ids = (await cardOrder(lane)).map((tid) => tid.replace('chn-card-', ''))
+    expect(ids.length, '基线共享段应有至少 4 张卡驱动下拖 / 上拖两组断言').toBeGreaterThanOrEqual(4)
+
+    const sortPuts: string[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().includes('/sort')) sortPuts.push(r.url())
+    })
+
+    // ① 下拖：卡 0 悬停卡 2 → 线挂卡 2 下沿 + 原卡拖拽态同步
+    await page.getByTestId(`chn-card-${ids[0]}`).dispatchEvent('dragstart')
+    await expect(page.getByTestId(`chn-card-${ids[0]}`)).toHaveAttribute('data-dragging', 'true')
+    await expect(page.getByTestId(`chn-card-${ids[0]}`)).toHaveClass(/is-dragging/)
+    await page.getByTestId(`chn-card-${ids[2]}`).dispatchEvent('dragover')
+    const lineDown = page.getByTestId(`chn-drop-line-${ids[2]}`)
+    await expect(lineDown, '下拖 0→2 落点线应挂在目标卡').toBeVisible()
+    await expect(lineDown).toHaveAttribute('data-pos', 'after')
+
+    // ② dragend（Esc 取消同路径）：线消失、拖拽态清除
+    await page.getByTestId(`chn-card-${ids[0]}`).dispatchEvent('dragend')
+    await expect(page.getByTestId(`chn-drop-line-${ids[2]}`)).toHaveCount(0)
+    await expect(page.getByTestId(`chn-card-${ids[0]}`)).not.toHaveAttribute('data-dragging', 'true')
+
+    // ③ 上拖：卡 3 悬停卡 1 → 线挂卡 1 上沿
+    await page.getByTestId(`chn-card-${ids[3]}`).dispatchEvent('dragstart')
+    await page.getByTestId(`chn-card-${ids[1]}`).dispatchEvent('dragover')
+    const lineUp = page.getByTestId(`chn-drop-line-${ids[1]}`)
+    await expect(lineUp, '上拖 3→1 落点线应挂在目标卡').toBeVisible()
+    await expect(lineUp).toHaveAttribute('data-pos', 'before')
+    await page.getByTestId(`chn-card-${ids[3]}`).dispatchEvent('dragend')
+    await expect(page.getByTestId(`chn-drop-line-${ids[1]}`)).toHaveCount(0)
+
+    // 零排序写：合成 DnD 不 drop，全程不应有任何 PUT */sort 请求
+    await shot('plugins', 'S25-06a-chain-drop-line', true)
+    writeEvidence('plugins', 'S25-06a-chain-drop-line', diag,
+      `基线共享段卡数=${ids.length}; 下拖 0→2 data-pos=after（chn-drop-line-${ids[2]}）; ` +
+      `上拖 3→1 data-pos=before（chn-drop-line-${ids[1]}）; dragend 后线消失; PUT sort 请求数=${sortPuts.length}`)
+    expect(sortPuts, '合成拖拽不应产生任何排序写（drop 未触发）').toHaveLength(0)
+  })
+
   test('S24-06b (S24钉) 共享段位置配置弹窗：非法覆盖被守卫报错，合法覆盖保存后生效配置回显（定义配置浅合并）', async ({ page, shot, diag }) => {
     // S24-U2 (A/B)：chn-placecfg-{rowId} 打开 chn-placecfg-dialog —— 编辑位置的 binding_config
     // （覆盖配置），只读区 chn-placecfg-effective 显示后端合并的生效配置。反面：非 JSON 对象

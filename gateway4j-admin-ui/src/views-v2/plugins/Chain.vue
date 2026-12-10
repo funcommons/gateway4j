@@ -170,19 +170,35 @@
                 <span class="lane-count">{{ t('v2.chain.countPrefix') }}{{ lane.cards.length }}</span>
               </header>
               <p v-if="lane.locked" class="lane-locked-note" role="note">{{ t('v2.chain.laneLockedNote') }}</p>
-              <div class="lane-b">
+              <!-- S25-F1: the lane container owns the gaps between cards — dragover keeps cards'
+                   gaps droppable while holding the last drop point (line stays continuous),
+                   dragleave clears the point only on a real container exit, drop inside a gap
+                   commits at that point. Card-level drop is .stop-ed so one release is handled
+                   once. On locked / read-only / non-source lanes these handlers are no-ops
+                   (onLaneDragOver and the card-level onDragOver skip preventDefault, so the
+                   browser shows the no-drop cursor there and drop never fires).
+                   S25-F1-FV2: a real container exit clears the drop POINT only — the source
+                   state (dragFrom/dragLane) lives until drop/dragend, so the card stays faded
+                   and re-entering the lane revives the line (excursion ≠ dead drag). -->
+              <div
+                class="lane-b"
+                @dragover="onLaneDragOver(lane.key, $event)"
+                @dragleave="onLaneDragLeave(lane.key, $event)"
+                @drop="onLaneDrop(lane.key)"
+              >
                 <article
                   v-for="(card, i) in lane.cards"
                   :key="card.key"
                   class="pg"
-                  :class="{ 'is-disabled': card.status === 'DISABLED' }"
+                  :class="{ 'is-disabled': card.status === 'DISABLED', 'is-dragging': isDraggingCard(lane.key, i) }"
                   :data-state="card.status === 'DISABLED' ? 'disabled' : 'enabled'"
+                  :data-dragging="isDraggingCard(lane.key, i) ? 'true' : undefined"
                   :data-testid="`chn-card-${card.id}`"
                   :data-overridden="isOverridden(card) ? 'true' : undefined"
                   :draggable="!lane.locked && canWrite ? 'true' : 'false'"
                   @dragstart="onDragStart(i, lane.key)"
-                  @dragover.prevent
-                  @drop="onDrop(i, lane.key)"
+                  @dragover="onDragOver(i, lane.key, $event)"
+                  @drop.stop="onDrop(i, lane.key)"
                   @dragend="onDragEnd"
                 >
                   <div class="pg-top">
@@ -291,6 +307,17 @@
                   </div>
                   <p v-if="isOverridden(card)" class="pg-overridden">{{ t('v2.chain.overriddenNote') }}</p>
                   <p v-if="statsText(card)" class="pg-stats" :data-testid="`chn-stats-${card.id}`">{{ statsText(card) }}</p>
+                  <!-- S25-F1: drop-target line — rendered ONLY while this card is the current
+                       drop point (absent from the DOM at rest, zero pixel change); data-pos
+                       marks the side (before = top edge / after = bottom edge) and always
+                       matches onDrop's real landing spot: the line is where the drop lands -->
+                  <span
+                    v-if="isDropTarget(lane.key, i)"
+                    class="pg-drop-line"
+                    :data-pos="dropPos"
+                    :data-testid="`chn-drop-line-${card.id}`"
+                    aria-hidden="true"
+                  />
                 </article>
                 <!-- S14-1: add slot is clickable (opens the lane picker); locked lanes have none -->
                 <button
@@ -674,8 +701,14 @@ const selectedRouteId = ref('')
 const bindings = ref<BindingRow[]>([])
 
 let loadEpoch = 0
-let dragFrom = -1
-let dragLane: ChainLaneKey | '' = ''
+// ── S25-F1 拖拽态（改响应式：模板要渲染落点粗横线 + 原卡变淡，普通变量跟不上渲染）──
+/** 来源卡下标（-1 = 无拖拽）与来源泳道（'' = 无拖拽） */
+const dragFrom = ref(-1)
+const dragLane = ref<ChainLaneKey | ''>('')
+/** 当前落点：目标卡下标（-1 = 尚无落点 / 悬停自己 / 已清除） */
+const dropAt = ref(-1)
+/** 落点方位：下拖 = 目标卡下沿 after；上拖 = 目标卡上沿 before */
+const dropPos = ref<'before' | 'after'>('after')
 
 onMounted(() => {
   void reload()
@@ -1330,24 +1363,56 @@ async function saveBindingSort(bindingIds: string[]) {
 }
 
 // ── 手写 HTML5 DnD（搬 Global.vue:152-179；jsdom 无坐标/无 dataTransfer，全部容错）──
-function onDragStart(index: number, laneKey: ChainLaneKey) {
-  if (!canEdit('plugin') || isLaneLocked(laneKey)) return
-  dragFrom = index
-  dragLane = laneKey
+// S25-F1：拖拽进行中在「插入点」渲染粗横线（chn-drop-line-{id}），线与 onDrop 的真实
+// 落点严格一致 —— 线在哪，松手就落哪。落点语义（splice 规则）不变：往下拖（dragFrom <
+// index）落目标卡之后（线 = after 卡下沿）；往上拖落之前（线 = before 卡上沿）。
+
+/** 清拖拽态（落点 + 来源）：dragend / drop / 离开泳道共用 */
+function clearDrag() {
+  dragFrom.value = -1
+  dragLane.value = ''
+  dropAt.value = -1
+  dropPos.value = 'after'
 }
 
+function onDragStart(index: number, laneKey: ChainLaneKey) {
+  if (!canEdit('plugin') || isLaneLocked(laneKey)) return
+  dragFrom.value = index
+  dragLane.value = laneKey
+  dropAt.value = -1 // S25-F1：起拖无落点，等 dragover 记录
+}
+
+/**
+ * S25-F1：卡片 dragover —— 记录当前落点；悬停自己 = 无落点（线消失）。
+ * S25-F1-FV2：preventDefault 移入处理器、只对来源泳道生效 —— 锁定 / 只读 / 非来源泳道的卡
+ * 不再示「可落」光标（与泳道级口径一致），drop 也不会在这些卡上触发。
+ */
+function onDragOver(index: number, laneKey: ChainLaneKey, event: DragEvent) {
+  if (!canEdit('plugin') || isLaneLocked(laneKey) || dragLane.value !== laneKey || dragFrom.value === -1) return
+  event.preventDefault()
+  if (index === dragFrom.value) {
+    dropAt.value = -1
+    return
+  }
+  dropAt.value = index
+  dropPos.value = dragFrom.value < index ? 'after' : 'before'
+}
+
+/** S25-F1 模板判定：原卡（拖拽中变淡 data-dragging / is-dragging） */
+const isDraggingCard = (laneKey: ChainLaneKey, index: number) => dragLane.value === laneKey && dragFrom.value === index
+/** S25-F1 模板判定：本卡是当前落点（卡内渲染粗横线） */
+const isDropTarget = (laneKey: ChainLaneKey, index: number) => dragLane.value === laneKey && dropAt.value === index
+
 function onDrop(index: number, laneKey: ChainLaneKey) {
-  if (!canEdit('plugin') || dragLane !== laneKey || dragFrom === -1 || dragFrom === index) {
-    dragFrom = -1
-    dragLane = ''
+  if (!canEdit('plugin') || dragLane.value !== laneKey || dragFrom.value === -1 || dragFrom.value === index) {
+    clearDrag()
     return
   }
   const list = [...lanes.value[laneKey]]
-  const [moved] = list.splice(dragFrom, 1)
+  const [moved] = list.splice(dragFrom.value, 1)
   list.splice(index, 0, moved)
   lanes.value = { ...lanes.value, [laneKey]: list }
-  dragFrom = -1
-  dragLane = ''
+  clearDrag()
   if (laneKey === 'route') {
     void saveBindingSort(list.map((c) => c.id))
   } else {
@@ -1356,9 +1421,44 @@ function onDrop(index: number, laneKey: ChainLaneKey) {
   }
 }
 
+/**
+ * S25-F1：泳道容器 dragover —— 让「卡片之间的间隙」可落（preventDefault 后 drop 才会触发）
+ * 且落点保持上一个（线连续）；锁定 / 只读 / 非来源泳道不 preventDefault（浏览器自然显示
+ * 「不可落」，drop 也不会在此触发，处理器等于不生效）。
+ */
+function onLaneDragOver(laneKey: ChainLaneKey, event: Event) {
+  if (!canEdit('plugin') || isLaneLocked(laneKey) || dragLane.value !== laneKey) return
+  event.preventDefault()
+}
+
+/**
+ * S25-F1：dragleave 在光标进出卡片子元素时也会触发（经典坑）—— relatedTarget 仍在泳道
+ * 容器内 = 内部移动，不清落点（线保持上一个）；真离开容器（relatedTarget 为空 / 在容器外）
+ * 只清落点（线消失）。
+ * S25-F1-FV2：来源态（dragFrom / dragLane）保留到 drop / dragend 才清 —— 拖拽中途越界
+ * （泳道头 / 别的泳道 / 页头）原卡保持变淡（拖拽确实还在进行），回到来源泳道悬停卡线复活
+ * 且松手照常按线提交（旧径语义，不再是「越界即拖拽报废」）；停在间隙无线，松手不提交
+ * （onLaneDrop 的 dropAt=-1 分支）。
+ */
+function onLaneDragLeave(laneKey: ChainLaneKey, event: DragEvent) {
+  if (dragLane.value !== laneKey) return
+  const container = event.currentTarget as Node | null
+  const to = event.relatedTarget
+  if (container && to && container.contains(to as Node)) return
+  dropAt.value = -1
+}
+
+/** S25-F1：间隙松手 → 用当前落点提交（线在哪落哪）；无有效落点只清态 */
+function onLaneDrop(laneKey: ChainLaneKey) {
+  if (dropAt.value === -1) {
+    clearDrag()
+    return
+  }
+  onDrop(dropAt.value, laneKey)
+}
+
 function onDragEnd() {
-  dragFrom = -1
-  dragLane = ''
+  clearDrag()
 }
 
 /** 管理 = 只读跳 v2 编辑器（P4a-1 深链反转：用【gw_plugin 行主键】p.id，非 plugin_id ——
@@ -1853,6 +1953,8 @@ async function removeCustom(p: PluginItem) {
 
 /* —— 插件卡：停用置灰排尾（视觉 + data-state 双通道）；被覆盖卡（路由视图）说明行 —— */
 .pg {
+  /* S25-F1：落点粗横线（.pg-drop-line）的定位锚 */
+  position: relative;
   padding: 9px 10px;
   background: var(--app-bg-card);
   border: 1px solid var(--app-border-extra-light);
@@ -1875,6 +1977,47 @@ async function removeCustom(p: PluginItem) {
 
   .pg-name {
     color: var(--app-text-secondary);
+  }
+}
+
+/* —— S25-F1：拖拽目标落点粗横线（仅拖拽进行中的落点卡渲染，静止页面无此元素；
+       absolute 定位不引起布局抖动，与卡片边缘对齐、主色 token 配淡光晕）—— */
+.pg.is-dragging {
+  /* 被拖原卡变淡：分清「谁在动、落在哪」（原生拖影是 dragstart 快照，不受影响）。
+     仅拖拽瞬态存在，不参与静态页的 axe 对比度扫描 */
+  opacity: 0.5;
+}
+
+.pg-drop-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 4px;
+  border-radius: var(--app-radius-full);
+  background: var(--app-primary);
+  /* 淡同色光晕：主色低透明外圈，light / dark 下都以主色提亮，不新造颜色 */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 20%, transparent);
+  pointer-events: none;
+  animation: pg-drop-line-in 120ms ease-out;
+  /* 落点方位：.lane-b 卡间距 8px（gap），线 4px 居中间隙 → 探出卡外 7px（绝对定位以
+     padding 盒为参照，此处含卡片 1px 边框补偿）；首卡前 / 末卡后落在 .lane-b 的 10px
+     padding 内，泳道无 overflow 裁切 */
+  &[data-pos='after'] {
+    bottom: -7px;
+  }
+
+  &[data-pos='before'] {
+    top: -7px;
+  }
+}
+
+@keyframes pg-drop-line-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }
 
