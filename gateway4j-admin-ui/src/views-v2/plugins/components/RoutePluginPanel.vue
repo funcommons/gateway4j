@@ -488,6 +488,7 @@ async function savePlaceCfg(value: string) {
           <div class="rpp-card-top">
             <b class="rpp-card-name" :title="card.name">{{ card.name }}</b>
           </div>
+          <!-- S25-F2c badge row: stage/disabled tags left, move up/down pinned right -->
           <div class="rpp-card-meta">
             <FcTag v-if="cardStage(card)" color="gray" size="sm" :data-testid="`rpp-stage-${card.bindingId}`">{{ cardStage(card) }}</FcTag>
             <FcTag v-if="card.status === 'DISABLED'" color="warning" size="sm">{{ t('v2.chain.disabledLabel') }}</FcTag>
@@ -508,16 +509,19 @@ async function savePlaceCfg(value: string) {
                 :aria-label="t('v2.routePanel.moveDown')"
                 @click="moveCard(i, 1)"
               ><FcIcon name="ri-arrow-down-line" :size="13" /></FcButton>
-              <FcButton variant="secondary" size="sm" :data-testid="`rpp-placecfg-${card.bindingId}`" @click="openPlaceCfg(card)">{{ t('v2.chain.placeCfg') }}</FcButton>
-              <FcButton
-                v-if="card.status === 'DISABLED'"
-                variant="secondary"
-                size="sm"
-                :data-testid="`rpp-enable-${card.bindingId}`"
-                @click="enableCard(card)"
-              >{{ t('common.enable') }}</FcButton>
-              <FcButton variant="secondary" size="sm" :data-testid="`rpp-unbind-${card.bindingId}`" @click="unbindCard(card)">{{ t('v2.chain.unbind') }}</FcButton>
             </template>
+          </div>
+          <!-- S25-F2c actions row: fixed own line, left-aligned; order = placecfg -> enable -> unbind -->
+          <div v-if="canWrite" class="rpp-card-actions">
+            <FcButton variant="secondary" size="sm" :data-testid="`rpp-placecfg-${card.bindingId}`" @click="openPlaceCfg(card)">{{ t('v2.chain.placeCfg') }}</FcButton>
+            <FcButton
+              v-if="card.status === 'DISABLED'"
+              variant="secondary"
+              size="sm"
+              :data-testid="`rpp-enable-${card.bindingId}`"
+              @click="enableCard(card)"
+            >{{ t('common.enable') }}</FcButton>
+            <FcButton variant="secondary" size="sm" :data-testid="`rpp-unbind-${card.bindingId}`" @click="unbindCard(card)">{{ t('v2.chain.unbind') }}</FcButton>
           </div>
         </article>
         <button v-if="canWrite" type="button" class="rpp-add" data-testid="rpp-add" @click="openPicker">
@@ -660,10 +664,14 @@ async function savePlaceCfg(value: string) {
   flex: 1; min-width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12px; font-weight: 600; color: var(--app-text);
 }
-/* 第二行 = 徽章 + 操作钮；空间不足折行（336px 窄卡），首钮吃 auto 推到行右缘 */
+/* S25-F2c：每卡固定三行——①名称 ②徽章行（徽章靠左，首个按钮吃 auto 把 ↑↓ 钉到
+   行右缘）③操作行（独立一行靠左：位置配置 →(启用)→ 解绑），不再自然折行无规律 */
 .rpp-card-meta {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px; row-gap: 4px; margin-top: 6px;
-  > :first-child { margin-right: auto; }
+  > button:first-of-type { margin-left: auto; }
+}
+.rpp-card-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; row-gap: 4px; margin-top: 6px;
 }
 
 .rpp-add {

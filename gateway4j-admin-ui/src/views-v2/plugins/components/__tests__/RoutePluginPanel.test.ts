@@ -771,3 +771,53 @@ describe('S25-F2b — 失败态、竞态与权限', () => {
     w.unmount()
   })
 })
+
+// ── S25-F2c：路由段卡三行排版（名称行 / 徽章行 / 操作行固定独立一行）────────
+// 现状：操作钮自然折行 → 启用卡「解绑」孤行、停用卡两行排法又不同，卡与卡无规律。
+// 目标：每卡统一三行——①名称 ②徽章行（阶段/已停用徽章靠左 + ↑↓ 靠右）③操作行
+// （位置配置 →(启用)→ 解绑 固定独立一行、靠左）。行为 / testid / 文案一律不变。
+describe('S25-F2c — 路由段卡三行排版（名称 / 徽章行 / 操作行）', () => {
+  it('每张路由段卡都有独立操作行容器 .rpp-card-actions：按序含 位置配置 /(停用卡含启用)/ 解绑；↑ ↓ 留在徽章行 .rpp-card-meta、不进操作行', async () => {
+    const w = await factory()
+    for (const id of ['901', '903', '902']) {
+      const card = one(w, `rpp-card-${id}`)
+      // 操作行：独立容器，按钮序 = 位置配置 →（903 底层停用多一个启用）→ 解绑
+      const actions = card.find('.rpp-card-actions')
+      expect(actions.exists(), `卡 ${id} 应有独立操作行容器 .rpp-card-actions`).toBe(true)
+      const actionTids = actions.findAll('button').map((b) => b.attributes('data-testid'))
+      const expected = id === '903'
+        ? [`rpp-placecfg-${id}`, `rpp-enable-${id}`, `rpp-unbind-${id}`]
+        : [`rpp-placecfg-${id}`, `rpp-unbind-${id}`]
+      expect(actionTids, `卡 ${id} 操作行按钮序`).toEqual(expected)
+      // 徽章行：↑ ↓ 在 .rpp-card-meta 里，绝不下沉进操作行
+      const meta = card.find('.rpp-card-meta')
+      expect(meta.exists(), `卡 ${id} 应有徽章行容器 .rpp-card-meta`).toBe(true)
+      expect(meta.find(`[data-testid="rpp-up-${id}"]`).exists(), `卡 ${id} ↑ 应在徽章行`).toBe(true)
+      expect(meta.find(`[data-testid="rpp-down-${id}"]`).exists(), `卡 ${id} ↓ 应在徽章行`).toBe(true)
+      expect(actions.find(`[data-testid="rpp-up-${id}"]`).exists()).toBe(false)
+      expect(actions.find(`[data-testid="rpp-down-${id}"]`).exists()).toBe(false)
+    }
+    w.unmount()
+  })
+
+  it('行序固定：徽章行内徽章（阶段 / 已停用）排在 ↑ 之前（靠左 vs 靠右）；操作行是徽章行的紧邻兄弟（独立一行不折行）', async () => {
+    const w = await factory()
+    // 901：阶段徽章（rpp-stage-901）在 ↑ 之前；903：已停用徽章在 ↑ 之前（83 无目录 → 无阶段徽章）
+    const meta901 = one(w, 'rpp-card-901').find('.rpp-card-meta')
+    const html901 = meta901.html()
+    expect(html901.indexOf('rpp-stage-901'), '901 徽章行应有阶段徽章').toBeGreaterThan(-1)
+    expect(html901.indexOf('rpp-stage-901')).toBeLessThan(html901.indexOf('rpp-up-901'))
+    const meta903 = one(w, 'rpp-card-903').find('.rpp-card-meta')
+    const html903 = meta903.html()
+    expect(html903.indexOf(t('v2.chain.disabledLabel')), '903 徽章行应有已停用徽章').toBeGreaterThan(-1)
+    expect(html903.indexOf(t('v2.chain.disabledLabel'))).toBeLessThan(html903.indexOf('rpp-up-903'))
+    // 操作行与徽章行是相邻兄弟节点 → 各占一行、不互相折行
+    for (const id of ['901', '903', '902']) {
+      const card = one(w, `rpp-card-${id}`)
+      const metaEl = card.find('.rpp-card-meta').element as HTMLElement
+      const actionsEl = card.find('.rpp-card-actions').element as HTMLElement
+      expect(metaEl.nextElementSibling, `卡 ${id} 操作行应紧随徽章行独立成行`).toBe(actionsEl)
+    }
+    w.unmount()
+  })
+})
