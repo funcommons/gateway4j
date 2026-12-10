@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S25 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S26 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
 
 ## 版本策略（建议，未执行）
 
@@ -53,6 +53,7 @@
 - **S24-B4/B5** `bbe25f9` / `1dc66fd`（评审修复 `4cf585c`）28 个内置插件全部改为执行期按位置取配置：`PluginConfigs` 解析缓存助手（有界 LRU、解析失败退定义配置并只告警一次）；资源类插件按生效配置串各建一份资源（`BoundedResourcePool` 有界池：cache 条目键带配置哈希、rate-limiter 桶键带 limit/period、circuit-breaker 注册表键带配置哈希、oauth2 / dingtalk WebClient、kafka 生产者、ES 日志管道），定义变更全部关闭懒重建；sentinel 规则只取定义配置；只实现旧签名的第三方 JAR / Groovy 插件继续拿定义配置（位置覆盖对它们不生效）（契约 §16.7）
 - **S24-B1** `1bfa014` 插件 SPI 新重载 `GatewayPlugin.execute(PluginContext, PluginChain)`（default 落回旧签名，第三方 JAR / Groovy 插件不改即兼容）+ `PluginContext.config()`（当前链位置的生效配置）与 `withConfig` 不可变视图——内置插件自 B4/B5 起改为执行期经它取配置（契约 §16.7）
 - **S25-F2** `085cdcc` / `18fe71f`（排版微调 `ab40544`） 拓扑总览**原地管理路由段插件**：单击路由节点 → 选中并在右列顶部出侧栏（不遮罩、不挤占画布）——共享段只读（停用置灰置尾、被本路由覆盖的位置标出）、路由段可改（添加 / 启用 / 解绑 / ↑↓ / 位置配置，请求体与链页逐项一致）、切换路由、「在插件链页打开」；每次写操作后拓扑重拉，节点上的插件行即时刷新；面板对共享段零写操作（段隔离不变，ADR-023）。链页的位置配置弹窗与插件选择器抽成共用组件（`PlacementConfigDialog` / `PluginPickerDialog` / `useDefinitionRow`），链页行为零变化。链页新增深链 `/v2/plugins/chain?scope=route&route=<id>` 直达某条路由的路由视图（契约 §16.8）
+- **S26-F2** `ef2f916` 新页「路由拓扑」`/v2/routes/topology`（路由名 `V2RouteTopology`，权限 `route:read`）：拓扑总览的地图去掉全部指标与健康数据（无 KPI 四卡、无节点 QPS / P95、无上游可达状态点与延迟、无右列待处理 / 实时事件 / 上游健康与数据来源徽章——不调用 traffic-summary 与审计接口），只留结构（客户端 → 网关 → 插件链（共享段）→ 路由）与路由匹配路径（来自 `listRoutes()` 配置，不来自流量）；交互沿用 S25-F2b——单击路由节点右列（336px）出侧栏管理该路由的路由段插件、双击 / Enter 进详情、空格 = 单击、链节点去链页，另加路由生命周期角标（草稿 / 离线 / 变更中，草稿与离线降饱和）；地图占满整行、选中后变两列并重新量宽缩放。侧边栏「路由」组排「路由列表」之后、⌘K 可搜到；后端零改动（`GET /v1/monitor/topology` 与 `GET /v1/routes` 都只校验登录，只有路由权限也能用）（契约 §16.9）
 
 ### Changed
 
@@ -92,6 +93,7 @@
 - **S23-E1a / E1b** `9274c9c` E2E 两套件适配单链模型（建行去 `plugin_phase`、阶段列徽章、链页单泳道；gateway 15 → 16、regression 122 → 124），新增三条端到端钉：绑定插件后零管理操作 15s 内数据面生效 / 解绑即失效（S23-B1）、链路页拖拽排序落库保序、阶段列徽章文案
 - **S24-B1/B2a/B3** `1bfa014` / `b608aaa` / `e744688` 插件链改**位置模型**（ADR-023，契约 §16.7）：行 = 定义、位置 = `gw_route_plugin_binding` 一行（`route_id IS NULL` = 共享段、非空 = 路由段），有效链 = 共享段（去掉被本路由路由段覆盖的）→ 路由段 → 转发，一条链里一个定义只出一个生效位置（否则 logging / metrics 双跑）；**绑定不再拒绝任何定义**——原「全局插件对所有路由生效，无需绑定」（10106）删除，绑在共享段的定义即建覆盖位置，`binding_config` 即位置覆盖配置；生效配置 = 定义配置 ‖ 位置覆盖配置（`EffectiveConfigs` JSON 浅合并、同名键位置覆盖，`on_error` 等通用键同源）；引擎装载期建共享段 / 路由段索引快照（`ChainEntry`）+ `composeChain` 覆盖规则，`plugin-chain` / 模拟链路 / 拓扑 `global_chain` 同口径；GROUP 成员各取自己定义行的配置。**行为变更（升级注意见 RUNBOOK §1.2）**：迁移 V1.9.0 后历史非空 GLOBAL 绑定作为路由段覆盖位置**升级即生效**；快照回滚按段拆分——带 `shared_chain` 的新快照整体替换共享段、旧快照共享段不动
 - **S25-F1** `0099618` 链页拖拽**显示落点**：拖动时在插入点显示主色粗横线（4px + 淡光晕），位置与真实落点严格一致——往下拖线在目标卡之后、往上拖在目标卡之前；**线在哪松手就落哪**（卡片间隙可落；拖出泳道只隐藏线、不结束拖拽，回来线复活）；被拖的卡全程变淡；卡片内部移动不闪烁；锁定 / 只读 / 非来源泳道不显示线也不再提示「可落」；静止页面像素不变（契约 §16.8）
+- **S26-F1** `8b1c756` 把总览页的拓扑地图抽成共用组件（纯重构，总览行为与像素零变化）：`components-v2/topology/useTopologyLayout.ts`（指标 / 配置两种模式，出参 `nodes / edges / canvasW / canvasH`，导出 `toNum / formatMs / formatQps`）+ `TopologyGraph.vue`（模板与节点 / 连线样式原样随迁，DOM / class / testid 不变；缩放适配一次性 latch 随迁；可选 `refitKey` / `showLifecycle` / `lifecycleText`）；`Overview.vue` 1084 → 654 行改用它们，组件直测 35 例新增、总览六个测试文件零改动；像素证据：重构前后静止态 light / dark 截图逐字节一致、选中态与新基线逐字节一致（契约 §16.9）
 
 ### Removed
 
