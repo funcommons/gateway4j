@@ -54,6 +54,9 @@ public class UiLayoutService extends ServiceImpl<UiLayoutMapper, UiLayout> {
      * 补丁校验（10100 纯入参）→ 条目上限（合并后 > 1000 → 10100，零写库）→
      * 原子 upsert（{@code version} 在 SQL 内 +1、{@code updated_by} 归因当前操作人）→
      * 回读响应。空 positions（空对象）= 无操作，直接返回当前记录（version 不动）。
+     *
+     * <p>upsert 返回 0 = SQL 侧条目上限守卫跳过了整条 UPDATE（应用层预检是「读-算-写」
+     * 三步，同 key 并发过检的窄竞窗由真库复核咬住）→ 同样转 10100。</p>
      */
     @Transactional
     public Map<String, Object> patch(String layoutKey, JsonNode body) {
@@ -62,8 +65,13 @@ public class UiLayoutService extends ServiceImpl<UiLayoutMapper, UiLayout> {
             return get(layoutKey);
         }
         enforceEntryLimit(layoutKey, patch);
-        getBaseMapper().mergePatch(layoutKey, patch.positionsPatch(), patch.deletedKeys(),
-                operatorResolver.resolve());
+        int updated = getBaseMapper().mergePatch(layoutKey, patch.positionsPatch(), patch.deletedKeys(),
+                operatorResolver.resolve(), LayoutPositions.MAX_ENTRIES);
+        if (updated == 0) {
+            throw new ApiException(ApiCode.PARAM_ERROR,
+                    "positions 合并后条目数超上限 " + LayoutPositions.MAX_ENTRIES
+                            + "（并发写入竞窗被 SQL 侧守卫拦下，请重试）");
+        }
         return get(layoutKey);
     }
 

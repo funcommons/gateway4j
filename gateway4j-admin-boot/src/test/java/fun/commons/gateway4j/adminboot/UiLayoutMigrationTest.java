@@ -36,7 +36,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>布局合并 upsert 的 SQL 语义（Service 层 {@code mergePatch} 同款语句在真库上
  *       的行为钉，S27-B1「多用户并发各改不同节点互不覆盖」的 DB 侧证据）：
  *       首写建行 version=1；第二次补不同节点双保留 version=2；带删除键的第三次
- *       只删指定节点 version=3；null 值节点不进 positions（键删除而非 JSON null）；</li>
+ *       只删指定节点 version=3；null 值节点不进 positions（键删除而非 JSON null）；
+ *       白名单全部特殊字符键（`. - _ :`）往返无损；<b>真并发</b>双连接双写不同节点
+ *       双保留（S27-B1-F 评审钉）；</li>
+ *   <li>S27-B1-F 评审钉：存量行 layout_json 顶层 / positions 段损坏（非对象）时
+ *       PATCH 收敛回合法形状不抛 SQL 错；条目上限 1000 在 upsert 的 WHERE 内复核
+ *       （合并后 1001 → 0 行零变更、恰好 1000 → 放行）；</li>
  *   <li>可重入：迁移后的库直接重放整份 SQL 正文不报错且零变更。</li>
  * </ol>
  *
@@ -49,6 +54,9 @@ class UiLayoutMigrationTest {
     /** 主库：空库 → 全量迁移到最新（路径一）。 */
     private Connection connection;
 
+    /** 主库 JDBC URL（并发用例的第二个连接从这里再开一条）。 */
+    private String mainUrl;
+
     /** 对照库 JDBC URL：先迁 1.9.0（表应不存在）→ 再迁最新（路径二）。 */
     private String upgradeUrl;
 
@@ -59,6 +67,7 @@ class UiLayoutMigrationTest {
     void migrateAndConnect() throws SQLException {
         // ---- 路径一：空库一路迁到最新 ----
         String url = SharedContainers.freshDatabaseUrl(UiLayoutMigrationTest.class);
+        mainUrl = url;
         Flyway.configure()
                 .dataSource(url, SharedContainers.postgresUsername(), SharedContainers.postgresPassword())
                 .locations("classpath:db/migration")
@@ -257,27 +266,58 @@ class UiLayoutMigrationTest {
 
     // ==================== ⑤ 合并 upsert 的 SQL 语义（Service 同款语句） ====================
 
-    /** gw_ui_layout.mergePatch（UiLayoutMapper 同款语句）：首写建行 / 冲突分支段内合并。 */
+    /**
+     * S27-B1-F 评审钉：本类的 MERGE_PATCH_SQL 是 {@code UiLayoutMapper#mergePatch} 的
+     * 手抄副本——两者一旦漂移，真库钉会对着一份生产不再使用的语句「绿」。这里直接从
+     * mapper 的 {@code @Insert} 注解读出真身，占位符 {@code #{…}} 归一成 {@code ?}、
+     * 去掉全部空白后逐字比对，杜绝手抄漂移。
+     */
+    @Test
+    void mergePatchSqlReplicaMatchesMapperAnnotation() throws NoSuchMethodException {
+        java.lang.reflect.Method mergePatch = fun.commons.gateway4j.common.mapper.UiLayoutMapper.class
+                .getMethod("mergePatch", String.class, String.class, String.class, String.class, int.class);
+        org.apache.ibatis.annotations.Insert insert =
+                mergePatch.getAnnotation(org.apache.ibatis.annotations.Insert.class);
+        assertThat(insert).as("UiLayoutMapper#mergePatch 应带 @Insert 注解").isNotNull();
+        String mapperSql = String.join("", insert.value());
+        assertThat(normalizeSql(mapperSql))
+                .as("MERGE_PATCH_SQL 必须与 UiLayoutMapper#mergePatch 的 @Insert 语句逐字一致"
+                        + "（#{…}→? 归一后）")
+                .isEqualTo(normalizeSql(MERGE_PATCH_SQL));
+    }
+
+    /** SQL 归一：#{…} 占位符 → ?，去掉全部空白（手抄换行 / 缩进不参与比对）。 */
+    private static String normalizeSql(String sql) {
+        return sql.replaceAll("#\\{[^}]+\\}", "?").replaceAll("\\s+", "");
+    }
+
+    /**
+     * gw_ui_layout.mergePatch（UiLayoutMapper 同款语句）：首写建行 / 冲突分支段内合并 /
+     * 损坏形状收敛（jsonb_typeof 守卫）/ 条目上限 SQL 侧守卫（WHERE 复核合并后 ≤ 1000）。
+     * 参数序：key, patch, updatedBy, deletedKeys, patch, patch, deletedKeys, patch, maxEntries。
+     */
     private static final String MERGE_PATCH_SQL = ""
             + "INSERT INTO gw_ui_layout (layout_key, layout_json, version, updated_by)"
             + " VALUES (?, jsonb_build_object('v', 1, 'positions', CAST(? AS jsonb)), 1, ?)"
             + " ON CONFLICT (layout_key) DO UPDATE SET"
-            + " layout_json = jsonb_set(gw_ui_layout.layout_json, '{positions}',"
-            + "   COALESCE(gw_ui_layout.layout_json->'positions', '{}'::jsonb)"
-            + "   - CAST(? AS text[]) || CAST(? AS jsonb)),"
+            + " layout_json = CASE"
+            + "   WHEN jsonb_typeof(gw_ui_layout.layout_json) = 'object'"
+            + "   THEN jsonb_set(gw_ui_layout.layout_json, '{positions}',"
+            + "     COALESCE(CASE WHEN jsonb_typeof(gw_ui_layout.layout_json->'positions') = 'object'"
+            + "                   THEN gw_ui_layout.layout_json->'positions' END, '{}'::jsonb)"
+            + "     - CAST(? AS text[]) || CAST(? AS jsonb))"
+            + "   ELSE jsonb_build_object('v', 1, 'positions', CAST(? AS jsonb))"
+            + " END,"
             + " version = gw_ui_layout.version + 1,"
-            + " updated_by = EXCLUDED.updated_by";
+            + " updated_by = EXCLUDED.updated_by"
+            + " WHERE (SELECT count(*) FROM jsonb_object_keys("
+            + "   COALESCE(CASE WHEN jsonb_typeof(gw_ui_layout.layout_json->'positions') = 'object'"
+            + "                 THEN gw_ui_layout.layout_json->'positions' END, '{}'::jsonb)"
+            + "   - CAST(? AS text[]) || CAST(? AS jsonb))) <= ?";
 
     private void mergePatch(Connection conn, String key, String positionsPatch,
                             String deletedKeys, String updatedBy) throws SQLException {
-        try (var ps = conn.prepareStatement(MERGE_PATCH_SQL)) {
-            ps.setString(1, key);
-            ps.setString(2, positionsPatch);
-            ps.setString(3, updatedBy);
-            ps.setString(4, deletedKeys);
-            ps.setString(5, positionsPatch);
-            ps.executeUpdate();
-        }
+        mergePatchCount(conn, key, positionsPatch, deletedKeys, updatedBy);
     }
 
     private String layoutJsonOf(Connection conn, String key) throws SQLException {
@@ -343,6 +383,166 @@ class UiLayoutMigrationTest {
         assertThat(stored).as("version +1（空 positions 补丁在 Service 层短路，真到 SQL 必 +1）")
                 .endsWith("/2/bob");
         exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key = 'mp-noop'");
+    }
+
+    /** S27-B1-F 评审钉：nodeKey 白名单放行的全部特殊字符（`. - _ :`）经 mergePatch 往返无损。 */
+    @Test
+    void mergePatchNodeKeysWithEveryWhitelistedSpecialCharSurvive() throws SQLException {
+        // jsonb_set 的路径是固定字面量 '{positions}'，nodeKey 只活在「值」里——
+        // 这里钉住：`. - _ :` 四类字符的键不破坏 JSON、可按原键回删
+        mergePatch(connection, "mp-chars",
+                "{\"a.b\":{\"x\":1,\"y\":1},\"c-d\":{\"x\":2,\"y\":2},\"e:f\":{\"x\":3,\"y\":3},\"g_h\":{\"x\":4,\"y\":4}}",
+                "{}", "alice");
+        assertThat(layoutJsonOf(connection, "mp-chars"))
+                .as("四类特殊字符键全部原样入库")
+                .contains("\"a.b\"").contains("\"c-d\"").contains("\"e:f\"").contains("\"g_h\"");
+        // 按含 `.` 的键回删（text[] 字面量带引号形态），其余键不受牵连
+        mergePatch(connection, "mp-chars", "{}", "{\"a.b\"}", "bob");
+        String stored = layoutJsonOf(connection, "mp-chars");
+        assertThat(stored).as("含点键被精确删除").doesNotContain("\"a.b\"");
+        assertThat(stored).as("其余三键保留").contains("\"c-d\"").contains("\"e:f\"").contains("\"g_h\"");
+        assertThat(stored).as("第二次写 version=2").endsWith("/2/bob");
+        exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key = 'mp-chars'");
+    }
+
+    /**
+     * S27-B1-F 评审钉：存量行 positions 段损坏（非对象——手工改库 / 未来写入缺陷的唯一
+     * 入口）时 PATCH 必须把内容<b>收敛回合法形状</b>（与 LayoutPositions.storedKeys 的
+     * 「损坏按空集计」同口径），而不是报错或把补丁对象追加进数组。
+     */
+    @Test
+    void mergePatchOnCorruptPositionsConvergesToLegalShape() throws SQLException {
+        exec(connection, "INSERT INTO gw_ui_layout (layout_key, layout_json)"
+                + " VALUES ('mp-corrupt-arr', '{\"v\":1,\"positions\":[1,2]}'::jsonb)");
+        exec(connection, "INSERT INTO gw_ui_layout (layout_key, layout_json)"
+                + " VALUES ('mp-corrupt-scalar', '{\"v\":1,\"positions\":\"corrupt\"}'::jsonb)");
+        // 旧语句在数组形态下会把补丁对象「追加」进数组（[1,2,{"route:1":…}]——静默垃圾），
+        // 在标量形态下直接报「cannot delete from scalar」——都必须收敛为对象形状
+        mergePatch(connection, "mp-corrupt-arr", "{\"route:1\":{\"x\":1,\"y\":1}}", "{}", "alice");
+        mergePatch(connection, "mp-corrupt-scalar", "{\"route:1\":{\"x\":2,\"y\":2}}", "{}", "bob");
+        assertThat(layoutJsonOf(connection, "mp-corrupt-arr"))
+                .as("数组形态 positions 收敛回对象形状（v 保留原值 1）")
+                .isEqualTo("{\"v\": 1, \"positions\": {\"route:1\": {\"x\": 1, \"y\": 1}}}/2/alice");
+        assertThat(layoutJsonOf(connection, "mp-corrupt-scalar"))
+                .as("标量形态 positions 同样收敛回对象形状")
+                .isEqualTo("{\"v\": 1, \"positions\": {\"route:1\": {\"x\": 2, \"y\": 2}}}/2/bob");
+        exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key IN ('mp-corrupt-arr','mp-corrupt-scalar')");
+    }
+
+    /** S27-B1-F 评审钉：顶层 layout_json 损坏（非对象）时 PATCH 收敛为合法布局对象，不抛 SQL 错。 */
+    @Test
+    void mergePatchOnCorruptRootJsonConvergesToLegalShape() throws SQLException {
+        // 旧语句在标量根上 jsonb_set 直接报「cannot set path in scalar」→ PATCH 500
+        exec(connection, "INSERT INTO gw_ui_layout (layout_key, layout_json)"
+                + " VALUES ('mp-corrupt-root', '3'::jsonb)");
+        mergePatch(connection, "mp-corrupt-root", "{\"route:1\":{\"x\":5,\"y\":6}}", "{}", "alice");
+        assertThat(layoutJsonOf(connection, "mp-corrupt-root"))
+                .as("顶层损坏收敛为 {v:1, positions:{…}} 合法布局")
+                .isEqualTo("{\"v\": 1, \"positions\": {\"route:1\": {\"x\": 5, \"y\": 6}}}/2/alice");
+        exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key = 'mp-corrupt-root'");
+    }
+
+    /**
+     * S27-B1-F 评审钉：条目上限 1000 的<b> SQL 侧守卫</b>——应用层预检是「读-算-写」三步，
+     * 同 key 并发过检有窄竞窗；守卫在 ON CONFLICT DO UPDATE 的 WHERE 里对<b>合并后</b>
+     * positions 复核，超限整条 UPDATE 跳过（返回 0 行、内容与 version 都不动）。
+     */
+    @Test
+    void mergePatchEntryLimitGuardRejectsMergedOverThousandInSql() throws SQLException {
+        seedRowWithEntries("mp-limit", 1000);
+        exec(connection, "UPDATE gw_ui_layout SET version = 7 WHERE layout_key = 'mp-limit'");
+        int affected = mergePatchCount(connection, "mp-limit",
+                "{\"n9999\":{\"x\":1,\"y\":2}}", "{}", "bob");
+        assertThat(affected).as("合并后 1001 > 1000：守卫整条跳过（UPDATE 0 行）").isZero();
+        String stored = layoutJsonOf(connection, "mp-limit");
+        assertThat(stored).as("version 零变更（仍 7）").contains("/7/");
+        assertThat(count(connection, "SELECT count(*) FROM jsonb_object_keys("
+                + "(SELECT layout_json->'positions' FROM gw_ui_layout WHERE layout_key = 'mp-limit'))"))
+                .as("内容零变更（条目数仍 1000，未混入补丁节点）").isEqualTo(1000);
+        exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key = 'mp-limit'");
+    }
+
+    /** 守卫边界：999 + 1 = 恰好 1000 → 正常写入（version +1、条目数 1000）。 */
+    @Test
+    void mergePatchEntryLimitAllowsBoundaryThousand() throws SQLException {
+        seedRowWithEntries("mp-boundary", 999);
+        int affected = mergePatchCount(connection, "mp-boundary",
+                "{\"n9999\":{\"x\":1,\"y\":2}}", "{}", "bob");
+        assertThat(affected).as("恰好 1000 → 放行（1 行）").isEqualTo(1);
+        String stored = layoutJsonOf(connection, "mp-boundary");
+        assertThat(stored).as("version +1").endsWith("/2/bob");
+        assertThat(count(connection, "SELECT count(*) FROM jsonb_object_keys("
+                + "(SELECT layout_json->'positions' FROM gw_ui_layout WHERE layout_key = 'mp-boundary'))"))
+                .as("合并后条目数恰 1000").isEqualTo(1000);
+        exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key = 'mp-boundary'");
+    }
+
+    /**
+     * S27-B1-F 评审钉：契约文档（API_CONTRACT §22.7）声称的「并发双写不同节点双保留」
+     * 用<b>真并发</b>钉住——两条独立连接、CyclicBarrier 对齐后各自 autocommit 单语句
+     * mergePatch 同一 key：单条 upsert 的行锁串行化保证两个节点都在、version 恰 2
+     * （此前只有串行双写，不能证明并发安全）。
+     */
+    @Test
+    void concurrentMergePatchOnDifferentNodesKeepsBoth() throws Exception {
+        java.util.concurrent.CyclicBarrier barrier = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var aliceDone = pool.submit(() -> {
+                barrier.await();
+                doMergePatch(mainUrl, "mp-conc", "{\"route:1\":{\"x\":1,\"y\":1}}", "{}", "alice");
+                return null;
+            });
+            var bobDone = pool.submit(() -> {
+                barrier.await();
+                doMergePatch(mainUrl, "mp-conc", "{\"route:2\":{\"x\":2,\"y\":2}}", "{}", "bob");
+                return null;
+            });
+            aliceDone.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            bobDone.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        String stored = layoutJsonOf(connection, "mp-conc");
+        assertThat(stored).as("并发双写：两个节点都保留").contains("\"route:1\"").contains("\"route:2\"");
+        assertThat(stored).as("version 恰 +2（insert 臂 1 + 冲突臂 1；操作人=后写者）").contains("/2/");
+        exec(connection, "DELETE FROM gw_ui_layout WHERE layout_key = 'mp-conc'");
+    }
+
+    /** mergePatch 的行数返回形态（条目上限守卫用例：0 = 守卫跳过整条 UPDATE）。 */
+    private int mergePatchCount(Connection conn, String key, String positionsPatch,
+                                String deletedKeys, String updatedBy) throws SQLException {
+        try (var ps = conn.prepareStatement(MERGE_PATCH_SQL)) {
+            ps.setString(1, key);
+            ps.setString(2, positionsPatch);
+            ps.setString(3, updatedBy);
+            ps.setString(4, deletedKeys);
+            ps.setString(5, positionsPatch);
+            ps.setString(6, positionsPatch);
+            ps.setString(7, deletedKeys);
+            ps.setString(8, positionsPatch);
+            ps.setInt(9, 1000);
+            return ps.executeUpdate();
+        }
+    }
+
+    /** 独立连接跑一次 mergePatch（并发用例：两条连接各自 autocommit 单语句）。 */
+    private void doMergePatch(String url, String key, String positionsPatch,
+                              String deletedKeys, String updatedBy) {
+        try (Connection conn = DriverManager.getConnection(
+                url, SharedContainers.postgresUsername(), SharedContainers.postgresPassword())) {
+            mergePatchCount(conn, key, positionsPatch, deletedKeys, updatedBy);
+        } catch (SQLException e) {
+            throw new RuntimeException("并发 mergePatch 失败", e);
+        }
+    }
+
+    /** 建一行 positions 恰含 n 个节点（条目上限用例的行夹具，键 n0…n{n-1}）。 */
+    private void seedRowWithEntries(String key, int entries) throws SQLException {
+        exec(connection, "INSERT INTO gw_ui_layout (layout_key, layout_json) VALUES ('" + key + "',"
+                + " (SELECT jsonb_build_object('v', 1, 'positions', jsonb_object_agg("
+                + "   'n' || i, jsonb_build_object('x', i, 'y', i)))"
+                + " FROM generate_series(0, " + (entries - 1) + ") i))");
     }
 
     // ==================== ⑥ 可重入：迁移后重放 SQL 正文零报错零变更 ====================

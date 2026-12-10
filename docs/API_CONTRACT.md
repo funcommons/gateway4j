@@ -2907,6 +2907,12 @@ BACKEND 行恒 `aggregated: false`。`qps`/`avg_latency_ms`/`p95_latency_ms` **�
   （不是置 JSON null）。合并与 `version` 自增在**单条 upsert（`ON CONFLICT … DO UPDATE`）
   内原子完成**——多用户并发各改不同节点**互不覆盖**（后写在前写已存值上做段内合并），
   `updated_by` 记当前操作人（`OperatorResolver` 既有归因口径）。
+  **条目上限双保险**（S27-B1-F）：应用层预检是「读-算-写」三步，同 key 并发过检有窄
+  竞窗；upsert 的 `DO UPDATE … WHERE` 对**合并后** positions 条目数在真库复核（≤ 1000），
+  超限整条 UPDATE 跳过（返回 0）→ 服务层同样转 10100，内容与 `version` 零变更。
+  另：存量行 `layout_json` 顶层 / `positions` 段损坏（非对象，只可能来自手工改库）时，
+  upsert 的 `jsonb_typeof` 守卫把内容**收敛回**合法形状（按空 positions 合并），不抛
+  SQL 错、不产生数组垃圾。
 - **空对象 = 无操作**：`{"positions": {}}` 不落库、`version` 不动，直接返回当前记录。
 - **响应**：合并后的完整记录（形状同 GET），`version` 已 +1。
 - **限流**：`@RateLimit(limit = 60, window = "1m", scope = "ip")`（拖拽保存高频，高于
@@ -2926,7 +2932,7 @@ BACKEND 行恒 `aggregated: false`。`qps`/`avg_latency_ms`/`p95_latency_ms` **�
 | `positions`（PATCH body） | 必须是 JSON 对象（缺失 / null / 数组 / 标量 → 10100） |
 | `nodeKey` | 匹配 `^[A-Za-z0-9_.:-]{1,64}$` |
 | `x` / `y` | 必须是有限数字（`1e400` 这类溢出为 Infinity 的字面量被拒）且绝对值 ≤ 1e6 |
-| 条目上限 | **合并后** positions 条目数 ≤ 1000，超出 → 10100（覆盖既有键 / 删一添一不计新增） |
+| 条目上限 | **合并后** positions 条目数 ≤ 1000，超出 → 10100（覆盖既有键 / 删一添一不计新增）；应用层预检零写库拒绝 + upsert `WHERE` 真库复核双保险（并发竞窗被守卫咬住同样 10100） |
 
 坏 JSON 形状**零写库**：校验失败（含混合补丁里单个节点坏形状）整个补丁拒收，不发
 任何 SQL。
@@ -2944,6 +2950,7 @@ BACKEND 行恒 `aggregated: false`。`qps`/`avg_latency_ms`/`p95_latency_ms` **�
 - 测试：`UiLayoutControllerTest`（HTTP 层信封形状 / key 校验 / 委托）、
   `UiLayoutServiceTest`（合并 / 校验各失败分支 / 条目上限 / 幂等 / 双写不同节点）、
   `UiLayoutMigrationTest`（Testcontainers：表形态 / 默认值 / 注释 / 触发器 / 从
-  V1.9.0 升级 / **合并 upsert 真库语义**（含并发双写不同节点双保留） / 可重入）、
+  V1.9.0 升级 / **合并 upsert 真库语义**（白名单特殊字符键往返 / 损坏形状收敛 /
+  条目上限 `WHERE` 守卫与 1000 边界 / 双连接真并发双写不同节点双保留） / 可重入）、
   `WriteEndpointRateLimitCoverageTest`（yml patterns 覆盖新端点，既有钉跟随）。
 

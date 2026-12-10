@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.JsonNode;
 import fun.commons.framework4j.web.ApiException;
+import fun.commons.gateway4j.admin.service.LayoutPositions;
 import fun.commons.gateway4j.common.mapper.UiLayoutMapper;
 import fun.commons.gateway4j.common.model.UiLayout;
 import fun.commons.gateway4j.common.util.JsonUtils;
@@ -79,6 +80,15 @@ class UiLayoutServiceTest {
         }
     }
 
+    /**
+     * mergePatch 写入成功（返回 1）桩：S27-B1-F 起返回值有语义——0 = SQL 侧条目上限
+     * 守卫跳过了整条 UPDATE（转 10100），成功路径必须显式钉「1」而不是 Mockito 缺省 0。
+     */
+    private void stubMergePatchApplied() {
+        when(layoutMapper.mergePatch(anyString(), anyString(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.anyInt())).thenReturn(1);
+    }
+
     private static UiLayout row(String layoutJson, long version, String updatedBy) {
         return UiLayout.builder()
                 .layoutKey("route-topology")
@@ -152,6 +162,7 @@ class UiLayoutServiceTest {
     @Test
     void patchMergesNewNodeAndReturnsFreshRecord() {
         when(operatorResolver.resolve()).thenReturn("alice");
+        stubMergePatchApplied();
         UiLayout merged = row("{\"v\":1,\"positions\":{\"route:1\":{\"x\":1,\"y\":2}}}", 1L, "alice");
         // 第一次读（条目上限检查）缺行；第二次读（响应组装）拿到合并后记录
         when(layoutMapper.selectById("route-topology")).thenReturn(null, merged);
@@ -160,7 +171,8 @@ class UiLayoutServiceTest {
                 json("{\"positions\":{\"route:1\":{\"x\":1,\"y\":2}}}"));
 
         verify(layoutMapper).mergePatch(eq("route-topology"),
-                eq("{\"route:1\":{\"x\":1,\"y\":2}}"), eq("{}"), eq("alice"));
+                eq("{\"route:1\":{\"x\":1,\"y\":2}}"), eq("{}"), eq("alice"),
+                eq(LayoutPositions.MAX_ENTRIES));
         assertEquals(json("{\"v\":1,\"positions\":{\"route:1\":{\"x\":1,\"y\":2}}}"),
                 data.get("layout"), "响应 = 合并后的完整记录（重新读取）");
         assertEquals("1", data.get("version"), "首写后 version = 1");
@@ -170,17 +182,20 @@ class UiLayoutServiceTest {
     @Test
     void patchOverwriteSameKeyPassesNewCoordinates() {
         when(operatorResolver.resolve()).thenReturn("bob");
+        stubMergePatchApplied();
         when(layoutMapper.selectById(anyString())).thenReturn(null);
 
         uiLayoutService.patch("route-topology", json("{\"positions\":{\"route:1\":{\"x\":9,\"y\":9}}}"));
 
         verify(layoutMapper).mergePatch(eq("route-topology"),
-                eq("{\"route:1\":{\"x\":9,\"y\":9}}"), eq("{}"), eq("bob"));
+                eq("{\"route:1\":{\"x\":9,\"y\":9}}"), eq("{}"), eq("bob"),
+                eq(LayoutPositions.MAX_ENTRIES));
     }
 
     @Test
     void patchNullEntryBecomesDeletedKeyNotJsonNull() {
         when(operatorResolver.resolve()).thenReturn("alice");
+        stubMergePatchApplied();
         when(layoutMapper.selectById(anyString())).thenReturn(null);
 
         uiLayoutService.patch("route-topology",
@@ -188,19 +203,21 @@ class UiLayoutServiceTest {
 
         // null 项 → PG text[] 删除键；非 null 项 → 补丁 JSON
         verify(layoutMapper).mergePatch(eq("route-topology"),
-                eq("{\"route:3\":{\"x\":0,\"y\":0}}"), eq("{\"route:2\"}"), eq("alice"));
+                eq("{\"route:3\":{\"x\":0,\"y\":0}}"), eq("{\"route:2\"}"), eq("alice"),
+                eq(LayoutPositions.MAX_ENTRIES));
     }
 
     @Test
     void patchMultipleDeletesAreSortedInPgArray() {
         when(operatorResolver.resolve()).thenReturn("alice");
+        stubMergePatchApplied();
         when(layoutMapper.selectById(anyString())).thenReturn(null);
 
         uiLayoutService.patch("route-topology",
                 json("{\"positions\":{\"b:2\":null,\"a:1\":null,\"c:3\":null}}"));
 
         verify(layoutMapper).mergePatch(eq("route-topology"), eq("{}"),
-                eq("{\"a:1\",\"b:2\",\"c:3\"}"), eq("alice"));
+                eq("{\"a:1\",\"b:2\",\"c:3\"}"), eq("alice"), eq(LayoutPositions.MAX_ENTRIES));
     }
 
     @Test
@@ -210,7 +227,8 @@ class UiLayoutServiceTest {
 
         Map<String, Object> data = uiLayoutService.patch("route-topology", json("{\"positions\":{}}"));
 
-        verify(layoutMapper, never()).mergePatch(anyString(), anyString(), anyString(), anyString());
+        verify(layoutMapper, never()).mergePatch(anyString(), anyString(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.anyInt());
         assertEquals("7", data.get("version"), "空对象 = 无操作，version 不自增");
         assertEquals(json("{\"v\":1,\"positions\":{\"route:1\":{\"x\":5,\"y\":6}}}"),
                 data.get("layout"), "空对象直接返回当前记录");
@@ -222,6 +240,7 @@ class UiLayoutServiceTest {
         // 各自的补丁只含自己的节点；最终记录两个节点都在（SQL 层原子合并证据在
         // UiLayoutMigrationTest#mergePatchSecondWriterWithDifferentNodeKeepsBoth）
         when(operatorResolver.resolve()).thenReturn("alice", "bob");
+        stubMergePatchApplied();
         UiLayout afterAlice = row("{\"v\":1,\"positions\":{\"route:1\":{\"x\":1,\"y\":1}}}", 1L, "alice");
         UiLayout afterBob = row("{\"v\":1,\"positions\":{\"route:1\":{\"x\":1,\"y\":1},"
                 + "\"route:2\":{\"x\":2,\"y\":2}}}", 2L, "bob");
@@ -231,8 +250,10 @@ class UiLayoutServiceTest {
         Map<String, Object> second = uiLayoutService.patch("route-topology",
                 json("{\"positions\":{\"route:2\":{\"x\":2,\"y\":2}}}"));
 
-        verify(layoutMapper).mergePatch("route-topology", "{\"route:1\":{\"x\":1,\"y\":1}}", "{}", "alice");
-        verify(layoutMapper).mergePatch("route-topology", "{\"route:2\":{\"x\":2,\"y\":2}}", "{}", "bob");
+        verify(layoutMapper).mergePatch("route-topology", "{\"route:1\":{\"x\":1,\"y\":1}}", "{}",
+                "alice", LayoutPositions.MAX_ENTRIES);
+        verify(layoutMapper).mergePatch("route-topology", "{\"route:2\":{\"x\":2,\"y\":2}}", "{}",
+                "bob", LayoutPositions.MAX_ENTRIES);
         assertEquals(json("{\"v\":1,\"positions\":{\"route:1\":{\"x\":1,\"y\":1},"
                         + "\"route:2\":{\"x\":2,\"y\":2}}}"),
                 second.get("layout"), "第二次补丁后两节点都在（互不覆盖）");
@@ -252,7 +273,8 @@ class UiLayoutServiceTest {
             assertTrue(e.getMessage().contains(expectedFragment),
                     "文案含定位信息，实际=" + e.getMessage());
         }
-        verify(layoutMapper, never()).mergePatch(anyString(), anyString(), anyString(), anyString());
+        verify(layoutMapper, never()).mergePatch(anyString(), anyString(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test
@@ -315,13 +337,15 @@ class UiLayoutServiceTest {
     @Test
     void patchAcceptsCoordinateBoundaries() {
         when(operatorResolver.resolve()).thenReturn("alice");
+        stubMergePatchApplied();
         when(layoutMapper.selectById(anyString())).thenReturn(null);
 
         uiLayoutService.patch("route-topology",
                 json("{\"positions\":{\"route:1\":{\"x\":-1000000,\"y\":1000000}}}"));
 
         verify(layoutMapper).mergePatch(eq("route-topology"),
-                eq("{\"route:1\":{\"x\":-1000000,\"y\":1000000}}"), eq("{}"), eq("alice"));
+                eq("{\"route:1\":{\"x\":-1000000,\"y\":1000000}}"), eq("{}"), eq("alice"),
+                eq(LayoutPositions.MAX_ENTRIES));
     }
 
     // ------------------------------------------------------------------
@@ -346,6 +370,7 @@ class UiLayoutServiceTest {
     @Test
     void patchAllowsOverwriteOnlyOnFullRecord() {
         when(operatorResolver.resolve()).thenReturn("alice");
+        stubMergePatchApplied();
         UiLayout full = row(layoutJsonWithKeys(1000), 5L, "alice");
         when(layoutMapper.selectById("route-topology")).thenReturn(full, full);
 
@@ -353,12 +378,14 @@ class UiLayoutServiceTest {
         uiLayoutService.patch("route-topology", json("{\"positions\":{\"n0\":{\"x\":7,\"y\":8}}}"));
 
         verify(layoutMapper).mergePatch(eq("route-topology"),
-                eq("{\"n0\":{\"x\":7,\"y\":8}}"), eq("{}"), eq("alice"));
+                eq("{\"n0\":{\"x\":7,\"y\":8}}"), eq("{}"), eq("alice"),
+                eq(LayoutPositions.MAX_ENTRIES));
     }
 
     @Test
     void patchAllowsDeleteOneAddOneOnFullRecord() {
         when(operatorResolver.resolve()).thenReturn("alice");
+        stubMergePatchApplied();
         UiLayout full = row(layoutJsonWithKeys(1000), 5L, "alice");
         when(layoutMapper.selectById("route-topology")).thenReturn(full, full);
 
@@ -367,7 +394,35 @@ class UiLayoutServiceTest {
                 json("{\"positions\":{\"n0\":null,\"n9999\":{\"x\":1,\"y\":2}}}"));
 
         verify(layoutMapper).mergePatch(eq("route-topology"),
-                eq("{\"n9999\":{\"x\":1,\"y\":2}}"), eq("{\"n0\"}"), eq("alice"));
+                eq("{\"n9999\":{\"x\":1,\"y\":2}}"), eq("{\"n0\"}"), eq("alice"),
+                eq(LayoutPositions.MAX_ENTRIES));
+    }
+
+    // ------------------------------------------------------------------
+    // SQL 侧条目上限守卫的竞窗回包（S27-B1-F）：mergePatch 返回 0 = 守卫跳过整条
+    // UPDATE → 10100，且不再回读
+    // ------------------------------------------------------------------
+
+    @Test
+    void patchWhenSqlLimitGuardSkipsUpdateBecomes10100() {
+        when(operatorResolver.resolve()).thenReturn("alice");
+        when(layoutMapper.selectById("route-topology")).thenReturn(
+                row(layoutJsonWithKeys(999), 5L, "alice"));
+        // 应用层预检看到 999 条（999 - 0 + 1 = 1000 ≤ 上限，放行）；真库在竞窗里已被
+        // 并发写到 1000 条 → upsert 的 WHERE 复核合并后 1001 > 1000 → 返回 0
+        when(layoutMapper.mergePatch(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt())).thenReturn(0);
+
+        try {
+            uiLayoutService.patch("route-topology",
+                    json("{\"positions\":{\"n9999\":{\"x\":1,\"y\":2}}}"));
+            fail("SQL 侧守卫拦下应当 10100");
+        } catch (ApiException e) {
+            assertEquals(10100, e.getCode(), "竞窗超限 = PARAM_ERROR(10100)");
+            assertTrue(e.getMessage().contains("1000"), "文案含上限数值，实际=" + e.getMessage());
+        }
     }
 
     // ------------------------------------------------------------------

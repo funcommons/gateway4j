@@ -163,8 +163,8 @@ public final class LayoutPositions {
 
     /**
      * 已存 layout_json 的 positions 键集（条目上限检查用）。存储串损坏（不应发生）按
-     * 空集计——与 SQL 侧 {@code COALESCE(positions, '{}')} 同口径，写路径会把内容
-     * 收敛回合法形状。
+     * 空集计——与 SQL 侧 {@code mergePatch} 的 {@code jsonb_typeof} 守卫同口径
+     * （positions 非对象按空 positions 合并），写路径会把内容收敛回合法形状。
      */
     public static Set<String> storedKeys(String layoutJson) {
         try {

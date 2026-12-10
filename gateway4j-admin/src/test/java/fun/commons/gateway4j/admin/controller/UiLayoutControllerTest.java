@@ -148,7 +148,8 @@ class UiLayoutControllerTest {
             mockMvc.perform(get("/v1/ui/layouts/" + bad))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(false))
-                    .andExpect(jsonPath("$.code").value(10100));
+                    .andExpect(jsonPath("$.code").value(10100))
+                    .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
             mockMvc.perform(patch("/v1/ui/layouts/" + bad)
                             .contentType("application/json").content("{\"positions\":{}}"))
                     .andExpect(status().isOk())

@@ -973,7 +973,10 @@ CREATE TRIGGER trg_gw_ui_layout_updated_at
   `nodeKey` 白名单 `^[A-Za-z0-9_.:-]{1,64}$`（应用层校验，见 `LayoutPositions`）；
   PATCH 合并写（给出的节点覆盖同键旧值、`null` 删该节点），**合并与 `version` 自增在
   `UiLayoutMapper#mergePatch` 的单条 upsert（`ON CONFLICT … DO UPDATE`）内原子完成**
-  ——多用户并发各改不同节点互不覆盖。
+  ——多用户并发各改不同节点互不覆盖。upsert 内含两道守卫（S27-B1-F 评审钉）：
+  `jsonb_typeof` 守卫把存量行损坏形状（顶层 / positions 非对象）**收敛回**合法形状；
+  `DO UPDATE … WHERE` 对合并后 positions 条目数（≤ 1000）真库复核，超限整条跳过
+  （应用层预检 + SQL 侧守卫双保险）。
 - **`version`**：每次 PATCH 在 SQL 内原子 +1；DELETE 物理删行（无软删态、无 created_at，
   视图状态不记生命周期），读侧缺行按 `version = 0`（空记录）表达。
 - **端点契约**：`GET / PATCH / DELETE /v1/ui/layouts/{key}`（信封口径、校验、限流
