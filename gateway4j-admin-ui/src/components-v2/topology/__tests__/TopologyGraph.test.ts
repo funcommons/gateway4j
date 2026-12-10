@@ -683,6 +683,46 @@ describe('TopologyGraph — nodeDrag 节点拖动（S27-F1a，仅 panzoom 模式
     // 拖动后的那次 click 不触发选中
     await one(w, 'topo-node-backend-b1').trigger('click')
     expect(w.emitted('nodeClick')).toBeUndefined()
+    // S27-FV-b（独立评审）：抑制只吃紧随其后的一次 —— 之后的单击恢复选中
+    firePointer(nodeEl, 'pointerdown', 800, 200)
+    firePointer(nodeEl, 'pointerup', 800, 200)
+    await flushPromises()
+    await one(w, 'topo-node-backend-b1').trigger('click')
+    expect((w.emitted('nodeClick')?.[0]?.[0] as LaidNode).eid).toBe('b1')
+  })
+
+  // S27-FV-b（独立评审）：中断路径收尾 —— pointercancel 与窗口失焦都不残留 is-dragging，
+  // 且按最后临时位置上抛 nodeMove（与松手同一收尾路径 finalizePzGesture）
+  it('pointercancel 中断拖动：不残留 is-dragging、按最后位置 emit nodeMove', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true })
+    const nodeEl = one(w, 'topo-node-backend-b1').element
+    firePointer(nodeEl, 'pointerdown', 800, 200)
+    firePointer(nodeEl, 'pointermove', 850, 230)
+    await nextTick()
+    expect(one(w, 'topo-node-backend-b1').classes(), '拖动中带 is-dragging').toContain('is-dragging')
+    firePointer(nodeEl, 'pointercancel', 850, 230)
+    await flushPromises()
+    await nextTick()
+    expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-dragging')
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'backend-b1', x: 876, y: 209 })
+  })
+
+  it('拖动中窗口失焦（blur）：同一收尾路径清 is-dragging 并上抛 nodeMove', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true })
+    const nodeEl = one(w, 'topo-node-backend-b1').element
+    firePointer(nodeEl, 'pointerdown', 800, 200)
+    firePointer(nodeEl, 'pointermove', 850, 230)
+    await nextTick()
+    expect(one(w, 'topo-node-backend-b1').classes()).toContain('is-dragging')
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    await nextTick()
+    expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-dragging')
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'backend-b1', x: 876, y: 209 })
+    // 失焦收尾后同一指针的 pointerup 不再重复 emit / 残留状态
+    firePointer(nodeEl, 'pointerup', 850, 230)
+    await flushPromises()
+    expect(w.emitted('nodeMove')?.length).toBe(1)
   })
 
   it('位移未超 4px：不 emit nodeMove、节点不动，click 照常触发 nodeClick', async () => {
@@ -882,6 +922,29 @@ describe('TopologyGraph — focusKey 聚焦（S27-F1a）', () => {
       vi.useRealTimers()
     }
   })
+
+  // S27-FV-b（独立评审）钉结论：focusKey 连续两次同一 key 不重复触发（Vue watch 值未变化不跑）；
+  // 父组件要重脉冲需先清空再设；换 key 正常触发。
+  it('focusKey 同一 key 连续设两次：不重复触发脉冲；换 key 再触发', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400 })
+    vi.useFakeTimers()
+    try {
+      await w.setProps({ focusKey: 'backend-b1' })
+      await nextTick()
+      expect(one(w, 'topo-node-backend-b1').classes()).toContain('is-focused')
+      vi.advanceTimersByTime(2100)
+      await nextTick()
+      expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-focused')
+      await w.setProps({ focusKey: 'backend-b1' })
+      await nextTick()
+      expect(one(w, 'topo-node-backend-b1').classes(), '同一 key 不重复触发').not.toContain('is-focused')
+      await w.setProps({ focusKey: 'dispatch-d1' })
+      await nextTick()
+      expect(one(w, 'topo-node-dispatch-d1').classes(), '换 key 正常触发').toContain('is-focused')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('TopologyGraph — 工具条「重置布局」（S27-F1a）', () => {
@@ -946,6 +1009,13 @@ describe('TopologyGraph — 选中节点「＋」（showAddButton，S27-F1a）',
   it('showAddButton 缺省（false）：任何节点无「＋」（现状不变）', () => {
     const w = mountGraph({ nodes: routeNodes(), selectedRouteId: 'd1', zoomLabels: FZ27 })
     expect(one(w, 'topo-node-add-dispatch-d1').exists()).toBe(false)
+    expect(one(w, 'topo-node-add-gateway').exists()).toBe(false)
+  })
+
+  // S27-FV-b（独立评审）：可访问名强制 —— showAddButton=true 但 zoomLabels.addNode 缺失时
+  // 不渲染无名的纯图标按钮（axe button-name）
+  it('showAddButton=true 但 zoomLabels.addNode 缺失：不渲染无名图标按钮', () => {
+    const w = mountGraph({ nodes: routeNodes(), showAddButton: true, selectedNodeKey: 'gateway' })
     expect(one(w, 'topo-node-add-gateway').exists()).toBe(false)
   })
 })

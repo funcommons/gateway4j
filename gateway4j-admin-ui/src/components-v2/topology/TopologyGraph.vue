@@ -205,9 +205,10 @@ function isNodeSelected(n: LaidNode): boolean {
   return n.routeId != null && n.routeId === props.selectedRouteId
 }
 
-/** S27-F1a：「＋」只给选中的网关 / 分发节点（后置与固定虚拟节点不显示） */
+/** S27-F1a：「＋」只给选中的网关 / 分发节点（后置与固定虚拟节点不显示）。
+ *  S27-FV-b（独立评审）：文案（可访问名）必须就位才渲染 —— 无名的纯图标按钮过不了 axe button-name */
 function canAddFrom(n: LaidNode): boolean {
-  return (n.kind === 'gateway' || n.kind === 'dispatch') && isNodeSelected(n)
+  return !!props.zoomLabels?.addNode && (n.kind === 'gateway' || n.kind === 'dispatch') && isNodeSelected(n)
 }
 
 /** S27-F1a：渲染位置 = 拖动中的临时位置 ‖ positions 覆盖 ‖ 自动布局 x/y（拖动不依赖父组件回写） */
@@ -496,6 +497,12 @@ function onPzPointerMove(e: PointerEvent): void {
 
 function onPzPointerUp(e: PointerEvent): void {
   if (pzPointerId == null || e.pointerId !== pzPointerId) return
+  finalizePzGesture(e.pointerId)
+}
+
+/** S27-FV-b（独立评审）：手势收尾——松手 / pointercancel / 窗口失焦三条路共用，
+ *  任何中断路径都不残留 is-dragging、window 监听与拖动临时态 */
+function finalizePzGesture(pointerId: number | null): void {
   pzPointerId = null
   pzPanning.value = false
   window.removeEventListener('pointermove', onPzPointerMove)
@@ -508,9 +515,9 @@ function onPzPointerUp(e: PointerEvent): void {
     if (pzNodeDragKey != null && dragState.value != null) {
       emit('nodeMove', { key: dragState.value.key, x: dragState.value.x, y: dragState.value.y })
     }
-    if (!pzOnNode || pzNodeDragKey != null) {
+    if (pointerId != null && (!pzOnNode || pzNodeDragKey != null)) {
       try {
-        viewportEl.value?.releasePointerCapture?.(e.pointerId)
+        viewportEl.value?.releasePointerCapture?.(pointerId)
       } catch {
         /* 同上，静默 */
       }
@@ -519,6 +526,11 @@ function onPzPointerUp(e: PointerEvent): void {
   dragState.value = null
   pzNodeDragKey = null
   pzNodeEl = null
+}
+
+/** S27-FV-b（独立评审）：拖动中窗口失焦（alt-tab 等）可能收不到 pointerup / pointercancel —— 同一收尾兜底 */
+function onPzBlur(): void {
+  if (pzPointerId != null) finalizePzGesture(null)
 }
 
 /** resize → nextTick 后重量并回到适应（未 fit 过则补首次适应；nextTick 保证页面高度修正先落地） */
@@ -544,6 +556,9 @@ watch(() => props.nodes, (list) => {
 // ── S27-F1a：拖动中连线实时跟随 ─────────────────────────────────────────
 // 未拖动时 edgesRendered === props.edges（同一引用，DOM 一字不变）；拖动中仅重算以被拖节点
 // 为端点的那几条（公式与 useTopologyLayout 同源：源右缘中点 → 目标左缘中点，控制点水平外推）。
+// S27-FV-b（独立评审）接线约定：被拖节点之外的另一端点读 props.nodes 上的 laid 坐标 —— 布局侧
+// 已按 positions 覆盖它。页面必须把同一个 positions 同时传给 useTopologyLayout 与本组件，
+// 只传组件的话拖动中另一端会退回自动布局位置（连线脱手）。
 const edgesRendered = computed<LaidEdge[]>(() => {
   const d = dragState.value
   if (!d) return props.edges
@@ -607,10 +622,12 @@ watch(() => props.focusKey, (k) => {
 
 onMounted(() => {
   window.addEventListener('resize', onPzResize)
+  window.addEventListener('blur', onPzBlur) // S27-FV-b：失焦收尾兜底
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onPzResize)
+  window.removeEventListener('blur', onPzBlur)
   pzPointerId = null
   pzPanning.value = false
   if (focusTimer != null) {
