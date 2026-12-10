@@ -198,6 +198,8 @@ framework4j:
       - /v1/config/**
       - /v1/v2/debug/**
       - /v1/open/**
+      # S27-B1：UI 布局端点（PATCH 60/min/IP + DELETE 30/min/IP 注解；GET 落 default-limit 兜底）
+      - /v1/ui/layouts/**
     whitelist-paths: []
     whitelist-ips: []
 

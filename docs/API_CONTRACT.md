@@ -2872,3 +2872,78 @@ BACKEND 行恒 `aggregated: false`。`qps`/`avg_latency_ms`/`p95_latency_ms` **�
 `RouteUpstreamProbeControllerTest`（本地 stub：HEAD 200 / HEAD 405→GET 200 /
 连接拒绝 + 超时；注解契约钉）与 `UpstreamHealthProbeTest`（probe() 直测 + Redis 零写入断言）。
 
+
+## 22. S27 UI 布局服务端存储契约（/v1/ui/layouts，2026-12-10）
+
+> 用户裁决：路由拓扑页（`/v2/routes/topology`）的节点位置**持久化在后端，多用户共用
+> 同一份布局**（不是每人一份）。**它是视图状态，不是网关配置**——不参与配置同步
+> （不发 `ConfigChangeEvent`、不进配置指纹 `ConfigFingerprint`）、**不进快照 / 导入导出 /
+> 回滚**、**不审计**（归因只落记录的 `updated_by`），网关引擎不读该表。表与迁移见
+> `docs/DATABASE_DESIGN.md` §5.17（`gw_ui_layout`，迁移 `V1.10.0__ui_layout.sql`）。
+
+### 22.1 布局记录形状（三个端点共用）
+
+`data` 形状（键序即契约列序；`layout.positions` 的键 = 拓扑节点键 `nodeKey`）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `layout_key` | String | 布局键，原样回显（现仅 `route-topology`） |
+| `layout` | Object | `{v: 1, positions: {<nodeKey>: {x, y}}}`；`v` = 布局 schema 版本（恒 1） |
+| `version` | **String** | 乐观版本号（BIGINT → **Long→String 字符串化**，防 JS 精度丢失）；缺记录 = `"0"`，每次 PATCH +1 |
+| `updated_by` | String\|null | 最近操作人（登录用户名；缺记录 = null） |
+| `updated_at` | String\|null | ISO-8601（OffsetDateTime 全局 Jackson 序列化）；缺记录 = null |
+
+**缺记录不报错**：`GET` / 重置后的 `DELETE` 对不存在的 `layout_key` 返回空记录
+`{layout_key, layout: {v: 1, positions: {}}, version: "0", updated_by: null, updated_at: null}`。
+
+### 22.2 GET /v1/ui/layouts/{key}
+
+读当前布局；缺记录返回空记录（不报错）。无方法级限流（落 `default-limit` 600 兜底）。
+
+### 22.3 PATCH /v1/ui/layouts/{key}（合并写）
+
+- **请求体**：`{"positions": {"<nodeKey>": {"x": 1, "y": 2} | null}}`。
+- **合并语义**：给出的节点位置**覆盖同键旧值**；值为 `null` 表示**删除该节点位置**
+  （不是置 JSON null）。合并与 `version` 自增在**单条 upsert（`ON CONFLICT … DO UPDATE`）
+  内原子完成**——多用户并发各改不同节点**互不覆盖**（后写在前写已存值上做段内合并），
+  `updated_by` 记当前操作人（`OperatorResolver` 既有归因口径）。
+- **空对象 = 无操作**：`{"positions": {}}` 不落库、`version` 不动，直接返回当前记录。
+- **响应**：合并后的完整记录（形状同 GET），`version` 已 +1。
+- **限流**：`@RateLimit(limit = 60, window = "1m", scope = "ip")`（拖拽保存高频，高于
+  既有写端点 30/min 的默认口径）；yml `path-patterns` 覆盖 `/v1/ui/layouts/**`
+  （ADR-005 双钉）。
+
+### 22.4 DELETE /v1/ui/layouts/{key}（重置布局）
+
+物理删行 → 回到空记录（`version` 归 `"0"`、位置清空）；**记录不存在也返回成功**
+（幂等），响应 = 空记录形状。限流 `@RateLimit(limit = 30, window = "1m", scope = "ip")`。
+
+### 22.5 校验与错误码（全部纯入参 → 10100 `PARAM_ERROR`，不新造错误码；失败信封 HTTP 200 + `data: null`）
+
+| 校验 | 规则 |
+|---|---|
+| `layout_key`（路径变量） | 匹配 `^[a-z0-9][a-z0-9_-]{0,39}$`（总长 ≤ 40 = 列宽）；校验先于触库 |
+| `positions`（PATCH body） | 必须是 JSON 对象（缺失 / null / 数组 / 标量 → 10100） |
+| `nodeKey` | 匹配 `^[A-Za-z0-9_.:-]{1,64}$` |
+| `x` / `y` | 必须是有限数字（`1e400` 这类溢出为 Infinity 的字面量被拒）且绝对值 ≤ 1e6 |
+| 条目上限 | **合并后** positions 条目数 ≤ 1000，超出 → 10100（覆盖既有键 / 删一添一不计新增） |
+
+坏 JSON 形状**零写库**：校验失败（含混合补丁里单个节点坏形状）整个补丁拒收，不发
+任何 SQL。
+
+### 22.6 权限
+
+照仓内既有写端点口径：后端只做 token 校验（类级 `@RequiresToken("BEARER")`）+
+限流双钉，**不做细粒度权限校验；写权限由前端按 `route:edit` 控制**。
+
+### 22.7 锚点与测试
+
+- `UiLayoutController` / `UiLayoutService` / `LayoutPositions`（`gateway4j-admin`）、
+  `UiLayout` / `UiLayoutMapper#mergePatch`（`gateway4j-common`）、迁移
+  `V1.10.0__ui_layout.sql`（`gateway4j-admin-boot`）。
+- 测试：`UiLayoutControllerTest`（HTTP 层信封形状 / key 校验 / 委托）、
+  `UiLayoutServiceTest`（合并 / 校验各失败分支 / 条目上限 / 幂等 / 双写不同节点）、
+  `UiLayoutMigrationTest`（Testcontainers：表形态 / 默认值 / 注释 / 触发器 / 从
+  V1.9.0 升级 / **合并 upsert 真库语义**（含并发双写不同节点双保留） / 可重入）、
+  `WriteEndpointRateLimitCoverageTest`（yml patterns 覆盖新端点，既有钉跟随）。
+

@@ -1,4 +1,4 @@
-# 可视化网关 - 数据库设计 V1.9.0
+# 可视化网关 - 数据库设计 V1.10.0
 
 ## 1. 基础信息
 
@@ -23,6 +23,7 @@
 | V1.8.0 | 2026-11-23 | 修订 | S12 路由创建 SCG 1:1 形态（S12-7b）：新增表 gw_route_filter（路由级 SCG 原生 filter 定义串）+ gw_route 新增列 metadata（JSONB；迁移 V1.7.1__route_filter_and_metadata.sql 未建 GIN 索引，见 §5.1）；§3/§4/§5.1/§5.16/§7/§8 同步 | S12-7b | - |
 | V1.8.1 | 2026-12-08 | 修订 | S23 插件链单链化（S23-B4a，ADR-022）：迁移 V1.8.0__plugin_single_chain.sql 删 gw_plugin.plugin_phase 列与 idx_plugin_scope_phase、建 idx_plugin_scope_sort，存量 `-post` 成对行按合并规则收敛（config 并集 / 合并启用语义 / 绑定改指·合并·删除 / 分组成员改指 / 孤儿改名），sort_order 注释改单链口径；§5.3/§7/§9.4/§10.2 同步（§9.4 字典 PLUGIN_PHASE 改名 PLUGIN_STAGE） | S23-D1b | - |
 | V1.9.0 | 2026-12-08 | 修订 | S24 插件位置模型（S24-B2a，ADR-023）：迁移 V1.9.0__plugin_placement.sql——行 = 定义（删 gw_plugin.scope / sort_order 列与 idx_plugin_scope_sort）、位置 = gw_route_plugin_binding 行（route_id 放开 NOT NULL，NULL = 共享段位置；uk_binding_route_plugin 拆为共享段 / 路由段两条部分唯一索引；GLOBAL 行迁移为共享段位置、空配置历史 GLOBAL 绑定删除 / 非空保留为路由段覆盖位置）；§3/§4/§5.3/§5.7/§9.5/§10.2 同步（§9.5 字典 PLUGIN_SCOPE 删除） | S24-D1 | - |
+| V1.10.0 | 2026-12-10 | 修订 | S27 UI 布局服务端存储（S27-B1）：新增表 gw_ui_layout（迁移 V1.10.0__ui_layout.sql）——路由拓扑页节点位置的服务端持久化，多用户共用一份；**视图状态，不参与配置同步（不发事件、不进指纹）、不进快照 / 导入导出 / 回滚、不审计**；§4/§5.17 同步 | S27-B1 | - |
 
 ## 2. 全局规范
 
@@ -261,6 +262,7 @@ erDiagram
 | 14 | gw_role_permission_rel | 关系表 | ≤ 1,000 | BIGSERIAL | 3 |
 | 15 | gw_route_predicate | 关系表 | ≤ 10,000 | BIGSERIAL | 1 |
 | 16 | gw_route_filter | 关系表 | ≤ 10,000 | BIGSERIAL | 1 |
+| 17 | gw_ui_layout | 扩展表 | ≤ 10 | VARCHAR(40) 业务键 | 0 |
 
 ---
 
@@ -938,6 +940,46 @@ COMMENT ON COLUMN gw_route_filter.updated_at IS '更新时间（set_updated_at()
 > **与 `gw_route_plugin_binding` 的分工**：后者是 gateway4j **插件**绑定（插件 id + 配置 JSON），
 > 本表是 **SCG 原生 filter 定义串** —— 两种扩展机制并存，1:1 批量端点把 SCG 形态写进本表、
 > gateway4j 插件形态仍走 `plugins[]`（→ `gw_route_plugin_binding`），互不覆盖。
+
+---
+
+### 5.17 gw_ui_layout - UI 布局服务端存储（扩展表，S27-B1）
+
+> **S27-B1（迁移 `V1.10.0__ui_layout.sql`，2026-12-10）**：路由拓扑页
+> （`/v2/routes/topology`）节点位置的服务端持久化，**多用户共用同一份布局**（用户裁决：
+> 视图状态全局一份，不是每人一份）。一行 = 一张布局画面（`layout_key` 业务主键，现仅
+> `route-topology`）。
+
+```sql
+CREATE TABLE IF NOT EXISTS gw_ui_layout (
+    layout_key  VARCHAR(40)  PRIMARY KEY,
+    layout_json JSONB        NOT NULL DEFAULT '{"v":1,"positions":{}}',
+    version     BIGINT       NOT NULL DEFAULT 1,
+    updated_by  VARCHAR(64),
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER trg_gw_ui_layout_updated_at
+    BEFORE UPDATE ON gw_ui_layout
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+```
+
+**定性（重要）**：它是**视图状态，不是网关配置**——本表**不参与配置同步**（不发
+`ConfigChangeEvent`、不进配置指纹 `ConfigFingerprint`）、**不进快照 / 导入导出 /
+回滚**、**不审计**（归因只落 `updated_by`，`OperatorResolver` 既有口径），网关引擎
+不读这张表。
+
+- **`layout_json` 形状**：`{"v":1,"positions":{"<nodeKey>":{"x":…,"y":…}}}`；
+  `nodeKey` 白名单 `^[A-Za-z0-9_.:-]{1,64}$`（应用层校验，见 `LayoutPositions`）；
+  PATCH 合并写（给出的节点覆盖同键旧值、`null` 删该节点），**合并与 `version` 自增在
+  `UiLayoutMapper#mergePatch` 的单条 upsert（`ON CONFLICT … DO UPDATE`）内原子完成**
+  ——多用户并发各改不同节点互不覆盖。
+- **`version`**：每次 PATCH 在 SQL 内原子 +1；DELETE 物理删行（无软删态、无 created_at，
+  视图状态不记生命周期），读侧缺行按 `version = 0`（空记录）表达。
+- **端点契约**：`GET / PATCH / DELETE /v1/ui/layouts/{key}`（信封口径、校验、限流
+  PATCH 60/min·DELETE 30/min）见 `docs/API_CONTRACT.md` §22。
+- **迁移**：`V1.10.0__ui_layout.sql`（Flyway，幂等——`CREATE TABLE IF NOT EXISTS` +
+  触发器 `DO $$` 存在性判定；无额外索引，主键直达，预估行量 ≤ 10，每张布局画面一行）。
 
 ---
 
