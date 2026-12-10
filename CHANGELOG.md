@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S24 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S25 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
 
 ## 版本策略（建议，未执行）
 
@@ -52,6 +52,7 @@
 - **S24-B3** `e744688`（评审补测 `8e91fa2`，收口 `50bd16f`） `GET /v1/routes/{id}/plugins` 行新增 `effective_config`（落地面在 B2b `bb1276f`）；`GET /v1/routes/{id}/plugin-chain` 新增顶层 `overridden` 与行内 `effective_config`；模拟链路 `POST /v1/monitor/route-simulate` 项带 `binding_id` / `binding_config` / `effective_config`（路由段项另有 `bound_route_id` / `bound_route_name`）+ 顶层 `overridden`；快照版本 1.2 新增顶层 `sharedChain`（包体内部 camelCase 格式；dry-run 响应字段 `shared_chain`）（契约 §16.7）
 - **S24-B4/B5** `bbe25f9` / `1dc66fd`（评审修复 `4cf585c`）28 个内置插件全部改为执行期按位置取配置：`PluginConfigs` 解析缓存助手（有界 LRU、解析失败退定义配置并只告警一次）；资源类插件按生效配置串各建一份资源（`BoundedResourcePool` 有界池：cache 条目键带配置哈希、rate-limiter 桶键带 limit/period、circuit-breaker 注册表键带配置哈希、oauth2 / dingtalk WebClient、kafka 生产者、ES 日志管道），定义变更全部关闭懒重建；sentinel 规则只取定义配置；只实现旧签名的第三方 JAR / Groovy 插件继续拿定义配置（位置覆盖对它们不生效）（契约 §16.7）
 - **S24-B1** `1bfa014` 插件 SPI 新重载 `GatewayPlugin.execute(PluginContext, PluginChain)`（default 落回旧签名，第三方 JAR / Groovy 插件不改即兼容）+ `PluginContext.config()`（当前链位置的生效配置）与 `withConfig` 不可变视图——内置插件自 B4/B5 起改为执行期经它取配置（契约 §16.7）
+- **S25-F2** `085cdcc` / `18fe71f`（排版微调 `ab40544`） 拓扑总览**原地管理路由段插件**：单击路由节点 → 选中并在右列顶部出侧栏（不遮罩、不挤占画布）——共享段只读（停用置灰置尾、被本路由覆盖的位置标出）、路由段可改（添加 / 启用 / 解绑 / ↑↓ / 位置配置，请求体与链页逐项一致）、切换路由、「在插件链页打开」；每次写操作后拓扑重拉，节点上的插件行即时刷新；面板对共享段零写操作（段隔离不变，ADR-023）。链页的位置配置弹窗与插件选择器抽成共用组件（`PlacementConfigDialog` / `PluginPickerDialog` / `useDefinitionRow`），链页行为零变化。链页新增深链 `/v2/plugins/chain?scope=route&route=<id>` 直达某条路由的路由视图（契约 §16.8）
 
 ### Changed
 
@@ -90,6 +91,7 @@
 - **S23-U1 / U2 / U3 / U4** `97f9903` 前端单链化：链路页五泳道 → 三泳道（全局插件 → 路由插件 → 转发，路由视图全局泳道锁定只读）+ 卡片阶段徽章（前置 / 后置 / 前后）+ 一句话洋葱说明；插件列表「阶段」列改徽章、相位过滤与编辑页相位字段删除；路由详情「请求链路」、路由表单链路预览、总览拓扑、调试台预测链路全部改单链列表；`plugin_phase` 在前端类型层清零
 - **S23-E1a / E1b** `9274c9c` E2E 两套件适配单链模型（建行去 `plugin_phase`、阶段列徽章、链页单泳道；gateway 15 → 16、regression 122 → 124），新增三条端到端钉：绑定插件后零管理操作 15s 内数据面生效 / 解绑即失效（S23-B1）、链路页拖拽排序落库保序、阶段列徽章文案
 - **S24-B1/B2a/B3** `1bfa014` / `b608aaa` / `e744688` 插件链改**位置模型**（ADR-023，契约 §16.7）：行 = 定义、位置 = `gw_route_plugin_binding` 一行（`route_id IS NULL` = 共享段、非空 = 路由段），有效链 = 共享段（去掉被本路由路由段覆盖的）→ 路由段 → 转发，一条链里一个定义只出一个生效位置（否则 logging / metrics 双跑）；**绑定不再拒绝任何定义**——原「全局插件对所有路由生效，无需绑定」（10106）删除，绑在共享段的定义即建覆盖位置，`binding_config` 即位置覆盖配置；生效配置 = 定义配置 ‖ 位置覆盖配置（`EffectiveConfigs` JSON 浅合并、同名键位置覆盖，`on_error` 等通用键同源）；引擎装载期建共享段 / 路由段索引快照（`ChainEntry`）+ `composeChain` 覆盖规则，`plugin-chain` / 模拟链路 / 拓扑 `global_chain` 同口径；GROUP 成员各取自己定义行的配置。**行为变更（升级注意见 RUNBOOK §1.2）**：迁移 V1.9.0 后历史非空 GLOBAL 绑定作为路由段覆盖位置**升级即生效**；快照回滚按段拆分——带 `shared_chain` 的新快照整体替换共享段、旧快照共享段不动
+- **S25-F1** `0099618` 链页拖拽**显示落点**：拖动时在插入点显示主色粗横线（4px + 淡光晕），位置与真实落点严格一致——往下拖线在目标卡之后、往上拖在目标卡之前；**线在哪松手就落哪**（卡片间隙可落；拖出泳道只隐藏线、不结束拖拽，回来线复活）；被拖的卡全程变淡；卡片内部移动不闪烁；锁定 / 只读 / 非来源泳道不显示线也不再提示「可落」；静止页面像素不变（契约 §16.8）
 
 ### Removed
 
