@@ -20,7 +20,8 @@ import { describe, it, expect } from 'vitest'
 import { MemoryStorage } from '@/test-utils/memory-storage'
 import {
   createTopologyLayoutStore,
-  sanitizePositions
+  sanitizePositions,
+  type NodePosition
 } from '@/utils/topologyLayoutStore'
 
 const KEY = 'gw4j:ui-layout:route-topology'
@@ -66,10 +67,10 @@ describe('save → load 往返一致（版本化 JSON）', () => {
   it('save 会先过 sanitizePositions（脏条目不落盘）', () => {
     const storage = new MemoryStorage()
     const store = createTopologyLayoutStore({ layoutKey: 'route-topology', storage })
-    store.save({
-      ok: { x: 1, y: 2 },
-      bad: { x: '1', y: 2 }
-    } as Record<string, { x: number; y: number }>)
+    // 故意塞坏条目（bad.x 是字符串）：先声明为 Record<string, unknown> 再断言传入，
+    // 直写 NodePosition 断言会 TS2352（类型不重叠）——脏数据本就该走 unknown 通道
+    const dirty: Record<string, unknown> = { ok: { x: 1, y: 2 }, bad: { x: '1', y: 2 } }
+    store.save(dirty as Record<string, NodePosition>)
     expect(JSON.parse(storage.getItem(KEY) as string).positions).toEqual({
       ok: { x: 1, y: 2 }
     })
