@@ -26,80 +26,24 @@
           </div>
           <!-- S13-U1：拓扑加载失败显式化（不再静默吞错只画 client→gw 两节点） -->
           <LoadErrorBar v-if="topoFailed" testid="topo-error" message-key="v2.overview.topoLoadFailed" @retry="loadTopology" />
-          <div ref="topoScrollEl" class="topo-scroll" :class="{ 'is-fitted': fitScale < 1 }">
-            <div class="topo-viewport" :style="viewportStyle">
-              <div class="topo-stage" :style="stageStyle">
-              <div class="topo-dots" aria-hidden="true"></div>
-              <svg class="topo-edges" :width="canvasW" :height="canvasH" aria-hidden="true">
-                <g v-for="e in edges" :key="e.key" class="topo-edge" :data-testid="e.key">
-                  <path :d="e.d" />
-                  <text v-if="e.label" :x="e.mx" :y="e.my - 7" text-anchor="middle" class="topo-edge-label">{{ e.label }}</text>
-                </g>
-              </svg>
-              <!-- OPT-1：路由节点（dispatch/backend，routeId 非空）双击/Enter 下钻路由详情；
-                   client/gateway/chain 固定虚拟节点无 routeId，双击不下钻路由详情；
-                   S25-F2b：单击路由节点从「无反应」改为「选中 + 打开侧栏管理路由段插件」
-                   （兑现 OPT-1 裁决留下的「选中」语义空位；单击仍不导航），Space = 单击的
-                   键盘等价（prevent 防页面滚动）—— 唯一导航例外仍是 S14-U2 插件链节点：
-                   单击/Enter → /v2/plugins/chain（整节点可点 role=link）。
-                   P3-c：可访问名与可点节点同体（路由节点名命名插值，与 monitor 慢路由行共享
-                   v2.routes.viewDetail key），本票只加 title 提示（可访问名不变）；
-                   client/gateway 固定节点无名保持 inert。选中态只走 is-selected 描边
-                   （box-shadow 外圈，不占布局），节点几何被 Overview.test.ts 钉死 -->
-              <div
-                v-for="n in nodes"
-                :key="n.key"
-                class="topo-node"
-                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': n.draft, 'is-selected': n.routeId != null && n.routeId === selectedRouteId }]"
-                :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.w}px`, height: `${n.h}px` }"
-                :data-testid="`topo-node-${n.key}`"
-                :data-selected="n.routeId != null && n.routeId === selectedRouteId ? 'true' : undefined"
-                :role="n.kind === 'chain' ? 'link' : undefined"
-                :tabindex="n.routeId != null || n.kind === 'chain' ? 0 : undefined"
-                :aria-label="n.kind === 'chain' ? t('v2.overview.chainAria') : n.routeId != null ? t('v2.routes.viewDetail', { name: n.name }) : undefined"
-                :title="n.routeId != null ? t('v2.overview.nodeHint') : undefined"
-                @dblclick="openNodeDetail(n)"
-                @click="onNodeClick(n)"
-                @keydown.enter="onNodeEnter(n)"
-                @keydown.space.prevent="onNodeSpace(n)"
-              >
-                <!-- S17-U3 S-10: draft route badge (route_status is optional; legacy backends
-                     omit it and the node renders unchanged) -->
-                <span v-if="n.draft" class="tn-draft" data-testid="topo-draft-tag">{{ t('v2.routes.statusDraft') }}</span>
-                <div class="tn-title">
-                  <FcIcon :name="n.icon" :size="13" />
-                  <span class="tn-name">{{ n.name }}</span>
-                  <span v-if="n.typeLabel" class="tn-type">{{ n.typeLabel }}</span>
-                </div>
-                <div v-if="n.meta" class="tn-meta">{{ n.meta }}</div>
-                <!-- S14-U2 / S23-U2: chain node body — one line for the single list (title = full
-                     names on hover) / one degraded line -->
-                <template v-if="n.kind === 'chain'">
-                  <div v-if="pluginsDegraded" class="tn-chain-degraded" data-testid="topo-chain-degraded">
-                    {{ t('v2.overview.chainDegraded') }}
-                  </div>
-                  <div v-else class="tn-chain-line" data-testid="topo-chain-line" :title="chainTitle">{{ chainText }}</div>
-                </template>
-                <div v-if="n.showStats" class="tn-stats">
-                  <span>{{ t('v2.overview.metricQps') }} <b data-testid="topo-qps">{{ n.qpsText }}</b></span>
-                  <span>{{ t('v2.overview.metricP95') }} <b data-testid="topo-p95">{{ n.p95Text }}</b></span>
-                </div>
-                <!-- 上游 chip：单上游端点语义（S2），upstream!=null 才渲染；健康点随 chip -->
-                <div v-if="n.up" class="tn-up" :data-testid="`topo-up-${n.eid}`">
-                  <span class="topo-dot" data-testid="topo-dot" :data-state="dotState(n.up)"></span>
-                  <span>{{ t('v2.overview.nodeUpstream') }}</span>
-                  <span v-if="upMs(n.up)" class="tn-up-ms">{{ upMs(n.up) }}</span>
-                </div>
-                <!-- S14-U2 / S23-U2: route node bound plugins row — single-list chips (array order =
-                     outer-to-inner execution); rendered only when non-empty (+22 height) -->
-                <div v-if="n.plugins" class="tn-plugins" :data-testid="`topo-route-plugins-${n.eid}`">
-                  <span class="tn-plugins-lb">{{ t('v2.overview.routePlugins') }}</span>
-                  <span v-for="p in n.plugins" :key="p" class="tn-chip" :title="p">{{ p }}</span>
-                </div>
-              </div>
-              </div>
-            </div>
-          </div>
+          <!-- S26-F1: the topology map itself moved to components-v2/topology/TopologyGraph.vue
+               (shared with the upcoming route-topology page); DOM / classes / testids and pixel
+               output are unchanged — this page keeps data loading and selection orchestration. -->
+          <TopologyGraph
+            :nodes="nodes"
+            :edges="edges"
+            :canvas-w="canvasW"
+            :canvas-h="canvasH"
+            :selected-route-id="selectedRouteId"
+            :chain-text="chainText"
+            :chain-title="chainTitle"
+            :plugins-degraded="pluginsDegraded"
+            :node-hint="t('v2.overview.nodeHint')"
+            @node-click="onNodeClick"
+            @node-dblclick="openNodeDetail"
+            @node-enter="onNodeEnter"
+            @node-space="onNodeSpace"
+          />
         </div>
 
         <!-- 右 30%：路由插件侧栏（S25-F2b：选中路由时置顶；原地侧栏不遮罩不挤占画布，
@@ -194,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { FcIcon, FcSection } from '@/components'
@@ -206,6 +150,10 @@ import { withTransientRetry } from '@/api/http'
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
 // S25-F2b：路由插件侧栏面板（S25-F2a/F2b 共用件；面板自取数，本页只管选中态与事件编排）
 import RoutePluginPanel from '@/views-v2/plugins/components/RoutePluginPanel.vue'
+// S26-F1：拓扑地图抽为共用件（布局 composable + 纯展示组件），总览改为消费方；
+// LaidNode 类型供节点事件处理函数沿用原签名
+import TopologyGraph from '@/components-v2/topology/TopologyGraph.vue'
+import { useTopologyLayout, toNum, formatMs, type LaidNode } from '@/components-v2/topology/useTopologyLayout'
 
 /**
  * S6-C：v2 拓扑总览。数据三源独立降级（traffic-summary / topology / audit），任一失败不拖垮整页。
@@ -279,14 +227,6 @@ async function loadEvents() {
     events.value = []
     eventsFailed.value = true
   }
-}
-
-/** Long→String 契约兜底：数值/数值字符串归一，null/undefined → NaN（展示为 —） */
-function toNum(v: unknown): number {
-  if (v == null) return NaN
-  if (typeof v === 'number') return v
-  const n = Number(v)
-  return Number.isFinite(n) ? n : NaN
 }
 
 // ── S17-U4 S-9：实时事件同质连续聚合 ─────────────────────────────────────
@@ -365,10 +305,6 @@ function trimUnit(v: number): string {
   return s.endsWith('.0') ? s.slice(0, -2) : s
 }
 
-function formatMs(v: number): string {
-  return Number.isFinite(v) ? `${v} ms` : '—'
-}
-
 // ── KPI 聚合 ─────────────────────────────────────────────────────────────
 const sumHits = computed(() => traffic.value.reduce((acc, s) => acc + (toNum(s.hits_24h) || 0), 0))
 const sumQps = computed(() => traffic.value.reduce((acc, s) => acc + (toNum(s.qps) || 0), 0))
@@ -411,11 +347,6 @@ function upstreamLabel(up: RouteTrafficUpstream): string {
   return Number.isFinite(ms) ? `${base} · ${ms} ms` : base
 }
 
-function upMs(up: RouteTrafficUpstream): string {
-  const ms = toNum(up.latency_ms)
-  return Number.isFinite(ms) ? `${ms} ms` : ''
-}
-
 function fmtTime(v: string | number): string {
   const n = eventTs(v)
   if (!n) return t('v2.routes.placeholder')
@@ -435,112 +366,15 @@ const chainText = computed(() => {
 })
 const chainTitle = computed(() => chainNames.value.join(' › '))
 
-// ── 拓扑布局：固定 client/gateway/chain + 动态节点分层（列=拓扑深度，行=同层序号）──
-interface LaidNode {
-  key: string // 节点 testid 后缀：client / gateway / chain-global / dispatch-<id> / backend-<id>
-  eid: string // 边端点与上游 chip 名：client / gw / chain / <routeId>（gw 与 gateway testid 故意不同名）
-  routeId: string | null // 下钻参数（OPT-1）：路由节点 = eid；client/gateway/chain 固定虚拟节点为 null 不走路由下钻
-  kind: 'client' | 'gateway' | 'chain' | 'dispatch' | 'backend'
-  name: string
-  typeLabel: string
-  icon: string
-  meta: string
-  showStats: boolean
-  qpsText: string
-  p95Text: string
-  up: RouteTrafficUpstream | null
-  /** S14-U2：路由绑定插件名（S23-U2 单列表 string[]；route_plugins 任一非空才有行）；固定节点与全空路由为 null 不渲染 */
-  plugins: string[] | null
-  /** S17-U3 S-10：草稿路由（topology.route_status==='DRAFT'，可选字段旧后端缺省 → false）
-   *  —— 节点降饱和 + 「草稿」角标；草稿未注册到网关，画成同样执行节点会误导 */
-  draft: boolean
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-const ROW_PITCH = 136
-const TOP_PAD = 20
-/** 列横坐标：client 第 0 列 / gateway 第 1 列 / chain 第 2 列（S14-U2 动态列整体右移一层）/ 动态根从第 3 列起逐层推进 */
-const colX = (depth: number) => (depth === 0 ? 20 : depth === 1 ? 176 : 348 + (depth - 2) * 220)
-const KIND_W: Record<LaidNode['kind'], number> = { client: 112, gateway: 148, chain: 188, dispatch: 168, backend: 188 }
-
-const nodes = computed<LaidNode[]>(() => {
-  const trafficById = new Map(traffic.value.map((s) => [s.route_id, s]))
-  const parentOf = new Map<string, string>()
-  for (const e of topoEdges.value) parentOf.set(e.target_id, e.source_id)
-
-  // 深度 = 沿 parent 链逐跳 +1（无父 → 第 3 列，第 2 列让给 S14-U2 插件链节点；seen 防环）
-  const depthOf = (id: string): number => {
-    let d = 3
-    let p = parentOf.get(id)
-    const seen = new Set([id])
-    while (p != null && !seen.has(p)) { seen.add(p); d += 1; p = parentOf.get(p) }
-    return d
-  }
-
-  // 行号：client/gateway/chain 先占第 0/1/2 列第 0 行，动态层独立计数，同层按 topology.nodes 原序
-  const layerRows = new Map<number, number>()
-  const nextRow = (depth: number) => { const r = layerRows.get(depth) ?? 0; layerRows.set(depth, r + 1); return r }
-  nextRow(0)
-  nextRow(1)
-  nextRow(2)
-
-  // 固定节点缺省字段工厂
-  const base = (p: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind' | 'name' | 'icon'>): LaidNode =>
-    ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, draft: false, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
-
-  const laid: LaidNode[] = [
-    base({ key: 'client', eid: 'client', kind: 'client', name: t('v2.overview.clientLabel'), icon: 'ri-global-line' }),
-    base({
-      key: 'gateway', eid: 'gw', kind: 'gateway', name: t('v2.overview.nodeGateway'), icon: 'ri-cpu-line',
-      showStats: true, x: colX(1), w: KIND_W.gateway, h: 76,
-      qpsText: trafficFailed.value ? '—' : String(Math.round(sumQps.value)),
-      p95Text: trafficFailed.value ? '—' : formatMs(Math.round(meanP95.value))
-    }),
-    // S14-U2：全局插件链节点，位于网关集群与路由根之间；正文两行/降级一行在模板按 chainInfo 渲染
-    base({
-      key: 'chain-global', eid: 'chain', kind: 'chain', name: t('v2.overview.nodeChain'), icon: 'ri-plug-line',
-      x: colX(2), w: KIND_W.chain, h: 72
-    })
-  ]
-
-  for (const raw of topoNodes.value) {
-    if (raw.type !== 'DISPATCH' && raw.type !== 'BACKEND') continue
-    const isDispatch = raw.type === 'DISPATCH'
-    const kind = isDispatch ? 'dispatch' : 'backend'
-    const s = trafficById.get(raw.id)
-    const up = s?.upstream ?? null
-    // S14-U2 / S23-U2：路由绑定插件（旧后端 route_plugins 缺省 → 按空，全空不渲染行不涨高）
-    const rp = Array.isArray(raw.route_plugins) ? raw.route_plugins : []
-    const hasPlugins = rp.length > 0
-    laid.push({
-      key: isDispatch ? `dispatch-${raw.id}` : `backend-${raw.id}`, eid: raw.id, kind, routeId: raw.id,
-      name: raw.name || s?.route_name || raw.id,
-      typeLabel: isDispatch ? t('v2.overview.nodeDispatch') : t('v2.overview.nodeBackend'),
-      icon: isDispatch ? 'ri-git-merge-line' : 'ri-git-branch-line',
-      meta: s?.path || t('v2.routes.placeholder'),
-      showStats: true,
-      qpsText: formatQps(s),
-      p95Text: formatMs(toNum(s?.p95_latency_ms)),
-      up,
-      plugins: hasPlugins ? rp : null,
-      // S17-U3 S-10：草稿视觉态（route_status 为后端待补可选字段；status 是流量健康位勿混用）
-      draft: String((raw as { route_status?: unknown }).route_status ?? '') === 'DRAFT',
-      x: colX(depthOf(raw.id)),
-      y: TOP_PAD + nextRow(depthOf(raw.id)) * ROW_PITCH,
-      w: KIND_W[kind],
-      h: 84 + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
-    })
-  }
-  return laid
+// ── S26-F1：拓扑布局抽为共用 composable（components-v2/topology/useTopologyLayout.ts）──
+// 列坐标 / 行距 / 高度公式 / 网关统计 / 边标签口径随迁原样；总览走指标模式（traffic + trafficFailed）。
+const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
+  topoNodes,
+  topoEdges,
+  text: t,
+  traffic,
+  trafficFailed
 })
-
-function formatQps(s?: RouteTrafficSummaryItem): string {
-  const n = toNum(s?.qps)
-  return Number.isFinite(n) ? String(Math.round(n)) : '—'
-}
 
 // ── 拓扑节点下钻（OPT-1）：双击/Enter → /v2/routes/{id}/detail ────────────
 /** id 空/undefined 兜底不导航不 throw（List.vue act-detail 同款落点，字符串路径写法） */
@@ -609,102 +443,6 @@ function onNodeEnter(n: LaidNode): void {
   if (n.kind === 'chain') openChainDetail()
   else openNodeDetail(n)
 }
-
-const canvasH = computed(() => Math.max(480, nodes.value.reduce((m, n) => Math.max(m, n.y + n.h), 0) + TOP_PAD))
-const canvasW = computed(() => Math.max(620, nodes.value.reduce((m, n) => Math.max(m, n.x + n.w), 0) + 24))
-
-// ── S17-U3 S-1：进页一次性缩放适配（手写拓扑的 fitView 等价）────────────────
-// 巡检事实：首屏 1600px 下 user/order/product/payment 右半被 .topo-scroll 横滚裁掉，第一眼
-// 像「图是破的」。本页拓扑不是 Vue Flow，fit 落成：首图就绪后量一次容器宽，画布超宽则
-// stage 整体降比（transform scale 原点左上，边标签随整体等比缩放天然可见），一次性 latch；
-// 此后 5s 轮询刷新 / 窗口 resize 都不重算——不抢视口。画布放得下时不缩放、不收横滚。
-const topoScrollEl = ref<HTMLElement | null>(null)
-const fitScale = ref(1)
-let topoFitDone = false
-
-const viewportStyle = computed(() => ({
-  height: `${Math.round(canvasH.value * fitScale.value)}px`
-}))
-
-const stageStyle = computed(() => ({
-  width: `${canvasW.value}px`,
-  height: `${canvasH.value}px`,
-  transform: fitScale.value < 1 ? `scale(${fitScale.value})` : undefined,
-  transformOrigin: '0 0'
-}))
-
-watch(nodes, (list) => {
-  // S17-U3 打回修复：合成节点（client/gateway/chain）先于拓扑数据渲染，此时 canvasW 落在
-  // 下限 620——量宽必判「放得下」，latch 会挡住真实拓扑到达后的重算。早退条件加「真实
-  // 节点未到」（topoEdges 空）；量到 avail=0（容器不可见等）同样不 latch，下次变化再量。
-  if (topoFitDone || !list.length || !topoEdges.value.length) return
-  void nextTick(() => {
-    const avail = topoScrollEl.value?.clientWidth ?? 0
-    if (avail <= 0) {
-      topoFitDone = false
-      return
-    }
-    topoFitDone = true
-    if (canvasW.value > avail) {
-      // 上限 1（只缩小不放大）、下限 0.4（再小节点文字不可读，宁留横滚）
-      fitScale.value = Math.max(0.4, Math.min(1, avail / canvasW.value))
-    }
-  })
-})
-
-// ── 连线 derivation ──────────────────────────────────────────────────────
-interface LaidEdge {
-  key: string
-  d: string
-  mx: number
-  my: number
-  label: string
-}
-
-const edges = computed<LaidEdge[]>(() => {
-  const nodeByEid = new Map(nodes.value.map((n) => [n.eid, n]))
-  const trafficById = new Map(traffic.value.map((s) => [s.route_id, s]))
-  const parented = new Set(topoEdges.value.map((e) => e.target_id))
-  const out: LaidEdge[] = []
-
-  // 水平贝塞尔：源右缘中点 → 目标左缘中点，控制点水平外推
-  const push = (from: LaidNode, to: LaidNode, label: string) => {
-    const sx = from.x + from.w
-    const sy = from.y + from.h / 2
-    const tx = to.x
-    const ty = to.y + to.h / 2
-    const dx = Math.max(36, (tx - sx) / 2)
-    out.push({
-      key: `topo-edge-${from.eid}-${to.eid}`,
-      d: `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`,
-      mx: (sx + tx) / 2,
-      my: (sy + ty) / 2,
-      label
-    })
-  }
-
-  const client = nodeByEid.get('client')
-  const gw = nodeByEid.get('gw')
-  const chain = nodeByEid.get('chain')
-  if (client && gw) push(client, gw, '')
-  // S14-U2：gw → 插件链（无标签）
-  if (gw && chain) push(gw, chain, '')
-
-  // chain → 每个根节点（无父的 DISPATCH / 无父直连 BACKEND），标签契约不变
-  for (const n of nodes.value) {
-    if (n.kind === 'client' || n.kind === 'gateway' || n.kind === 'chain' || parented.has(n.eid)) continue
-    if (chain) push(chain, n, trafficById.get(n.eid)?.path || '')
-  }
-
-  // 分发→后置条件边（嵌套分发同样按 edges 走），标签优先 traffic.path，回退 condition 原文
-  for (const e of topoEdges.value) {
-    const from = nodeByEid.get(e.source_id)
-    const to = nodeByEid.get(e.target_id)
-    if (!from || !to) continue
-    push(from, to, trafficById.get(e.target_id)?.path || e.condition || '')
-  }
-  return out
-})
 </script>
 
 <style scoped lang="scss">
@@ -810,177 +548,9 @@ const edges = computed<LaidEdge[]>(() => {
   font-size: 12px; color: var(--app-text-tertiary);
 }
 
-/* —— 画布：点阵背景 + SVG 边 + 绝对定位节点 —— */
-.topo-scroll {
-  overflow-x: auto;
-  /* S17-U3 S-1：fit 后画布已整体缩放到位，横滚条只剩死区 → 收起 */
-  &.is-fitted {
-    overflow-x: hidden;
-  }
-}
-.topo-viewport {
-  position: relative; min-height: 480px;
-}
-/* S17-U3 S-1：stage = 节点/边的坐标面（原 canvasW×canvasH），fit 时整体 scale 缩放 */
-.topo-stage {
-  position: relative;
-  transform-origin: 0 0;
-}
-.topo-dots {
-  position: absolute; inset: 0; pointer-events: none; background-size: 18px 18px;
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--app-border-strong) 28%, transparent) 1px, transparent 1px);
-}
-.topo-edges {
-  position: absolute; top: 0; left: 0;
-}
-.topo-edge path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--app-border-strong) 55%, transparent);
-  stroke-width: 1.6;
-}
-.topo-edge-label {
-  font-size: 10.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  fill: var(--app-text-secondary);
-  /* 文字描边用卡片底色，压住穿过的连线保证可读 */
-  paint-order: stroke;
-  stroke: var(--app-bg-card);
-  stroke-width: 3px;
-}
-
-/* 节点卡：白底圆角 + 类型色边框（violet=分发 / warning 暖色=网关 / 绿系 chip=上游） */
-.topo-node {
-  position: absolute;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  font-size: 12px;
-  background: var(--app-bg-card);
-  border: 1px solid color-mix(in srgb, var(--app-border-strong) 40%, transparent);
-  border-radius: var(--app-radius-lg);
-  box-shadow: var(--app-shadow-sm);
-
-  &.is-dispatch {
-    border-color: color-mix(in srgb, var(--ov-violet) 45%, transparent);
-    background: color-mix(in srgb, var(--ov-violet) 4%, var(--app-bg-card));
-
-    .tn-type {
-      color: color-mix(in srgb, var(--ov-violet) 60%, var(--app-text));
-      background: color-mix(in srgb, var(--ov-violet) 12%, transparent);
-    }
-  }
-  &.is-gateway {
-    border-color: color-mix(in srgb, var(--app-color-warning) 45%, transparent);
-    background: color-mix(in srgb, var(--app-color-warning) 5%, var(--app-bg-card));
-  }
-  /* S14-U2：插件链节点 —— 主色淡染与分发/网关区分（正逢主色档第三空位） */
-  &.is-chain {
-    border-color: color-mix(in srgb, var(--app-primary) 45%, transparent);
-    background: color-mix(in srgb, var(--app-primary) 4%, var(--app-bg-card));
-  }
-  /* S21-F3 axe: 旧 is-client/is-draft 的整节点 opacity（0.6/0.62）会把节点文字
-     压到 4.5:1 以下（color-contrast serious）→ 已移除；草稿降饱和由 grayscale 滤镜承担 */
-  /* S17-U3 S-10：草稿路由节点降饱和（未注册到网关，与执行节点区分；主题令牌灰阶走 */
-  &.is-draft {
-    filter: grayscale(0.55);
-  }
-  /* OPT-1：路由节点可双击下钻，指针 + focus-ring token（Wizard wiz-chip 同款，无新样式体系） */
-  &.is-drillable {
-    cursor: pointer;
-  }
-  /* S25-F2b：选中态 = 主色描边 + 淡外圈（box-shadow 不占布局，节点 left/top/w/h 被用例钉死）；
-     data-selected="true" 为测试 / 读屏双通道 */
-  &.is-selected {
-    border-color: color-mix(in srgb, var(--app-primary) 60%, transparent);
-    box-shadow: 0 0 0 2px var(--app-primary), 0 0 0 6px color-mix(in srgb, var(--app-primary) 18%, transparent);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--app-focus-ring);
-    outline-offset: 2px;
-  }
-}
-/* S17-U3 S-10：草稿角标（节点右上角小灰胶囊；令牌配色，不引入新色） */
-.tn-draft {
-  position: absolute;
-  top: -9px;
-  right: 8px;
-  padding: 0 7px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--app-text-secondary);
-  background: var(--app-bg-muted);
-  border: 1px solid var(--app-separator);
-  border-radius: var(--app-radius-full);
-  white-space: nowrap;
-}
-.tn-title {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 12.5px; font-weight: 600; color: var(--app-text); white-space: nowrap;
-
-  .tn-name {
-    min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  }
-}
-.tn-type {
-  flex: none; padding: 1px 6px; font-size: 10px; font-weight: 500;
-  color: var(--app-text-secondary); background: var(--app-bg-muted); border-radius: var(--app-radius-full);
-}
-.tn-meta {
-  margin-top: 3px;
-  font-size: 11px;
-  color: var(--app-text-tertiary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tn-stats {
-  display: flex; gap: 10px; margin-top: 6px; padding-top: 6px;
-  font-size: 11px; color: var(--app-text-secondary);
-  border-top: 1px dashed var(--app-border-extra-light);
-
-  b {
-    font-weight: 600; color: var(--app-text); font-variant-numeric: tabular-nums;
-  }
-}
-.tn-up {
-  display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 8px;
-  font-size: 11px; color: var(--app-text-secondary);
-  background: color-mix(in srgb, var(--app-color-success) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--app-color-success) 35%, transparent);
-  border-radius: var(--app-radius-md);
-}
-.tn-up-ms {
-  margin-left: auto; font-variant-numeric: tabular-nums;
-}
-/* S14-U2：插件链节点两行正文（数量 + 前 3 个名字，超宽省略号、全名单在 title 悬停） */
-.tn-chain-line {
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--app-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tn-chain-degraded {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--app-color-warning-text);
-}
-/* S14-U2：路由节点绑定插件 chips 行（单行不换行保高度确定性 +22，超宽裁切、全名在 title） */
-.tn-plugins {
-  display: flex; align-items: center; gap: 4px; margin-top: 6px;
-  font-size: 10.5px; overflow: hidden; white-space: nowrap;
-}
-.tn-plugins-lb {
-  flex: none; color: var(--app-text-tertiary);
-}
-.tn-chip {
-  display: inline-flex; align-items: center; gap: 3px; flex: none;
-  max-width: 86px; padding: 1px 6px;
-  color: var(--app-text-secondary); background: var(--app-bg-muted);
-  border-radius: var(--app-radius-full);
-  overflow: hidden; text-overflow: ellipsis;
-}
+/* —— 画布卡与拓扑地图样式（S26-F1）：topo-* 与 tn-* 各选择器已随地图抽进
+   components-v2/topology/TopologyGraph.vue（scoped 随模板走）；本页仅保留右栏
+   「上游健康」行仍在用的健康点 .topo-dot —— */
 .topo-dot {
   flex: none;
   width: 8px;
