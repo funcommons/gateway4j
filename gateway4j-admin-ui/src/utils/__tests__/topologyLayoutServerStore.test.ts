@@ -17,6 +17,14 @@
  *  - writable()=false：patch / save / reset 只改本机（内存 + 缓存），零写请求；GET 不受限。
  *  - refresh()：先补传队列再重新 GET；乱序旧响应 / 飞行中本地已变更的响应不覆盖新状态。
  *  - dispose()：清定时器并尽力 flush 一次（best effort）。
+ *
+ * S27-FV-c 独立评审补钉（发现即修）：
+ *  - flush 失败留队后 refresh 的 GET 不得用旧服务端数据冲掉队列里未发出的拖动（欠账压在
+ *    服务端快照之上，syncState 落 pending 不谎报 synced）；
+ *  - refresh / save / reset 在 PATCH 在飞时先等它落地（GET 不与写竞态、DELETE 不被旧 PATCH
+ *    复活）；
+ *  - dispose 后不再排任何自动重试定时器；patch 重新上膛 429 退避；裸 HTTP 429 也走兜底退避；
+ *  - 只读用户同样「服务端为准」：服务端为空 → 本机缓存一并清掉。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryStorage } from '@/test-utils/memory-storage'
@@ -226,6 +234,41 @@ describe('patch — 立即本机更新，去抖后恰一次 PATCH', () => {
     await store.flush()
     expect(api.patchUiLayout).toHaveBeenCalledTimes(3)
   })
+
+  // S27-FV-c：无信封的裸 HTTP 429（拦截器兜底 Error 上挂 status）也识别为限流 → 2s 兜底退避一次
+  it('裸 HTTP 429（无信封）按 2 秒兜底退避一次', async () => {
+    api.patchUiLayout.mockRejectedValueOnce(Object.assign(new Error('too many requests'), { status: 429 }))
+    api.patchUiLayout.mockResolvedValueOnce(recordOf({}, '12'))
+    store.patch('a', { x: 1, y: 1 })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.syncState.value).toBe('synced')
+  })
+
+  // S27-FV-c：退避上膛耗尽后，新拖动重新上膛 —— 每个用户驱动的 429 回合仍只自动退避一次
+  it('退避耗尽后再次拖动 → 新 429 回合仍退避一次，之后不 ping-pong', async () => {
+    api.patchUiLayout.mockRejectedValueOnce(new BusinessError(ERR_RATE_LIMITED, 'limited', 2))
+    api.patchUiLayout.mockRejectedValueOnce(new BusinessError(ERR_RATE_LIMITED, 'limited', 2))
+    api.patchUiLayout.mockRejectedValueOnce(new BusinessError(ERR_RATE_LIMITED, 'limited', 2))
+    store.patch('a', { x: 1, y: 1 })
+    await vi.advanceTimersByTimeAsync(1000) // 首发 429
+    await vi.advanceTimersByTimeAsync(2000) // 退避重试又 429（上膛耗尽）
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(2)
+    expect(store.syncState.value).toBe('offline')
+    store.patch('a', { x: 2, y: 2 }) // 新拖动 → 重新上膛
+    await vi.advanceTimersByTimeAsync(1000) // 去抖补传又 429
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(2000) // 新回合仍退避一次（这次放行成功）
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(4)
+    expect(store.syncState.value).toBe('synced')
+    await vi.advanceTimersByTimeAsync(10_000) // 之后不 ping-pong
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(4)
+  })
 })
 
 describe('save / reset — 整份替换语义', () => {
@@ -278,6 +321,39 @@ describe('save / reset — 整份替换语义', () => {
     expect(storage.getItem(STORAGE_KEY)).toBeNull()
     expect(store.syncState.value).toBe('offline')
   })
+
+  // S27-FV-c：reset 在 PATCH 在飞时先等它落地再 DELETE（旧 PATCH 不得晚于 DELETE 落库复活旧位置）
+  it('reset 在 PATCH 在飞时等它落地后才 DELETE，不再补发旧补丁', async () => {
+    let resolvePatch!: (r: UiLayoutRecord) => void
+    api.patchUiLayout.mockImplementation(() => new Promise<UiLayoutRecord>((r) => (resolvePatch = r)))
+    store.patch('old', { x: 1, y: 1 })
+    await vi.advanceTimersByTimeAsync(1000) // 首发 PATCH 在飞
+    const rp = store.reset()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.resetUiLayout).not.toHaveBeenCalled() // PATCH 未落地前不 DELETE
+    resolvePatch(recordOf({ old: { x: 1, y: 1 } }, '2'))
+    await rp
+    expect(api.resetUiLayout).toHaveBeenCalledTimes(1) // DELETE 是最后一个写
+    expect(store.current.value).toBeNull()
+    expect(store.syncState.value).toBe('synced')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1) // 清队列后不补发
+  })
+
+  // S27-FV-c（评审点 6 钉）：save 两步非原子 —— PATCH 失败时服务端已被清空、本机保留
+  it('save 的 PATCH 失败 → 服务端已被清空、本机保留、offline、返回 null', async () => {
+    store.patch('a', { x: 1, y: 1 })
+    api.patchUiLayout.mockRejectedValueOnce(new Error('boom'))
+    const rec = await store.save({ a: { x: 2, y: 2 } })
+    expect(rec).toBeNull()
+    expect(api.resetUiLayout).toHaveBeenCalledTimes(1) // DELETE 已成功 → 服务端已被清空
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1) // PATCH 失败
+    expect(store.current.value?.positions).toEqual({ a: { x: 2, y: 2 } }) // 本机仍保留
+    expect(JSON.parse(storage.getItem(STORAGE_KEY) as string).positions).toEqual({ a: { x: 2, y: 2 } })
+    expect(store.syncState.value).toBe('offline')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1) // 失败不自动补发（等下一次 patch / flush / refresh）
+  })
 })
 
 describe('writable=false — 零写请求', () => {
@@ -306,6 +382,19 @@ describe('writable=false — 零写请求', () => {
     const ro = makeStore({ api, storage, writable: () => false })
     await ro.load()
     expect(api.getUiLayout).toHaveBeenCalledTimes(1)
+  })
+
+  // S27-FV-c（评审点 2 结论钉）：服务端为准对只读用户同样成立 —— 服务端确实还没有布局
+  // （首次上线 / 已被他人清空）时，本机缓存里的位置一并清掉；无权限用户的拖动只是临时视图
+  it('只读用户：服务端为空 → 本机缓存里的布局也按服务端为准清掉', async () => {
+    const ro = makeStore({ api, storage, writable: () => false })
+    createTopologyLayoutStore({ layoutKey: LAYOUT_KEY, storage }).save({ gw: { x: 1, y: 2 } })
+    api.getUiLayout.mockResolvedValue(recordOf({}, '0'))
+    await ro.load()
+    expect(ro.current.value).toBeNull()
+    expect(storage.getItem(STORAGE_KEY)).toBeNull()
+    expect(ro.syncState.value).toBe('synced')
+    expect(ro.version.value).toBe('0')
   })
 })
 
@@ -352,6 +441,73 @@ describe('refresh — 补传与乱序防护', () => {
     expect(store.version.value).toBeNull()
     expect(store.syncState.value).toBe('pending')
   })
+
+  // S27-FV-c（评审点 3 关键钉）：flush 失败留队后 refresh 拉回旧服务端数据，
+  // 队列里未发出的本地改动必须保留，且不得谎报 synced
+  it('flush 失败留队后 refresh：旧服务端数据不冲掉队列里的拖动，欠账落 pending 并重排补传', async () => {
+    api.patchUiLayout.mockRejectedValueOnce(new Error('boom')) // 首发（去抖）PATCH 失败
+    store.patch('drag', { x: 5, y: 5 })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(store.syncState.value).toBe('offline')
+
+    api.getUiLayout.mockResolvedValue(recordOf({ srv: { x: 1, y: 1 } }, '4')) // 服务端还没有 drag
+    api.patchUiLayout.mockRejectedValueOnce(new Error('boom')) // refresh 的补传再失败
+    await store.refresh()
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(2)
+    // 服务端快照 + 队列欠账合并可见：drag 不被旧服务端数据冲掉
+    expect(store.current.value?.positions).toEqual({ srv: { x: 1, y: 1 }, drag: { x: 5, y: 5 } })
+    expect(JSON.parse(storage.getItem(STORAGE_KEY) as string).positions).toEqual({
+      srv: { x: 1, y: 1 },
+      drag: { x: 5, y: 5 }
+    })
+    expect(store.version.value).toBe('4')
+    expect(store.syncState.value).toBe('pending') // 欠账 → pending + 重排补传，不谎报 synced
+
+    api.patchUiLayout.mockResolvedValueOnce(recordOf({}, '6'))
+    await vi.advanceTimersByTimeAsync(1000) // 重排的补传发出并成功
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(3)
+    expect(api.patchUiLayout).toHaveBeenLastCalledWith(LAYOUT_KEY, { drag: { x: 5, y: 5 } })
+    expect(store.syncState.value).toBe('synced')
+    expect(store.version.value).toBe('6')
+  })
+
+  // S27-FV-c：refresh 在 PATCH 在飞时先等它落地再 GET，GET 不会与写竞态读到写前快照
+  it('refresh 在 PATCH 在飞时等它落地后才 GET', async () => {
+    let resolvePatch!: (r: UiLayoutRecord) => void
+    api.patchUiLayout.mockImplementation(() => new Promise<UiLayoutRecord>((r) => (resolvePatch = r)))
+    store.patch('a', { x: 1, y: 1 })
+    await vi.advanceTimersByTimeAsync(1000) // 首发 PATCH 在飞
+    api.getUiLayout.mockResolvedValue(recordOf({ a: { x: 1, y: 1 } }, '5'))
+    const rp = store.refresh()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.getUiLayout).not.toHaveBeenCalled() // PATCH 未落地前不 GET
+    resolvePatch(recordOf({}, '2'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.getUiLayout).toHaveBeenCalledTimes(1) // 落地后才 GET
+    await rp
+    expect(store.version.value).toBe('5')
+    expect(store.syncState.value).toBe('synced')
+  })
+
+  // S27-FV-c：绕过 refresh 直接 load 的 GET 与在飞 PATCH 竞态 → 响应作废不覆盖
+  it('load 的 GET 与在飞 PATCH 竞态 → 响应作废，不覆盖本地状态', async () => {
+    let resolvePatch!: (r: UiLayoutRecord) => void
+    api.patchUiLayout.mockImplementation(() => new Promise<UiLayoutRecord>((r) => (resolvePatch = r)))
+    store.patch('a', { x: 1, y: 1 })
+    await vi.advanceTimersByTimeAsync(1000) // PATCH 在飞
+    let resolveGet!: (r: UiLayoutRecord) => void
+    api.getUiLayout.mockImplementation(() => new Promise<UiLayoutRecord>((r) => (resolveGet = r)))
+    const lp = store.load()
+    resolveGet(recordOf({ srv: { x: 9, y: 9 } }, '5')) // GET 回来了，PATCH 还在飞
+    await lp
+    expect(store.current.value?.positions).toEqual({ a: { x: 1, y: 1 } }) // 写前快照不覆盖本地
+    expect(store.syncState.value).toBe('pending') // 写在飞 → pending
+    expect(store.version.value).toBeNull()
+    resolvePatch(recordOf({}, '2'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.version.value).toBe('2')
+    expect(store.syncState.value).toBe('synced')
+  })
 })
 
 describe('dispose — 尽力补传', () => {
@@ -366,6 +522,18 @@ describe('dispose — 尽力补传', () => {
   it('无队列时 dispose 不发请求', () => {
     store.dispose()
     expect(api.patchUiLayout).not.toHaveBeenCalled()
+  })
+
+  // S27-FV-c：dispose 后那次 best-effort 补传若失败，不得再排任何自动重试定时器
+  it('dispose 后补传失败（429）不再排退避重试定时器', async () => {
+    api.patchUiLayout.mockRejectedValue(new BusinessError(ERR_RATE_LIMITED, 'limited', 5))
+    store.patch('a', { x: 1, y: 1 })
+    store.dispose() // 清去抖定时器并立即 best-effort 补传一次
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1)
+    expect(store.syncState.value).toBe('offline')
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.patchUiLayout).toHaveBeenCalledTimes(1) // disposed → 不排 429 退避
   })
 })
 
