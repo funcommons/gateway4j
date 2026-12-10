@@ -1058,6 +1058,68 @@ test.describe('BL-06 插件管理', () => {
     }
   })
 
+  // S25-F2b（S25钉）链页深链：拓扑侧栏「在插件链页打开」→ /v2/plugins/chain?scope=route&route=<id>
+  // —— 进页即路由视图页签激活、该路由选项 data-selected、绑定卡直接装配（等效手点页签 +
+  // 路由选项）。夹具：DRAFT 路由（不发布零数据面影响）+ 复用库内已有 BUILTIN 定义行（不建
+  // 新行）+ API 直绑一条路由段绑定（binding_config '{}' = 全用定义配置），收尾解绑删路由。
+  test('S25-F2b (S25钉) 链页深链 scope=route&route=<id>：路由视图激活、路由选中、绑定卡出现', async ({ page, shot, diag }) => {
+    const id = uniq('e2e_deep')
+    let routeId: string | null = null
+    let rowPk: string | null = null
+    let bindingId: string | null = null
+    try {
+      const pageRes = await apiCall(page, 'GET', '/v1/plugins?page=1&page_size=200')
+      const pdata = pageRes.payload?.data ?? pageRes.payload
+      const rows: any[] = Array.isArray(pdata) ? pdata : pdata?.records ?? []
+      const builtin = rows.find((r) => r.plugin_type === 'BUILTIN')
+      rowPk = String(builtin?.id ?? '')
+      expect(rowPk, '库里应有可复用的 BUILTIN 定义行').toBeTruthy()
+
+      const route = await apiCall(page, 'POST', '/v1/routes', {
+        route_name: id,
+        route_type: 'BACKEND',
+        path: `/e2e/deep/${id}/**`,
+        upstream_url: 'http://127.0.0.1:19001',
+        sort_order: 1,
+      })
+      routeId = String(route.payload?.data?.id ?? route.payload?.id ?? '')
+      expect(routeId, '夹具路由应创建成功').toBeTruthy()
+      const bound = await apiCall(page, 'POST', `/v1/routes/${routeId}/plugins`, { plugin_id: rowPk, binding_config: '{}' })
+      expect(bound.ok, '夹具绑定应成功').toBe(true)
+      const listRes = await apiCall(page, 'GET', `/v1/routes/${routeId}/plugins`)
+      const ldata = listRes.payload?.data ?? listRes.payload
+      const lrows: any[] = Array.isArray(ldata) ? ldata : ldata?.records ?? []
+      bindingId = lrows.map((b) => String(b.binding_id ?? '')).find(Boolean) ?? null
+      expect(bindingId, 'listBindings 应回夹具绑定行').toBeTruthy()
+
+      await page.goto(`/v2/plugins/chain?scope=route&route=${routeId}`)
+      await expect(page.getByTestId('chn-scope-tabs')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('chn-scope-route')).toHaveAttribute('data-active', 'true', { timeout: 10_000 })
+      await expect(page.getByTestId(`chn-route-opt-${routeId}`)).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`chn-route-opt-${routeId}`)).toHaveAttribute('data-selected', 'true')
+      await expect(page.getByTestId('chn-lane-route'), '路由视图应渲染路由段泳道').toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('chn-lane-route').getByTestId(`chn-card-${bindingId}`), '绑定卡应随深链直接装配').toBeVisible({ timeout: 20_000 })
+      await shot('plugins', 'S25-F2b-chain-deeplink', true)
+      writeEvidence('plugins', 'S25-F2b-chain-deeplink', diag,
+        `夹具=${id}; route=${routeId}; rowPk=${rowPk}; binding=${bindingId}`)
+    } finally {
+      if (routeId && bindingId) {
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}/plugins/${bindingId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (routeId) {
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+    }
+  })
+
   // ── c 类注释保留（旧 /plugins/global 随 v2 裁决不迁移，契约 §4.5）────────
   // Chain 页（/v2/plugins/chain）泳道全量覆盖旧 global 列表的编排语义，且 06-13/06-14
   // 已改打同页市场区。S23-U1 单链化（契约 §16.6）后泳道为 chn-lane-global（全局，外→内）

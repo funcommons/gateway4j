@@ -2281,3 +2281,68 @@ describe('S17-U1 D-4 — 路由选择器含子路由（展平 children）', () =
     ])
   })
 })
+
+// ═══════════════ S25-F2b：深链 query（?scope=route&route=<id>）═══════════════
+// 拓扑侧栏「在插件链页打开」→ /v2/plugins/chain?scope=route&route=<id>：进页即路由视图
+// 并选中该路由拉绑定。无参数时行为与从前完全一致（落共享段页签）。route mock 提供 query =
+// 进页前把 router 推到带 query 的地址再 mount。
+describe('S25-F2b — 深链：?scope=route 进路由视图；&route=<id> 选中并拉绑定；无参数行为不变', () => {
+  /** 与 factory 同款装配，但初始地址带 query */
+  async function factoryAt(url: string): Promise<{ wrapper: VueWrapper<any>; router: Router }> {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/v2/plugins/chain', component: Chain as any },
+        { path: '/v2/plugins/editor/:id?', component: stub }
+      ]
+    })
+    await router.push(url)
+    await router.isReady()
+    const wrapper = mount(Chain, { global: { plugins: [ElementPlus, createPinia(), i18n, router] } })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('scope=route（不带 route）→ 路由视图页签激活 + 路由清单惰性拉取 + 选择器渲染；不拉任何绑定', async () => {
+    const { wrapper } = await factoryAt('/v2/plugins/chain?scope=route')
+    expect(one(wrapper, 'chn-scope-route').attributes('data-active')).toBe('true')
+    expect(one(wrapper, 'chn-route-picker').exists(), '路由视图选择器应渲染').toBe(true)
+    expect(mocks.listRoutes).toHaveBeenCalledTimes(1)
+    expect(mocks.listBindings, '未带 route 参数不拉绑定').not.toHaveBeenCalled()
+    expect(one(wrapper, 'chn-route-empty').exists(), '未选路由出空态指引').toBe(true)
+    wrapper.unmount()
+  })
+
+  it('scope=route&route=5001 → 页签激活 + chn-route-opt-5001 data-selected + listBindings(\'5001\') 拉绑定 + 绑定卡渲染（等效手点页签 + 选项）', async () => {
+    const { wrapper } = await factoryAt('/v2/plugins/chain?scope=route&route=5001')
+    expect(one(wrapper, 'chn-scope-route').attributes('data-active')).toBe('true')
+    expect(one(wrapper, 'chn-route-opt-5001').attributes('data-selected')).toBe('true')
+    expect(mocks.listRoutes).toHaveBeenCalledTimes(1)
+    expect(mocks.listBindings).toHaveBeenCalledTimes(1)
+    expect(mocks.listBindings).toHaveBeenCalledWith('5001')
+    expect(laneCards(wrapper, 'chn-lane-route'), '绑定卡应随深链直接装配').toEqual(['901', '903', '902'])
+    wrapper.unmount()
+  })
+
+  it('route 指向不存在 id → 路由视图打开但不选中、不拉绑定（不造数）', async () => {
+    const { wrapper } = await factoryAt('/v2/plugins/chain?scope=route&route=999999')
+    expect(one(wrapper, 'chn-scope-route').attributes('data-active')).toBe('true')
+    expect(mocks.listBindings).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="chn-route-opt-999999"]').exists()).toBe(false)
+    expect(one(wrapper, 'chn-route-empty').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('无 query → 共享段视图（行为不变）：chn-scope-global 激活、listRoutes 不发、选择器不渲染', async () => {
+    const { wrapper } = await factoryAt('/v2/plugins/chain')
+    expect(one(wrapper, 'chn-scope-global').attributes('data-active')).toBe('true')
+    expect(one(wrapper, 'chn-scope-route').attributes('data-active')).toBe('false')
+    expect(one(wrapper, 'chn-route-picker').exists()).toBe(false)
+    expect(mocks.listRoutes).not.toHaveBeenCalled()
+    expect(mocks.listBindings).not.toHaveBeenCalled()
+    expect(laneCards(wrapper, 'chn-lane-global')).toEqual([
+      'sign', 'logging', 'tracing', 'groovy-split', 'member-group', 'jar-retry', 'security'
+    ])
+    wrapper.unmount()
+  })
+})

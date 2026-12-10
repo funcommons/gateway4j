@@ -1,4 +1,4 @@
-import { test, expect, loginV2, writeEvidence } from './helpers'
+import { test, expect, loginV2, writeEvidence, uniq, apiCall, v2Confirm } from './helpers'
 
 /**
  * BL-02 监控大盘（v2 重定位迁移，P4e 步 5 收官）
@@ -179,6 +179,99 @@ test.describe('BL-02 监控大盘', () => {
     const errBanner = await page.getByTestId('dtl-charts-error').isVisible().catch(() => false)
     await shot('dashboard', '02-12-detail-charts')
     writeEvidence('dashboard', '02-12-detail-charts', diag, `图卡数=${chartCards}, 时序错误条=${errBanner}`)
+  })
+
+  // S25-F2b（S25钉）拓扑总览原地侧栏管理路由段插件：单击路由节点 → 侧栏 rpp-panel 打开
+  // 且节点选中 → rpp-add 添加一个内置插件 → 节点 topo-route-plugins-{id} chips 出现该名字
+  // → rpp-unbind-{binding_id} + 确认 → chips 消失。夹具路由保持 DRAFT（/v1/monitor/topology
+  // 不过滤状态，草稿节点照常渲染；不发布对数据面零影响，S24-06d 同款口径）。添加优先复用
+  // 库里已有 BUILTIN 定义行（rpp-add 走 ensureDefinitionRow：已有定义直接绑、不新建行）。
+  test('S25-F2b (S25钉) 拓扑单击路由 → 侧栏管理路由段插件：rpp-panel 打开、添加上 chips、解绑消失', async ({ page, shot, diag }) => {
+    const id = uniq('e2e_topo')
+    let routeId: string | null = null
+    let bindingId: string | null = null
+    let pluginName = ''
+    let usedTypeKey = ''
+    try {
+      // 夹具路由（beforeEach 已登录 /v2/monitor，token 在 localStorage，apiCall 可用）
+      const route = await apiCall(page, 'POST', '/v1/routes', {
+        route_name: id,
+        route_type: 'BACKEND',
+        path: `/e2e/topo/${id}/**`,
+        upstream_url: 'http://127.0.0.1:19001',
+        sort_order: 1,
+      })
+      routeId = String(route.payload?.data?.id ?? route.payload?.id ?? '')
+      expect(routeId, '夹具路由应创建成功').toBeTruthy()
+
+      // 选一个「已有 BUILTIN 定义行」的内置类型键（复用定义行，不新建；跳过 rate-limiter，
+      // 定义配置 {} = limit 缺省 0 全站 429，S24 起的既知陷阱）
+      const typesRes = await apiCall(page, 'GET', '/v1/plugins/builtin-types')
+      const tdata = typesRes.payload?.data ?? typesRes.payload
+      const types: any[] = Array.isArray(tdata) ? tdata : tdata?.records ?? []
+      const pageRes = await apiCall(page, 'GET', '/v1/plugins?page=1&page_size=200')
+      const pdata = pageRes.payload?.data ?? pageRes.payload
+      const rows: any[] = Array.isArray(pdata) ? pdata : pdata?.records ?? []
+      const pick = types.find((tp) => tp.plugin_id !== 'rate-limiter' && rows.some((r) => r.plugin_type === 'BUILTIN' && r.plugin_id === tp.plugin_id))
+        ?? types.find((tp) => tp.plugin_id !== 'rate-limiter')
+      expect(pick, '内置目录应有可添加的类型').toBeTruthy()
+      usedTypeKey = String(pick.plugin_id)
+      pluginName = String(pick.plugin_name)
+
+      await page.goto('/v2/overview')
+      await expect(page.getByTestId('topo-canvas')).toBeVisible({ timeout: 20_000 })
+      // 拓扑出现夹具节点（拓扑不过滤状态：DRAFT 也上拓扑，带 route_status）
+      const node = page.getByTestId(`topo-node-backend-${routeId}`)
+      await expect(node).toBeVisible({ timeout: 20_000 })
+      await shot('dashboard', 'S25-F2b-topo-node', false)
+
+      // 单击路由节点 → 节点选中 + 侧栏面板打开
+      await node.click()
+      await expect(node).toHaveAttribute('data-selected', 'true', { timeout: 10_000 })
+      await expect(page.getByTestId('rpp-panel')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('rpp-route-select')).toBeVisible({ timeout: 10_000 })
+
+      // rpp-add 添加内置插件（本路由空绑定 → 全部目录项可点，无 added 置灰态）
+      await page.getByTestId('rpp-add').click()
+      await expect(page.getByTestId('rpp-add-picker')).toBeVisible({ timeout: 10_000 })
+      await page.getByTestId(`rpp-pick-${usedTypeKey}`).click()
+      await expect(page.getByTestId('rpp-add-picker')).toBeHidden({ timeout: 15_000 })
+
+      // 路由段卡出现（binding_id 对账 listBindings）+ changed → 拓扑重拉 → 节点 chips 出现插件名
+      const listRes = await apiCall(page, 'GET', `/v1/routes/${routeId}/plugins`)
+      const ldata = listRes.payload?.data ?? listRes.payload
+      const lrows: any[] = Array.isArray(ldata) ? ldata : ldata?.records ?? []
+      bindingId = lrows.map((b) => String(b.binding_id ?? '')).find(Boolean) ?? null
+      expect(bindingId, '添加后应能对账到绑定行').toBeTruthy()
+      await expect(page.getByTestId(`rpp-card-${bindingId}`)).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId(`topo-route-plugins-${routeId}`)).toContainText(pluginName, { timeout: 20_000 })
+      await shot('dashboard', 'S25-F2b-panel-add', false)
+      writeEvidence('dashboard', 'S25-F2b-topo-route-panel', diag,
+        `夹具=${id}; route=${routeId}; type=${usedTypeKey}(${pluginName}); binding=${bindingId}`)
+
+      // rpp-unbind + 确认 → 节点 chips 消失
+      await page.getByTestId(`rpp-unbind-${bindingId}`).click()
+      await v2Confirm(page)
+      await expect(page.getByTestId(`topo-route-plugins-${routeId}`)).toBeHidden({ timeout: 20_000 })
+      bindingId = null
+      await shot('dashboard', 'S25-F2b-panel-unbind', false)
+    } finally {
+      // 收尾：兜底解绑（用例中途断言失败时）→ 删路由（DRAFT 直删）
+      if (routeId && bindingId) {
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}/plugins/${bindingId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+      if (routeId) {
+        try {
+          await apiCall(page, 'DELETE', `/v1/routes/${routeId}`)
+        } catch {
+          /* best-effort */
+        }
+      }
+    }
   })
 
   // ── c 类注释保留（v2 无对应面，缺口不造数，契约 §4.5）─────────────────

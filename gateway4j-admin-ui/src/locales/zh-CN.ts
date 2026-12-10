@@ -410,7 +410,8 @@ export default {
       metricP95: 'P95',
       kpiUpstream: '上游可达',
       canvasTitle: '实时拓扑',
-      canvasHint: '节点内为 QPS / P95 · 连线标签为匹配路径',
+      // S25-F2b：补单击 / 双击含义（单击 = 选中开侧栏管路由段插件，双击 = 路由详情，OPT-1 裁决不变）
+      canvasHint: '节点内为 QPS / P95 · 连线标签为匹配路径 · 单击路由管理插件，双击查看详情',
       clientLabel: '客户端',
       nodeGateway: '网关集群',
       // S14-U2 拓扑插件链节点（与 en-US 严格同步）；S24-U3 改位置模型口径（全局 → 共享段）
@@ -421,6 +422,8 @@ export default {
       // S24-U3：route_plugins 行标签改「路由段」（行内 chips = 该路由的路由段位置插件）
       routePlugins: '路由段',
       chainAria: '查看共享段插件链',
+      // S25-F2b：路由节点 title 提示（单击/双击分工；aria-label 仍走 v2.routes.viewDetail，P3-c 钉不破）
+      nodeHint: '单击管理插件 · 双击查看详情',
       nodeDispatch: '分发',
       nodeBackend: '后置',
       nodeUpstream: '上游',
@@ -1004,6 +1007,22 @@ export default {
       removeShared: '移出共享段',
       removeSharedConfirmTitle: '确认移出该共享段位置？',
       removeSharedConfirmText: '只移出位置，定义保留：所有路由不再经共享段执行此插件（该插件的路由段位置不受影响）。'
+    },
+    // S25-F2b：拓扑侧栏「路由插件面板」（共享段只读 + 路由段可改；段隔离口径与 v2.chain 一致，
+    // 文案键能复用链页的全部复用，不再重复落键；与 en-US 严格同步）
+    routePanel: {
+      title: '路由插件',
+      switchRoute: '切换路由',
+      openChain: '在插件链页打开',
+      close: '关闭',
+      sharedTitle: '共享段 · 只读',
+      sharedNote: '共享段位置对所有路由生效，此处只读；要修改共享段请到插件链页',
+      routeTitle: '路由段 · 可改',
+      routeEmpty: '这条路由还没有路由段插件',
+      add: '添加插件',
+      loadFailed: '路由插件加载失败',
+      moveUp: '上移',
+      moveDown: '下移'
     },
     // P4a-1：插件编辑器（v2.plugins.*，与 en-US 严格同步；不引用 plugin.* 旧树。
     // 43 key 契约见 Editor.test.ts 头注，另补 validateScript/jarDropHint 两个页面文案 key；

@@ -266,6 +266,22 @@ export function deleteCondition(routeId: string, condId: string) {
 export function listBindings(routeId: string) {
   return envelope<BindingDto[]>(http.get(`/v1/routes/${routeId}/plugins`))
 }
+
+/**
+ * S25-F2b：listBindings 实际返回行（S24 契约：{binding_id, route_id, plugin_id, plugin_name,
+ * sort_order, binding_config, effective_config}；plugin_id = gw_plugin 行主键）。与 BindingDto
+ * 的差异：binding_id 恒在、plugin_name 由定义行 join 下发、effective_config 旧后端可缺省。
+ * 链页（Chain.vue）与本票拓扑侧栏（RoutePluginPanel）共用此形状。
+ */
+export interface BindingRow {
+  binding_id: string
+  route_id?: string
+  plugin_id: string
+  plugin_name?: string
+  sort_order?: number | string
+  binding_config?: string
+  effective_config?: string
+}
 export function bindPlugin(routeId: string, payload: { plugin_id: string; binding_config: string }) {
   return envelope(http.post(`/v1/routes/${routeId}/plugins`, payload))
 }

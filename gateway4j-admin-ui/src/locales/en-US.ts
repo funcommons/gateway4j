@@ -413,7 +413,8 @@ export default {
       kpiP95: 'Avg P95',
       kpiUpstream: 'Upstreams reachable',
       canvasTitle: 'Live topology',
-      canvasHint: 'Nodes show QPS / P95 · edge labels are match paths',
+      // S25-F2b: spell out click vs double-click (click = select and open the route-plugin sidebar, double-click = route details; the OPT-1 ruling is unchanged)
+      canvasHint: 'Nodes show QPS / P95 · edge labels are match paths · click a route to manage plugins, double-click for details',
       clientLabel: 'Clients',
       nodeGateway: 'Gateway cluster',
       // S14-U2 topology plugin-chain node (kept strictly in sync with zh-CN); S24-U3 placement wording (global → shared segment)
@@ -424,6 +425,8 @@ export default {
       // S24-U3: route_plugins row label becomes "Route segment" (chips = this route's route-segment plugins)
       routePlugins: 'Route segment',
       chainAria: 'View the shared-segment plugin chain',
+      // S25-F2b: route-node title hint (click vs double-click; aria-label stays on v2.routes.viewDetail per P3-c)
+      nodeHint: 'Click to manage plugins · double-click to open details',
       nodeDispatch: 'Dispatch',
       nodeBackend: 'Backend',
       nodeUpstream: 'Upstream',
@@ -1011,6 +1014,23 @@ export default {
       removeShared: 'Remove from shared',
       removeSharedConfirmTitle: 'Remove this shared-segment position?',
       removeSharedConfirmText: 'Only the position is removed; the definition stays. No route will run this plugin via the shared segment any more (its route-segment positions are unaffected).'
+    },
+    // S25-F2b: route plugin panel in the topology sidebar (shared segment read-only + route
+    // segment editable; scope isolation wording matches v2.chain; chain-page keys are reused
+    // wherever possible and not duplicated here; kept strictly in sync with zh-CN)
+    routePanel: {
+      title: 'Route plugins',
+      switchRoute: 'Switch route',
+      openChain: 'Open in chain page',
+      close: 'Close',
+      sharedTitle: 'Shared segment · read-only',
+      sharedNote: 'Shared-segment placements apply to every route and are read-only here; edit them in the plugin chain page',
+      routeTitle: 'Route segment · editable',
+      routeEmpty: 'This route has no route-segment plugins yet',
+      add: 'Add plugin',
+      loadFailed: 'Failed to load route plugins',
+      moveUp: 'Move up',
+      moveDown: 'Move down'
     },
     // P4a-1: plugin editor (v2.plugins.*, kept strictly in sync with zh-CN; no references to the legacy plugin.* tree.
     // 43-key contract listed in the Editor.test.ts header; validateScript/jarDropHint added as page copy;

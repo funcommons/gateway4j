@@ -477,7 +477,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import { FcButton, FcDialog, FcIcon, FcInput, FcSection, FcSkeleton, FcSwitch, FcTag } from '@/components'
@@ -603,6 +603,8 @@ type BindingRow = {
 
 const { t } = useI18n()
 const router = useRouter()
+// S25-F2b：读 query 深链（拓扑侧栏「在插件链页打开」→ /v2/plugins/chain?scope=route&route=<id>）
+const routeQuery = useRoute()
 const { confirm } = useFcConfirm()
 const { canEdit } = usePermission()
 
@@ -661,6 +663,16 @@ onMounted(() => {
   void reload()
   void loadRuntimeStatus()
   void loadBuiltinTypes()
+  // S25-F2b 深链：?scope=route 进路由视图（复用 enterRouteScope 的惰性首拉）；再带
+  // &route=<id> 且清单里确实存在 → 选中该路由并拉绑定。无参数时行为与从前完全一致
+  // （落共享段页签）；id 不在清单（已删除 / 乱传）不选中、不造数。
+  if (routeQuery.query.scope === 'route') {
+    void (async () => {
+      await enterRouteScope()
+      const target = String(routeQuery.query.route ?? '')
+      if (target && routeOptions.value.some((r) => r.id === target)) await selectRoute(target)
+    })()
+  }
 })
 
 /**

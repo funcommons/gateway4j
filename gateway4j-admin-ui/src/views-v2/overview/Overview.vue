@@ -38,23 +38,30 @@
               </svg>
               <!-- OPT-1：路由节点（dispatch/backend，routeId 非空）双击/Enter 下钻路由详情；
                    client/gateway/chain 固定虚拟节点无 routeId，双击不下钻路由详情；
-                   单击不导航（双击裁决，Overview.drilldown.test.ts 钉死）—— 唯一例外是
-                   S14-U2 插件链节点：单击/Enter → /v2/plugins/chain（整节点可点 role=link）。
+                   S25-F2b：单击路由节点从「无反应」改为「选中 + 打开侧栏管理路由段插件」
+                   （兑现 OPT-1 裁决留下的「选中」语义空位；单击仍不导航），Space = 单击的
+                   键盘等价（prevent 防页面滚动）—— 唯一导航例外仍是 S14-U2 插件链节点：
+                   单击/Enter → /v2/plugins/chain（整节点可点 role=link）。
                    P3-c：可访问名与可点节点同体（路由节点名命名插值，与 monitor 慢路由行共享
-                   v2.routes.viewDetail key）；client/gateway 固定节点无名保持 inert -->
+                   v2.routes.viewDetail key），本票只加 title 提示（可访问名不变）；
+                   client/gateway 固定节点无名保持 inert。选中态只走 is-selected 描边
+                   （box-shadow 外圈，不占布局），节点几何被 Overview.test.ts 钉死 -->
               <div
                 v-for="n in nodes"
                 :key="n.key"
                 class="topo-node"
-                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': n.draft }]"
+                :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': n.draft, 'is-selected': n.routeId != null && n.routeId === selectedRouteId }]"
                 :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.w}px`, height: `${n.h}px` }"
                 :data-testid="`topo-node-${n.key}`"
+                :data-selected="n.routeId != null && n.routeId === selectedRouteId ? 'true' : undefined"
                 :role="n.kind === 'chain' ? 'link' : undefined"
                 :tabindex="n.routeId != null || n.kind === 'chain' ? 0 : undefined"
                 :aria-label="n.kind === 'chain' ? t('v2.overview.chainAria') : n.routeId != null ? t('v2.routes.viewDetail', { name: n.name }) : undefined"
+                :title="n.routeId != null ? t('v2.overview.nodeHint') : undefined"
                 @dblclick="openNodeDetail(n)"
                 @click="onNodeClick(n)"
                 @keydown.enter="onNodeEnter(n)"
+                @keydown.space.prevent="onNodeSpace(n)"
               >
                 <!-- S17-U3 S-10: draft route badge (route_status is optional; legacy backends
                      omit it and the node renders unchanged) -->
@@ -95,8 +102,19 @@
           </div>
         </div>
 
-        <!-- 右 30%：待处理 / 实时事件 / 上游健康 -->
+        <!-- 右 30%：路由插件侧栏（S25-F2b：选中路由时置顶；原地侧栏不遮罩不挤占画布，
+             三张原有卡片不删只是下移）→ 待处理 / 实时事件 / 上游健康 -->
         <div class="ov-side">
+          <!-- S25-F2b：路由插件面板（自包含组件，自己取数自己发写请求）。v-model:routeId
+               供面板内切换路由（画布选中态跟随）；@changed → 重拉拓扑（节点插件 chips 随之
+               刷新，选中态按 routeId 存不受重拉影响）；@open-chain → 链页路由视图深链。 -->
+          <RoutePluginPanel
+            v-if="selectedRouteId"
+            v-model:route-id="selectedRouteId"
+            @close="closeRoutePanel"
+            @changed="loadTopology"
+            @open-chain="openChainFromPanel"
+          />
           <div class="ov-card" data-testid="pending-card">
             <div class="ov-card-h">
               <b>{{ t('v2.overview.pendingTitle') }}</b>
@@ -186,6 +204,8 @@ import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUps
 import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type AuditLogItem } from '@/api/misc'
 import { withTransientRetry } from '@/api/http'
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
+// S25-F2b：路由插件侧栏面板（S25-F2a/F2b 共用件；面板自取数，本页只管选中态与事件编排）
+import RoutePluginPanel from '@/views-v2/plugins/components/RoutePluginPanel.vue'
 
 /**
  * S6-C：v2 拓扑总览。数据三源独立降级（traffic-summary / topology / audit），任一失败不拖垮整页。
@@ -530,8 +550,8 @@ function openRouteDetail(id: string | null | undefined): void {
 }
 
 /** 节点激活：仅带 routeId 的路由节点（dispatch/backend）可下钻；client/gateway/chain 固定
- * 虚拟节点 routeId=null 不走路由下钻；单击仍不导航（双击裁决留「选中」语义空位）——
- * 唯一例外 S14-U2 插件链节点：单击/Enter → /v2/plugins/chain */
+ * 虚拟节点 routeId=null 不走路由下钻；单击 = 选中路由打开侧栏（S25-F2b 兑现本空位），
+ * 双击仍是唯一详情导航——唯一例外 S14-U2 插件链节点：单击/Enter → /v2/plugins/chain */
 function openNodeDetail(n: LaidNode): void {
   openRouteDetail(n.routeId)
 }
@@ -541,9 +561,47 @@ function openChainDetail(): void {
   void router.push('/v2/plugins/chain')
 }
 
-/** 单击：路由节点不导航（双击裁决），仅链节点下钻插件链页 */
+// ── S25-F2b：选中路由 → 侧栏管理路由段插件（原地侧栏，不离开地图）────────────
+/** 选中路由 id（按 routeId 存、不依赖节点对象——拓扑重拉后仍保持选中；'' = 未选中） */
+const selectedRouteId = ref('')
+
+/** 选中路由节点：打开侧栏面板；≤1100px 单列下沉时把侧栏滚进视口（桌面双列无感） */
+function selectRouteNode(routeId: string): void {
+  if (!routeId) return
+  selectedRouteId.value = routeId
+  void nextTick(() => {
+    if (typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1100px)').matches) return
+    ;(document.querySelector('.ov-side') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+/** S25-F2-FV：关闭侧栏（rpp-close / 面板内 Esc）→ 焦点回到来源路由节点（不丢到 body；
+ *  节点键 = dispatch-<id> / backend-<id>，节点已随路由清单可能重建 → 按 routeId 现查） */
+function closeRoutePanel(): void {
+  const prev = selectedRouteId.value
+  selectedRouteId.value = ''
+  void nextTick(() => {
+    const n = nodes.value.find((x) => x.routeId != null && x.routeId === prev)
+    if (!n) return
+    ;(document.querySelector(`[data-testid="topo-node-${n.key}"]`) as HTMLElement | null)?.focus()
+  })
+}
+
+/** 单击：路由节点 = 选中并打开侧栏（仍不导航，OPT-1 双击裁决不变），仅链节点下钻插件链页 */
 function onNodeClick(n: LaidNode): void {
   if (n.kind === 'chain') openChainDetail()
+  else if (n.routeId != null) selectRouteNode(n.routeId)
+}
+
+/** S25-F2b：路由节点 Space = 单击语义（选中开侧栏；.prevent 防页面滚动）；
+ *  链节点 Enter 已是单击等价，Space 不另接（保持最小改动面） */
+function onNodeSpace(n: LaidNode): void {
+  if (n.routeId != null) selectRouteNode(n.routeId)
+}
+
+/** S25-F2b：面板「在插件链页打开」→ 链页路由视图并选中该路由（链页读 query 深链） */
+function openChainFromPanel(routeId: string): void {
+  void router.push(`/v2/plugins/chain?scope=route&route=${routeId}`)
 }
 
 /** Enter：链节点 = 单击语义；路由节点 = 双击的键盘等价（OPT-1 既有裁决） */
@@ -828,6 +886,12 @@ const edges = computed<LaidEdge[]>(() => {
   /* OPT-1：路由节点可双击下钻，指针 + focus-ring token（Wizard wiz-chip 同款，无新样式体系） */
   &.is-drillable {
     cursor: pointer;
+  }
+  /* S25-F2b：选中态 = 主色描边 + 淡外圈（box-shadow 不占布局，节点 left/top/w/h 被用例钉死）；
+     data-selected="true" 为测试 / 读屏双通道 */
+  &.is-selected {
+    border-color: color-mix(in srgb, var(--app-primary) 60%, transparent);
+    box-shadow: 0 0 0 2px var(--app-primary), 0 0 0 6px color-mix(in srgb, var(--app-primary) 18%, transparent);
   }
   &:focus-visible {
     outline: 2px solid var(--app-focus-ring);
