@@ -7,12 +7,20 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { TopologyNode, TopologyEdge } from '@/api/misc'
 import type { RouteTrafficSummaryItem, RouteTrafficUpstream } from '@/api/v2'
+import type { NodePosition } from '@/utils/topologyLayoutStore'
 
 /** i18n 文案函数（vue-i18n Composer t 同形；不新增文案 key） */
 export type TopologyText = (key: string, named?: Record<string, unknown>) => string
 
 /** S26-F2 配置模式数据源：listRoutes() 展平后的路由信息索引 */
-export interface TopologyRouteInfo { name?: string; path?: string }
+export interface TopologyRouteInfo {
+  name?: string
+  path?: string
+  /** S27-F1a：遮蔽预警级别（certain = 确定遮蔽 / possible = 可能遮蔽）；缺省 = 无预警 */
+  shadowLevel?: 'certain' | 'possible'
+  /** S27-F1a：预警明细（节点标记 title 逐条展示） */
+  shadowMessages?: string[]
+}
 
 export interface LaidNode {
   key: string // 节点 testid 后缀：client / gateway / chain-global / dispatch-<id> / backend-<id>
@@ -38,6 +46,9 @@ export interface LaidNode {
   /** S26-F3 追加 C：紧凑节点标记（组件转 is-compact 修饰类收内边距/行距）；
    *  仅布局 compact 选项下的路由节点带，指标模式与固定节点不带（逐字段不变） */
   compact?: boolean
+  /** S27-F1a：遮蔽预警级别与明细（配置模式 routeInfo 透传；指标模式与固定节点不带） */
+  shadowLevel?: 'certain' | 'possible'
+  shadowMessages?: string[]
   x: number
   y: number
   w: number
@@ -92,6 +103,12 @@ interface TopologyLayoutOptions {
    * 行距 92；节点带 compact 标记（组件转 is-compact 修饰类收内边距）。指标模式忽略。
    */
   compact?: boolean
+  /**
+   * S27-F1a：位置覆盖（路由拓扑页拖动布局，NodePosition 来自 utils/topologyLayoutStore）。
+   * 自动布局算完后按节点 key 覆盖 x/y；画布宽高按覆盖后的实际位置求包围盒；没有覆盖的
+   * 节点（如新建路由）保持自动布局位置。可选；缺省（不传）= 现状一字不变。
+   */
+  positions?: Ref<Record<string, NodePosition>>
 }
 interface TopologyLayoutResult { nodes: ComputedRef<LaidNode[]>; edges: ComputedRef<LaidEdge[]>; canvasW: ComputedRef<number>; canvasH: ComputedRef<number> }
 
@@ -200,6 +217,9 @@ export function useTopologyLayout(
         plugins: hasPlugins ? rp : null,
         draft,
         routeStatus,
+        // S27-F1a：遮蔽预警透传（配置模式 routeInfo 条目；无预警 / 指标模式 → undefined 不渲染）
+        shadowLevel: infoOf(raw.id)?.shadowLevel,
+        shadowMessages: infoOf(raw.id)?.shadowMessages,
         x: colX(depthOf(raw.id)),
         // S26-F3 追加 C：紧凑模式行距 92（原 136）；高度 52 + 插件行 22（原 84 基础）
         y: TOP_PAD + nextRow(depthOf(raw.id)) * (compact ? 92 : ROW_PITCH),
@@ -207,6 +227,17 @@ export function useTopologyLayout(
         h: compact ? 52 + (hasPlugins ? 22 : 0) : 84 + (up ? 34 : 0) + (hasPlugins ? 22 : 0),
         ...(compact ? { compact: true } : {}) // 指标模式不带该字段（逐字段不变）
       })
+    }
+    // S27-F1a：位置覆盖 —— 按 key 覆盖 x/y（拖动布局）；canvasW/H 按覆盖后的实际位置求包围盒
+    const posMap = options.positions?.value
+    if (posMap) {
+      for (const n of laid) {
+        const p = posMap[n.key]
+        if (p) {
+          n.x = p.x
+          n.y = p.y
+        }
+      }
     }
     return laid
   })

@@ -3,13 +3,16 @@
        root element is .topo-scroll — DOM / classes / testids unchanged.
        S26-F3: optional pan/zoom mode (panZoom prop, route-topology page only) adds
        is-panzoom/is-panning classes, pointer + wheel handlers and a floating toolbar;
-       with panZoom=false none of that is rendered or bound (byte-identical output). -->
+       with panZoom=false none of that is rendered or bound (byte-identical output).
+       S27-F1a: optional node drag / position override / key-based selection / focus /
+       layout reset / node add button / context menu / shadow warning marker — all
+       default-off, DOM identical when not enabled (edgesRendered === edges while idle). -->
   <div ref="topoScrollEl" class="topo-scroll" :class="{ 'is-fitted': fitScale < 1, 'is-panzoom': panZoom, 'is-panning': pzPanning }">
     <div ref="viewportEl" class="topo-viewport" :style="viewportStyle" @wheel="onPzWheel" @pointerdown="onPzPointerDown">
       <div class="topo-stage" :style="stageStyle">
       <div class="topo-dots" aria-hidden="true"></div>
       <svg class="topo-edges" :width="canvasW" :height="canvasH" aria-hidden="true">
-        <g v-for="e in edges" :key="e.key" class="topo-edge" :data-testid="e.key">
+        <g v-for="e in edgesRendered" :key="e.key" class="topo-edge" :data-testid="e.key">
           <path :d="e.d" />
           <text v-if="e.label" :x="e.mx" :y="e.my - 7" text-anchor="middle" class="topo-edge-label">{{ e.label }}</text>
         </g>
@@ -17,24 +20,38 @@
       <!-- OPT-1: route nodes (routeId non-null) drill down on dblclick/Enter; chain node
            navigates via click/Enter (role=link); single click on a route node = select (parent
            decides); Space = click-equivalent (.prevent). aria-label / title / selected state
-           follow the original Overview contract; node geometry is pinned by Overview.test.ts. -->
+           follow the original Overview contract; node geometry is pinned by Overview.test.ts.
+           S27-F1a: selectedNodeKey (when given) wins over selectedRouteId; is-dragging /
+           is-focused are drag / focus extras; keydown also nudge-moves via Shift+Arrows. -->
       <div
         v-for="n in nodes"
         :key="n.key"
         class="topo-node"
-        :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': isDraftDim(n), 'is-selected': n.routeId != null && n.routeId === selectedRouteId }, n.compact ? 'is-compact' : '']"
-        :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.w}px`, height: `${n.h}px` }"
+        :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': isDraftDim(n), 'is-selected': isNodeSelected(n), 'is-dragging': dragState != null && dragState.key === n.key, 'is-focused': focusedKey === n.key }, n.compact ? 'is-compact' : '']"
+        :style="nodeStyle(n)"
         :data-testid="`topo-node-${n.key}`"
-        :data-selected="n.routeId != null && n.routeId === selectedRouteId ? 'true' : undefined"
+        :data-selected="isNodeSelected(n) ? 'true' : undefined"
         :role="n.kind === 'chain' ? 'link' : undefined"
         :tabindex="n.routeId != null || n.kind === 'chain' ? 0 : undefined"
         :aria-label="n.kind === 'chain' ? t('v2.overview.chainAria') : n.routeId != null ? t('v2.routes.viewDetail', { name: n.name }) : undefined"
         :title="n.routeId != null ? nodeHint : undefined"
         @dblclick="emit('nodeDblclick', n)"
         @click="onNodeClick(n)"
+        @keydown="onNodeKeydown($event, n)"
         @keydown.enter="emit('nodeEnter', n)"
         @keydown.space.prevent="emit('nodeSpace', n)"
+        @contextmenu="onNodeContextmenu($event, n)"
       >
+        <!-- S27-F1a: shadow warning marker — red (certain) / amber (possible), title lists
+             each message; only rendered when the layout passed shadowLevel for the node. -->
+        <span
+          v-if="n.shadowLevel"
+          class="tn-shadow"
+          :class="n.shadowLevel === 'certain' ? 'is-certain' : 'is-possible'"
+          :data-testid="`topo-shadow-${n.key}`"
+          :data-level="n.shadowLevel"
+          :title="(n.shadowMessages ?? []).join('\n')"
+        ></span>
         <!-- S17-U3 S-10: draft badge (default). showLifecycle=true replaces it with the
              lifecycle status badge (S26-F1, for S26-F2; text via lifecycleText prop). -->
         <span v-if="n.draft && !showLifecycle" class="tn-draft" data-testid="topo-draft-tag">{{ t('v2.routes.statusDraft') }}</span>
@@ -69,6 +86,23 @@
           <span class="tn-plugins-lb">{{ t('v2.overview.routePlugins') }}</span>
           <span v-for="p in n.plugins" :key="p" class="tn-chip" :title="p">{{ p }}</span>
         </div>
+        <!-- S27-F1a: add button on the selected gateway / dispatch node only (backends and
+             unselected nodes never get one). All events stop here: click never selects the
+             node, pointerdown never starts a node drag, keydown never reaches node handlers. -->
+        <button
+          v-if="showAddButton && canAddFrom(n)"
+          type="button"
+          class="tn-add"
+          :data-testid="`topo-node-add-${n.key}`"
+          :aria-label="zoomLabels?.addNode"
+          :title="zoomLabels?.addNode"
+          @click.stop="emit('nodeAdd', n)"
+          @pointerdown.stop
+          @dblclick.stop
+          @keydown.stop
+        >
+          <FcIcon name="ri-add-line" :size="12" />
+        </button>
       </div>
       </div>
     </div>
@@ -88,6 +122,11 @@
         <button type="button" class="pz-btn" data-testid="topo-zoom-fit" :aria-label="zoomLabels?.zoomFit" :title="zoomLabels?.zoomFit" @click="pzFitNow()">
           <FcIcon name="ri-aspect-ratio-line" :size="14" />
         </button>
+        <!-- S27-F1a: layout reset — shown only when zoomLabels.resetLayout provides the label
+             (component never hardcodes copy); parent owns the reset semantics. -->
+        <button v-if="zoomLabels?.resetLayout" type="button" class="pz-btn" data-testid="topo-layout-reset" :aria-label="zoomLabels.resetLayout" :title="zoomLabels.resetLayout" @click="emit('layoutReset')">
+          <FcIcon name="ri-restart-line" :size="14" />
+        </button>
       </div>
     </div>
   </div>
@@ -100,8 +139,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcIcon } from '@/components'
 import { toNum, type LaidNode, type LaidEdge } from './useTopologyLayout'
+import type { NodePosition } from '@/utils/topologyLayoutStore'
 
-interface TopologyZoomLabels { zoomIn: string; zoomOut: string; zoomFit: string; hint: string }
+// S27-F1a：resetLayout / addNode 可选 —— 有值才渲染对应按钮（重置布局 / 「＋」可访问名）
+interface TopologyZoomLabels { zoomIn: string; zoomOut: string; zoomFit: string; hint: string; resetLayout?: string; addNode?: string }
 
 const props = withDefaults(defineProps<{
   nodes: LaidNode[]
@@ -118,6 +159,12 @@ const props = withDefaults(defineProps<{
   lifecycleText?: (status: string) => string // 生命周期角标文案函数（父层提供，组件不写死文案）
   panZoom?: boolean // S26-F3 用：true = 平移缩放模式（容器 overflow hidden + 工具条 + 指针/滚轮手势）；缺省 false = 现状一字不变
   zoomLabels?: TopologyZoomLabels // S26-F3 用：工具条与提示文案（父层给 i18n 文案，组件不写死）
+  nodeDrag?: boolean // S27-F1a 用：true = 节点可拖动（从节点起拖、位移 >4px、÷ 总缩放；需 panZoom 手势通道）；缺省 false
+  positions?: Record<string, NodePosition> // S27-F1a 用：按节点 key 的渲染位置覆盖（拖动布局松手后父组件回写）；缺省 = 用节点自身 x/y
+  selectedNodeKey?: string // S27-F1a 用：按节点 key 选中（网关等 routeId=null 的节点也能选中）；给出时优先于 selectedRouteId
+  focusKey?: string // S27-F1a 用：变化 → 该节点平移进视野（缩放不变）+ is-focused 约 2 秒脉冲
+  showAddButton?: boolean // S27-F1a 用：true = 选中节点上的「＋」（仅网关/分发）；文案 zoomLabels.addNode
+  contextMenu?: boolean // S27-F1a 用：true = 节点右键 → preventDefault + emit nodeContextmenu；缺省浏览器默认菜单
 }>(), {
   selectedRouteId: '',
   chainText: '',
@@ -125,11 +172,19 @@ const props = withDefaults(defineProps<{
   pluginsDegraded: false,
   nodeHint: '',
   showLifecycle: false,
-  panZoom: false
+  panZoom: false,
+  nodeDrag: false,
+  selectedNodeKey: '',
+  showAddButton: false,
+  contextMenu: false
 })
 
 const emit = defineEmits<{
   (e: 'nodeClick' | 'nodeDblclick' | 'nodeEnter' | 'nodeSpace', n: LaidNode): void
+  (e: 'nodeMove', pos: { key: string; x: number; y: number }): void
+  (e: 'nodeAdd', n: LaidNode): void
+  (e: 'layoutReset'): void
+  (e: 'nodeContextmenu', n: LaidNode, pos: { x: number; y: number }): void
 }>()
 
 const { t } = useI18n()
@@ -141,6 +196,48 @@ function onNodeClick(n: LaidNode): void {
     return
   }
   emit('nodeClick', n)
+}
+
+// ── S27-F1a：选中判定 / 渲染位置 / 「＋」显隐（全部读 props，缺省行为与现状一致）───────
+/** S27-F1a：selectedNodeKey 给出时按节点 key 优先（网关 routeId=null 也能选中）；否则维持 routeId 口径 */
+function isNodeSelected(n: LaidNode): boolean {
+  if (props.selectedNodeKey !== '') return n.key === props.selectedNodeKey
+  return n.routeId != null && n.routeId === props.selectedRouteId
+}
+
+/** S27-F1a：「＋」只给选中的网关 / 分发节点（后置与固定虚拟节点不显示） */
+function canAddFrom(n: LaidNode): boolean {
+  return (n.kind === 'gateway' || n.kind === 'dispatch') && isNodeSelected(n)
+}
+
+/** S27-F1a：渲染位置 = 拖动中的临时位置 ‖ positions 覆盖 ‖ 自动布局 x/y（拖动不依赖父组件回写） */
+function renderedPos(n: LaidNode): NodePosition {
+  if (dragState.value != null && dragState.value.key === n.key) return dragState.value
+  return props.positions?.[n.key] ?? { x: n.x, y: n.y }
+}
+
+/** S27-F1a：节点内联几何样式（缺省输出与原模板逐字符一致） */
+function nodeStyle(n: LaidNode): Record<string, string> {
+  const p = renderedPos(n)
+  return { left: `${p.x}px`, top: `${p.y}px`, width: `${n.w}px`, height: `${n.h}px` }
+}
+
+/** S27-F1a：无障碍微调 —— 选中节点聚焦时 Shift+方向键 ±10px 上抛 nodeMove（父组件持有位置） */
+function onNodeKeydown(e: KeyboardEvent, n: LaidNode): void {
+  if (!props.nodeDrag || !e.shiftKey || !e.key.startsWith('Arrow')) return
+  if (!isNodeSelected(n)) return
+  const p = renderedPos(n)
+  const dx = e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0
+  const dy = e.key === 'ArrowUp' ? -10 : e.key === 'ArrowDown' ? 10 : 0
+  e.preventDefault()
+  emit('nodeMove', { key: n.key, x: p.x + dx, y: p.y + dy })
+}
+
+/** S27-F1a：右键 —— 仅 contextMenu 开启时拦截浏览器默认菜单并上抛视口坐标 */
+function onNodeContextmenu(e: MouseEvent, n: LaidNode): void {
+  if (!props.contextMenu) return
+  e.preventDefault()
+  emit('nodeContextmenu', n, { x: e.clientX, y: e.clientY })
 }
 
 // ── 上游 chip / 降饱和辅助（自 Overview 原样随迁；S26-F1）───────────────────
@@ -262,6 +359,13 @@ let pzBaseTx = 0
 let pzBaseTy = 0
 let pzDragged = false
 let pzOnNode = false
+// ── S27-F1a：节点拖动（nodeDrag=true 且从节点起拖）──
+const dragState = ref<{ key: string; x: number; y: number } | null>(null) // 拖动中临时渲染位置（松手即清，位置归父组件）
+const focusedKey = ref<string | null>(null) // focusKey 聚焦脉冲（约 2 秒）
+let pzNodeEl: Element | null = null // 起拖命中的节点元素（key 从 data-testid 约定解析，不加新 DOM 属性）
+let pzNodeDragKey: string | null = null // 本次手势拖动的节点 key（null = 平移或未拖动）
+let pzNodeBase: NodePosition = { x: 0, y: 0 } // 起拖时节点的基准渲染位置（positions 覆盖 ‖ 自动布局）
+let focusTimer: ReturnType<typeof setTimeout> | null = null
 
 const pzPercent = computed(() => `${Math.round(pzScale.value * 100)}%`)
 const pzAtMin = computed(() => pzScale.value <= PZ_MIN + 1e-9)
@@ -324,9 +428,15 @@ function onPzWheel(e: WheelEvent): void {
   pzZoomAt(e.clientX - (rect?.left ?? 0), e.clientY - (rect?.top ?? 0), e.deltaY < 0 ? PZ_STEP : 1 / PZ_STEP)
 }
 
-/** 指针落点是否在节点内（S26-F3 手势修正：平移只从空白背景起拖；本函数留给后续「节点拖动」票复用） */
+/** 指针落点是否在节点内（S26-F3 手势修正：平移只从空白背景起拖；S27-F1a 节点拖动复用本判定） */
 function pzHitNode(target: EventTarget | null): Element | null {
   return target instanceof Element ? target.closest('.topo-node') : null
+}
+
+/** S27-F1a：节点元素 → key（解析 data-testid 约定 topo-node-<key>，不给节点加新 DOM 属性） */
+function pzNodeKeyOf(el: Element | null): string | null {
+  const tid = el?.getAttribute('data-testid')
+  return tid != null && tid.startsWith('topo-node-') ? tid.slice('topo-node-'.length) : null
 }
 
 function onPzPointerDown(e: PointerEvent): void {
@@ -339,8 +449,9 @@ function onPzPointerDown(e: PointerEvent): void {
   pzBaseTy = pzTy.value
   pzDragged = false
   pzClickSuppressed = false
-  // 从节点上起拖：本票不平移（预留节点拖动），但阈值与 click 抑制照做
-  pzOnNode = pzHitNode(e.target) != null
+  // 从节点上起拖：nodeDrag 开启 = 预备节点拖动（超阈值即拖节点）；关闭 = 不平移（S26-F3 现状）
+  pzNodeEl = pzHitNode(e.target)
+  pzOnNode = pzNodeEl != null
   window.addEventListener('pointermove', onPzPointerMove)
   window.addEventListener('pointerup', onPzPointerUp)
   window.addEventListener('pointercancel', onPzPointerUp)
@@ -352,8 +463,14 @@ function onPzPointerMove(e: PointerEvent): void {
   const dy = e.clientY - pzStartY
   if (!pzDragged && Math.hypot(dx, dy) > 4) {
     pzDragged = true
-    pzPanning.value = !pzOnNode
-    if (!pzOnNode) {
+    // S27-F1a：nodeDrag 开启且从节点起拖 → 进入节点拖动（基准 = positions 覆盖 ‖ 自动布局）
+    pzNodeDragKey = props.nodeDrag && pzOnNode ? pzNodeKeyOf(pzNodeEl) : null
+    if (pzNodeDragKey != null) {
+      const n = props.nodes.find((x) => x.key === pzNodeDragKey)
+      pzNodeBase = (n && props.positions?.[n.key]) ?? (n ? { x: n.x, y: n.y } : { x: 0, y: 0 })
+    }
+    pzPanning.value = pzNodeDragKey == null && !pzOnNode
+    if (!pzOnNode || pzNodeDragKey != null) {
       try {
         viewportEl.value?.setPointerCapture?.(e.pointerId)
       } catch {
@@ -361,7 +478,17 @@ function onPzPointerMove(e: PointerEvent): void {
       }
     }
   }
-  if (!pzDragged || pzOnNode) return
+  if (!pzDragged) return
+  // S27-F1a：节点拖动 —— 位移 ÷ 当前总缩放叠加在基准位置上（取整），连线跟随见 edgesRendered
+  if (pzNodeDragKey != null) {
+    dragState.value = {
+      key: pzNodeDragKey,
+      x: Math.round(pzNodeBase.x + dx / pzScale.value),
+      y: Math.round(pzNodeBase.y + dy / pzScale.value)
+    }
+    return
+  }
+  if (pzOnNode) return
   pzTx.value = pzBaseTx + dx
   pzTy.value = pzBaseTy + dy
   pzClampPan()
@@ -377,7 +504,11 @@ function onPzPointerUp(e: PointerEvent): void {
   if (pzDragged) {
     // 超过阈值的拖动（无论起拖点）→ 松手后的那次 click 不触发节点选中
     pzClickSuppressed = true
-    if (!pzOnNode) {
+    // S27-F1a：节点拖动松手 → 上抛最终舞台坐标（取整）；父组件回写 positions 后接管渲染
+    if (pzNodeDragKey != null && dragState.value != null) {
+      emit('nodeMove', { key: dragState.value.key, x: dragState.value.x, y: dragState.value.y })
+    }
+    if (!pzOnNode || pzNodeDragKey != null) {
       try {
         viewportEl.value?.releasePointerCapture?.(e.pointerId)
       } catch {
@@ -385,6 +516,9 @@ function onPzPointerUp(e: PointerEvent): void {
       }
     }
   }
+  dragState.value = null
+  pzNodeDragKey = null
+  pzNodeEl = null
 }
 
 /** resize → nextTick 后重量并回到适应（未 fit 过则补首次适应；nextTick 保证页面高度修正先落地） */
@@ -407,6 +541,70 @@ watch(() => props.nodes, (list) => {
   })
 })
 
+// ── S27-F1a：拖动中连线实时跟随 ─────────────────────────────────────────
+// 未拖动时 edgesRendered === props.edges（同一引用，DOM 一字不变）；拖动中仅重算以被拖节点
+// 为端点的那几条（公式与 useTopologyLayout 同源：源右缘中点 → 目标左缘中点，控制点水平外推）。
+const edgesRendered = computed<LaidEdge[]>(() => {
+  const d = dragState.value
+  if (!d) return props.edges
+  const moved = props.nodes.find((n) => n.key === d.key)
+  if (!moved) return props.edges
+  return props.edges.map((e) => patchEdgeAt(e, d, moved))
+})
+
+/** S27-F1a：单条边端点跟随 —— 被拖节点端用临时位置，另一端用 laid 位置重算该条贝塞尔 */
+function patchEdgeAt(e: LaidEdge, d: { key: string; x: number; y: number }, moved: LaidNode): LaidEdge {
+  const m = /^topo-edge-(.+)-(.+)$/.exec(e.key)
+  if (!m) return e
+  const [, from, to] = m
+  if (from !== moved.eid && to !== moved.eid) return e
+  const other = props.nodes.find((n) => n.eid === (from === moved.eid ? to : from))
+  if (!other) return e
+  const s = from === moved.eid ? { x: d.x, y: d.y, w: moved.w, h: moved.h } : { x: other.x, y: other.y, w: other.w, h: other.h }
+  const t = from === moved.eid ? { x: other.x, y: other.y, w: other.w, h: other.h } : { x: d.x, y: d.y, w: moved.w, h: moved.h }
+  const sx = s.x + s.w
+  const sy = s.y + s.h / 2
+  const tx = t.x
+  const ty = t.y + t.h / 2
+  const dx = Math.max(36, (tx - sx) / 2)
+  return { ...e, d: `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`, mx: (sx + tx) / 2, my: (sy + ty) / 2 }
+}
+
+// ── S27-F1a：聚焦（focusKey 变化 → 平移进视野 + is-focused 约 2 秒脉冲）────────────
+// 缩放不变；已在视野内（留 24px 内边距）不动；panzoom 未量到容器时只加脉冲类。
+const FOCUS_PAD = 24
+
+watch(() => props.focusKey, (k) => {
+  if (!k) return
+  const n = props.nodes.find((x) => x.key === k)
+  if (!n) return
+  if (props.panZoom && pzViewW.value > 0 && pzViewH.value > 0) {
+    const p = renderedPos(n)
+    const s = pzScale.value
+    const nx = p.x * s + pzTx.value
+    const ny = p.y * s + pzTy.value
+    const nr = nx + n.w * s
+    const nb = ny + n.h * s
+    let dtx = 0
+    let dty = 0
+    if (nx < FOCUS_PAD) dtx = FOCUS_PAD - nx
+    else if (nr > pzViewW.value - FOCUS_PAD) dtx = pzViewW.value - FOCUS_PAD - nr
+    if (ny < FOCUS_PAD) dty = FOCUS_PAD - ny
+    else if (nb > pzViewH.value - FOCUS_PAD) dty = pzViewH.value - FOCUS_PAD - nb
+    if (dtx !== 0 || dty !== 0) {
+      pzTx.value += dtx
+      pzTy.value += dty
+      pzClampPan()
+    }
+  }
+  focusedKey.value = k
+  if (focusTimer != null) clearTimeout(focusTimer)
+  focusTimer = setTimeout(() => {
+    focusedKey.value = null
+    focusTimer = null
+  }, 2000)
+})
+
 onMounted(() => {
   window.addEventListener('resize', onPzResize)
 })
@@ -415,6 +613,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onPzResize)
   pzPointerId = null
   pzPanning.value = false
+  if (focusTimer != null) {
+    clearTimeout(focusTimer) // S27-F1a：聚焦脉冲计时器随组件回收
+    focusTimer = null
+  }
+  dragState.value = null
+  pzNodeDragKey = null
+  pzNodeEl = null
   window.removeEventListener('pointermove', onPzPointerMove)
   window.removeEventListener('pointerup', onPzPointerUp)
   window.removeEventListener('pointercancel', onPzPointerUp)
@@ -505,9 +710,29 @@ onBeforeUnmount(() => {
     border-color: color-mix(in srgb, var(--app-primary) 60%, transparent);
     box-shadow: 0 0 0 2px var(--app-primary), 0 0 0 6px color-mix(in srgb, var(--app-primary) 18%, transparent);
   }
+  /* S27-F1a：节点拖动中 —— 抬升阴影 + grabbing 光标 + 禁选中（选中圈随行不被覆盖） */
+  &.is-dragging {
+    cursor: grabbing;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 2;
+    box-shadow: 0 0 0 2px var(--app-primary), 0 0 0 6px color-mix(in srgb, var(--app-primary) 18%, transparent), var(--app-shadow-lg);
+  }
+  /* S27-F1a：聚焦脉冲 —— focusKey 平移进视野后的 2 秒提示（动画结束回到既有阴影） */
+  &.is-focused {
+    animation: topo-focus-pulse 2s ease-out;
+  }
   &:focus-visible {
     outline: 2px solid var(--app-focus-ring);
     outline-offset: 2px;
+  }
+}
+@keyframes topo-focus-pulse {
+  0% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--app-primary) 32%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--app-primary) 0%, transparent);
   }
 }
 /* S17-U3 S-10：草稿角标（节点右上角小灰胶囊；令牌配色）；S26-F1：showLifecycle=true 时复用为生命周期角标（topo-status-tag） */
@@ -523,6 +748,49 @@ onBeforeUnmount(() => {
   border: 1px solid var(--app-separator);
   border-radius: var(--app-radius-full);
   white-space: nowrap;
+}
+/* S27-F1a：遮蔽预警标记 —— 节点左上角小圆点（草稿角标在右上互不相碰），红 certain / 琥珀 possible，明细在 title */
+.tn-shadow {
+  position: absolute;
+  top: -5px;
+  left: 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  cursor: help;
+
+  &.is-certain {
+    background: var(--app-color-danger);
+  }
+  &.is-possible {
+    background: var(--app-color-warning);
+  }
+}
+/* S27-F1a：选中节点上的「＋」—— 右上角小圆钮（节点内绝对定位不占布局），点击不冒泡不选中 */
+.tn-add {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--app-primary);
+  cursor: pointer;
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-full);
+  box-shadow: var(--app-shadow-sm);
+
+  &:hover {
+    background: var(--app-bg-muted);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 1px;
+  }
 }
 .tn-title {
   display: flex; align-items: center; gap: 6px;

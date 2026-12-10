@@ -11,12 +11,13 @@
  * - emits：nodeClick / nodeDblclick / nodeEnter / nodeSpace（载荷 LaidNode；Space 带 prevent）。
  * - DOM / class / testid 与 Overview 现状一致（根元素 .topo-scroll；缩放适配一次性 latch）。
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import TopologyGraph from '@/components-v2/topology/TopologyGraph.vue'
 import type { LaidNode, LaidEdge } from '@/components-v2/topology/useTopologyLayout'
+import type { NodePosition } from '@/utils/topologyLayoutStore'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
 
@@ -73,7 +74,14 @@ interface MountOpts {
   showLifecycle?: boolean
   lifecycleText?: (status: string) => string
   panZoom?: boolean
-  zoomLabels?: { zoomIn: string; zoomOut: string; zoomFit: string; hint: string }
+  zoomLabels?: { zoomIn: string; zoomOut: string; zoomFit: string; hint: string; resetLayout?: string; addNode?: string }
+  // ── S27-F1a 新增可选 props ──
+  nodeDrag?: boolean
+  positions?: Record<string, NodePosition>
+  selectedNodeKey?: string
+  focusKey?: string
+  showAddButton?: boolean
+  contextMenu?: boolean
   attach?: boolean
 }
 
@@ -93,7 +101,14 @@ function mountGraph(opts: MountOpts = {}): VueWrapper<any> {
       showLifecycle: opts.showLifecycle ?? false,
       lifecycleText: opts.lifecycleText,
       panZoom: opts.panZoom ?? false,
-      zoomLabels: opts.zoomLabels
+      zoomLabels: opts.zoomLabels,
+      // S27-F1a：新可选 props 缺省不传 = 现状一字不变
+      nodeDrag: opts.nodeDrag,
+      positions: opts.positions,
+      selectedNodeKey: opts.selectedNodeKey,
+      focusKey: opts.focusKey,
+      showAddButton: opts.showAddButton,
+      contextMenu: opts.contextMenu
     },
     // S26-F3：panzoom 手势的 window 指针监听依赖事件冒泡到 window —— 游离挂载（默认）不冒泡，
     // 必须真挂 document（Topology.test.ts 同款做法）；统一在 afterEach 卸载防 DOM 泄漏
@@ -634,5 +649,356 @@ describe('TopologyGraph — panZoom=true 指针平移与限位（S26-F3）', () 
     const w = mountGraph({ nodes })
     expect(one(w, 'topo-node-backend-b1').classes()).toContain('is-compact')
     expect(one(w, 'topo-node-dispatch-d1').classes()).not.toContain('is-compact')
+  })
+})
+
+// ══ S27-F1a：节点拖动 / 位置覆盖 / 按 key 选中 / 聚焦 / 重置布局 / 「＋」/ 右键 / 遮蔽预警 ══
+// 契约：全部走可选 props，缺省（不传）DOM / class / testid / 行为与现状一字不变；
+// nodeDrag 手势 = 从节点起拖、位移 >4px 进入拖动、位移 ÷ 当前总缩放、松手 emit nodeMove（舞台坐标、
+// 取整）、拖动后那次 click 不选中、节点内按钮起拖不拖节点；positions 缺 key 的节点保持传入位置。
+const FZ27 = { ...FZ, addNode: '新建路由', resetLayout: '重置布局' }
+
+describe('TopologyGraph — nodeDrag 节点拖动（S27-F1a，仅 panzoom 模式）', () => {
+  it('真实指针序列 down→move 超阈值→up：节点跟随（位移÷缩放、取整）、is-dragging、连线实时跟随；松手 emit nodeMove、复位、拖后 click 不选中', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true })
+    const nodeEl = one(w, 'topo-node-backend-b1').element
+    // down (800,200) → move (850,230)：位移 (50,30)，÷0.568 → (88.03,52.82)，基准 (788,156) → (876,209)
+    firePointer(nodeEl, 'pointerdown', 800, 200)
+    firePointer(nodeEl, 'pointermove', 850, 230)
+    await nextTick()
+    expect(one(w, 'topo-node-backend-b1').classes(), '拖动中带 is-dragging').toContain('is-dragging')
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 876px')
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('top: 209px')
+    // 连线实时跟随：d1(736,62) → b1 临时 (876,209+59=268)，dx=max(36,70)=70
+    expect(one(w, 'topo-edge-d1-b1').find('path').attributes('d')).toBe('M 736 62 C 806 62, 806 268, 876 268')
+    // 无关节点连线不动
+    expect(one(w, 'topo-edge-client-gw').find('path').attributes('d')).toBe('M 0 0 C 0 0, 0 0, 0 0')
+    firePointer(nodeEl, 'pointerup', 850, 230)
+    await flushPromises()
+    await nextTick()
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'backend-b1', x: 876, y: 209 })
+    expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-dragging')
+    // 松手后以父组件传入为准：本用例未回写 positions → 回到 laid 基准位置
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 788px')
+    // 拖动后的那次 click 不触发选中
+    await one(w, 'topo-node-backend-b1').trigger('click')
+    expect(w.emitted('nodeClick')).toBeUndefined()
+  })
+
+  it('位移未超 4px：不 emit nodeMove、节点不动，click 照常触发 nodeClick', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true })
+    const nodeEl = one(w, 'topo-node-backend-b1').element
+    firePointer(nodeEl, 'pointerdown', 800, 200)
+    firePointer(nodeEl, 'pointermove', 802, 201)
+    firePointer(nodeEl, 'pointerup', 802, 201)
+    await flushPromises()
+    await nextTick()
+    expect(w.emitted('nodeMove')).toBeUndefined()
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 788px')
+    await one(w, 'topo-node-backend-b1').trigger('click')
+    expect((w.emitted('nodeClick')?.[0]?.[0] as LaidNode).eid).toBe('b1')
+  })
+
+  it('网关节点同样可拖（key=gateway）；空白处起拖仍走平移（nodeDrag 不改变平移手势）', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true })
+    const gwEl = one(w, 'topo-node-gateway').element
+    // gateway 夹具 x=0,y=0：位移 (50,5) ÷0.568 → (88.03,8.80) → (88,9)
+    firePointer(gwEl, 'pointerdown', 10, 10)
+    firePointer(gwEl, 'pointermove', 60, 15)
+    firePointer(gwEl, 'pointerup', 60, 15)
+    await flushPromises()
+    await nextTick()
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'gateway', x: 88, y: 9 })
+    // 空白处拖动照旧平移（fit 下小轴居中、宽轴被钳；放大后才有平移空间）
+    const vp = w.find('.topo-viewport').element
+    await one(w, 'topo-zoom-in').trigger('click')
+    await nextTick()
+    const txBefore = readStage(w).tx
+    firePointer(vp, 'pointerdown', 300, 200)
+    firePointer(vp, 'pointermove', 200, 200)
+    firePointer(vp, 'pointerup', 200, 200)
+    await flushPromises()
+    await nextTick()
+    expect(readStage(w).tx).not.toBeCloseTo(txBefore, 3)
+    expect(w.emitted('nodeMove')?.length).toBe(1)
+  })
+
+  it('nodeDrag + 选中节点：Shift+方向键微调 10px 并 emit nodeMove（preventDefault；无 Shift / 未选中不触发）', async () => {
+    const w = mountGraph({ nodes: routeNodes(), nodeDrag: true, selectedNodeKey: 'gateway' })
+    const gw = one(w, 'topo-node-gateway').element
+    const fire = (el: Element, key: string, shift: boolean) => {
+      const ev = new KeyboardEvent('keydown', { key, shiftKey: shift, bubbles: true, cancelable: true })
+      el.dispatchEvent(ev)
+      return ev
+    }
+    const r = fire(gw, 'ArrowRight', true)
+    await flushPromises()
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'gateway', x: 10, y: 0 })
+    expect(r.defaultPrevented).toBe(true)
+    fire(gw, 'ArrowLeft', true)
+    fire(gw, 'ArrowUp', true)
+    fire(gw, 'ArrowDown', true)
+    await flushPromises()
+    expect(w.emitted('nodeMove')?.[1]?.[0]).toEqual({ key: 'gateway', x: -10, y: 0 })
+    expect(w.emitted('nodeMove')?.[2]?.[0]).toEqual({ key: 'gateway', x: 0, y: -10 })
+    expect(w.emitted('nodeMove')?.[3]?.[0]).toEqual({ key: 'gateway', x: 0, y: 10 })
+    // 无 Shift：不触发
+    fire(gw, 'ArrowRight', false)
+    await flushPromises()
+    expect(w.emitted('nodeMove')?.length).toBe(4)
+    // 未选中的节点：不触发
+    fire(one(w, 'topo-node-backend-b1').element, 'ArrowRight', true)
+    await flushPromises()
+    expect(w.emitted('nodeMove')?.length).toBe(4)
+    // nodeDrag 缺省（false）：Shift+方向键不触发
+    const w2 = mountGraph({ nodes: routeNodes(), selectedNodeKey: 'gateway' })
+    fire(one(w2, 'topo-node-gateway').element, 'ArrowRight', true)
+    await flushPromises()
+    expect(w2.emitted('nodeMove')).toBeUndefined()
+  })
+
+  it('缺省（nodeDrag 不传）：从节点起拖超阈值不平移不拖动（S26-F3 现状不变）', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400 })
+    const before = readStage(w)
+    const nodeEl = one(w, 'topo-node-backend-b1').element
+    firePointer(nodeEl, 'pointerdown', 800, 150)
+    firePointer(nodeEl, 'pointermove', 900, 250)
+    firePointer(nodeEl, 'pointerup', 900, 250)
+    await flushPromises()
+    await nextTick()
+    expect(readStage(w).tx).toBeCloseTo(before.tx, 5)
+    expect(readStage(w).ty).toBeCloseTo(before.ty, 5)
+    expect(w.emitted('nodeMove')).toBeUndefined()
+    expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-dragging')
+  })
+})
+
+describe('TopologyGraph — positions 位置覆盖（S27-F1a）', () => {
+  it('positions 按 key 覆盖渲染位置；未覆盖节点保持 laid 位置', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, positions: { 'backend-b1': { x: 400, y: 300 } } })
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 400px')
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('top: 300px')
+    expect(one(w, 'topo-node-dispatch-d1').attributes('style')).toContain('left: 568px')
+  })
+
+  it('拖动以覆盖位置为基准；松手未回写回到覆盖位置；父组件回写 positions 后停留在新位置', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true, positions: { 'backend-b1': { x: 400, y: 300 } } })
+    const nodeEl = one(w, 'topo-node-backend-b1').element
+    firePointer(nodeEl, 'pointerdown', 800, 200)
+    firePointer(nodeEl, 'pointermove', 850, 230)
+    await nextTick()
+    // 临时位置 = 400+88.03 / 300+52.82 → (488,353)；连线跟随（ty = 353+118/2 = 412）
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 488px')
+    expect(one(w, 'topo-edge-d1-b1').find('path').attributes('d')).toBe('M 736 62 C 772 62, 452 412, 488 412')
+    firePointer(nodeEl, 'pointerup', 850, 230)
+    await flushPromises()
+    await nextTick()
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'backend-b1', x: 488, y: 353 })
+    // 未回写 → 以传入 positions 为准
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 400px')
+    // 父组件回写 → 停在新位置
+    await w.setProps({ positions: { 'backend-b1': { x: 488, y: 353 } } })
+    await nextTick()
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('left: 488px')
+    expect(one(w, 'topo-node-backend-b1').attributes('style')).toContain('top: 353px')
+  })
+})
+
+describe('TopologyGraph — selectedNodeKey 按 key 选中高亮（S27-F1a）', () => {
+  it('selectedNodeKey 命中 → is-selected + data-selected="true"（网关 routeId=null 也能选中）', () => {
+    const w = mountGraph({ nodes: routeNodes(), selectedNodeKey: 'gateway' })
+    expect(one(w, 'topo-node-gateway').classes()).toContain('is-selected')
+    expect(one(w, 'topo-node-gateway').attributes('data-selected')).toBe('true')
+    expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-selected')
+  })
+
+  it('selectedNodeKey 优先于 selectedRouteId；缺省不传时行为不变（routeId 口径）', () => {
+    const w = mountGraph({ nodes: routeNodes(), selectedRouteId: 'b1', selectedNodeKey: 'gateway' })
+    expect(one(w, 'topo-node-gateway').classes()).toContain('is-selected')
+    expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-selected')
+    const w2 = mountGraph({ nodes: routeNodes(), selectedRouteId: 'b1' })
+    expect(one(w2, 'topo-node-backend-b1').classes()).toContain('is-selected')
+    expect(one(w2, 'topo-node-gateway').classes()).not.toContain('is-selected')
+  })
+})
+
+describe('TopologyGraph — focusKey 聚焦（S27-F1a）', () => {
+  it('panzoom：视野外的节点平移进视野（缩放不变）+ is-focused 约 2 秒后移除', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400 })
+    await one(w, 'topo-zoom-in').trigger('click')
+    await nextTick()
+    const before = readStage(w)
+    expect(before.s).toBeCloseTo(0.71, 5)
+    vi.useFakeTimers()
+    try {
+      await w.setProps({ focusKey: 'backend-b1' })
+      await nextTick()
+      expect(one(w, 'topo-node-backend-b1').classes()).toContain('is-focused')
+      const { tx, ty, s } = readStage(w)
+      expect(s).toBeCloseTo(0.71, 5)
+      expect(ty).toBeCloseTo(before.ty, 5)
+      // 平移后节点整体落在视口内（24px 内边距）
+      const nx = 788 * s + tx
+      const nr = (788 + 188) * s + tx
+      expect(nx).toBeGreaterThanOrEqual(24 - 1e-6)
+      expect(nr).toBeLessThanOrEqual(600 - 24 + 1e-6)
+      vi.advanceTimersByTime(2100)
+      await nextTick()
+      expect(one(w, 'topo-node-backend-b1').classes()).not.toContain('is-focused')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('panzoom：节点已在视野内 → 不平移，只加 is-focused', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400 })
+    const before = readStage(w)
+    vi.useFakeTimers()
+    try {
+      await w.setProps({ focusKey: 'backend-b1' })
+      await nextTick()
+      const after = readStage(w)
+      expect(after.tx).toBeCloseTo(before.tx, 5)
+      expect(after.ty).toBeCloseTo(before.ty, 5)
+      expect(one(w, 'topo-node-backend-b1').classes()).toContain('is-focused')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('非 panzoom（总览）：focusKey 只加 is-focused（2 秒后移除），变换不动', async () => {
+    const w = mountGraph()
+    const styleBefore = w.find('.topo-stage').attributes('style')
+    vi.useFakeTimers()
+    try {
+      await w.setProps({ focusKey: 'client' })
+      await nextTick()
+      expect(one(w, 'topo-node-client').classes()).toContain('is-focused')
+      expect(w.find('.topo-stage').attributes('style')).toBe(styleBefore)
+      vi.advanceTimersByTime(2100)
+      await nextTick()
+      expect(one(w, 'topo-node-client').classes()).not.toContain('is-focused')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('TopologyGraph — 工具条「重置布局」（S27-F1a）', () => {
+  it('zoomLabels.resetLayout 有值 → topo-layout-reset 按钮（可访问名来自 prop）；点击 emit layoutReset', async () => {
+    const w = mountGraph({ panZoom: true, zoomLabels: FZ27 })
+    expect(one(w, 'topo-layout-reset').exists()).toBe(true)
+    expect(one(w, 'topo-layout-reset').attributes('aria-label')).toBe('重置布局')
+    expect(one(w, 'topo-layout-reset').attributes('title')).toBe('重置布局')
+    await one(w, 'topo-layout-reset').trigger('click')
+    expect(w.emitted('layoutReset')?.length).toBe(1)
+  })
+
+  it('zoomLabels.resetLayout 缺省 → 不渲染按钮（现状不变）', () => {
+    const w = mountGraph({ panZoom: true, zoomLabels: FZ })
+    expect(one(w, 'topo-layout-reset').exists()).toBe(false)
+    const w2 = mountGraph()
+    expect(one(w2, 'topo-layout-reset').exists()).toBe(false)
+  })
+})
+
+describe('TopologyGraph — 选中节点「＋」（showAddButton，S27-F1a）', () => {
+  it('仅选中的网关 / 分发节点显示 topo-node-add-{key}（后置与未选中不显示；可访问名 = zoomLabels.addNode）', async () => {
+    const w = mountGraph({ nodes: routeNodes(), showAddButton: true, selectedNodeKey: 'gateway', zoomLabels: FZ27 })
+    expect(one(w, 'topo-node-add-gateway').exists()).toBe(true)
+    expect(one(w, 'topo-node-add-gateway').attributes('aria-label')).toBe('新建路由')
+    expect(one(w, 'topo-node-add-dispatch-d1').exists()).toBe(false)
+    await w.setProps({ selectedNodeKey: 'dispatch-d1' })
+    expect(one(w, 'topo-node-add-dispatch-d1').exists()).toBe(true)
+    expect(one(w, 'topo-node-add-gateway').exists()).toBe(false)
+    // 后置节点选中也不显示
+    await w.setProps({ selectedNodeKey: 'backend-b1' })
+    expect(one(w, 'topo-node-add-backend-b1').exists()).toBe(false)
+    expect(one(w, 'topo-node-add-dispatch-d1').exists()).toBe(false)
+  })
+
+  it('selectedRouteId 口径同样生效；点击「＋」emit nodeAdd 且不触发选中（nodeClick）', async () => {
+    const w = mountGraph({ nodes: routeNodes(), showAddButton: true, selectedRouteId: 'd1', zoomLabels: FZ27 })
+    expect(one(w, 'topo-node-add-dispatch-d1').exists()).toBe(true)
+    await one(w, 'topo-node-add-dispatch-d1').trigger('click')
+    const payload = w.emitted('nodeAdd')?.[0]?.[0] as LaidNode
+    expect(payload.key).toBe('dispatch-d1')
+    expect(payload.eid).toBe('d1')
+    expect(w.emitted('nodeClick')).toBeUndefined()
+  })
+
+  it('「＋」上起拖不拖动节点（pointerdown 不进入拖动会话），click 照常 emit nodeAdd', async () => {
+    const w = await mountPanzoomFitted({ canvasH: 400, nodeDrag: true, showAddButton: true, selectedNodeKey: 'gateway', zoomLabels: FZ27 })
+    const btnEl = one(w, 'topo-node-add-gateway').element
+    firePointer(btnEl, 'pointerdown', 30, 30)
+    firePointer(btnEl, 'pointermove', 200, 200)
+    firePointer(btnEl, 'pointerup', 200, 200)
+    await flushPromises()
+    await nextTick()
+    expect(w.emitted('nodeMove')).toBeUndefined()
+    expect(one(w, 'topo-node-gateway').classes()).not.toContain('is-dragging')
+    expect(one(w, 'topo-node-gateway').attributes('style')).not.toContain('left: 88px')
+    await one(w, 'topo-node-add-gateway').trigger('click')
+    expect(w.emitted('nodeAdd')?.length).toBe(1)
+    expect(w.emitted('nodeClick')).toBeUndefined()
+  })
+
+  it('showAddButton 缺省（false）：任何节点无「＋」（现状不变）', () => {
+    const w = mountGraph({ nodes: routeNodes(), selectedRouteId: 'd1', zoomLabels: FZ27 })
+    expect(one(w, 'topo-node-add-dispatch-d1').exists()).toBe(false)
+    expect(one(w, 'topo-node-add-gateway').exists()).toBe(false)
+  })
+})
+
+describe('TopologyGraph — 右键 contextmenu（contextMenu，S27-F1a）', () => {
+  it('contextMenu=true：节点上 contextmenu → preventDefault + emit nodeContextmenu(n, 视口坐标)', async () => {
+    const w = mountGraph({ nodes: routeNodes(), contextMenu: true })
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 44, clientY: 55 })
+    one(w, 'topo-node-dispatch-d1').element.dispatchEvent(ev)
+    await flushPromises()
+    expect(ev.defaultPrevented).toBe(true)
+    const args = w.emitted('nodeContextmenu')?.[0] as unknown[]
+    expect((args[0] as LaidNode).key).toBe('dispatch-d1')
+    expect(args[1]).toEqual({ x: 44, y: 55 })
+  })
+
+  it('contextMenu 缺省（false）：不 preventDefault、不上抛（浏览器默认菜单不受影响）', async () => {
+    const w = mountGraph({ nodes: routeNodes() })
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 2 })
+    one(w, 'topo-node-dispatch-d1').element.dispatchEvent(ev)
+    await flushPromises()
+    expect(ev.defaultPrevented).toBe(false)
+    expect(w.emitted('nodeContextmenu')).toBeUndefined()
+  })
+})
+
+describe('TopologyGraph — 遮蔽预警标记（S27-F1a）', () => {
+  it('shadowLevel=certain → topo-shadow-{key} 红色（is-certain）、title=逐条消息；possible → is-possible', () => {
+    const nodes = routeNodes().map((n) =>
+      n.key === 'backend-b1'
+        ? { ...n, shadowLevel: 'certain' as const, shadowMessages: ['b1 完全遮蔽 b2', '条件永远命中 b1'] }
+        : n.key === 'dispatch-d1'
+          ? { ...n, shadowLevel: 'possible' as const }
+          : n
+    )
+    const w = mountGraph({ nodes })
+    const m1 = one(w, 'topo-shadow-backend-b1')
+    expect(m1.exists()).toBe(true)
+    expect(m1.attributes('data-level')).toBe('certain')
+    expect(m1.classes()).toContain('is-certain')
+    expect(m1.attributes('title')).toContain('b1 完全遮蔽 b2')
+    expect(m1.attributes('title')).toContain('条件永远命中 b1')
+    const m2 = one(w, 'topo-shadow-dispatch-d1')
+    expect(m2.attributes('data-level')).toBe('possible')
+    expect(m2.classes()).toContain('is-possible')
+    expect(m2.attributes('title')).toBe('')
+    // 无预警节点不渲染
+    expect(one(w, 'topo-shadow-backend-b2').exists()).toBe(false)
+  })
+
+  it('缺省（无 shadowLevel）：不渲染任何预警标记（现状不变）', () => {
+    const w = mountGraph({ nodes: routeNodes() })
+    expect(one(w, 'topo-shadow-backend-b1').exists()).toBe(false)
+    expect(one(w, 'topo-shadow-dispatch-d1').exists()).toBe(false)
   })
 })

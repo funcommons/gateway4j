@@ -17,6 +17,7 @@ import { describe, it, expect } from 'vitest'
 import { ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { useTopologyLayout, toNum, formatMs, formatQps, type LaidNode, type LaidEdge, type TopologyRouteInfo } from '@/components-v2/topology/useTopologyLayout'
+import type { NodePosition } from '@/utils/topologyLayoutStore'
 import type { TopologyNode, TopologyEdge } from '@/api/misc'
 import type { RouteTrafficSummaryItem } from '@/api/v2'
 import zhCN from '@/locales/zh-CN'
@@ -340,6 +341,74 @@ describe('useTopologyLayout gateway 起点（origin=gateway）+ 紧凑尺寸（S
     const { canvasW, canvasH } = layoutGw()
     expect(canvasW.value).toBe(780)
     expect(canvasH.value).toBe(480)
+  })
+})
+
+// ── S27-F1a：位置覆盖（positions 可选入参）+ 遮蔽预警透传 ─────────────────
+// 契约：自动布局算完后按节点 key 覆盖 x/y；画布宽高按覆盖后的实际位置求包围盒；
+// 未覆盖的节点保持自动布局位置；响应式（ref 变化即重算）；缺省（不传）= 现状一字不变。
+describe('useTopologyLayout positions 位置覆盖 + shadow 透传（S27-F1a）', () => {
+  const metricOpts = () => ({ topoNodes: ref(topoNodes()), topoEdges: ref(topoEdges()), text, traffic: ref(metricTraffic()), trafficFailed: ref(false) })
+
+  it('positions 按 key 覆盖 x/y；未覆盖节点保持自动布局位置', () => {
+    const positions = ref<Record<string, NodePosition>>({ 'backend-b1': { x: 500, y: 300 } })
+    const { nodes } = useTopologyLayout({ ...metricOpts(), positions })
+    expect(byKey(nodes.value, 'backend-b1').x).toBe(500)
+    expect(byKey(nodes.value, 'backend-b1').y).toBe(300)
+    expect(byKey(nodes.value, 'dispatch-d1').x).toBe(568)
+    expect(byKey(nodes.value, 'dispatch-d1').y).toBe(20)
+    expect(byKey(nodes.value, 'client').x).toBe(20)
+  })
+
+  it('画布宽高按覆盖后的实际位置求包围盒：b1 → (2000,1200) → canvasW 2212 / canvasH 1360', () => {
+    const positions = ref<Record<string, NodePosition>>({ 'backend-b1': { x: 2000, y: 1200 } })
+    const { canvasW, canvasH } = useTopologyLayout({ ...metricOpts(), positions })
+    expect(canvasW.value).toBe(2212) // 2000 + w188 + 24
+    expect(canvasH.value).toBe(1360) // 1200 + h140 + 20
+  })
+
+  it('positions 响应式：覆盖 → 节点与画布重算；清空 → 回到自动布局位置', () => {
+    const positions = ref<Record<string, NodePosition>>({})
+    const { nodes, canvasW } = useTopologyLayout({ ...metricOpts(), positions })
+    expect(byKey(nodes.value, 'backend-b1').x).toBe(788)
+    positions.value = { 'backend-b1': { x: 1200, y: 40 } }
+    expect(byKey(nodes.value, 'backend-b1').x).toBe(1200)
+    expect(canvasW.value).toBe(1412) // 1200 + 188 + 24
+    positions.value = {}
+    expect(byKey(nodes.value, 'backend-b1').x).toBe(788)
+    expect(canvasW.value).toBe(1000)
+  })
+
+  it('空 positions 与不传等价：全部节点逐字段一致', () => {
+    const a = useTopologyLayout(metricOpts())
+    const b = useTopologyLayout({ ...metricOpts(), positions: ref({}) })
+    expect(b.nodes.value).toEqual(a.nodes.value)
+    expect(b.edges.value).toEqual(a.edges.value)
+    expect(b.canvasW.value).toBe(a.canvasW.value)
+    expect(b.canvasH.value).toBe(a.canvasH.value)
+  })
+
+  it('routeInfo shadowLevel / shadowMessages 透传到 LaidNode；无预警条目与固定节点不带', () => {
+    const routeInfo = ref(
+      new Map<string, TopologyRouteInfo>([
+        ['d1', { name: 'api-gw', path: '/cfg/**', shadowLevel: 'certain', shadowMessages: ['被 b1 完全遮蔽', '命中时永远走 b1'] }],
+        ['b1', { path: '/cfg/user/**', shadowLevel: 'possible' }]
+      ])
+    )
+    const { nodes } = useTopologyLayout({ topoNodes: ref(topoNodes()), topoEdges: ref(topoEdges()), text, routeInfo })
+    expect(byKey(nodes.value, 'dispatch-d1').shadowLevel).toBe('certain')
+    expect(byKey(nodes.value, 'dispatch-d1').shadowMessages).toEqual(['被 b1 完全遮蔽', '命中时永远走 b1'])
+    expect(byKey(nodes.value, 'backend-b1').shadowLevel).toBe('possible')
+    expect(byKey(nodes.value, 'backend-b1').shadowMessages).toBeUndefined()
+    expect(byKey(nodes.value, 'backend-b2').shadowLevel).toBeUndefined()
+    expect(byKey(nodes.value, 'gateway').shadowLevel).toBeUndefined()
+  })
+
+  it('指标模式（traffic）不透传 shadow 字段（总览零影响）', () => {
+    const { nodes } = useTopologyLayout(metricOpts())
+    expect(byKey(nodes.value, 'dispatch-d1').shadowLevel).toBeUndefined()
+    expect(byKey(nodes.value, 'gateway').shadowLevel).toBeUndefined()
+    expect(byKey(nodes.value, 'client').shadowMessages).toBeUndefined()
   })
 })
 
