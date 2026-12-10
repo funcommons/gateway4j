@@ -12,3 +12,21 @@ export function placementSummaryText(inSharedChain: boolean, routeCount: number,
   if (routeCount > 0) return t('v2.plugins.placementRoutes', { n: routeCount })
   return t('v2.plugins.placementNone')
 }
+
+/**
+ * S25-F2a：位置覆盖配置（binding_config）校验，自 Chain.vue 抽出为共用纯函数
+ * （PlacementConfigDialog 与页级保存守卫共用；语义随迁一字不改）。
+ * 空文本 = {}（全用定义配置）；其余必须 JSON.parse 出普通对象（数组 / 标量 / null 不行）。
+ * ok=true 时 value 为 trim 后原文（空文本归一 '{}'）。
+ */
+export function parsePlacementConfig(text: string): { ok: true; value: string } | { ok: false } {
+  const trimmed = text.trim()
+  if (trimmed === '') return { ok: true, value: '{}' }
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false }
+    return { ok: true, value: trimmed }
+  } catch {
+    return { ok: false }
+  }
+}

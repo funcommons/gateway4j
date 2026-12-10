@@ -445,94 +445,37 @@
       </template>
     </FcDialog>
 
-    <!-- S24-U2 (A/B): placement config dialog (chn-placecfg-dialog). Edits the POSITION's
-         binding_config — an override on top of the definition config ({} = use the definition
-         config as-is); the read-only block shows the backend-merged effective_config, refreshed
-         after a successful save. Shared cards persist via updateGlobalPlacement(binding_id),
-         binding cards via updateBinding(routeId, binding_id). Same FcDialog recipe as
-         chn-cfg-dialog (SDK components only). -->
-    <FcDialog v-model:open="placeCfgOpen" :title="t('v2.chain.placeCfgTitle', { name: placeCfgCard?.name ?? '' })" width="640px">
-      <div v-if="placeCfgOpen && placeCfgCard" class="cfg-body" data-testid="chn-placecfg-dialog">
-        <p class="placecfg-hint" role="note">{{ t('v2.chain.placeCfgHint') }}</p>
-        <label class="placecfg-label" for="chn-placecfg-input">{{ t('v2.chain.placeCfgInput') }}</label>
-        <FcInput
-          v-model="placeCfgText"
-          id="chn-placecfg-input"
-          data-testid="chn-placecfg-input"
-          type="textarea"
-          :rows="6"
-          :placeholder="t('v2.chain.placeCfgHint')"
-        />
-        <p v-if="placeCfgError" class="hint-banner is-error cfg-error" data-testid="chn-placecfg-error" role="alert">{{ placeCfgError }}</p>
-        <div class="placecfg-effective">
-          <b class="placecfg-effective-h">{{ t('v2.chain.placeCfgEffective') }}</b>
-          <pre class="placecfg-effective-pre" data-testid="chn-placecfg-effective">{{ placeCfgEffective }}</pre>
-        </div>
-      </div>
-      <template #footer>
-        <FcButton variant="secondary" data-testid="chn-placecfg-cancel" @click="closePlaceCfg">{{ t('common.cancel') }}</FcButton>
-        <FcButton variant="primary" :loading="placeCfgSaving" data-testid="chn-placecfg-save" @click="savePlaceCfg">{{ t('common.save') }}</FcButton>
-      </template>
-    </FcDialog>
+    <!-- S24-U2 (A/B): placement config dialog — S25-F2a extracted to components/
+         PlacementConfigDialog.vue (shared with the F2b topology sidebar). This page keeps the
+         orchestration only: which placement is open (placeCfgCard), which write endpoint a save
+         hits (updateGlobalPlacement vs updateBinding) and the read-back after a successful save. -->
+    <PlacementConfigDialog
+      v-model:open="placeCfgOpen"
+      :name="placeCfgCard?.name ?? ''"
+      :binding-config="placeCfgBinding"
+      :effective-config="placeCfgEffective"
+      :saving="placeCfgSaving"
+      :save-error="placeCfgSaveError"
+      @save="savePlaceCfg"
+    />
 
-    <!-- S24-U2 (D): lane add picker. Catalog = ALL builtin types + custom definition rows resolve
-         through listPlugins. Per-item states follow the placement model (a definition can hold a
-         shared-segment position AND route-segment positions at the same time):
-         - shared lane / already placed          → greyed chn-pick-added-{id}
-         - shared lane / definition elsewhere    → Add = placeGlobal(row PK) (even if bound to routes)
-         - shared lane / no definition           → Add = createPlugin (no scope / sort_order) → placeGlobal
-         - route lane / already bound            → greyed chn-pick-added-{id}
-         - route lane / shared definition        → override flag (bind-overrides-shared) + bindPlugin
-         - route lane / unbound definition       → Add = bindPlugin
-         - route lane / no definition            → Add = createPlugin → bindPlugin
-         The abolished mutual-exclusive scope states (global-tag / route-tag) must never render. -->
-    <FcDialog v-model:open="pickerOpen" :title="t('v2.chain.addPickerTitle', { lane: pickerLaneLabel })" width="520px">
-      <div v-if="pickerOpen" class="picker-body" data-testid="chn-add-picker">
-        <!-- S24-U2: placement semantics + the fresh-row-is-disabled fact (POST /v1/plugins ignores
-             the request status, new rows land DISABLED — enable them from the card) -->
-        <p class="picker-scope-note" role="note">{{ t('v2.chain.pickScopeNote') }}</p>
-        <p v-if="pickerItems.length === 0" class="picker-empty" role="status">{{ t('v2.chain.pickerEmpty') }}</p>
-        <div v-else class="picker-list">
-          <div
-            v-for="item in pickerItems"
-            :key="item.plugin_id"
-            class="picker-row"
-            :class="{ 'is-muted': pickerState(item) === 'added' }"
-          >
-            <div class="picker-main">
-              <b class="picker-name" :title="item.plugin_name">{{ item.plugin_name }}</b>
-              <span v-if="pickerState(item) === 'override'" class="pick-flag is-warn" :data-testid="`chn-pick-override-${item.plugin_id}`">
-                <FcIcon name="ri-git-branch-line" :size="12" />
-                <span>{{ t('v2.chain.pickOverrideTag') }}</span>
-              </span>
-              <span v-else-if="pickerState(item) === 'added'" class="pick-flag" :data-testid="`chn-pick-added-${item.plugin_id}`">
-                <FcIcon name="ri-check-line" :size="12" />
-                <span>{{ t('v2.chain.pickAdded') }}</span>
-              </span>
-            </div>
-            <p v-if="item.description" class="picker-desc">{{ item.description }}</p>
-            <div class="picker-act">
-              <FcButton
-                v-if="pickerState(item) !== 'added'"
-                variant="secondary"
-                size="sm"
-                :disabled="pickerBusy"
-                :data-testid="`chn-pick-${item.plugin_id}`"
-                @click="pickBuiltin(item)"
-              >{{ pickerState(item) === 'override' ? t('v2.chain.pickOverrideAdd') : t('v2.chain.pickAdd') }}</FcButton>
-            </div>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <FcButton variant="secondary" data-testid="chn-picker-cancel" @click="closePicker">{{ t('common.cancel') }}</FcButton>
-      </template>
-    </FcDialog>
+    <!-- S24-U2 (D): lane add picker — S25-F2a extracted to components/PluginPickerDialog.vue
+         (shared with the F2b topology sidebar). This page keeps the catalog + the per-item
+         three-state computation (pickerState) and the add orchestration (ensureDefinitionRow →
+         placeGlobal / bindPlugin). The abolished mutual-exclusive scope states
+         (global-tag / route-tag) must never render. -->
+    <PluginPickerDialog
+      v-model:open="pickerOpen"
+      :title="t('v2.chain.addPickerTitle', { lane: pickerLaneLabel })"
+      :items="pickerItems"
+      :busy="pickerBusy"
+      @add="pickBuiltin"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useFcConfirm } from '@/composables/useFcConfirm'
@@ -542,13 +485,17 @@ import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
 import {
   listGlobalChain, listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, sortGlobalChain,
-  placeGlobal, updateGlobalPlacement, removeGlobalPlacement, createPlugin, getRuntimeStatus,
+  placeGlobal, updateGlobalPlacement, removeGlobalPlacement, getRuntimeStatus,
   updatePlugin, deletePlugin, validateConfig, type PluginItem, type BuiltinTypeMeta, type SharedChainItem
 } from '@/api/plugins'
 import { listRoutes, listBindings, bindPlugin, unbindPlugin, updateBinding, sortRoutePlugins, type RouteNode } from '@/api/routes'
 import { withTransientRetry } from '@/api/http'
 import { definitionName, definitionArgs, partitionFiltersByDirection } from '@/views-v2/routes/scgModel'
 import { getBuiltinCategory, BUILTIN_CATEGORIES, type BuiltinCategoryKey } from '@/views-v2/plugins/builtinCategories'
+// S25-F2a：位置配置弹窗 / 泳道添加选择器抽成共用组件（S25-F2b 拓扑侧栏复用同一份实现）
+import PlacementConfigDialog from '@/views-v2/plugins/components/PlacementConfigDialog.vue'
+import PluginPickerDialog, { type PickerPluginItem } from '@/views-v2/plugins/components/PluginPickerDialog.vue'
+import { useDefinitionRow } from '@/views-v2/plugins/composables/useDefinitionRow'
 
 /**
  * S10a-C：v2 插件链（泳道 + 启停 + 排序 + 市场区 + runtime 徽标）。历史脉络：S10a-C 建页 →
@@ -1129,50 +1076,32 @@ async function removeShared(card: LaneCard) {
   }
 }
 
-// ── S24-U2（A/B）：位置配置弹窗（覆盖配置 JSON + 生效配置只读）────────────────
+// ── S24-U2（A/B）：位置配置弹窗编排（S25-F2a：弹窗本体 + 输入即校验抽到
+//    components/PlacementConfigDialog.vue，本页只留打开哪个位置 / 保存调哪个接口 / 回读重拉）──
 const placeCfgOpen = ref(false)
 const placeCfgCard = ref<LaneCard | null>(null)
-const placeCfgText = ref('')
 const placeCfgSaving = ref(false)
-const placeCfgError = ref('')
+/** 父侧写接口失败信息（e.message / actionFailed 兜底），交组件展示（'' = 无） */
+const placeCfgSaveError = ref('')
+/** 打开时回填弹窗的位置覆盖配置文本（= 位置行 binding_config；保存成功后换成落库值 → 组件文本跟随） */
+const placeCfgBinding = ref('')
 /** 生效配置展示值（打开 = 位置行 effective_config；保存成功后从重拉结果刷新） */
 const placeCfgEffective = ref('')
 
 function openPlaceCfg(card: LaneCard) {
   if (!canEdit('plugin')) return
   placeCfgCard.value = card
-  placeCfgText.value = card.bindingConfig ?? ''
+  placeCfgBinding.value = card.bindingConfig ?? ''
   placeCfgEffective.value = card.effectiveConfig ?? ''
-  placeCfgError.value = ''
+  placeCfgSaveError.value = ''
   placeCfgOpen.value = true
 }
 
 function closePlaceCfg() {
   placeCfgOpen.value = false
   placeCfgCard.value = null
-  placeCfgError.value = ''
+  placeCfgSaveError.value = ''
 }
-
-/** 覆盖配置校验：空文本 = {}（全用定义配置）；其余必须 JSON.parse 出普通对象（数组/标量/null 不行） */
-function parsePlacementConfig(text: string): { ok: true; value: string } | { ok: false } {
-  const trimmed = text.trim()
-  if (trimmed === '') return { ok: true, value: '{}' }
-  try {
-    const parsed = JSON.parse(trimmed)
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false }
-    return { ok: true, value: trimmed }
-  } catch {
-    return { ok: false }
-  }
-}
-
-/** S24-U3b：输入即校验（watch 配置文本）——非法 JSON / 非对象立刻出 placecfg-error，合法即清除
- *  （实播打回：输入 [] 后不点保存没有任何提示）。保存守卫（savePlaceCfg 校验先行）保留；
- *  弹窗关着不动错误位，写接口失败落下的 e.message 只在文本变化时才被覆盖。 */
-watch(placeCfgText, (text) => {
-  if (!placeCfgOpen.value) return
-  placeCfgError.value = parsePlacementConfig(text).ok ? '' : t('v2.chain.placeCfgInvalid')
-})
 
 /** 重拉后的数据里按 binding_id 定位位置行（共享段 / 路由段各回各的源） */
 function findPlacement(kind: 'shared' | 'binding', bindingId: string): { binding: string; effective?: string } | null {
@@ -1185,29 +1114,25 @@ function findPlacement(kind: 'shared' | 'binding', bindingId: string): { binding
 }
 
 /**
- * 保存（S24-U2）：覆盖配置校验先行（非 JSON 对象 → placecfg-error 不落库）；
+ * 保存（S24-U2；S25-F2a 起由组件 emit save(value)）：value = 组件校验通过的覆盖配置文本
+ * （空文本已归一 '{}'，非法文本组件不 emit —— 原校验先行守卫随迁到组件）。
  * 共享段卡 → updateGlobalPlacement(binding_id, { binding_config })，路由段卡 →
  * updateBinding(routeId, binding_id, { binding_config })。成功后重拉并按 binding_id 回读
- * 生效配置刷新只读区（弹窗保持打开；位置行已被并发移出 → 弹窗退场）；失败 → placecfg-error
- * + 弹窗保持、不重拉。
+ * 生效配置刷新只读区（弹窗保持打开；位置行已被并发移出 → 弹窗退场）；失败 → saveError
+ * （组件错误位展示）+ 弹窗保持、不重拉。
  */
-async function savePlaceCfg() {
+async function savePlaceCfg(value: string) {
   if (!canEdit('plugin') || !placeCfgCard.value || placeCfgSaving.value) return
-  const parsed = parsePlacementConfig(placeCfgText.value)
-  if (!parsed.ok) {
-    placeCfgError.value = t('v2.chain.placeCfgInvalid')
-    return
-  }
   const card = placeCfgCard.value
   placeCfgSaving.value = true
-  placeCfgError.value = ''
+  placeCfgSaveError.value = ''
   try {
     if (card.kind === 'shared') {
-      await updateGlobalPlacement(card.bindingId, { binding_config: parsed.value })
+      await updateGlobalPlacement(card.bindingId, { binding_config: value })
       await reload()
     } else {
       if (!selectedRouteId.value) throw new Error(t('v2.chain.actionFailed'))
-      await updateBinding(selectedRouteId.value, card.bindingId, { binding_config: parsed.value })
+      await updateBinding(selectedRouteId.value, card.bindingId, { binding_config: value })
       await reloadBindings()
     }
     const fresh = findPlacement(card.kind, card.bindingId)
@@ -1216,16 +1141,17 @@ async function savePlaceCfg() {
       return
     }
     placeCfgEffective.value = fresh.effective ?? ''
-    placeCfgCard.value = { ...card, bindingConfig: fresh.binding }
-    placeCfgText.value = fresh.binding
+    // 回读：placeCfgBinding 换成落库后的值 → 组件文本跟随（原 placeCfgText = fresh.binding 随迁）
+    placeCfgBinding.value = fresh.binding
   } catch (e: any) {
-    placeCfgError.value = e?.message || t('v2.chain.actionFailed')
+    placeCfgSaveError.value = e?.message || t('v2.chain.actionFailed')
   } finally {
     placeCfgSaving.value = false
   }
 }
 
 // ── S14-1 + S24-U2：泳道「从市场添加」选择器（目录全量 + 位置模型四态）────────
+// S25-F2a：弹窗本体抽到 components/PluginPickerDialog.vue（纯展示），本页留目录 + 判态 + 落位编排
 const pickerOpen = ref(false)
 const pickerLane = ref<ChainLaneKey>('global')
 const pickerBusy = ref(false)
@@ -1235,12 +1161,20 @@ const pickerLaneLabel = computed(() => {
   return d ? t(d.labelKey) : ''
 })
 
-/** 目录 = 内置类型全量 */
-const pickerItems = computed(() => builtinTypes.value)
+/** 目录 = 内置类型全量（state 三态由 pickerState 就地算好，组件纯展示） */
+const pickerItems = computed<PickerPluginItem[]>(() =>
+  builtinTypes.value.map((item) => ({
+    plugin_id: item.plugin_id,
+    plugin_name: item.plugin_name,
+    description: item.description,
+    state: pickerState(item)
+  }))
+)
 
 /** 共享段已放置的定义行主键集合（判态数据源：listGlobalChain 结果，两视图 mount 即已加载） */
 const sharedIds = computed(() => new Set(sharedChain.value.map((i) => i.plugin_id)))
-const defByPluginId = (typeId: string) => rows.value.find((r) => r.plugin_id === typeId)
+// S25-F2a：定义行存取（defByPluginId / ensureDefinitionRow）抽到 composables/useDefinitionRow
+const { defByPluginId, ensureDefinitionRow } = useDefinitionRow(rows, reloadRows)
 
 /** 选择器态：none=可添加 / added=已在本泳道置灰 / override=共享段定义未绑本路由（绑定即覆盖，可点） */
 type PickState = 'none' | 'added' | 'override'
@@ -1265,33 +1199,11 @@ function openAddPicker(laneKey: ChainLaneKey) {
   pickerOpen.value = true
 }
 
-function closePicker() {
-  pickerOpen.value = false
-}
-
 /**
- * 确保定义行存在并返回其行主键：已有定义直接用；无定义先 createPlugin（S24-U2：请求体不带
- * scope/sort_order——scope 退场，位置由 placeGlobal/bindPlugin 决定）。createPlugin 返回经
- * axios 信封归一，行 id 取 res.data.id（兜底 res.id；再兜底重拉后按 plugin_id 找定义行）。
+ * 确保定义行存在并返回其行主键（S25-F2a 起实现在 composables/useDefinitionRow，语义随迁）：
+ * 已有定义直接用；无定义先 createPlugin（S24-U2：请求体不带 scope/sort_order），返回形状
+ * 未知时重拉按 plugin_id 兜底定位。
  */
-async function ensureDefinitionRow(item: BuiltinTypeMeta): Promise<string> {
-  const existing = defByPluginId(item.plugin_id)
-  if (existing) return existing.id
-  const res: any = await createPlugin({
-    plugin_id: item.plugin_id,
-    plugin_name: item.plugin_name,
-    plugin_type: 'BUILTIN',
-    status: 'ENABLED',
-    config: '{}'
-  })
-  const newId = res?.data?.id ?? res?.id
-  if (newId) return String(newId)
-  // 返回形状未知：重拉全量定义行按 plugin_id 兜底定位
-  await reloadRows()
-  const row = defByPluginId(item.plugin_id)
-  if (!row) throw new Error(t('v2.chain.actionFailed'))
-  return row.id
-}
 
 /**
  * 选择器「添加」·共享段泳道：placeGlobal(定义行主键)——后端契约：已在该段 → 10402；
@@ -1319,8 +1231,15 @@ async function bindFromPicker(item: BuiltinTypeMeta) {
   await refreshRouteData()
 }
 
-async function pickBuiltin(item: BuiltinTypeMeta) {
+/**
+ * 选择器「添加」（S25-F2a 起组件 emit add(plugin_id)，本页按 plugin_id 找回目录项再编排）：
+ * busy 期间忽略；共享段泳道 → placeShared，路由段泳道 → bindFromPicker；成功关选择器 +
+ * 重拉，失败 actionError、选择器保持。
+ */
+async function pickBuiltin(pluginId: string) {
   if (!canEdit('plugin') || pickerBusy.value) return
+  const item = builtinTypes.value.find((b) => b.plugin_id === pluginId)
+  if (!item) return
   pickerBusy.value = true
   actionError.value = ''
   try {
@@ -2100,149 +2019,9 @@ async function removeCustom(p: PluginItem) {
   margin-left: 0;
 }
 
-/* —— S14-1：泳道选择器（chn-add-picker）—— */
-.picker-scope-note {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--app-text-secondary);
-  background: var(--app-bg-muted);
-  border-radius: var(--app-radius-md);
-}
-
-.picker-body {
-  min-height: 120px;
-}
-
-.picker-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 380px;
-  overflow-y: auto;
-}
-
-.picker-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 9px 10px;
-  border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-md);
-
-  &.is-muted {
-    background: color-mix(in srgb, var(--app-bg-muted) 55%, var(--app-bg-card));
-    opacity: 0.75;
-  }
-}
-
-.picker-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.picker-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--app-text);
-}
-
-.pick-flag {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  font-size: 10.5px;
-  color: var(--app-text-secondary);
-  background: var(--app-bg-muted);
-  border-radius: var(--app-radius-full);
-  white-space: nowrap;
-
-  /* S24-U2：「绑定即覆盖」态用警示色（可点，区别于置灰「已添加」） */
-  &.is-warn {
-    color: var(--app-color-warning-text, var(--app-text-secondary));
-    background: color-mix(in srgb, var(--app-color-warning) 14%, var(--app-bg-muted));
-  }
-}
-
-.picker-desc {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--app-text-secondary);
-}
-
-.picker-note {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--app-text-tertiary);
-}
-
-.picker-act {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.picker-empty {
-  margin: 0;
-  padding: 20px 12px;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-  text-align: center;
-}
-
-/* —— S24-U2：位置配置弹窗（覆盖配置 JSON + 生效配置只读，同 cfg-body 配方）—— */
-.placecfg-hint {
-  margin: 0;
-  padding: 8px 10px;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--app-text-secondary);
-  background: var(--app-bg-muted);
-  border-radius: var(--app-radius-md);
-}
-
-.placecfg-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--app-text);
-}
-
-.placecfg-effective {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.placecfg-effective-h {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--app-text);
-}
-
-.placecfg-effective-pre {
-  margin: 0;
-  padding: 8px 10px;
-  max-height: 180px;
-  overflow: auto;
-  font-family: var(--app-font-mono, ui-monospace, monospace);
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--app-text-secondary);
-  background: var(--app-bg-muted);
-  border-radius: var(--app-radius-md);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
+/* —— S25-F2a：泳道选择器 / 位置配置弹窗样式随模板迁至
+      components/PluginPickerDialog.vue / components/PlacementConfigDialog.vue（scoped 副本）；
+      本页 .cfg-body / .cfg-error / .hint-banner 仍服务 chn-cfg-dialog 与页级提示条 —— */
 
 /* —— 转发泳道：暖色底静态卡（网关核心，不可插拔）—— */
 .lane-forward {
