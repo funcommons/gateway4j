@@ -1,8 +1,11 @@
 <template>
   <!-- S26-F1: moved verbatim from views-v2/overview/Overview.vue (canvas L29-102);
-       root element is .topo-scroll — DOM / classes / testids unchanged. -->
-  <div ref="topoScrollEl" class="topo-scroll" :class="{ 'is-fitted': fitScale < 1 }">
-    <div class="topo-viewport" :style="viewportStyle">
+       root element is .topo-scroll — DOM / classes / testids unchanged.
+       S26-F3: optional pan/zoom mode (panZoom prop, route-topology page only) adds
+       is-panzoom/is-panning classes, pointer + wheel handlers and a floating toolbar;
+       with panZoom=false none of that is rendered or bound (byte-identical output). -->
+  <div ref="topoScrollEl" class="topo-scroll" :class="{ 'is-fitted': fitScale < 1, 'is-panzoom': panZoom, 'is-panning': pzPanning }">
+    <div ref="viewportEl" class="topo-viewport" :style="viewportStyle" @wheel="onPzWheel" @pointerdown="onPzPointerDown">
       <div class="topo-stage" :style="stageStyle">
       <div class="topo-dots" aria-hidden="true"></div>
       <svg class="topo-edges" :width="canvasW" :height="canvasH" aria-hidden="true">
@@ -19,7 +22,7 @@
         v-for="n in nodes"
         :key="n.key"
         class="topo-node"
-        :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': isDraftDim(n), 'is-selected': n.routeId != null && n.routeId === selectedRouteId }]"
+        :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': isDraftDim(n), 'is-selected': n.routeId != null && n.routeId === selectedRouteId }, n.compact ? 'is-compact' : '']"
         :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.w}px`, height: `${n.h}px` }"
         :data-testid="`topo-node-${n.key}`"
         :data-selected="n.routeId != null && n.routeId === selectedRouteId ? 'true' : undefined"
@@ -28,7 +31,7 @@
         :aria-label="n.kind === 'chain' ? t('v2.overview.chainAria') : n.routeId != null ? t('v2.routes.viewDetail', { name: n.name }) : undefined"
         :title="n.routeId != null ? nodeHint : undefined"
         @dblclick="emit('nodeDblclick', n)"
-        @click="emit('nodeClick', n)"
+        @click="onNodeClick(n)"
         @keydown.enter="emit('nodeEnter', n)"
         @keydown.space.prevent="emit('nodeSpace', n)"
       >
@@ -69,16 +72,36 @@
       </div>
       </div>
     </div>
+    <!-- S26-F3: pan/zoom toolbar (panZoom only) — floats bottom-right; pointer-events pass
+         through except the button bar, so map dragging and node clicks are never blocked.
+         All labels come from the zoomLabels prop (component never hardcodes copy). -->
+    <div v-if="panZoom" class="pz-ui" data-testid="topo-zoom-toolbar">
+      <span class="pz-hint" data-testid="topo-zoom-hint">{{ zoomLabels?.hint }}</span>
+      <div class="pz-bar">
+        <button type="button" class="pz-btn" data-testid="topo-zoom-out" :disabled="pzAtMin" :aria-label="zoomLabels?.zoomOut" :title="zoomLabels?.zoomOut" @click="pzZoomStep(-1)">
+          <FcIcon name="ri-subtract-line" :size="14" />
+        </button>
+        <span class="pz-level" data-testid="topo-zoom-level" aria-live="polite">{{ pzPercent }}</span>
+        <button type="button" class="pz-btn" data-testid="topo-zoom-in" :disabled="pzAtMax" :aria-label="zoomLabels?.zoomIn" :title="zoomLabels?.zoomIn" @click="pzZoomStep(1)">
+          <FcIcon name="ri-add-line" :size="14" />
+        </button>
+        <button type="button" class="pz-btn" data-testid="topo-zoom-fit" :aria-label="zoomLabels?.zoomFit" :title="zoomLabels?.zoomFit" @click="pzFitNow()">
+          <FcIcon name="ri-aspect-ratio-line" :size="14" />
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 // S26-F1：拓扑地图纯展示组件（总览 / S26-F2 路由拓扑页共用）；模板与样式自 Overview.vue
 // 原样搬入（DOM / class / testid 不变），缩放适配（一次性 latch）随迁，量本组件的 .topo-scroll。
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcIcon } from '@/components'
 import { toNum, type LaidNode, type LaidEdge } from './useTopologyLayout'
+
+interface TopologyZoomLabels { zoomIn: string; zoomOut: string; zoomFit: string; hint: string }
 
 const props = withDefaults(defineProps<{
   nodes: LaidNode[]
@@ -93,13 +116,16 @@ const props = withDefaults(defineProps<{
   refitKey?: string | number // S26-F2 用：变化 → nextTick 后清 latch 重新量宽一次；总览不传
   showLifecycle?: boolean // S26-F2 用：true = 生命周期角标（草稿/离线/变更中）；缺省 = 现状（只有草稿角标）
   lifecycleText?: (status: string) => string // 生命周期角标文案函数（父层提供，组件不写死文案）
+  panZoom?: boolean // S26-F3 用：true = 平移缩放模式（容器 overflow hidden + 工具条 + 指针/滚轮手势）；缺省 false = 现状一字不变
+  zoomLabels?: TopologyZoomLabels // S26-F3 用：工具条与提示文案（父层给 i18n 文案，组件不写死）
 }>(), {
   selectedRouteId: '',
   chainText: '',
   chainTitle: '',
   pluginsDegraded: false,
   nodeHint: '',
-  showLifecycle: false
+  showLifecycle: false,
+  panZoom: false
 })
 
 const emit = defineEmits<{
@@ -107,6 +133,15 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+/** S26-F3：平移拖动后的那次合成 click 不得触发节点选中（阈值逻辑在指针状态机里） */
+function onNodeClick(n: LaidNode): void {
+  if (pzClickSuppressed) {
+    pzClickSuppressed = false
+    return
+  }
+  emit('nodeClick', n)
+}
 
 // ── 上游 chip / 降饱和辅助（自 Overview 原样随迁；S26-F1）───────────────────
 function dotState(up: NonNullable<LaidNode['up']>): 'ok' | 'warn' {
@@ -133,25 +168,40 @@ function lifecycleLabel(n: LaidNode): string | null {
 
 // ── S17-U3 S-1：进页一次性缩放适配（fitView 等价，自 Overview 随迁）──
 // 首图就绪后量一次容器宽，超宽则 stage 整体降比（scale 原点左上），一次性 latch；此后刷新/resize 不重算。
+// S26-F3：panzoom 模式走下方独立的平移缩放状态机，本 latch（含 legacy 两个 watcher）整体旁路。
 const topoScrollEl = ref<HTMLElement | null>(null)
+const viewportEl = ref<HTMLElement | null>(null)
 const fitScale = ref(1)
 let topoFitDone = false
 
-const viewportStyle = computed(() => ({
-  height: `${Math.round(props.canvasH * fitScale.value)}px`
-}))
+const viewportStyle = computed(() => {
+  // S26-F3：panzoom 模式视口高度钉在量到的容器高（jsdom 量不到时交给 min-height 480 兜底）
+  if (props.panZoom) return pzViewH.value > 0 ? { height: `${pzViewH.value}px` } : {}
+  return { height: `${Math.round(props.canvasH * fitScale.value)}px` }
+})
 
-const stageStyle = computed(() => ({
-  width: `${props.canvasW}px`,
-  height: `${props.canvasH}px`,
-  transform: fitScale.value < 1 ? `scale(${fitScale.value})` : undefined,
-  transformOrigin: '0 0'
-}))
+const stageStyle = computed(() => {
+  // S26-F3：panzoom 模式 = translate(tx,ty) scale(总缩放)，原点左上
+  if (props.panZoom) {
+    return {
+      width: `${props.canvasW}px`,
+      height: `${props.canvasH}px`,
+      transform: `translate(${pzTx.value}px, ${pzTy.value}px) scale(${pzScale.value})`,
+      transformOrigin: '0 0'
+    }
+  }
+  return {
+    width: `${props.canvasW}px`,
+    height: `${props.canvasH}px`,
+    transform: fitScale.value < 1 ? `scale(${fitScale.value})` : undefined,
+    transformOrigin: '0 0'
+  }
+})
 
 watch(() => props.nodes, (list) => {
   // S17-U3 打回修复随迁（S26-F1）：合成节点期 canvasW 落在下限 620，量宽必误判「放得下」并错封
   // latch——早退条件「真实节点未到」（原实现看 topoEdges 空，组件内等价判定 = 无 routeId 节点）。
-  if (topoFitDone || !list.some((n) => n.routeId != null)) return
+  if (props.panZoom || topoFitDone || !list.some((n) => n.routeId != null)) return
   void nextTick(() => {
     const avail = topoScrollEl.value?.clientWidth ?? 0
     if (avail <= 0) {
@@ -168,6 +218,13 @@ watch(() => props.nodes, (list) => {
 
 // S26-F1 新增（S26-F2 用）：refitKey 变化 → nextTick 后清 latch 重新量宽一次（放得下回到不缩放），此后恢复 latch。
 watch(() => props.refitKey, () => {
+  if (props.panZoom) {
+    // S26-F3：panzoom 模式的 refitKey = 重新适应（按容器宽高取较小比例）；固定两列下页面不再传
+    void nextTick(() => {
+      if (pzMeasure()) pzFitNow()
+    })
+    return
+  }
   void nextTick(() => {
     topoFitDone = true
     const avail = topoScrollEl.value?.clientWidth ?? 0
@@ -177,6 +234,190 @@ watch(() => props.refitKey, () => {
     }
     fitScale.value = props.canvasW > avail ? Math.max(0.4, Math.min(1, avail / props.canvasW)) : 1
   })
+})
+
+// ── S26-F3：平移缩放状态机（仅 panZoom=true）────────────────────────────
+// 缩放：工具条按钮 ×1.25 以视口中心为中心；ctrl/⌘+滚轮（触控板捏合同通道）以光标为中心并
+// preventDefault，普通滚轮放行。平移：只从地图空白背景起拖（落点在节点内不平移——该分支留给
+// 后续「节点拖动」票），位移超 4px 才算拖动，拖动后的那次 click 抑制节点选中。限位：舞台与
+// 视口的可见交集每轴不少于 120px（舞台该轴小于视口时居中）。状态不持久化：resize/refit 回适应。
+const PZ_MIN = 0.2
+const PZ_MAX = 4
+const PZ_STEP = 1.25
+const PZ_PAD = 16 // 适应时的内边距
+const PZ_EDGE = 120 // 限位：每轴可见交集下限
+
+const pzScale = ref(1) // 总缩放（百分比文本的口径，100% = 原始尺寸）
+const pzTx = ref(0)
+const pzTy = ref(0)
+const pzViewW = ref(0)
+const pzViewH = ref(0)
+const pzPanning = ref(false)
+let pzFitDone = false
+let pzClickSuppressed = false
+let pzPointerId: number | null = null
+let pzStartX = 0
+let pzStartY = 0
+let pzBaseTx = 0
+let pzBaseTy = 0
+let pzDragged = false
+let pzOnNode = false
+
+const pzPercent = computed(() => `${Math.round(pzScale.value * 100)}%`)
+const pzAtMin = computed(() => pzScale.value <= PZ_MIN + 1e-9)
+const pzAtMax = computed(() => pzScale.value >= PZ_MAX - 1e-9)
+
+/** 量容器宽高（jsdom / 首帧可能为 0 → 返回 false 留待重试） */
+function pzMeasure(): boolean {
+  const el = topoScrollEl.value
+  const w = el?.clientWidth ?? 0
+  const h = el?.clientHeight ?? 0
+  if (w <= 0 || h <= 0) return false
+  pzViewW.value = w
+  pzViewH.value = h
+  return true
+}
+
+/** 限位：舞台某轴 ≤ 视口 → 该轴居中；否则可见交集 ≥120px */
+function pzClampPan(): void {
+  const sw = props.canvasW * pzScale.value
+  const sh = props.canvasH * pzScale.value
+  pzTx.value = sw <= pzViewW.value
+    ? (pzViewW.value - sw) / 2
+    : Math.min(pzViewW.value - PZ_EDGE, Math.max(PZ_EDGE - sw, pzTx.value))
+  pzTy.value = sh <= pzViewH.value
+    ? (pzViewH.value - sh) / 2
+    : Math.min(pzViewH.value - PZ_EDGE, Math.max(PZ_EDGE - sh, pzTy.value))
+}
+
+/** 回到「适应」：宽高取较小比例（下限 0.2、留 16px 内边距、上限 1 只缩小不放大），居中 */
+function pzFitNow(): void {
+  if (pzViewW.value <= 0 || pzViewH.value <= 0) return
+  const ratio = Math.max(PZ_MIN, Math.min(1, Math.min((pzViewW.value - PZ_PAD * 2) / props.canvasW, (pzViewH.value - PZ_PAD * 2) / props.canvasH)))
+  pzScale.value = ratio
+  pzTx.value = (pzViewW.value - props.canvasW * ratio) / 2
+  pzTy.value = (pzViewH.value - props.canvasH * ratio) / 2
+  pzClampPan()
+}
+
+/** 以 (cx,cy)（视口坐标）为缩放中心乘上 factor；缩放后越界自动收回合法范围 */
+function pzZoomAt(cx: number, cy: number, factor: number): void {
+  if (pzViewW.value <= 0 || pzViewH.value <= 0) return
+  const s0 = pzScale.value
+  const s1 = Math.min(PZ_MAX, Math.max(PZ_MIN, s0 * factor))
+  pzTx.value = cx - ((cx - pzTx.value) / s0) * s1
+  pzTy.value = cy - ((cy - pzTy.value) / s0) * s1
+  pzScale.value = s1
+  pzClampPan()
+}
+
+function pzZoomStep(dir: number): void {
+  pzZoomAt(pzViewW.value / 2, pzViewH.value / 2, dir > 0 ? PZ_STEP : 1 / PZ_STEP)
+}
+
+function onPzWheel(e: WheelEvent): void {
+  if (!props.panZoom) return
+  // 普通滚轮放行：页面照常滚动，不缩放
+  if (!(e.ctrlKey || e.metaKey)) return
+  e.preventDefault()
+  const rect = viewportEl.value?.getBoundingClientRect()
+  pzZoomAt(e.clientX - (rect?.left ?? 0), e.clientY - (rect?.top ?? 0), e.deltaY < 0 ? PZ_STEP : 1 / PZ_STEP)
+}
+
+/** 指针落点是否在节点内（S26-F3 手势修正：平移只从空白背景起拖；本函数留给后续「节点拖动」票复用） */
+function pzHitNode(target: EventTarget | null): Element | null {
+  return target instanceof Element ? target.closest('.topo-node') : null
+}
+
+function onPzPointerDown(e: PointerEvent): void {
+  if (!props.panZoom || pzViewW.value <= 0 || pzViewH.value <= 0) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  pzPointerId = e.pointerId
+  pzStartX = e.clientX
+  pzStartY = e.clientY
+  pzBaseTx = pzTx.value
+  pzBaseTy = pzTy.value
+  pzDragged = false
+  pzClickSuppressed = false
+  // 从节点上起拖：本票不平移（预留节点拖动），但阈值与 click 抑制照做
+  pzOnNode = pzHitNode(e.target) != null
+  window.addEventListener('pointermove', onPzPointerMove)
+  window.addEventListener('pointerup', onPzPointerUp)
+  window.addEventListener('pointercancel', onPzPointerUp)
+}
+
+function onPzPointerMove(e: PointerEvent): void {
+  if (pzPointerId == null || e.pointerId !== pzPointerId) return
+  const dx = e.clientX - pzStartX
+  const dy = e.clientY - pzStartY
+  if (!pzDragged && Math.hypot(dx, dy) > 4) {
+    pzDragged = true
+    pzPanning.value = !pzOnNode
+    if (!pzOnNode) {
+      try {
+        viewportEl.value?.setPointerCapture?.(e.pointerId)
+      } catch {
+        /* jsdom / 指针已释放 —— 平移不依赖捕获，window 监听兜底 */
+      }
+    }
+  }
+  if (!pzDragged || pzOnNode) return
+  pzTx.value = pzBaseTx + dx
+  pzTy.value = pzBaseTy + dy
+  pzClampPan()
+}
+
+function onPzPointerUp(e: PointerEvent): void {
+  if (pzPointerId == null || e.pointerId !== pzPointerId) return
+  pzPointerId = null
+  pzPanning.value = false
+  window.removeEventListener('pointermove', onPzPointerMove)
+  window.removeEventListener('pointerup', onPzPointerUp)
+  window.removeEventListener('pointercancel', onPzPointerUp)
+  if (pzDragged) {
+    // 超过阈值的拖动（无论起拖点）→ 松手后的那次 click 不触发节点选中
+    pzClickSuppressed = true
+    if (!pzOnNode) {
+      try {
+        viewportEl.value?.releasePointerCapture?.(e.pointerId)
+      } catch {
+        /* 同上，静默 */
+      }
+    }
+  }
+}
+
+/** resize → nextTick 后重量并回到适应（未 fit 过则补首次适应；nextTick 保证页面高度修正先落地） */
+function onPzResize(): void {
+  if (!props.panZoom) return
+  void nextTick(() => {
+    if (!pzMeasure()) return
+    pzFitDone = true
+    pzFitNow()
+  })
+}
+
+watch(() => props.nodes, (list) => {
+  // S26-F3：初始视图 = 适应 —— 真实拓扑到达（含路由节点）后量容器并整图居中完整显示
+  if (!props.panZoom || pzFitDone || !list.some((n) => n.routeId != null)) return
+  void nextTick(() => {
+    if (!pzMeasure()) return // 量不到容器（0 宽）留给 resize / refitKey 重试
+    pzFitDone = true
+    pzFitNow()
+  })
+})
+
+onMounted(() => {
+  window.addEventListener('resize', onPzResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onPzResize)
+  pzPointerId = null
+  pzPanning.value = false
+  window.removeEventListener('pointermove', onPzPointerMove)
+  window.removeEventListener('pointerup', onPzPointerUp)
+  window.removeEventListener('pointercancel', onPzPointerUp)
 })
 </script>
 
@@ -365,5 +606,98 @@ watch(() => props.refitKey, () => {
   &[data-state='warn'] {
     background: var(--app-color-warning);
   }
+}
+
+/* —— S26-F3：panzoom 模式（仅 panZoom=true，路由拓扑页开启）——
+   容器不再原生滚动（overflow hidden），舞台绝对定位由 translate+scale 摆放；
+   高度链由页面负责（拓扑页 :deep 拉伸），这里只保证视口占满与光标语义 */
+.topo-scroll.is-panzoom {
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+}
+.topo-scroll.is-panzoom .topo-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.topo-scroll.is-panzoom.is-panning {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.topo-scroll.is-panzoom.is-panning .topo-node {
+  cursor: grabbing;
+}
+/* S26-F3 追加 C：紧凑路由节点（布局侧 h=52/74 不变，这里只收内边距与行距；字号不动） */
+.topo-node.is-compact {
+  padding: 5px 8px;
+
+  .tn-meta {
+    margin-top: 2px;
+  }
+  .tn-plugins {
+    margin-top: 4px;
+  }
+}
+
+/* S26-F3 工具条：浮在容器右下角；外层 pointer-events 穿透，只有按钮行可点，
+   不挡地图拖动与节点点击；配色与圆角全走主题 token */
+.pz-ui {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.pz-hint {
+  font-size: 11px;
+  color: var(--app-text-tertiary);
+}
+.pz-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  pointer-events: auto;
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-full);
+  box-shadow: var(--app-shadow-sm);
+}
+.pz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text-secondary);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--app-bg-muted);
+    color: var(--app-text);
+  }
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 1px;
+  }
+}
+.pz-level {
+  min-width: 42px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 </style>

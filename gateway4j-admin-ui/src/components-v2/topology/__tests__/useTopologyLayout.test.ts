@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import { ref } from 'vue'
 import { createI18n } from 'vue-i18n'
-import { useTopologyLayout, toNum, formatMs, formatQps, type LaidNode, type LaidEdge } from '@/components-v2/topology/useTopologyLayout'
+import { useTopologyLayout, toNum, formatMs, formatQps, type LaidNode, type LaidEdge, type TopologyRouteInfo } from '@/components-v2/topology/useTopologyLayout'
 import type { TopologyNode, TopologyEdge } from '@/api/misc'
 import type { RouteTrafficSummaryItem } from '@/api/v2'
 import zhCN from '@/locales/zh-CN'
@@ -247,6 +247,99 @@ describe('useTopologyLayout 配置模式 — 无指标：showStats 全 false / u
     expect(byKey(nodes.value, 'backend-b1').y).toBe(20)
     expect(edge(edges.value, 'topo-edge-d1-b1').d).toBe('M 736 62 C 772 62, 752 73, 788 73')
     expect(canvasW.value).toBe(1000)
+  })
+})
+
+// ── S26-F3 追加 B/C：路由拓扑页专用 gateway 起点模式（origin='gateway'）+ 紧凑尺寸 ──
+// 契约：缺省（不传 origin / compact）= 既有 full 模式逐字段不变（上方两组用例零改动即证）；
+// gateway 起点 = 去掉 client 与插件链固定节点、网关在第 0 列（x=20）、根路由从第 2 列
+// （x=colX(2)=348）起排（紧贴网关会只剩 8px 空隙，边标签会压节点 —— 放第 2 列保边与标签空间）、
+// 网关→每个根路由一条合成边（标签 = 根路由配置 path，缺省不显示）；compact = 路由节点高度
+// 52（插件 chips +22）、行距 92、节点带 compact 标记（组件转 is-compact 修饰类）；指标模式忽略。
+describe('useTopologyLayout gateway 起点（origin=gateway）+ 紧凑尺寸（S26-F3 追加 B/C）', () => {
+  /** 两根 d1/r9 + 各一后置；d1 带插件 chips；r9 无配置 path（合成边无标签） */
+  function gwTopo(): { topoNodes: TopologyNode[]; topoEdges: TopologyEdge[] } {
+    return {
+      topoNodes: [
+        { id: 'd1', name: 'api_gateway', type: 'DISPATCH', status: 'HEALTHY', route_plugins: ['日志插件'] },
+        { id: 'b1', name: 'user_service', type: 'BACKEND', status: 'HEALTHY', route_plugins: ['日志插件', '跟踪插件'] },
+        { id: 'r9', name: 'legacy_api', type: 'DISPATCH', status: 'HEALTHY' },
+        { id: 'b9', name: 'legacy_service', type: 'BACKEND', status: 'HEALTHY' }
+      ],
+      topoEdges: [
+        { source_id: 'd1', target_id: 'b1', condition: 'PATH CONTAINS /api/user' },
+        { source_id: 'r9', target_id: 'b9', condition: 'PATH CONTAINS /legacy' }
+      ]
+    }
+  }
+  const gwInfo = () =>
+    ref(
+      new Map<string, TopologyRouteInfo>([
+        ['d1', { name: 'api-gw', path: '/cfg/**' }],
+        ['b1', { path: '/cfg/user/**' }],
+        ['b9', { path: '/cfg/b9/**' }]
+      ])
+    )
+  const layoutGw = () =>
+    useTopologyLayout({ topoNodes: ref(gwTopo().topoNodes), topoEdges: ref(gwTopo().topoEdges), text, routeInfo: gwInfo(), origin: 'gateway', compact: true })
+
+  it('去掉 client 与插件链节点：只剩 gateway + 动态路由节点（计数 = 接口节点数 + 1）', () => {
+    const { nodes } = layoutGw()
+    expect(nodes.value.find((n) => n.kind === 'client')).toBeUndefined()
+    expect(nodes.value.find((n) => n.kind === 'chain')).toBeUndefined()
+    expect(nodes.value.filter((n) => n.kind === 'gateway').length).toBe(1)
+    expect(nodes.value.length).toBe(5) // gateway + d1/b1/r9/b9
+    expect(byKey(nodes.value, 'gateway').routeId).toBeNull()
+  })
+
+  it('列位置：gateway 第 0 列 x=20；根路由从第 2 列 x=348；子层 x=568（colX 原样复用）', () => {
+    const { nodes } = layoutGw()
+    expect(byKey(nodes.value, 'gateway').x).toBe(20)
+    expect(byKey(nodes.value, 'dispatch-d1').x).toBe(348)
+    expect(byKey(nodes.value, 'dispatch-r9').x).toBe(348)
+    expect(byKey(nodes.value, 'backend-b1').x).toBe(568)
+    expect(byKey(nodes.value, 'backend-b9').x).toBe(568)
+  })
+
+  it('紧凑尺寸：行距 92（r9 y=112）；路由节点 h=52、插件行 +22（d1=74、b1=74、r9=52）；网关 h=40；compact 标记只挂在路由节点', () => {
+    const { nodes } = layoutGw()
+    expect(byKey(nodes.value, 'dispatch-r9').y).toBe(112)
+    expect(byKey(nodes.value, 'dispatch-d1').y).toBe(20)
+    expect(byKey(nodes.value, 'backend-b9').y).toBe(112)
+    expect(byKey(nodes.value, 'dispatch-d1').h).toBe(74)
+    expect(byKey(nodes.value, 'backend-b1').h).toBe(74)
+    expect(byKey(nodes.value, 'dispatch-r9').h).toBe(52)
+    expect(byKey(nodes.value, 'backend-b9').h).toBe(52)
+    expect(byKey(nodes.value, 'gateway').h).toBe(40)
+    for (const key of ['dispatch-d1', 'dispatch-r9', 'backend-b1', 'backend-b9']) {
+      expect(byKey(nodes.value, key).compact, `${key} 应带 compact 标记`).toBe(true)
+    }
+    expect(byKey(nodes.value, 'gateway').compact).toBeUndefined()
+  })
+
+  it('合成边：gateway→每个根路由各一条（标签 = 配置 path，无配置不显示）；分发→后置条件边照常', () => {
+    const { edges } = layoutGw()
+    expect(edges.value.map((e) => e.key)).toEqual([
+      'topo-edge-gw-d1', 'topo-edge-gw-r9', 'topo-edge-d1-b1', 'topo-edge-r9-b9'
+    ])
+    expect(edge(edges.value, 'topo-edge-gw-d1').label).toBe('/cfg/**')
+    expect(edge(edges.value, 'topo-edge-gw-r9').label).toBe('')
+    expect(edge(edges.value, 'topo-edge-d1-b1').label).toBe('/cfg/user/**')
+    expect(edge(edges.value, 'topo-edge-r9-b9').label).toBe('/cfg/b9/**')
+  })
+
+  it('合成边几何走同一条水平贝塞尔公式：gw(168,40)→d1(348,57) = M 168 40 C 258 40, 258 57, 348 57', () => {
+    const { edges } = layoutGw()
+    const e = edge(edges.value, 'topo-edge-gw-d1')
+    expect(e.d).toBe('M 168 40 C 258 40, 258 57, 348 57')
+    expect(e.mx).toBe(258)
+    expect(e.my).toBe(48.5)
+  })
+
+  it('画布尺寸随 gateway 起点收紧：canvasW = 756+24 = 780；canvasH 仍兜底 480', () => {
+    const { canvasW, canvasH } = layoutGw()
+    expect(canvasW.value).toBe(780)
+    expect(canvasH.value).toBe(480)
   })
 })
 

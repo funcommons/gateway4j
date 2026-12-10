@@ -17,6 +17,7 @@
  * RoutePluginPanel 以 stub 替身注入（本页只测选中态编排；面板自身契约见其组件测试）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -70,7 +71,6 @@ function dig(obj: unknown, dotPath: string): unknown {
   return dotPath.split('.').reduce<any>((acc, k) => (acc == null ? undefined : acc[k]), obj)
 }
 const t = (key: string) => String(dig(zhCN, key))
-const tv = (key: string, n: number | string) => t(key).replace('{n}', String(n))
 
 /** 拓扑：d1 分发（已发布）+ b1 草稿 / b2 已下线 / b3 变更中 / dr1 无 route_status（旧后端缺省） */
 function defaultTopology() {
@@ -143,7 +143,11 @@ beforeEach(() => {
 })
 
 // ── i18n key 双语存在（铁律 6）──────────────────────────────────────────
-const KEYS = ['v2.nav.routeTopology', 'v2.page.routeTopology', 'v2.routeTopology.title', 'v2.routeTopology.hint', 'v2.routeTopology.loadFailed']
+const KEYS = [
+  'v2.nav.routeTopology', 'v2.page.routeTopology', 'v2.routeTopology.title', 'v2.routeTopology.hint', 'v2.routeTopology.loadFailed',
+  // S26-F3：缩放工具条与右栏占位态文案
+  'v2.routeTopology.zoomIn', 'v2.routeTopology.zoomOut', 'v2.routeTopology.zoomFit', 'v2.routeTopology.zoomHint', 'v2.routeTopology.sidePlaceholder'
+]
 
 describe('v2 route topology — i18n key 双语存在（铁律 6）', () => {
   it.each(KEYS)('%s 在 zh-CN 与 en-US 都存在', (key) => {
@@ -153,9 +157,11 @@ describe('v2 route topology — i18n key 双语存在（铁律 6）', () => {
 })
 
 describe('v2 route topology — 无指标画图（节点数 + 不出现指标 / 健康 DOM + 不调流量审计接口）', () => {
-  it('节点数 = 接口节点数 5 + 固定合成 3 = 8；卡片标题与副标题来自 v2.routeTopology.*', async () => {
+  // S26-F3 追加 B：gateway 起点模式 → 固定合成只剩网关 1 个，计数 = 接口节点数 + 1
+  it('节点数 = 接口节点数 5 + 固定合成 1（网关）= 6；卡片标题与副标题来自 v2.routeTopology.*', async () => {
     const { wrapper } = await factory()
-    expect(nodesAll(wrapper).length).toBe(8)
+    expect(nodesAll(wrapper).length).toBe(6)
+    expect(wrapper.find('[data-testid="topo-node-gateway"]').exists()).toBe(true)
     expect(one(wrapper, 'rt-canvas').text()).toContain(t('v2.routeTopology.title'))
     expect(one(wrapper, 'rt-canvas').text()).toContain(t('v2.routeTopology.hint'))
   })
@@ -181,23 +187,29 @@ describe('v2 route topology — 无指标画图（节点数 + 不出现指标 / 
     expect(mocks.listAuditLogs).not.toHaveBeenCalled()
   })
 
-  it('源码契约（fs）：页面不引用流量 / 审计 / 指标源徽章，且接线 show-lifecycle + refit-key + 配置模式 routeInfo', () => {
+  it('源码契约（fs）：页面不引用流量 / 审计 / 指标源徽章，接线 show-lifecycle + pan-zoom + gateway 起点 + 配置模式 routeInfo；S26-F3 起不再用 refit-key（固定两列，选中不重适应）', () => {
     const source = fs.readFileSync(path.resolve(__dirname, '../Topology.vue'), 'utf-8')
     expect(source).not.toContain('fetchTrafficSummary')
     expect(source).not.toContain('listAuditLogs')
     expect(source).not.toContain('MetricSourceBadge')
     expect(source).toContain('show-lifecycle')
-    expect(source).toContain('refit-key')
+    expect(source).toContain('pan-zoom')
+    expect(source).toContain("origin: 'gateway'")
+    expect(source).toContain('compact: true')
+    expect(source).not.toContain('refit-key')
+    // S26-FV3：is-full 下收掉 FcSection 自带底部 padding，卡片底边只留外壳 16px（高度用满收口）
+    expect(source).toContain('padding-bottom: 0')
     expect(source).toContain('routeInfo')
   })
 
-  it('节点 path 来自 listRoutes（配置）：d1=/api/**、b1=/api/user/**；无配置的 dr1 用占位 —；链节点正文 = global_chain 前 3', async () => {
+  // S26-F3 追加 B：只去掉「客户端」与「插件链」两个固定节点，起点 = 网关集群
+  it('无 client / chain-global 节点（S26-F3 追加 B）；节点 path 仍来自 listRoutes（配置）：d1=/api/**、b1=/api/user/**；无配置的 dr1 用占位 —', async () => {
     const { wrapper } = await factory()
+    expect(wrapper.find('[data-testid="topo-node-client"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="topo-node-chain-global"]').exists()).toBe(false)
     expect(node(wrapper, 'dispatch-d1').text()).toContain('/api/**')
     expect(node(wrapper, 'backend-b1').text()).toContain('/api/user/**')
     expect(node(wrapper, 'backend-dr1').text()).toContain(t('v2.routes.placeholder'))
-    expect(node(wrapper, 'chain-global').text()).toContain(tv('v2.overview.chainCount', 2))
-    expect(node(wrapper, 'chain-global').text()).toContain('安全插件 › 限流插件')
   })
 
   it('生命周期角标（show-lifecycle）：草稿 / 已下线 / 变更中出 topo-status-tag，已发布与缺省不出；草稿与已下线降饱和（is-draft，grayscale 滤镜承担）', async () => {
@@ -245,7 +257,8 @@ describe('v2 route topology — 选中态与侧栏编排（S25-F2b 交互随迁�
     expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
   })
 
-  it('双击 / Enter → /v2/routes/{id}/detail；链节点单击与 Enter → /v2/plugins/chain', async () => {
+  // S26-F3 追加 B：链节点不复存在（页面不再显示共享段泳道入口），双击 / Enter 只剩路由详情导航
+  it('双击 / Enter → /v2/routes/{id}/detail', async () => {
     const { wrapper, router } = await factory()
     await node(wrapper, 'backend-b1').trigger('dblclick')
     await flushPromises()
@@ -255,16 +268,19 @@ describe('v2 route topology — 选中态与侧栏编排（S25-F2b 交互随迁�
     await node(wrapper, 'dispatch-d1').trigger('keydown.enter')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/v2/routes/d1/detail')
-    await router.push('/v2/routes/topology')
+  })
+
+  // S26-F3 追加 A：网关节点不可选中（组件照常上抛 nodeClick，页面层忽略；S26-F4 共享段面板预留）
+  it('网关集群节点单击无反应：不选中、不出面板、占位态保持', async () => {
+    const { wrapper } = await factory()
+    await node(wrapper, 'gateway').trigger('click')
     await flushPromises()
-    await node(wrapper, 'chain-global').trigger('click')
+    expect(node(wrapper, 'gateway').attributes('data-selected')).toBeUndefined()
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(false)
+    expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
+    await node(wrapper, 'gateway').trigger('keydown.space')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
-    await router.back()
-    await flushPromises()
-    await node(wrapper, 'chain-global').trigger('keydown.enter')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(false)
   })
 
   it('关闭（rpp-close）/ 面板内 Esc → 清选中并焦点回来源节点', async () => {
@@ -372,7 +388,8 @@ describe('v2 route topology — 加载失败态（两份都成功才画图，任
     await one(wrapper, 'rt-error-retry').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'rt-error').exists()).toBe(false)
-    expect(nodesAll(wrapper).length).toBe(8)
+    // S26-F3 追加 B：gateway 起点模式 → 恢复后节点数 = 接口 5 + 固定 1（原 8 = 5 + 3）
+    expect(nodesAll(wrapper).length).toBe(6)
   })
 
   it('路由清单失败（拓扑成功）→ 同样出错误条且不画图（两份都成功才画图）', async () => {
@@ -383,12 +400,12 @@ describe('v2 route topology — 加载失败态（两份都成功才画图，任
   })
 
   // S26-FV（A2.2）：失败后不得残留上一次成功时的半截地图与选中态 —— 路由被删 /
-  // 选中路由不在新拓扑里时侧栏要收起（回整行，无 data-selected 残留）
-  it('S26-FV：重拉后选中路由不在新拓扑（路由被删）→ 侧栏收起、选中清空、地图仍在', async () => {
+  // 选中路由不在新拓扑里时右栏回到占位态（S26-F3 追加 A：右栏固定两列常驻，无 data-selected 残留）
+  it('S26-FV：重拉后选中路由不在新拓扑（路由被删）→ 右栏回占位态、选中清空、地图仍在', async () => {
     const { wrapper } = await factory()
     await node(wrapper, 'backend-b1').trigger('click')
     await flushPromises()
-    expect(one(wrapper, 'rt-side').exists()).toBe(true)
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(true)
     expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBe('true')
     // changed → 重拉：新拓扑里 b1 已删（路由被删），拓扑整体仍成功
     const topo = defaultTopology()
@@ -398,22 +415,119 @@ describe('v2 route topology — 加载失败态（两份都成功才画图，任
     await one(wrapper, 'rpp-emit-changed').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'rt-error').exists()).toBe(false)
-    expect(one(wrapper, 'rt-side').exists()).toBe(false)
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(false)
+    expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
     expect(node(wrapper, 'backend-b1').exists()).toBe(false)
     expect(node(wrapper, 'dispatch-d1').exists()).toBe(true)
-    expect(wrapper.find('.rt-grid').classes()).not.toContain('is-split')
   })
 
-  it('S26-FV：重拉失败（拓扑由成功转失败）→ 错误条 + 选中态不残留（侧栏收起回整行）', async () => {
+  it('S26-FV：重拉失败（拓扑由成功转失败）→ 错误条 + 选中态不残留（右栏回占位态）', async () => {
     const { wrapper } = await factory()
     await node(wrapper, 'backend-b1').trigger('click')
     await flushPromises()
-    expect(one(wrapper, 'rt-side').exists()).toBe(true)
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(true)
     mocks.getTopology.mockRejectedValue(new Error('topo down again'))
     await one(wrapper, 'rpp-emit-changed').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'rt-error').exists()).toBe(true)
-    expect(one(wrapper, 'rt-side').exists()).toBe(false)
-    expect(wrapper.find('.rt-grid').classes()).not.toContain('is-split')
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(false)
+    expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
+  })
+
+  // S26-F3 追加 A：地图容器不再随选中变化 → 选中 / 切换 / 取消都不改变地图变换（真浏览器缩放不变核验归 FV）
+  it('选中 / 切换 / 取消不改变地图变换（不再 refit）', async () => {
+    const { wrapper } = await factory()
+    const stageStyle = () => wrapper.find('.topo-stage').attributes('style') ?? ''
+    const s0 = stageStyle()
+    await node(wrapper, 'backend-b1').trigger('click')
+    await flushPromises()
+    expect(stageStyle()).toBe(s0)
+    await node(wrapper, 'dispatch-d1').trigger('click')
+    await flushPromises()
+    expect(stageStyle()).toBe(s0)
+    await one(wrapper, 'rpp-close').trigger('click')
+    await flushPromises()
+    expect(stageStyle()).toBe(s0)
+  })
+})
+
+// ══ S26-F3：放大缩小与平移 + 右栏固定面板 + 高度用满 ══════════════════════════
+describe('v2 route topology — S26-F3 缩放工具条（pan-zoom）', () => {
+  it('工具条渲染：testid 齐、百分比初始 100%（jsdom 量不到容器不 fit）、文案与可访问名来自 i18n', async () => {
+    const { wrapper } = await factory()
+    for (const tid of ['topo-zoom-toolbar', 'topo-zoom-hint', 'topo-zoom-level', 'topo-zoom-in', 'topo-zoom-out', 'topo-zoom-fit']) {
+      expect(one(wrapper, tid).exists(), `缺 ${tid}`).toBe(true)
+    }
+    expect(one(wrapper, 'topo-zoom-level').text()).toBe('100%')
+    expect(one(wrapper, 'topo-zoom-hint').text()).toBe(t('v2.routeTopology.zoomHint'))
+    expect(one(wrapper, 'topo-zoom-in').attributes('aria-label')).toBe(t('v2.routeTopology.zoomIn'))
+    expect(one(wrapper, 'topo-zoom-out').attributes('aria-label')).toBe(t('v2.routeTopology.zoomOut'))
+    expect(one(wrapper, 'topo-zoom-fit').attributes('aria-label')).toBe(t('v2.routeTopology.zoomFit'))
+  })
+
+  it('总览页不开 pan-zoom（fs）：Overview 源码无 pan-zoom / topo-zoom（零变化由其既有用例另钉）', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../overview/Overview.vue'), 'utf-8')
+    expect(source).not.toContain('pan-zoom')
+    expect(source).not.toContain('topo-zoom')
+  })
+})
+
+describe('v2 route topology — S26-F3 右栏固定面板（桌面常驻两列）', () => {
+  it('未选中 → rt-side-placeholder 占位态；选中 → 面板替换占位；关闭 → 占位回、焦点回来源节点', async () => {
+    const { wrapper } = await factory()
+    const ph = one(wrapper, 'rt-side-placeholder')
+    expect(ph.exists()).toBe(true)
+    expect(ph.text()).toContain(t('v2.routeTopology.sidePlaceholder'))
+    await node(wrapper, 'backend-b1').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(false)
+    expect(one(wrapper, 'rpp-panel').exists()).toBe(true)
+    await one(wrapper, 'rpp-close').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('topo-node-backend-b1')
+  })
+})
+
+describe('v2 route topology — S26-F3 高度用满（追加 ②）', () => {
+  it('桌面（>1100px）：根 is-full + 内联高度 = innerHeight - 根顶偏移 - 外壳下内边距（实测不写死魔数）；resize 重量', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: 120, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+    const realInner = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    try {
+      const { wrapper } = await factory()
+      const root = one(wrapper, 'rt-root')
+      expect(root.classes()).toContain('is-full')
+      // 800 - 120（根顶实测偏移）- 0（jsdom 无 .v2-page 外壳 → 下内边距 0）
+      expect(root.attributes('style')).toContain('height: 680px')
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      await nextTick()
+      expect(root.attributes('style')).toContain('height: 780px')
+    } finally {
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockRestore()
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: realInner })
+    }
+  })
+
+  it('窄屏（≤1100px）保持自然流：无 is-full、无内联高度；占位态容器仍在（面板排在地图下方）', async () => {
+    const realMatchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation(((q: string) => ({
+      matches: q === '(max-width: 1100px)', media: q, onchange: null,
+      addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia)
+    try {
+      const { wrapper } = await factory()
+      const root = one(wrapper, 'rt-root')
+      expect(root.classes()).not.toContain('is-full')
+      expect(root.attributes('style')).toBeUndefined()
+      expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
+    } finally {
+      vi.mocked(window.matchMedia).mockRestore()
+      if (realMatchMedia) window.matchMedia = realMatchMedia
+    }
   })
 })

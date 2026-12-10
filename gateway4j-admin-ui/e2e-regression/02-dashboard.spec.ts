@@ -275,11 +275,12 @@ test.describe('BL-02 监控大盘', () => {
   })
 
   // S26-F2（S26钉）路由拓扑页（/v2/routes/topology，总览拓扑的去指标变体）：节点数 = 后端
-  // /v1/monitor/topology nodes + 3（同 02-11 口径）；本页不渲染任何指标 / 健康 DOM（KPI 四卡 /
+  // /v1/monitor/topology nodes + 1（S26-F3 追加 B 起：gateway 起点模式，固定合成只剩「网关集群」
+  // 一个，原 +3 为 client/gateway/chain 三个）；本页不渲染任何指标 / 健康 DOM（KPI 四卡 /
   // 待处理 / 实时事件 / 上游健康 / 数据来源徽章同位不出现）。只读页不造夹具：单击页面上既有的
   // 路由节点（dispatch-/backend- 前缀；开发库基线路由 ≥1，空库则跳过点击段）→ rt-side 侧栏
-  // rpp-panel 打开（S25-F2b 面板复用）→ rpp-close 关闭恢复整行。
-  test('S26-F2 (S26钉) 路由拓扑页：节点数=后端+3、无指标/健康 DOM，单击路由节点 → rpp-panel 打开', async ({ page, shot, diag }) => {
+  // rpp-panel 打开（S25-F2b 面板复用；S26-F3 追加 A 起右栏固定两列常驻）→ rpp-close 关闭回占位态。
+  test('S26-F2 (S26钉) 路由拓扑页：节点数=后端+1、无指标/健康 DOM，单击路由节点 → rpp-panel 打开', async ({ page, shot, diag }) => {
     await page.goto('/v2/routes/topology')
     await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
     const nodes = page.locator('[data-testid^="topo-node-"]')
@@ -290,7 +291,7 @@ test.describe('BL-02 监控大盘', () => {
       const j = await r.json()
       return (j.nodes ?? (j.data ?? {}).nodes ?? []).length
     })
-    await expect.poll(() => nodes.count(), { timeout: 20_000 }).toBe(api + 3)
+    await expect.poll(() => nodes.count(), { timeout: 20_000 }).toBe(api + 1)
     for (const tid of ['kpi-requests', 'pending-card', 'events-card', 'upstream-card', 'overview-source-hint']) {
       expect(await page.getByTestId(tid).count(), `${tid} 不应出现在路由拓扑页`).toBe(0)
     }
@@ -306,6 +307,81 @@ test.describe('BL-02 监控大盘', () => {
       await page.getByTestId('rpp-close').click()
       await expect(page.getByTestId('rpp-panel')).toBeHidden({ timeout: 10_000 })
     }
+  })
+
+  // S26-F3（S26钉）路由拓扑页放大缩小与平移：工具条（topo-zoom-*）可见 → 初始适应百分比 →
+  // 点两次 ＋ 百分比变化 → 点「适应」回到初始值；空白处拖动平移后地图变换变化且无节点被选中；
+  // 从节点起拖超阈值松手后的 click 不触发选中；简单单击节点仍选中（rpp-panel 打开）。
+  test('S26-F3 (S26钉) 路由拓扑工具条：适应→＋×2→适应复位；拖动不平移选中；单击节点仍选中', async ({ page, shot, diag }) => {
+    await page.goto('/v2/routes/topology')
+    await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-testid^="topo-node-"]').first()).toBeVisible({ timeout: 20_000 })
+    const bar = page.getByTestId('topo-zoom-toolbar')
+    await expect(bar).toBeVisible({ timeout: 20_000 })
+    const level = page.getByTestId('topo-zoom-level')
+    const initial = ((await level.textContent()) ?? '').trim()
+    await page.getByTestId('topo-zoom-in').click()
+    await page.getByTestId('topo-zoom-in').click()
+    const zoomed = ((await level.textContent()) ?? '').trim()
+    expect(zoomed, '点两次 ＋ 后百分比应变化').not.toBe(initial)
+    await shot('dashboard', 'S26-F3-topo-zoomed', false)
+    await page.getByTestId('topo-zoom-fit').click()
+    await expect(level).toHaveText(initial)
+
+    const stageStyle = () => page.evaluate(() => document.querySelector('.topo-stage')?.getAttribute('style') ?? '')
+    // fit 下舞台小于视口（两轴居中钳住，拖不动是限位设计行为）→ 先 ＋ 两次放大再验证拖动平移
+    await page.getByTestId('topo-zoom-in').click()
+    await page.getByTestId('topo-zoom-in').click()
+    const card = await page.getByTestId('rt-canvas').boundingBox()
+    expect(card, '画布卡应有几何').toBeTruthy()
+    // S26-FV3 修正：空白点程序化定位——取最低节点底边之下（卡内兜底），固定 0.8h 在大画布时
+    // 可能落在节点/连线上（起拖在节点内 → 不平移），会让「空白拖动应平移」假红
+    const blank = await page.evaluate(() => {
+      const card2 = document.querySelector('[data-testid="rt-canvas"]')!.getBoundingClientRect()
+      let maxBottom = 0
+      document.querySelectorAll('[data-testid^="topo-node-"]').forEach((n) => {
+        maxBottom = Math.max(maxBottom, n.getBoundingClientRect().bottom)
+      })
+      return { x: card2.left + card2.width * 0.5, y: Math.min(maxBottom + 24, card2.bottom - 24) }
+    })
+    const sx = blank.x
+    const sy = blank.y
+    const beforeDrag = await stageStyle()
+    await page.mouse.move(sx, sy)
+    await page.mouse.down()
+    for (let i = 1; i <= 10; i++) {
+      await page.mouse.move(sx + i * 12, sy + i * 8, { steps: 1 })
+      await page.waitForTimeout(40)
+    }
+    await page.mouse.up()
+    await page.waitForTimeout(200)
+    expect(await stageStyle(), '空白处拖动后地图应平移').not.toBe(beforeDrag)
+    expect(await page.locator('[data-testid^="topo-node-"][data-selected="true"]').count(), '拖动空白处不应选中任何节点').toBe(0)
+
+    // 从节点起拖超阈值：不平移（节点拖动归后续票）、松手 click 不选中
+    const routeNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
+    if ((await routeNode.count()) > 0) {
+      const nb = await routeNode.boundingBox()
+      expect(nb).toBeTruthy()
+      const beforeNodeDrag = await stageStyle()
+      // S26-FV3 修正：位移终点收进节点内（+45,+20，低于半高）——此前 +80,+48 会拖出节点，
+      // 松手 click 落在公共祖先而非节点上，抑制路径（拖后 click 不选中）没被真正踩到
+      await page.mouse.move(nb!.x + nb!.width / 2, nb!.y + nb!.height / 2)
+      await page.mouse.down()
+      for (let i = 1; i <= 5; i++) {
+        await page.mouse.move(nb!.x + nb!.width / 2 + i * 9, nb!.y + nb!.height / 2 + i * 4, { steps: 1 })
+        await page.waitForTimeout(40)
+      }
+      await page.mouse.up()
+      await page.waitForTimeout(200)
+      expect(await stageStyle(), '从节点起拖不应平移地图').toBe(beforeNodeDrag)
+      expect(await page.locator('[data-testid^="topo-node-"][data-selected="true"]').count(), '节点起拖松手后的 click 不应选中').toBe(0)
+      await routeNode.click()
+      await expect(routeNode).toHaveAttribute('data-selected', 'true', { timeout: 10_000 })
+      await expect(page.getByTestId('rpp-panel')).toBeVisible({ timeout: 20_000 })
+    }
+    await shot('dashboard', 'S26-F3-topo-panzoom', false)
+    writeEvidence('dashboard', 'S26-F3-topo-panzoom', diag, `初始=${initial}; 放大后=${zoomed}`)
   })
 
   // ── c 类注释保留（v2 无对应面，缺口不造数，契约 §4.5）─────────────────

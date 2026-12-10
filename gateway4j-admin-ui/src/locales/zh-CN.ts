@@ -504,6 +504,12 @@ export default {
       title: '路由拓扑',
       hint: '单击路由管理插件 · 双击查看详情 · 连线标签为匹配路径',
       loadFailed: '拓扑加载失败，地图与路由匹配路径暂不可用',
+      // S26-F3：缩放工具条与右栏占位态（组件不写死文案，经 zoom-labels / 占位槽传入）
+      zoomIn: '放大',
+      zoomOut: '缩小',
+      zoomFit: '适应',
+      zoomHint: '拖动平移 · Ctrl/⌘ + 滚轮缩放',
+      sidePlaceholder: '点击地图上的路由节点，在右侧配置它的插件',
     },
     routes: {
       routeLoadFailed: '路由列表加载失败',
@@ -1033,6 +1039,19 @@ export default {
       loadFailed: '路由插件加载失败',
       moveUp: '上移',
       moveDown: '下移'
+    },
+    // S26-F4a：路由拓扑右侧固定面板的「插件链（共享段）」配置面板（共享段管理语义与链页
+    // 共享段泳道逐项一致；文案键能复用 v2.chain.* 的全部复用，本块只落面板自有文案；
+    // 与 en-US 严格同步）
+    sharedChainPanel: {
+      title: '插件链（共享段）',
+      subtitle: '对所有路由生效；同一定义在某条路由的路由段出现时，以路由段为准',
+      openChain: '在插件链页打开',
+      add: '添加插件',
+      loadFailed: '共享段插件链加载失败',
+      moveUp: '上移',
+      moveDown: '下移',
+      tailNote: '→ 各路由的路由段 → 转发'
     },
     // P4a-1：插件编辑器（v2.plugins.*，与 en-US 严格同步；不引用 plugin.* 旧树。
     // 43 key 契约见 Editor.test.ts 头注，另补 validateScript/jarDropHint 两个页面文案 key；

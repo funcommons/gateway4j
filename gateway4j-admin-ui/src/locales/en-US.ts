@@ -508,6 +508,12 @@ export default {
       title: 'Route Topology',
       hint: 'Click a route to manage plugins · double-click for details · edge labels show match paths',
       loadFailed: 'Failed to load topology; the map and route match paths are unavailable',
+      // S26-F3: zoom toolbar and right-panel placeholder copy (passed into the component, never hardcoded)
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      zoomFit: 'Fit',
+      zoomHint: 'Drag to pan · Ctrl/⌘ + scroll to zoom',
+      sidePlaceholder: 'Click a route node on the map to configure its plugins in this panel',
     },
     routes: {
       routeLoadFailed: 'Failed to load the route list',
@@ -1042,6 +1048,19 @@ export default {
       loadFailed: 'Failed to load route plugins',
       moveUp: 'Move up',
       moveDown: 'Move down'
+    },
+    // S26-F4a: shared plugin chain panel for the route topology side panel (shared-segment
+    // semantics mirror the chain page's shared-segment lane; v2.chain.* keys are reused wherever
+    // possible, this block only carries panel-specific copy; kept strictly in sync with zh-CN)
+    sharedChainPanel: {
+      title: 'Plugin chain (shared segment)',
+      subtitle: 'Applies to all routes; when the same definition also appears in the route segment of a route, that route segment takes precedence',
+      openChain: 'Open in chain page',
+      add: 'Add plugin',
+      loadFailed: 'Failed to load the shared plugin chain',
+      moveUp: 'Move up',
+      moveDown: 'Move down',
+      tailNote: '→ Route segments of each route → Forward'
     },
     // P4a-1: plugin editor (v2.plugins.*, kept strictly in sync with zh-CN; no references to the legacy plugin.* tree.
     // 43-key contract listed in the Editor.test.ts header; validateScript/jarDropHint added as page copy;
