@@ -1,0 +1,38 @@
+用例: S24-06a_S24钉_共享段拖拽排序_PUT_global-chain_sort_即时生效_刷新后保持_API_sort_order_对账一致__FAIL
+时间: 2026-12-11T05:45:37.720Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/plugins/global-chain
+200 POST /v1/plugins
+200 POST /v1/plugins/global-chain
+200 POST /v1/plugins
+200 POST /v1/plugins/global-chain
+200 GET /v1/plugins/global-chain
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/plugins/global-chain
+200 DELETE /v1/plugins/global-chain/441
+200 GET /v1/plugins/global-chain
+200 DELETE /v1/plugins/global-chain/442
+200 PUT /v1/plugins/global-chain/sort
+200 DELETE /v1/plugins/2131264118240772097
+200 DELETE /v1/plugins/2131264118333046785
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json

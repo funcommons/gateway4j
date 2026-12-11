@@ -1,0 +1,35 @@
+用例: S24-06d-bind-overrides-shared
+时间: 2026-12-11T05:45:45.345Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+200 POST /v1/plugins/global-chain
+200 POST /v1/routes
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes
+200 GET /v1/routes/2131264146627821569/plugins
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/routes/2131264146627821569/plugins
+200 GET /v1/routes/2131264146627821569/plugins
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes/2131264146627821569/plugins
+
+--- Extra ---
+夹具=e2e_ovr_mxikbfmp541(pk=2131264146548129794, type=param-mapping); route=2131264146627821569; binding=446; overridden 标记已渲染

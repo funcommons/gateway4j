@@ -1,0 +1,45 @@
+用例: S25-F2b_S25钉_拓扑单击路由_侧栏管理路由段插件_rpp-panel_打开_添加上_chips_解绑消失__FAIL
+时间: 2026-12-11T05:37:56.905Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/stream?token=<redacted> :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/routes/status
+200 GET /v1/monitor/stream?token=<redacted>
+200 POST /v1/routes
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/audit/logs?page=1&pageSize=5
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/topology
+200 GET /v1/routes/2131262096141647873/plugins
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes
+200 POST /v1/routes/2131262096141647873/plugins
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/routes/2131262096141647873/plugins
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes/2131262096141647873/plugins
+200 GET /v1/monitor/topology
+200 DELETE /v1/routes/2131262096141647873/plugins/438
+200 DELETE /v1/routes/2131262096141647873
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json

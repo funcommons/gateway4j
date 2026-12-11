@@ -1,0 +1,32 @@
+用例: S25-F2b-chain-deeplink
+时间: 2026-12-11T05:45:46.406Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/routes
+200 POST /v1/routes/2131264153267404802/plugins
+200 GET /v1/routes/2131264153267404802/plugins
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/runtime-status
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes
+200 GET /v1/routes/2131264153267404802/plugins
+200 GET /v1/plugins?page=1&page_size=200
+
+--- Extra ---
+夹具=e2e_deep_mxikbgux877; route=2131264153267404802; rowPk=-21; binding=447

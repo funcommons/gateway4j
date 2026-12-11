@@ -1,0 +1,21 @@
+用例: 04-10-undo-redo-state
+时间: 2026-12-11T05:42:16.715Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/routes/2131263273939959810
+200 GET /v1/routes/2131263273939959810/canvas
+
+--- Extra ---
+撤销按钮禁用态: 操作前=true; 撤销→重做可用=true

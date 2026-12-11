@@ -1,0 +1,1135 @@
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/26.13.1_2/bin/node",
+      "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/node_modules/.bin/playwright",
+      "test",
+      "--config=playwright.gateway.config.ts"
+    ],
+    "configFile": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/playwright.gateway.config.ts",
+    "rootDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 180000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/Users/justin/codes/funcommons/gateway4j/test-report/2026-12-11-02/gateway-data-plane-results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "data-plane-security.spec.ts",
+      "file": "data-plane-security.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "场景1 key-auth：缺/错 apikey 拦截 401，对 key 放行 200（header 与 query 两条通道）",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 0,
+                  "error": {
+                    "message": "Error: plugin_id=basic-auth 已被非本套件行占用（plugin_name=Basic认证插件 id=2130608321595363330）——不能劫持也不能重复创建，需人工处理\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: plugin_id=basic-auth 已被非本套件行占用（plugin_name=Basic认证插件 id=2130608321595363330）——不能劫持也不能重复创建，需人工处理\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at ensureEnabledPluginRow (/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts:329:7)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts:440:5",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts",
+                      "column": 7,
+                      "line": 329
+                    },
+                    "snippet": "  327 |       String(existing.plugin_name ?? '').startsWith('gwtest'),\n  328 |       `plugin_id=${builtinId} 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,\n> 329 |     ).toBe(true)\n      |       ^\n  330 |     // S24（契约 §16.7 位置模型）：行模型无 scope/sort_order —— 形状钉派生字段：本套件的\n  331 |     // 安全插件行只随绑定生效、从不进共享段（in_shared_chain=false），route_count 是数字即\n  332 |     // 行形状符合 S24 派生字段契约（复用判定从 scope=ROUTE 换轨）。"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts",
+                        "column": 7,
+                        "line": 329
+                      },
+                      "message": "Error: plugin_id=basic-auth 已被非本套件行占用（plugin_name=Basic认证插件 id=2130608321595363330）——不能劫持也不能重复创建，需人工处理\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  327 |       String(existing.plugin_name ?? '').startsWith('gwtest'),\n  328 |       `plugin_id=${builtinId} 已被非本套件行占用（plugin_name=${existing.plugin_name} id=${existing.id}）——不能劫持也不能重复创建，需人工处理`,\n> 329 |     ).toBe(true)\n      |       ^\n  330 |     // S24（契约 §16.7 位置模型）：行模型无 scope/sort_order —— 形状钉派生字段：本套件的\n  331 |     // 安全插件行只随绑定生效、从不进共享段（in_shared_chain=false），route_count 是数字即\n  332 |     // 行形状符合 S24 派生字段契约（复用判定从 scope=ROUTE 换轨）。\n    at ensureEnabledPluginRow (/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts:329:7)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts:440:5"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=82955 RUN=mxijnz9c\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:29.862Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-security-场景1-ke-28f6e-放行-200（header-与-query-两条通道）/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-security-场景1-ke-28f6e-放行-200（header-与-query-两条通道）/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane-security.spec.ts",
+                    "column": 7,
+                    "line": 329
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-52efec1fc57e79486782",
+          "file": "data-plane-security.spec.ts",
+          "line": 611,
+          "column": 1
+        },
+        {
+          "title": "场景2 basic-auth：无凭据/错口令/未知用户拦截 401，对口令放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-f5e33c53267467636a37",
+          "file": "data-plane-security.spec.ts",
+          "line": 632,
+          "column": 1
+        },
+        {
+          "title": "场景3 jwt：无 token/乱串/伪签/过期均 401，合法 HS256 自签 token 放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-1f0049e9e9da35c7c3e4",
+          "file": "data-plane-security.spec.ts",
+          "line": 663,
+          "column": 1
+        },
+        {
+          "title": "场景4 sign：缺签名/错签/错 appKey/超时时间戳均 401，正确 HMAC 放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-7c5c8cf87a35c38aee45",
+          "file": "data-plane-security.spec.ts",
+          "line": 695,
+          "column": 1
+        },
+        {
+          "title": "场景5 waf：permission=reject 一刀切 403（含注入样例）→ PATCH allow 后放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-2f4b1f5bc49d6493952d",
+          "file": "data-plane-security.spec.ts",
+          "line": 733,
+          "column": 1
+        },
+        {
+          "title": "场景6 circuit-breaker：闭合放行 200 → 限流拒绝 429 → 熔断 OPEN 短路 503 空体",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-1f53685e6175aa12e0bf",
+          "file": "data-plane-security.spec.ts",
+          "line": 767,
+          "column": 1
+        },
+        {
+          "title": "场景7 sentinel：同秒超阈值流量 429，未绑定对照路由不受影响",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-017d7ec4d4d80f1c7906",
+          "file": "data-plane-security.spec.ts",
+          "line": 809,
+          "column": 1
+        },
+        {
+          "title": "场景8 oauth2：无 token 302 跳转 / introspection 拒绝或故障 401 / 合法令牌放行 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-48ac2c37c9a276729ad7",
+          "file": "data-plane-security.spec.ts",
+          "line": 840,
+          "column": 1
+        },
+        {
+          "title": "场景9 fail-open 契约：绑定安全插件但配置为空 → 直通 200 而非 500/401",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-dd6cc06d50ff61af3dfd",
+          "file": "data-plane-security.spec.ts",
+          "line": 866,
+          "column": 1
+        },
+        {
+          "title": "场景10 管理面不可达：9300 上 /v1/users 与 /v1/routes 不得 200",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": -1,
+                  "parallelIndex": -1,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:31.893Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "8d3899c7054522d3d898-2bd56771456e73e2386e",
+          "file": "data-plane-security.spec.ts",
+          "line": 891,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "data-plane.spec.ts",
+      "file": "data-plane.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "场景1 基础转发：建路由→发布→网关转发到 echo",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 45045,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:277:8",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 8,
+                      "line": 277
+                    },
+                    "snippet": "  275 |         { timeout: 45_000, intervals: [2_000] },\n  276 |       )\n> 277 |       .toBe(true)\n      |        ^\n  278 |   } catch (e) {\n  279 |     console.warn(`[场景1] 轮询超时（45s），最后观测 http=${lastStatus} body=${lastBody}`)\n  280 |     throw e"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 8,
+                        "line": 277
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  275 |         { timeout: 45_000, intervals: [2_000] },\n  276 |       )\n> 277 |       .toBe(true)\n      |        ^\n  278 |   } catch (e) {\n  279 |     console.warn(`[场景1] 轮询超时（45s），最后观测 http=${lastStatus} body=${lastBody}`)\n  280 |     throw e\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:277:8"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=83041 RUN=mxijo0z5\n"
+                    },
+                    {
+                      "text": "[场景1] route=gwtest_base_mxijo0z5_99mt id=2131259569241260034 已发布，等待网关生效\n"
+                    }
+                  ],
+                  "stderr": [
+                    {
+                      "text": "[场景1] 轮询超时（45s），最后观测 http=200 body=<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <link rel=\"icon\" id=\"favicon\" href=\"//gw.alicdn.com/imgextra/i3/O1CN01eMicSg1GVD4uXMWGv_!!6000000000627-73-tps-32-32.ico\" typ\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:27:32.087Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景1-基础转发：建路由→发布→网关转发到-echo/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景1-基础转发：建路由→发布→网关转发到-echo/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 8,
+                    "line": 277
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-1c9621f2ef8990a4168a",
+          "file": "data-plane.spec.ts",
+          "line": 247,
+          "column": 1
+        },
+        {
+          "title": "场景2 分发路由：HEADER x-ver 条件分流到不同子路由",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 45230,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at verify (/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:356:10)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:367:22",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 10,
+                      "line": 356
+                    },
+                    "snippet": "  354 |           { timeout: 45_000, intervals: [2_000] },\n  355 |         )\n> 356 |         .toBe(true)\n      |          ^\n  357 |     } catch (e) {\n  358 |       console.warn(\n  359 |         `[场景2] x-ver=${ver} 轮询超时（45s），最后观测 http=${status} body=${JSON.stringify(body).slice(0, 200)}`,"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 10,
+                        "line": 356
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  354 |           { timeout: 45_000, intervals: [2_000] },\n  355 |         )\n> 356 |         .toBe(true)\n      |          ^\n  357 |     } catch (e) {\n  358 |       console.warn(\n  359 |         `[场景2] x-ver=${ver} 轮询超时（45s），最后观测 http=${status} body=${JSON.stringify(body).slice(0, 200)}`,\n    at verify (/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:356:10)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:367:22"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=83492 RUN=mxijp0ke\n"
+                    },
+                    {
+                      "text": "[场景2] routes a=2131259762795806721 b=2131259762858721281 dispatch=2131259762909052930 全部已发布，等待网关生效\n"
+                    }
+                  ],
+                  "stderr": [
+                    {
+                      "text": "[场景2] x-ver=v1 轮询超时（45s），最后观测 http=200 body=\"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n  <head>\\n    <meta charset=\\\"UTF-8\\\" />\\n    <link rel=\\\"icon\\\" id=\\\"favicon\\\" href=\\\"//gw.alicdn.com/imgextra/i3/O1CN01eMicSg1GVD4uXMWGv_!!6000000000627-73-tps-\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:28:18.212Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景2-分发路由：HEADER-x-ver-条件分流到不同子路由/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景2-分发路由：HEADER-x-ver-条件分流到不同子路由/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 10,
+                    "line": 356
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-015c106901b7ae31149a",
+          "file": "data-plane.spec.ts",
+          "line": 288,
+          "column": 1
+        },
+        {
+          "title": "场景3 热更新：路由下线后网关在 45s 内摘除",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 44973,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:409:8",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 8,
+                      "line": 409
+                    },
+                    "snippet": "  407 |         { timeout: 45_000, intervals: [2_000] },\n  408 |       )\n> 409 |       .toBe(true)\n      |        ^\n  410 |   } catch (e) {\n  411 |     console.warn(`[场景3] 前置确认超时（下线前路由未在数据面生效），最后观测 http=${beforeStatus} body=${beforeBody}`)\n  412 |     throw e"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 8,
+                        "line": 409
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  407 |         { timeout: 45_000, intervals: [2_000] },\n  408 |       )\n> 409 |       .toBe(true)\n      |        ^\n  410 |   } catch (e) {\n  411 |     console.warn(`[场景3] 前置确认超时（下线前路由未在数据面生效），最后观测 http=${beforeStatus} body=${beforeBody}`)\n  412 |     throw e\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:409:8"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=84305 RUN=mxijq0ae\n"
+                    },
+                    {
+                      "text": "[场景3] route=gwtest_s3_mxijq0ae_44dz id=2131259956945944577 已发布\n"
+                    }
+                  ],
+                  "stderr": [
+                    {
+                      "text": "[场景3] 前置确认超时（下线前路由未在数据面生效），最后观测 http=200 body=<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <link rel=\"icon\" id=\"favicon\" href=\"//gw.alicdn.com/imgextra/i3/O1CN01eMicSg1GVD4uXMWGv_!!6000000000627-73-tps-32-32.ico\" typ\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:29:04.508Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景3-热更新：路由下线后网关在-45s-内摘除/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景3-热更新：路由下线后网关在-45s-内摘除/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 8,
+                    "line": 409
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-687207746fc8ba99d722",
+          "file": "data-plane.spec.ts",
+          "line": 380,
+          "column": 1
+        },
+        {
+          "title": "场景4 404兜底：未匹配任何路径应得到网关明确的非转发响应",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=84674 RUN=mxijqztz\n"
+                    },
+                    {
+                      "text": "[场景4] 实际响应 http=404 body={\"code\":40400,\"message\":\"无匹配路由\",\"data\":null,\"success\":false,\"fail\":true,\"trace_id\":\"ee7f73a1-963e-41f2-8423-8220b5cf0c14\"}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:29:50.574Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-4dd1d92cfc0671b8af9d",
+          "file": "data-plane.spec.ts",
+          "line": 441,
+          "column": 1
+        },
+        {
+          "title": "场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生效",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 4,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 45050,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:510:10",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 10,
+                      "line": 510
+                    },
+                    "snippet": "  508 |           { timeout: 45_000, intervals: [2_000] },\n  509 |         )\n> 510 |         .toBe(true)\n      |          ^\n  511 |     } catch (e) {\n  512 |       console.warn(`[场景5] 转发轮询超时（45s），最后观测 http=${status} body=${JSON.stringify(body).slice(0, 200)}`)\n  513 |       throw e"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 10,
+                        "line": 510
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  508 |           { timeout: 45_000, intervals: [2_000] },\n  509 |         )\n> 510 |         .toBe(true)\n      |          ^\n  511 |     } catch (e) {\n  512 |       console.warn(`[场景5] 转发轮询超时（45s），最后观测 http=${status} body=${JSON.stringify(body).slice(0, 200)}`)\n  513 |       throw e\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:510:10"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[场景5] ENABLED 插件: dingtalk, tracing, logging, sharing, security, metrics, basic-auth\n"
+                    },
+                    {
+                      "text": "[场景5] route=gwtest_plugin_mxijqztz_5fia 插件=gwtest_mock_mxijqztz_2asx 已发布，等待网关生效\n"
+                    }
+                  ],
+                  "stderr": [
+                    {
+                      "text": "[场景5] 转发轮询超时（45s），最后观测 http=200 body=\"<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n  <head>\\n    <meta charset=\\\"UTF-8\\\" />\\n    <link rel=\\\"icon\\\" id=\\\"favicon\\\" href=\\\"//gw.alicdn.com/imgextra/i3/O1CN01eMicSg1GVD4uXMWGv_!!6000000000627-73-tps-\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:29:51.376Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景5-插件链冒烟：绑定-Mock-插件（可短路）观察是否生效/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景5-插件链冒烟：绑定-Mock-插件（可短路）观察是否生效/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 10,
+                    "line": 510
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-329dced5446f7f7744f7",
+          "file": "data-plane.spec.ts",
+          "line": 456,
+          "column": 1
+        },
+        {
+          "title": "场景6 (S23钉) 绑定 mock 插件后零管理操作，15s 内数据面生效；解绑同样直接生效",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 5,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 44931,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:613:6",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 6,
+                      "line": 613
+                    },
+                    "snippet": "  611 |       { timeout: 45_000, intervals: [2_000] },\n  612 |     )\n> 613 |     .toBe(true)\n      |      ^\n  614 |   console.log(`[场景6] 基线转发已通 route=${route.route_name}，开始唯一一次管理操作：bind`)\n  615 |\n  616 |   // 2) 唯一管理操作 = bind（POST /v1/routes/{id}/plugins）。S23-B1 前绑定写不发"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 6,
+                        "line": 613
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  611 |       { timeout: 45_000, intervals: [2_000] },\n  612 |     )\n> 613 |     .toBe(true)\n      |      ^\n  614 |   console.log(`[场景6] 基线转发已通 route=${route.route_name}，开始唯一一次管理操作：bind`)\n  615 |\n  616 |   // 2) 唯一管理操作 = bind（POST /v1/routes/{id}/plugins）。S23-B1 前绑定写不发\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:613:6"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=85125 RUN=mxijrzhj\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:30:36.784Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景6-S23钉-绑定-mock-插件后零管理操作，15s-内数据面生效；解绑同样直接生效/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景6-S23钉-绑定-mock-插件后零管理操作，15s-内数据面生效；解绑同样直接生效/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 6,
+                    "line": 613
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-40b6bec63936dfc73b55",
+          "file": "data-plane.spec.ts",
+          "line": 591,
+          "column": 1
+        },
+        {
+          "title": "场景7 (S24钉) 同一定义共享段位置与路由段位置各拿各的生效配置：A=X-Mod:shared、B=X-Mod:route 且头只出现一次",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 6,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 44625,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"shared\"\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"shared\"\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:812:8",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 8,
+                      "line": 812
+                    },
+                    "snippet": "  810 |     await expect\n  811 |       .poll(async () => (await gwProbe(`${pathA}/ping`)).xMod, { timeout: 45_000, intervals: [2_000] })\n> 812 |       .toBe('shared')\n      |        ^\n  813 |     await expect\n  814 |       .poll(async () => (await gwProbe(`${pathB}/ping`)).xMod, { timeout: 45_000, intervals: [2_000] })\n  815 |       .toBe('route')"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 8,
+                        "line": 812
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"shared\"\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  810 |     await expect\n  811 |       .poll(async () => (await gwProbe(`${pathA}/ping`)).xMod, { timeout: 45_000, intervals: [2_000] })\n> 812 |       .toBe('shared')\n      |        ^\n  813 |     await expect\n  814 |       .poll(async () => (await gwProbe(`${pathB}/ping`)).xMod, { timeout: 45_000, intervals: [2_000] })\n  815 |       .toBe('route')\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:812:8"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=85457 RUN=mxijsz00\n"
+                    },
+                    {
+                      "text": "[场景7] 清理完成（共享段位置 433 已移出、路由 A/B 已删）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:31:22.806Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景7-S24钉-同一定义共享-07152-hared、B-X-Mod-route-且头只出现一次/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景7-S24钉-同一定义共享-07152-hared、B-X-Mod-route-且头只出现一次/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 8,
+                    "line": 812
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-96e8b5c5e226057d9759",
+          "file": "data-plane.spec.ts",
+          "line": 781,
+          "column": 1
+        },
+        {
+          "title": "场景8 (S24钉) rewrite 路由段 binding_config 覆盖定义配置：A 重写为 /shared/ping、B 重写为 /route/ping",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 7,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 44789,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:879:8",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 8,
+                      "line": 879
+                    },
+                    "snippet": "  877 |         { timeout: 45_000, intervals: [2_000] },\n  878 |       )\n> 879 |       .toBe(true)\n      |        ^\n  880 |     // B：路由段 binding_config 覆盖 → /route/ping（若 binding_config 仍是死配置，这里会停在 /shared/ping）\n  881 |     await expect\n  882 |       .poll("
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 8,
+                        "line": 879
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  877 |         { timeout: 45_000, intervals: [2_000] },\n  878 |       )\n> 879 |       .toBe(true)\n      |        ^\n  880 |     // B：路由段 binding_config 覆盖 → /route/ping（若 binding_config 仍是死配置，这里会停在 /shared/ping）\n  881 |     await expect\n  882 |       .poll(\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:879:8"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=85952 RUN=mxijty96\n"
+                    },
+                    {
+                      "text": "[场景8] 清理完成（共享段位置 435 已移出、路由 A/B 已删）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:32:08.496Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景8-S24钉-rewrit-47619-hared-ping、B-重写为-route-ping/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景8-S24钉-rewrit-47619-hared-ping、B-重写为-route-ping/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 8,
+                    "line": 879
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-48aac13f87445fbfb342",
+          "file": "data-plane.spec.ts",
+          "line": 839,
+          "column": 1
+        },
+        {
+          "title": "场景9 (S24钉) 共享段位置对全部路由生效：两条无绑定路由都带 X-Shared:1，API 移出后都不带",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 8,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 44563,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:929:8",
+                    "location": {
+                      "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                      "column": 8,
+                      "line": 929
+                    },
+                    "snippet": "  927 |     await expect\n  928 |       .poll(async () => (await gwProbe(`${pathC}/ping`)).xShared, { timeout: 45_000, intervals: [2_000] })\n> 929 |       .toBe('1')\n      |        ^\n  930 |     await expect\n  931 |       .poll(async () => (await gwProbe(`${pathD}/ping`)).xShared, { timeout: 45_000, intervals: [2_000] })\n  932 |       .toBe('1')"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                        "column": 8,
+                        "line": 929
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\nCall Log:\n- Timeout 45000ms exceeded while waiting on the predicate\n\n  927 |     await expect\n  928 |       .poll(async () => (await gwProbe(`${pathC}/ping`)).xShared, { timeout: 45_000, intervals: [2_000] })\n> 929 |       .toBe('1')\n      |        ^\n  930 |     await expect\n  931 |       .poll(async () => (await gwProbe(`${pathD}/ping`)).xShared, { timeout: 45_000, intervals: [2_000] })\n  932 |       .toBe('1')\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts:929:8"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=86261 RUN=mxijuxmv\n"
+                    },
+                    {
+                      "text": "[场景9] 清理完成（路由 C/D 已删、共享段位置已移出）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-11T05:32:54.349Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景9-S24钉-共享段位置对-e7df7-定路由都带-X-Shared-1，API-移出后都不带/error-context.md"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/data-plane-场景9-S24钉-共享段位置对-e7df7-定路由都带-X-Shared-1，API-移出后都不带/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway/data-plane.spec.ts",
+                    "column": 8,
+                    "line": 929
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-2e1ee7acb959a77cfdb1",
+          "file": "data-plane.spec.ts",
+          "line": 906,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-11T05:27:29.644Z",
+    "duration": 370168.282,
+    "expected": 1,
+    "skipped": 9,
+    "unexpected": 9,
+    "flaky": 0
+  }
+}

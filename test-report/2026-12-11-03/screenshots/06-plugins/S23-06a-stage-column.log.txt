@@ -1,0 +1,23 @@
+用例: S23-06a-stage-column
+时间: 2026-12-11T05:44:40.581Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+200 GET /v1/plugins?page=1&page_size=20&keyword=e2e_stage_mxika1kk301
+200 GET /v1/plugins?page=1&page_size=20&plugin_type=BUILTIN
+200 GET /v1/plugins?page=1&page_size=20&plugin_type=BUILTIN
+
+--- Extra ---
+夹具=e2e_stage_mxika1kk301(pk=2131263874442657793) 阶段=「—」; security 阶段=前置; BUILTIN 行阶段集合=[后置/前置/前置/前后/前置/前置/前后/前置/前后/前置]
