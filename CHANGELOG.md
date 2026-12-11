@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S26 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S27 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
 
 ## 版本策略（建议，未执行）
 
@@ -54,6 +54,17 @@
 - **S24-B1** `1bfa014` 插件 SPI 新重载 `GatewayPlugin.execute(PluginContext, PluginChain)`（default 落回旧签名，第三方 JAR / Groovy 插件不改即兼容）+ `PluginContext.config()`（当前链位置的生效配置）与 `withConfig` 不可变视图——内置插件自 B4/B5 起改为执行期经它取配置（契约 §16.7）
 - **S25-F2** `085cdcc` / `18fe71f`（排版微调 `ab40544`） 拓扑总览**原地管理路由段插件**：单击路由节点 → 选中并在右列顶部出侧栏（不遮罩、不挤占画布）——共享段只读（停用置灰置尾、被本路由覆盖的位置标出）、路由段可改（添加 / 启用 / 解绑 / ↑↓ / 位置配置，请求体与链页逐项一致）、切换路由、「在插件链页打开」；每次写操作后拓扑重拉，节点上的插件行即时刷新；面板对共享段零写操作（段隔离不变，ADR-023）。链页的位置配置弹窗与插件选择器抽成共用组件（`PlacementConfigDialog` / `PluginPickerDialog` / `useDefinitionRow`），链页行为零变化。链页新增深链 `/v2/plugins/chain?scope=route&route=<id>` 直达某条路由的路由视图（契约 §16.8）
 - **S26-F2** `ef2f916` 新页「路由拓扑」`/v2/routes/topology`（路由名 `V2RouteTopology`，权限 `route:read`）：拓扑总览的地图去掉全部指标与健康数据（无 KPI 四卡、无节点 QPS / P95、无上游可达状态点与延迟、无右列待处理 / 实时事件 / 上游健康与数据来源徽章——不调用 traffic-summary 与审计接口），只留结构（客户端 → 网关 → 插件链（共享段）→ 路由）与路由匹配路径（来自 `listRoutes()` 配置，不来自流量）；交互沿用 S25-F2b——单击路由节点右列（336px）出侧栏管理该路由的路由段插件、双击 / Enter 进详情、空格 = 单击、链节点去链页，另加路由生命周期角标（草稿 / 离线 / 变更中，草稿与离线降饱和）；地图占满整行、选中后变两列并重新量宽缩放。侧边栏「路由」组排「路由列表」之后、⌘K 可搜到；后端零改动（`GET /v1/monitor/topology` 与 `GET /v1/routes` 都只校验登录，只有路由权限也能用）（契约 §16.9）
+- **S26-F3** `6c8ccac`（含独立评审 S26-FV3 修复） 路由拓扑地图**缩放平移 + 页面壳**：`TopologyGraph` 可选 `panZoom`（缺省 false，总览零变化）——进页「适应」（比例上限 1）、右下角工具条 `topo-zoom-*`（每步 ×1.25、20%–400%）、`Ctrl/⌘ + 滚轮` 以光标为中心缩放、拖空白平移（限位：两轴可见交集 ≥ 120px、小轴居中；resize 回适应）；**平移只从空白背景起拖**（节点起拖超 4px 不平移且不触发选中）；`useTopologyLayout` 新增 `origin:'gateway'`（起点只留「网关集群」，网关 → 每根路由一条合成边、标签 = 配置 path）与 `compact`（路由节点高 52、行距 92）；路由拓扑页卡片高度用满（偏移实测）、固定两列（地图 + 336px 右栏常驻、未选中占位态）、选中态 `{kind:'route'|'gateway'|null}` 且**不再引起地图重新缩放**；节点计数口径改「接口节点数 + 1」（契约 §16.9）
+- **S26-F4** `c11df1a`（接线 `036dc02`，与 S27-W1 同提交） 「插件链（共享段）」右栏配置面板 `SharedChainPanel`（自包含取数）：定义总开关 / 位置配置 / 移出共享段 / ↑↓ 排序 / 添加，请求体与链页共享段泳道逐项一致；**只做共享段写操作**（源码扫描 + 运行时哨兵）、无 `plugin` 编辑权限只读；接线进路由拓扑页右栏——单击「网关集群」出面板、占位态入口 `rt-open-shared`、共享段 ↔ 路由直接切换、Esc 清选中、`changed` 重拉拓扑（契约 §16.9）
+- **S27-P1** `4af3cdc`（类型修正 `27396b6`） 拓扑布局存储层（本机实现）`createTopologyLayoutStore`：load / save / patch / reset，版本化 `{v:1, positions}`，localStorage 异常降级仅内存（契约 §16.10）
+- **S27-P2** `276e2b4` 路由单条操作 composable `useRouteActions`：快捷发布 / 下线 / 复制 / 删除 + 5 秒撤销窗口，语义与路由列表页逐项对齐（列表页不动）；显隐纯函数 `canEditRoute` / `canOfflineRoute`（契约 §16.10）
+- **S27-B1** `1225c04` 布局服务端存储（后端）：表 `gw_ui_layout`（Flyway V1.10.0）+ `GET / PATCH / DELETE /v1/ui/layouts/{key}`——路由拓扑页节点位置的服务端持久化，**多用户共用一份**；PATCH 合并语义（只传被拖动的节点、`null` 删该节点位置）与 `version` 自增在 SQL 单条 upsert 内原子完成，并发各改各的互不覆盖；视图状态不参与配置指纹 / 事件、不进快照 / 导入导出、不审计；校验全走 10100、限流双钉（PATCH 60/min/IP、DELETE 30/min/IP）（契约 §16.10，API_CONTRACT §22、DATABASE_DESIGN §5.17）
+- **S27-F1a** `1a32738`（评审修复 `541fac3`） 地图组件节点交互（全部可选 prop，缺省零变化）：节点拖动（位移 ÷ 缩放、连线跟随、拖后不选中、Shift+方向键微调）、位置覆盖、按 key 选中高亮 `selected-node-key`、聚焦 `focus-key`、重置布局、选中节点上的「＋」、右键事件、遮蔽预警标记；新增 emits `nodeMove / nodeAdd / layoutReset / nodeContextmenu`（契约 §16.10）
+- **S27-P3** `b4f22e2`（评审修复 `a2afa2d`） 布局服务端存储前端实现：`api/uiLayout.ts` + `createServerTopologyLayoutStore`（服务端为主、本机缓存；`patch` 去抖 1 秒合并、失败留队补传、429 退避、只读零写请求；`syncState` / `refresh` / `flush` / `dispose`）（契约 §16.10）
+- **S27-F2a** `6fcec74` 概览面板 + 右键菜单组件：`routeMenu.ts`（`buildRouteMenu`，11 条目）/ `RouteNodeMenu.vue` / `RouteOverviewPanel.vue`，显隐与列表页逐项一致；「决策树」为分发路由新增入口（列表页没有）（契约 §16.10）
+- **S27-F3a** `6fcec74` 拓扑工具条组件 `TopologyToolbar`：配置同步 chip（可 `restartSync` 重试）/「谁会接这个 URL」/ 新建入口 + `whoSimulate.ts`（契约 §16.10）
+- **S27-P4** `6fcec74`（含 FV-e 修复两处） 新建页 / 向导深链参数：向导支持 `?parent` + `?from`，新建页只支持 `?from`（批量接口无 parent 字段）（契约 §16.10）
+- **S27-W1** `036dc02`（含 S26-F4b 接线） 路由拓扑页总接线**全部落地**（落点对照表 11 项逐项做到）：工具条 / 右栏「概览 · 插件」标签页 / 右键菜单（关闭后焦点回来源节点）/「＋」/ 布局存储 / 撤销条 / 遮蔽预警 / URL 选中 / 空状态与骨架；`Topology.vue` 423 → 1006 行、页面测试 41 → 90 例；E2E 只读钉 2 条（契约 §16.10）
 
 ### Changed
 
@@ -125,6 +136,8 @@
 - **S23-B3** `1e9a2eb` **logging 开请求体日志（`logRequestBody=true`）后带体请求挂死**：读请求体的分支用 `flatMap(委派).switchIfEmpty(无体分支)`，而 `chain.execute` 返回的 `Mono<Void>` 以空值完成、`switchIfEmpty` 必然误触发——带体请求被委派两次（第二次体已耗尽，旧模型下上游等待永不完成）；`param-mapping` / `cryptor-request` 共用的 `PluginBodySupport.rewriteRequestBody` 同款双转发，一并收口；**cache 捕获与响应体聚合不 release 源 DataBuffer**（内存泄漏）；**sharing 传播死代码**（`exchange.getRequest().mutate(...).build()` 的结果被丢弃，共享数据从未传到下游请求头）→ 真正把 `gw4j:shared:*` 传播成 `X-Gw4j-<key>` 请求头；**Redis 模式缓存条目丢响应头**（恢复条目后缺 Content-Type 等头）（契约 §16.6）
 - **S23-B5** `091425d` **模拟请求对非法 IP 字面量做 DNS 解析**（`remote_address` 填非法字面量时 `InetAddress.getByName` 走解析，最坏可挂 12 分钟）→ IP 字面量严格校验、绝不触发 DNS（契约 §16.6）
 - **S24-B1** `1bfa014` **`binding_config` 从未生效（契约谎言，引擎从未读过）**：契约自始写着「路由级插件配置 JSON，覆盖插件全局 config」，路由表单可编辑、链视图 / 模拟 / 导入导出 / 快照都带着它，但引擎 `getRouteBoundPluginRows` 把绑定映射成行就丢了——全仓主代码只有配置指纹对它哈希（开发库实锤：binding 1 的 `{"max_requests":100,…}` 是纯死配置；而 S14-B4 的「全局插件无需绑定」拒绑 + `uk_plugin_id` 唯一又堵死了「建第二行」的绕路，**当时没有任何办法给单条路由单独限流**）→ 位置模型下 `binding_config` 成为一等的位置覆盖配置，装载期与定义配置浅合并为生效配置、经 SPI 新重载 `ctx.config()` 真正到达插件（内置插件自 B4/B5 起消费；第三方旧签名插件暂不生效，见 ADR-023 后果②）（契约 §16.7 F2）
+- **S27-B1-F** `57f762c` 布局存储独立评审修两处中等缺陷：存量行 `layout_json` 顶层 / positions 段损坏（非对象，只可能来自手工改库）时 PATCH 合并报错 / 写垃圾 → upsert `jsonb_typeof` 守卫把内容**收敛回合法形状**（按空 positions 合并）；条目上限的「读-算-写」应用层预检有并发竞窗 → upsert `DO UPDATE … WHERE` 对**合并后** positions 条目数（≤ 1000）真库复核，超限整条跳过（应用层预检 + SQL 守卫双保险，超限同样 10100）；补真并发与 SQL 副本一致性钉（契约 §16.10）
+- **S27-FV-W1** `2b99ac0` + `c26140e` 整体独立评审 + 真浏览器核验修复轮（11 条缺陷 + 裁决 N1 共 12 项全部修完，复验两缺陷一并修）：选中态进地址栏（`?select=` 双向同步）、1440 下工具条单行、只读用户不再显示「重置布局」、首图「适应」与布局落地竞速、E2E 钉两处选择器等；复验修复：保存提示改地图卡右下浮层、重置布局后强制重新适应（契约 §16.10）
 
 ### Security
 

@@ -9,7 +9,7 @@
 
 ## 1. 部署顺序硬约束：admin 必须先于 gateway 起
 
-**为什么**：全部 Flyway 迁移（V1.0.0–V1.9.0，21 个）只在 admin-boot（`spring.flyway` 仅配在
+**为什么**：全部 Flyway 迁移（V1.0.0–V1.10.0，22 个）只在 admin-boot（`spring.flyway` 仅配在
 `gateway4j-admin-boot/src/main/resources/application.yml`）。gateway 启动期第一次
 `ConfigService.loadAllConfig()`（ServerAutoConfiguration 的 ApplicationRunner）**没有
 try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上下文，JVM 非零退出。
@@ -84,6 +84,23 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
   一个插件只出现一次（路由段覆盖共享段）——排查「为什么全局插件没跑这条路由」先看该路由
   路由段是否放了同名定义。
 
+
+### 1.3 S27 升级注意（V1.10.0 UI 布局表：只重建 admin-boot jar 并重启管理端，**网关不用动**）
+
+路由拓扑页（`/v2/routes/topology`）的节点位置服务端存储（契约 §16.10，S27-B1）新增表
+`gw_ui_layout`（Flyway `V1.10.0__ui_layout.sql`）。与 V1.8.0 / V1.9.0 不同，这次是**纯增量**：
+
+- **顺序**：重建 admin-boot jar 并重启管理端即可——Flyway 启动自动建表
+  （`CREATE TABLE IF NOT EXISTS` + 触发器存在性判定，**幂等、无数据迁移、无行为变更**）。
+  **网关不用动、不用重启**：布局是视图状态，网关引擎不读这张表，也不参与配置同步
+  （不发事件、不进指纹）、不进快照 / 导入导出 / 回滚。
+- **布局接口重启前不可用（前端先上的窗口）**：新前端先于 admin 重启上线时，
+  `GET / PATCH / DELETE /v1/ui/layouts/{key}` 尚不存在（404）——前端存储层此时标记**离线**，
+  节点位置留在本机（localStorage），服务端恢复后自动补传，无数据丢失；只读访问不发写请求。
+- **多用户共用一份布局**：写是 PATCH 合并（只传被拖动的节点，`null` 删该节点位置），
+  `version` 每写 +1；写布局需 `route:edit`（后端只校验登录，权限由前端控制）；
+  限流 PATCH 60/min/IP、DELETE 30/min/IP。表与端点细节见
+  `docs/DATABASE_DESIGN.md` §5.17、`docs/API_CONTRACT.md` §22。
 
 ## 2. 凭证清单与轮换（全量登出语义）
 
