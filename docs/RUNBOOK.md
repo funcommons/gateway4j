@@ -231,6 +231,9 @@ docker compose -p gateway4j down -v                         # 危险：连数据
 打双 fat jar → admin healthy（Flyway，ADR-012 顺序）→ gateway healthy → mock 上游 8091 →
 数据面 15 例 → 全量回归 114 例；证据 `test-report/`（E1 已脱敏）按 artifact 上传保留 7 天，不入库。
 
+> **跑两套件的前置注意（S27 独占窗口实测教训）**：共享段里若放了会跳转登录的认证插件
+> （如空配置的钉钉认证），所有数据面请求会被 302，网关数据面套件整组被阻塞——先移出再跑。
+
 ```bash
 # 「连续 5 次全绿」= main 最近 5 次完成的 CI run 里 e2e-regression job 逐次 success：
 for id in $(gh run list --workflow ci.yml --branch main --status completed --limit 12 --json databaseId --jq '.[].databaseId'); do
