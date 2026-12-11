@@ -455,13 +455,16 @@ describe('v2 route topology — S27-W1 布局存储接线', () => {
     expect(layoutState.opts?.writable?.()).toBe(false)
   })
 
-  it('syncState 提示：pending=保存中 / offline=离线稍后重试 / loading 与 synced 不显示', async () => {
+  it('syncState 提示：pending=保存中 / offline=离线稍后重试 / loading 与 synced 不显示；提示是地图卡浮层（D-2：不在工具条行内）', async () => {
     const { wrapper } = await factory()
     layoutState.syncState.value = 'pending'
     await flushPromises()
     expect(one(wrapper, 'rt-layout-sync').exists()).toBe(true)
     expect(one(wrapper, 'rt-layout-sync').text()).toBe(t('v2.routeTopology.layoutSaving'))
     expect(one(wrapper, 'rt-layout-sync').attributes('data-state')).toBe('pending')
+    // S27-W1-D-2：提示是 rt-canvas 卡内浮层，不占工具条行宽度——出现/消失零布局位移
+    expect(one(wrapper, 'rt-canvas').find('[data-testid="rt-layout-sync"]').exists()).toBe(true)
+    expect(wrapper.find('.rt-toolbar-line').find('[data-testid="rt-layout-sync"]').exists()).toBe(false)
     layoutState.syncState.value = 'offline'
     await flushPromises()
     expect(one(wrapper, 'rt-layout-sync').text()).toBe(t('v2.routeTopology.layoutOffline'))
@@ -472,6 +475,33 @@ describe('v2 route topology — S27-W1 布局存储接线', () => {
     await flushPromises()
     expect(one(wrapper, 'rt-layout-sync').exists()).toBe(false)
   })
+
+  it('DEF-2：重置布局确认后无视 mapTouched 强制补适应（refitKey +1 且碰图标志复位）', async () => {
+    const { wrapper } = await factory()
+    // 模拟「用户碰过地图」（拖出右缘后再点重置——点重置钮本身也会在捕获层置位）
+    await one(wrapper, 'rt-canvas').trigger('pointerdown')
+    const graph = wrapper.findComponent(TopologyGraph)
+    const n0 = graph.props('refitKey') as number
+    wrapper.findComponent(TopologyGraph).vm.$emit('layoutReset')
+    await flushPromises()
+    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
+    expect(mocks.layoutReset).toHaveBeenCalledTimes(1)
+    expect(graph.props('refitKey')).toBe(n0 + 1)
+    // 碰图标志已复位：此后的外部布局落地恢复「未碰图则补适应」的默认语义
+    mocks.layoutRefresh.mockResolvedValue(undefined)
+    await refreshLayoutOnce(wrapper)
+    expect(graph.props('refitKey')).toBe(n0 + 2)
+  })
+
+  /** DEF-2 用例辅助：走页面真实入口触发一次 refreshLayout（面板 changed → reloadAll → refresh） */
+  async function refreshLayoutOnce(wrapper: ReturnType<typeof mount>) {
+    await node(wrapper, 'backend-b1').trigger('click')
+    await flushPromises()
+    await one(wrapper, 'rt-tab-plugins').trigger('click')
+    await flushPromises()
+    await one(wrapper, 'rpp-emit-changed').trigger('click')
+    await flushPromises()
+  }
 
   it('卸载 → layout.dispose（清定时器 + 尽力补传）', async () => {
     const { wrapper } = await factory()

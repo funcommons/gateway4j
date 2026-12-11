@@ -36,8 +36,11 @@
             <b>{{ t('v2.routeTopology.title') }}</b>
             <span class="rt-card-hint">{{ t('v2.routeTopology.hint') }}</span>
           </div>
-          <!-- S27-W1: toolbar above the map (hidden with the map on failure); the small text
-               on the right is the layout save-state hint (pending / offline only, else silent) -->
+          <!-- S27-W1: toolbar above the map (hidden with the map on failure).
+               S27-W1-D-2: the layout save-state hint used to share this flex row — its
+               appearance squeezed the toolbar into a second line (+38px) and the map jumped
+               on every save. It is now an overlay inside the map card (see below), so this
+               row's height never changes with save state. -->
           <div v-if="!failed" class="rt-toolbar-line">
             <TopologyToolbar
               ref="toolbarRef"
@@ -46,13 +49,6 @@
               @create-dispatch="goCreateDispatch"
               @who-resolved="onWhoResolved"
             />
-            <span
-              v-if="layoutSyncText"
-              class="rt-layout-sync"
-              data-testid="rt-layout-sync"
-              :data-state="layoutSyncState"
-              role="status"
-            >{{ layoutSyncText }}</span>
           </div>
           <!-- Both sources must succeed before drawing (ticket contract). S27-W1 wiring:
                node-drag + positions override (same ref into the layout composable and the
@@ -101,6 +97,17 @@
           <div v-if="loading && !failed" class="rt-skeleton" data-testid="rt-skeleton">
             <FcSkeleton variant="text" :rows="6" />
           </div>
+          <!-- S27-W1-D-2: layout save-state hint as a map-card overlay (pending / offline
+               only) — never takes part in the toolbar row layout, so pending↔synced
+               transitions cannot shift the map; pointer-events none keeps map gestures alive;
+               stacked above the zoom toolbar (bottom-right), clear of the undo bar (left). -->
+          <div
+            v-if="layoutSyncText"
+            class="rt-layout-sync"
+            data-testid="rt-layout-sync"
+            :data-state="layoutSyncState"
+            role="status"
+          >{{ layoutSyncText }}</div>
           <!-- S27-W1: undo bar for pending deletes (same semantics as the list page:
                optimistic removal here, real delete after the 5s window, restore on undo) -->
           <div v-if="undoEntries.length > 0" class="rt-undo-bar" data-testid="rt-undo-bar" role="status">
@@ -292,13 +299,13 @@ function markMapTouched(): void {
   mapTouched.value = true
 }
 const layoutRefitKey = ref(0)
-function refitAfterLayoutLands(): void {
-  if (disposed || mapTouched.value) return
+function refitAfterLayoutLands(force = false): void {
+  if (disposed || (!force && mapTouched.value)) return
   layoutRefitKey.value += 1
 }
 /** S27-W1-L8：拓扑重拉 / 窗口重可见时刷新布局（自带 flush 欠账），落地后按需补适应 */
 function refreshLayout(): void {
-  void layout.refresh().then(refitAfterLayoutLands)
+  void layout.refresh().then(() => refitAfterLayoutLands())
 }
 
 // ── S27-W1：首次装载骨架（retry / 面板 changed 不回骨架）与空状态（G）────────────
@@ -753,7 +760,9 @@ function onNodeMove(pos: { key: string; x: number; y: number }): void {
   layout.patch(pos.key, { x: Math.max(0, pos.x), y: Math.max(0, pos.y) })
 }
 
-/** 重置布局：确认（复用既有确认样式）→ DELETE 服务端 + 清本机缓存 */
+/** 重置布局：确认（复用既有确认样式）→ DELETE 服务端 + 清本机缓存。
+ *  S27-W1-DEF-2：重置是用户的明确意图——落定后（positions 已清、画布包围盒已按自动布局重算）
+ *  无视 mapTouched（点重置钮本身会在画布卡捕获层置位）强制补一次适应，并复位碰图标志。 */
 async function onLayoutReset(): Promise<void> {
   const ok = await fcConfirm({
     title: t('v2.routeTopology.resetConfirmTitle'),
@@ -762,6 +771,8 @@ async function onLayoutReset(): Promise<void> {
   })
   if (!ok) return
   await layout.reset()
+  mapTouched.value = false
+  refitAfterLayoutLands(true)
 }
 
 // ══ S27-W1（B/D）：节点右键菜单（执行与概览操作区共用 onRouteAction）══════════
@@ -970,11 +981,11 @@ function onOverviewAction(key: string): void {
   color: var(--app-text-tertiary);
 }
 
-/* S27-W1：工具条行（地图卡内、卡头之下）；右端小字 = 布局保存状态提示 */
+/* S27-W1：工具条行（地图卡内、卡头之下）。S27-W1-D-2 起行内只有工具条——
+   保存状态提示改为地图卡浮层（见下），行高不再随 pending/offline 抖动 */
 .rt-toolbar-line {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
   padding: 10px 16px 0;
 
   > :first-child {
@@ -982,12 +993,23 @@ function onOverviewAction(key: string): void {
     min-width: 0;
   }
 }
+/* S27-W1-D-2：布局保存状态浮层——卡内绝对定位（缩放工具条上方一行、右对齐），
+   不占工具条行宽度、不引起任何布局位移；pointer-events:none 不挡地图手势；
+   左下角撤销条与之互不相碰（撤销条 max-width min(420px,80%)，1000 宽下也到不了右缘） */
 .rt-layout-sync {
-  flex: none;
-  margin-top: 6px;
+  position: absolute;
+  right: 12px;
+  bottom: 46px;
+  z-index: 5;
+  padding: 3px 10px;
   font-size: 11px;
-  color: var(--app-text-tertiary);
+  color: var(--app-text-secondary);
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-full);
+  box-shadow: var(--app-shadow-sm);
   white-space: nowrap;
+  pointer-events: none;
 }
 
 /* S27-W1：空状态（无任何路由）与首装骨架 */

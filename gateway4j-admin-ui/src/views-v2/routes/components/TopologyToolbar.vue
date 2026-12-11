@@ -205,7 +205,7 @@ async function runWho() {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   margin-bottom: 12px;
 }
 
@@ -260,11 +260,12 @@ async function runWho() {
 .rt-who-input {
   /* S27-W1 fix M1: flex line breaking uses the flex BASE size (shrink never anticipates a
      wrap), so the basis itself must leave room for the create group: measured at 1440x900
-     the other items + 5x6px gaps = 607px, toolbar content = 741px → basis 100px (+22
-     border/padding = 122 hypothetical) fits with headroom; grow lets the input take the
-     leftover (~134px total on one line), min-width keeps it usable on narrow viewports. */
-  flex: 1 1 100px;
-  min-width: 100px;
+     the other items + 5x5px gaps = 602px, toolbar content = 741px → basis 90px (+22
+     border/padding = 112 hypothetical) fits with headroom (and leaves ~29px more than the
+     100px basis, for the delayed sync chip's retry button); grow lets the input take the
+     leftover (~139px total on one line), min-width keeps it usable on narrow viewports. */
+  flex: 1 1 90px;
+  min-width: 90px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   &:focus { border-color: var(--app-primary); outline: none; }
