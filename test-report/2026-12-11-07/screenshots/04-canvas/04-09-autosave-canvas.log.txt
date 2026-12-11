@@ -1,0 +1,22 @@
+用例: 04-09-autosave-canvas
+时间: 2026-12-11T07:25:19.690Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/routes/2131289193321005057/canvas
+200 GET /v1/routes/2131289193321005057
+200 PUT /v1/routes/2131289193321005057/canvas
+
+--- Extra ---
+PUT /canvas 请求数=1 (200 PUT /v1/routes/2131289193321005057/canvas); 节点标签=持久化_mxinvfgq682

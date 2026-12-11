@@ -1,0 +1,20 @@
+用例: 06-07-plugin-create-api
+时间: 2026-12-11T07:27:35.116Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/plugins
+
+--- Extra ---
+POST /v1/plugins status=200 pk=2131289775884664833 payload={"id":"2131289775884664833","plugin_name":"e2e_gvy_mxinyej2709","plugin_id":"e2e_gvy_mxinyej2709","plugin_type":"GROOVY","status":"DISABLED","config":"{}","remark":null,"config_version":"0","created_at":null,"updated_at":null,"is_deleted":null}

@@ -1,0 +1,43 @@
+用例: S25-F2b-topo-route-panel
+时间: 2026-12-11T07:21:54.227Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/stream?token=<redacted> :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h
+200 GET /v1/monitor/routes/status
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/stream?token=<redacted>
+200 POST /v1/routes
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/audit/logs?page=1&pageSize=5
+200 GET /v1/monitor/routes/traffic-summary
+200 GET /v1/monitor/topology
+200 GET /v1/plugins/builtin-types
+200 GET /v1/routes/2131288341646606338/plugins
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes
+200 POST /v1/routes/2131288341646606338/plugins
+200 GET /v1/routes/2131288341646606338/plugins
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/routes/2131288341646606338/plugins
+200 GET /v1/monitor/topology
+
+--- Extra ---
+夹具=e2e_topo_mxinr2oe575; route=2131288341646606338; type=security(安全插件); binding=465
