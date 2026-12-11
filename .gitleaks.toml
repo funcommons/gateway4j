@@ -38,3 +38,14 @@ rules = ['generic-api-key']
 paths = [
   '''gateway4j-plugin-builtins/src/test/java/fun/commons/gateway4j/plugin/builtins/dingtalk/DingTalkPluginScgAuthTest\.java$''',
 ]
+
+# generic-api-key 误报：S26/S27 新增的前端 i18n 属性名 labelKey —— routeMenu.ts 的
+# 菜单项注册表（值是 v2.* i18n key）、LayoutV2.test.ts 断言 LayoutV2.vue 中同一批
+# labelKey 行的字符串。与上方已放行的 7 个文件同类（属性名而非密钥），按文件精确放行。
+[[allowlists]]
+description = "S26/S27 前端 i18n labelKey 属性名及其单测断言（routeMenu.ts / LayoutV2.test.ts，与既有 7 文件同类误报）"
+rules = ['generic-api-key']
+paths = [
+  '''gateway4j-admin-ui/src/views-v2/routes/components/routeMenu\.ts$''',
+  '''gateway4j-admin-ui/src/layouts/__tests__/LayoutV2\.test\.ts$''',
+]
