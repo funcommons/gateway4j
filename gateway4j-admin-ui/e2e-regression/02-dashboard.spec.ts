@@ -249,9 +249,10 @@ test.describe('BL-02 监控大盘', () => {
       writeEvidence('dashboard', 'S25-F2b-topo-route-panel', diag,
         `夹具=${id}; route=${routeId}; type=${usedTypeKey}(${pluginName}); binding=${bindingId}`)
 
-      // rpp-unbind + 确认 → 节点 chips 消失
+      // rpp-unbind + 确认 → 节点 chips 消失（S27-I1：v2Confirm 只返回定位器不动作，
+      // 必须 .click() —— 首轮 E2E 漏点确认，弹窗停在原地、解绑从未发生，chips 20s 不消失）
       await page.getByTestId(`rpp-unbind-${bindingId}`).click()
-      await v2Confirm(page)
+      await v2Confirm(page).click()
       await expect(page.getByTestId(`topo-route-plugins-${routeId}`)).toBeHidden({ timeout: 20_000 })
       bindingId = null
       await shot('dashboard', 'S25-F2b-panel-unbind', false)
@@ -279,8 +280,10 @@ test.describe('BL-02 监控大盘', () => {
   // 一个，原 +3 为 client/gateway/chain 三个）；本页不渲染任何指标 / 健康 DOM（KPI 四卡 /
   // 待处理 / 实时事件 / 上游健康 / 数据来源徽章同位不出现）。只读页不造夹具：单击页面上既有的
   // 路由节点（dispatch-/backend- 前缀；开发库基线路由 ≥1，空库则跳过点击段）→ rt-side 侧栏
-  // rpp-panel 打开（S25-F2b 面板复用；S26-F3 追加 A 起右栏固定两列常驻）→ rpp-close 关闭回占位态。
-  test('S26-F2 (S26钉) 路由拓扑页：节点数=后端+1、无指标/健康 DOM，单击路由节点 → rpp-panel 打开', async ({ page, shot, diag }) => {
+  // rt-tabs 出现且默认「概览」标签选中（S27-W1 起右栏 = 概览/插件双标签，rpp-panel 不再直开；
+  // S25-F2b 面板复用、S26-F3 追加 A 起右栏固定两列常驻）→ 切「插件」标签 rpp-panel 打开
+  // → rpp-close 关闭回占位态。
+  test('S26-F2 (S26钉) 路由拓扑页：节点数=后端+1、无指标/健康 DOM，单击路由节点 → 概览标签 → 插件标签 → rpp-panel 打开', async ({ page, shot, diag }) => {
     await page.goto('/v2/routes/topology')
     await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
     const nodes = page.locator('[data-testid^="topo-node-"]')
@@ -299,9 +302,16 @@ test.describe('BL-02 监控大盘', () => {
     await shot('dashboard', 'S26-F2-route-topology', false)
     writeEvidence('dashboard', 'S26-F2-route-topology', diag, `UI 节点数=${uiNodes}, 后端节点数=${api}`)
 
+    // S27-W1 起单击路由节点不再直开 rpp-panel：右栏先出「概览/插件」标签页（默认概览），
+    // 路由插件面板（S25-F2b 复用的 rpp-panel）在「插件」标签后——先钉默认选中态，再切标签开面板。
     const routeNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
     if ((await routeNode.count()) > 0) {
       await routeNode.click()
+      await expect(page.getByTestId('rt-tabs')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('rt-tab-overview'), '默认应停在「概览」标签').toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId('rt-tab-plugins')).toHaveAttribute('aria-selected', 'false')
+      await page.getByTestId('rt-tab-plugins').click()
+      await expect(page.getByTestId('rt-tab-plugins')).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByTestId('rpp-panel')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByTestId('rt-side')).toBeVisible()
       await page.getByTestId('rpp-close').click()
@@ -309,10 +319,13 @@ test.describe('BL-02 监控大盘', () => {
     }
   })
 
-  // S26-F3（S26钉）路由拓扑页放大缩小与平移：工具条（topo-zoom-*）可见 → 初始适应百分比 →
-  // 点两次 ＋ 百分比变化 → 点「适应」回到初始值；空白处拖动平移后地图变换变化且无节点被选中；
-  // 从节点起拖超阈值松手后的 click 不触发选中；简单单击节点仍选中（rpp-panel 打开）。
-  test('S26-F3 (S26钉) 路由拓扑工具条：适应→＋×2→适应复位；拖动不平移选中；单击节点仍选中', async ({ page, shot, diag }) => {
+  // S26-F3（S26钉）路由拓扑页放大缩小与平移：工具条（topo-zoom-*，「＋」= topo-zoom-in 缩放钮，
+  // 非节点上的「＋」）可见 → 初始适应百分比 → 点两次 ＋ 百分比变化 → 点「适应」回到初始值；
+  // 空白背景拖动平移后地图变换变化且无节点被选中；简单单击节点仍选中（S27-W1 起经「插件」
+  // 标签开 rpp-panel）。S27-F1a 起从节点起拖 = 移动节点（回写布局、多用户共用），E2E 钉绝不
+  // 能拖节点——原「从节点起拖不平移 / 松手 click 不选中」段随该语义退役，「拖动不选中」由
+  // 空白拖动段继续钉住。
+  test('S26-F3 (S26钉) 路由拓扑工具条：适应→＋×2→适应复位；拖空白平移且不选中（不拖节点）；单击节点经插件标签开面板', async ({ page, shot, diag }) => {
     await page.goto('/v2/routes/topology')
     await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('[data-testid^="topo-node-"]').first()).toBeVisible({ timeout: 20_000 })
@@ -334,18 +347,30 @@ test.describe('BL-02 监控大盘', () => {
     await page.getByTestId('topo-zoom-in').click()
     const card = await page.getByTestId('rt-canvas').boundingBox()
     expect(card, '画布卡应有几何').toBeTruthy()
-    // S26-FV3 修正：空白点程序化定位——取最低节点底边之下（卡内兜底），固定 0.8h 在大画布时
-    // 可能落在节点/连线上（起拖在节点内 → 不平移），会让「空白拖动应平移」假红
+    // S27-F1a 起从节点起拖 = 移动节点（会写布局）——起拖点必须先量后拖、确定落在空白背景上
+    //（节点 / 连线标签 / 缩放工具条之外，且命中元素在拓扑视口内）。S26-FV3 的「最低节点底边
+    // +24」在放大后会被钳回卡内而落到节点或标签上：改为卡内扫网格，逐点 elementFromPoint 验空。
     const blank = await page.evaluate(() => {
       const card2 = document.querySelector('[data-testid="rt-canvas"]')!.getBoundingClientRect()
-      let maxBottom = 0
-      document.querySelectorAll('[data-testid^="topo-node-"]').forEach((n) => {
-        maxBottom = Math.max(maxBottom, n.getBoundingClientRect().bottom)
-      })
-      return { x: card2.left + card2.width * 0.5, y: Math.min(maxBottom + 24, card2.bottom - 24) }
+      const isBlank = (x: number, y: number): boolean => {
+        const el = document.elementFromPoint(x, y)
+        if (!el) return false
+        return !!(el.closest('[data-testid="rt-canvas"] .topo-viewport')
+          && !el.closest('[data-testid^="topo-node-"]')
+          && !el.closest('.topo-edge-label')
+          && !el.closest('[data-testid="topo-zoom-toolbar"]'))
+      }
+      // 拖动全程 (+120, +80) 留在卡内：候选点向左上收；步长 40px 物理像素逐点验
+      for (let gy = card2.top + 40; gy < card2.bottom - 130; gy += 40) {
+        for (let gx = card2.left + 40; gx < card2.right - 160; gx += 40) {
+          if (isBlank(gx, gy)) return { x: gx, y: gy }
+        }
+      }
+      return null
     })
-    const sx = blank.x
-    const sy = blank.y
+    expect(blank, '画布内应存在确定的空白背景点（节点 / 连线标签 / 工具条之外）').toBeTruthy()
+    const sx = blank!.x
+    const sy = blank!.y
     const beforeDrag = await stageStyle()
     await page.mouse.move(sx, sy)
     await page.mouse.down()
@@ -358,26 +383,18 @@ test.describe('BL-02 监控大盘', () => {
     expect(await stageStyle(), '空白处拖动后地图应平移').not.toBe(beforeDrag)
     expect(await page.locator('[data-testid^="topo-node-"][data-selected="true"]').count(), '拖动空白处不应选中任何节点').toBe(0)
 
-    // 从节点起拖超阈值：不平移（节点拖动归后续票）、松手 click 不选中
+    // S27-F1a 起从节点起拖 = 移动节点并回写布局（PATCH /v1/ui/layouts/route-topology，多用户
+    // 共用数据）——E2E 钉绝不能拖节点，原「从节点起拖不平移 / 松手 click 不选中」两断言编码的
+    // 旧行为（节点拖动是 no-op）已不存在，随该语义退役；「拖动不应选中任何节点」由上面的空白
+    // 拖动段继续钉住。
+    // 单击节点仍选中：data-selected 置位后右栏（S27-W1 双标签）默认停在「概览」，rpp-panel
+    // 在「插件」标签后——切标签再断言面板打开。
     const routeNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
     if ((await routeNode.count()) > 0) {
-      const nb = await routeNode.boundingBox()
-      expect(nb).toBeTruthy()
-      const beforeNodeDrag = await stageStyle()
-      // S26-FV3 修正：位移终点收进节点内（+45,+20，低于半高）——此前 +80,+48 会拖出节点，
-      // 松手 click 落在公共祖先而非节点上，抑制路径（拖后 click 不选中）没被真正踩到
-      await page.mouse.move(nb!.x + nb!.width / 2, nb!.y + nb!.height / 2)
-      await page.mouse.down()
-      for (let i = 1; i <= 5; i++) {
-        await page.mouse.move(nb!.x + nb!.width / 2 + i * 9, nb!.y + nb!.height / 2 + i * 4, { steps: 1 })
-        await page.waitForTimeout(40)
-      }
-      await page.mouse.up()
-      await page.waitForTimeout(200)
-      expect(await stageStyle(), '从节点起拖不应平移地图').toBe(beforeNodeDrag)
-      expect(await page.locator('[data-testid^="topo-node-"][data-selected="true"]').count(), '节点起拖松手后的 click 不应选中').toBe(0)
       await routeNode.click()
       await expect(routeNode).toHaveAttribute('data-selected', 'true', { timeout: 10_000 })
+      await expect(page.getByTestId('rt-tabs')).toBeVisible({ timeout: 10_000 })
+      await page.getByTestId('rt-tab-plugins').click()
       await expect(page.getByTestId('rpp-panel')).toBeVisible({ timeout: 20_000 })
     }
     await shot('dashboard', 'S26-F3-topo-panzoom', false)
@@ -386,7 +403,7 @@ test.describe('BL-02 监控大盘', () => {
 
   // S26-F4b（S26钉）路由拓扑页点「网关集群」→ 右栏共享段面板 scp-panel 打开，面板卡片数
   // （scp-card-*，含 DISABLED 置灰尾）= GET /v1/plugins/global-chain 的 chain 长度。
-  // 只读对账：不做任何写操作（开发库共享段是实播基线，7 个位置）。
+  // 只读对账：不做任何写操作（开发库共享段是实播基线，条数随库、断言只对账接口长度）。
   test('S26-F4b (S26钉) 路由拓扑点网关集群 → scp-panel 打开，卡片数=global-chain 长度（只读）', async ({ page, shot, diag }) => {
     await page.goto('/v2/routes/topology')
     await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
@@ -457,8 +474,10 @@ test.describe('BL-02 监控大盘', () => {
     let dispatchCount = 0
     if ((await dispatchNode.count()) > 0) {
       await dispatchNode.click()
-      // S27-FV-W1-R(2a)：「＋」钮 testid = topo-node-add-<key>（TopologyGraph `topo-node-add-${n.key}`），key 不含 topo-node- 前缀
-      const dkey = ((await dispatchNode.getAttribute('data-testid')) ?? '').replace(/^topo-node-(?:dispatch|backend)-/, '')
+      // S27-FV-W1-R(2a)：「＋」钮 testid = topo-node-add-<key>（TopologyGraph `topo-node-add-${n.key}`），
+      // key 只剥 topo-node- 前缀（S27-I1：误剥 dispatch-/backend- 段 → -106 与真实
+      // topo-node-add-dispatch--106 对不上，定位器 0 命中判不可见）
+      const dkey = ((await dispatchNode.getAttribute('data-testid')) ?? '').replace(/^topo-node-/, '')
       await expect(page.getByTestId(`topo-node-add-${dkey}`)).toBeVisible({ timeout: 10_000 })
       dispatchCount = await page.locator('[data-testid^="topo-node-dispatch-"]').count()
     }

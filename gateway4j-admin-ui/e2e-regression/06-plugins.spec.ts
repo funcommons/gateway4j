@@ -616,7 +616,8 @@ test.describe('BL-06 插件管理', () => {
   // 定义，禁用夹具让全部 UI 钉都对数据面零影响。共享段位置不随定义行删除自动消失
   // （deletePlugin 级联删绑定），但 finally 里仍显式 DELETE global-chain/{bindingId} 双保险。
   // 共享段视图拖拽排序会以「整条泳道 binding_ids 全量」提交（PUT global-chain/sort 按 0..n
-  // 重排），会波及 7 条基线共享段位置的 sort_order —— finally 里按跑前捕获的基线序回写还原。
+  // 重排），会波及基线共享段位置的 sort_order（条数随库，不写死）—— finally 里按跑前捕获的
+  // 基线序回写还原。
 
   /** listGlobalChain 的 chain 数组（信封兼容），按 sort_order 升序 */
   async function sharedChain(page: Page): Promise<any[]> {
@@ -651,7 +652,9 @@ test.describe('BL-06 插件管理', () => {
         chain.filter((i) => pluginPks.includes(String(i.plugin_id))).map((i) => String(i.binding_id)),
       )
     try {
-      // 夹具：两条 GROOVY 定义行（DISABLED），依次放入共享段（段尾追加 → sort 7、8）
+      // 夹具：两条 GROOVY 定义行（DISABLED），依次放入共享段（段尾追加，sort 沉尾）；
+      // 跑前先取共享段基线（GET /v1/plugins/global-chain 的 chain 全量）——基线条数运行时
+      // 取数不写死（开发库共享段随用户操作增减，12-09 起为 8 条），泳道对账 = 基线 + 2 夹具。
       baselineBindingIds = (await sharedChain(page)).map((i) => String(i.binding_id))
       for (const label of ['a', 'b']) {
         const name = `${id}_${label}`
@@ -684,7 +687,10 @@ test.describe('BL-06 插件管理', () => {
         `chn-card-${pkA}`,
         `chn-card-${pkB}`,
       ])
-      expect(order0.length, '共享段泳道应含 7 条基线位置 + 2 条夹具位置').toBe(9)
+      expect(
+        order0.length,
+        `共享段泳道应含跑前基线位置 ${baselineBindingIds.length} 条 + 2 条夹具位置`,
+      ).toBe(baselineBindingIds.length + 2)
 
       // 拖拽：pkA 拖到 pkB 位置 → PUT sort（binding_ids 全泳道）+ 本地序即时翻转
       const sortPut = page.waitForResponse(
