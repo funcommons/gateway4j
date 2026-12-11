@@ -40,6 +40,13 @@
  *   背景：本页提交走 POST /v1/routes/batch（无 parent_route_id），建不了分发父子关系；
  *   要建分发路由的用户从这条链接去旧向导（DISPATCH 父路由建好后再在决策树挂子路由）。
  *
+ * S27-P4 追加：?from=<返回路径>（只认 /v2/ 开头站内相对路径，非法与 . / .. 穿越段忽略）创建成功回
+ *   `<from>?select=<首条新路由 id>`（select 拼在 #fragment 前，hash 保留；
+ *   「创建并发布」全部成功同样回；有发布失败行留本页结果卡）。
+ *   本页【不支持】?parent（batch 接口无 parent_route_id，参数被忽略）——建分发子路由走向导
+ *   /v2/routes/wizard?parent=<routeId>（同票 Wizard 侧）。接线契约详见
+ *   __tests__/ScgRoutesForm.from-query.test.ts 头注。
+ *
  * 依赖分层（避免重依赖进主 bundle，与旧 IngressForm 同法）：
  *   - 纯模型层 ./scgModel（载荷构造 / 校验 / YAML 文档映射）静态 import —— 零重依赖；
  *   - YAML 序列化层 ./scgYaml（js-yaml）动态 import → js-yaml 只进懒加载 chunk；
@@ -49,7 +56,7 @@
  */
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSectionCard, toast } from '@/components'
 import { createRoutesBatch } from '@/api/routes'
 import type { ScgCapabilities } from '@/api/routes'
@@ -69,8 +76,36 @@ import {
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const { canEdit } = usePermission()
 const { confirm: fcConfirm } = useFcConfirm()
+
+/* ── S27-P4：?from=<返回路径> 创建成功回来源页 ─────────────────────────────────
+ * 只接受站内 /v2/ 开头相对路径，其它值忽略（走原行为：停留本页出成功结果卡）。
+ * 本页不支持 ?parent：提交走 POST /v1/routes/batch，该接口无 parent_route_id
+ * （RouteBulkController.BatchRouteRequest 契约，建不了分发父子关系）→ 参数被忽略，
+ * 建分发子路由请走 /v2/routes/wizard（Wizard 同票支持 parent）。 */
+const fromParam = typeof route.query.from === 'string' ? route.query.from.trim() : ''
+
+/** S27-FV-e：来源页白名单（'' = 无 / 非法 → 走原行为）。/v2/ 开头站内相对路径之外一律忽略；
+ *  带 . / .. 路径段的穿越写法同样忽略（push 会原样落成未匹配路由，按票面拒收）。 */
+function sanitizeFrom(raw: string): string {
+  if (!raw.startsWith('/v2/')) return ''
+  const pathPart = raw.split(/[?#]/, 1)[0]
+  return pathPart.split('/').some((seg) => seg === '.' || seg === '..') ? '' : raw
+}
+const fromTarget = sanitizeFrom(fromParam)
+
+/** S27-FV-e：来源页 URL 拼 select=<新路由 id>：拼进 query（须在 #fragment 之前，否则被整段
+ *  吞进 hash，来源页 query 收不到）；from 已带 query 用 & 连接；hash 原样保留；无 id 原样返回。 */
+function appendSelect(from: string, id?: string): string {
+  if (!id) return from
+  const hashAt = from.indexOf('#')
+  const base = hashAt === -1 ? from : from.slice(0, hashAt)
+  const hash = hashAt === -1 ? '' : from.slice(hashAt)
+  const sep = base.includes('?') ? '&' : '?'
+  return `${base}${sep}select=${encodeURIComponent(id)}${hash}`
+}
 
 /* ── S13-U4：SCG 能力清单（父层取一次下发；类型化行的下拉与即时校验数据面）──── */
 const capabilities = ref<ScgCapabilities | null>(null)
@@ -307,6 +342,13 @@ async function submit(publish: boolean) {
       toast.success(t('v2.scg.u5ToastPublished', { n: list.length }))
     } else {
       toast.success(t('v2.scg.createSuccess'))
+    }
+    // S27-P4：带合法 ?from → 创建成功回来源页并 select 首条新路由（id 来源 =
+    // created[].route_id，多条取第一条）；「创建并发布」有失败行时留在本页结果卡
+    // （可单条重试，失败如实展示不吞掉）；created 无可回传 id → 回 from 不带 select。
+    if (fromTarget && !(publish && failedCount > 0)) {
+      const firstId = list.find((r) => r.route_id !== '')?.route_id
+      await router.push(appendSelect(fromTarget, firstId || undefined))
     }
   } catch (e) {
     submitError.value = e instanceof Error ? e.message : String(e)

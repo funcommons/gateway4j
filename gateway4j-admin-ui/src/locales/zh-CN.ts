@@ -499,6 +499,24 @@ export default {
       // S17-U4 S-4：慢路由 Top5 无样本行（p95 null）
       slowNoSample: '暂无样本',
     },
+    // S27-F3a：路由拓扑页工具条（配置同步 chip /「谁会接这个 URL」/ 新建入口；文案与列表页 v2.routes 同款）
+    routeToolbar: {
+      syncSyncing: '同步中',
+      syncSynced: '已生效',
+      syncDelayed: '同步延迟',
+      syncRetry: '重试',
+      whoTitle: '谁会接这个 URL？',
+      whoMethod: '请求方法',
+      whoPlaceholder: '输入请求路径，如 /api/user/1',
+      whoGo: '谁会接',
+      whoError: '预测失败，请重试',
+      whoNone: '没有路由会接住这个 URL',
+      whoDebug: '在调试台看逐谓词真值表',
+      whoViaDispatch: '（经分发路由 {name}）',
+      whoDispatchNoTarget: '（分发路由未解析到后置路由）',
+      create: '新建路由',
+      createDispatch: '新建分发路由',
+    },
     // S26-F2：路由拓扑页（总览拓扑的去指标变体；页面卡头文案 + 两源合一的加载失败条）
     routeTopology: {
       title: '路由拓扑',
@@ -510,6 +528,18 @@ export default {
       zoomFit: '适应',
       zoomHint: '拖动平移 · Ctrl/⌘ + 滚轮缩放',
       sidePlaceholder: '点击地图上的路由节点，在右侧配置它的插件',
+      // S26-F4b：占位态里的共享段面板入口按钮（与网关节点单击进同一 gateway 模式）
+      openShared: '配置插件链（共享段）',
+      // S27-W1：布局接线（重置钮 /「＋」可访问名 / 保存状态提示 / 重置确认）、右栏标签页、空状态
+      resetLayout: '重置布局',
+      addNode: '从此处新建路由',
+      layoutSaving: '布局保存中…',
+      layoutOffline: '布局保存失败，稍后自动重试',
+      resetConfirmTitle: '确定重置节点布局？',
+      resetConfirmContent: '将清除已保存的节点位置（对所有用户生效），恢复为自动布局。',
+      tabOverview: '概览',
+      tabPlugins: '插件',
+      empty: '暂无路由，创建第一条路由后这里会显示拓扑地图',
     },
     routes: {
       routeLoadFailed: '路由列表加载失败',
@@ -642,6 +672,8 @@ export default {
     wizard: {
       // S13-U10 追改：页顶定位说明（带首分支创建；更多分支在决策树挂——batch 接口无 parent_route_id）
       intro: '分发路由向导：按条件把请求分发到不同后置路由。本向导创建分发父路由（DISPATCH）并带上首分支；更多分支在创建后到决策树（画布）里继续添加。',
+      // S27-P4：?parent=<routeId> 预选父路由的页顶提示（{name} = 父路由名；与 en-US 严格同步）
+      parentHint: '正在「{name}」下新建子路由',
       stepTemplate: '选择模板',
       stepMatch: '匹配条件',
       stepTarget: '转发目标',
@@ -1039,6 +1071,21 @@ export default {
       loadFailed: '路由插件加载失败',
       moveUp: '上移',
       moveDown: '下移'
+    },
+    // S27-F2a：路由拓扑右栏「概览」面板 + 节点右键菜单（纯展示，操作只 emit 由接线票执行；
+    // labelKey 能复用 v2.routes.* / common.edit 的全部复用，本块只落面板自有文案；
+    // 与 en-US 严格同步）
+    routeOverview: {
+      title: '概览',
+      goPublishPage: '前往发布页',
+      typeDispatch: '分发',
+      typeBackend: '后置',
+      fieldPath: '路径',
+      fieldUpstream: '上游地址',
+      shadowTitle: '遮蔽预警',
+      shadowCertain: '确定遮蔽',
+      shadowPossible: '疑似遮蔽',
+      shadowGoDetail: '去详情看'
     },
     // S26-F4a：路由拓扑右侧固定面板的「插件链（共享段）」配置面板（共享段管理语义与链页
     // 共享段泳道逐项一致；文案键能复用 v2.chain.* 的全部复用，本块只落面板自有文案；

@@ -502,6 +502,25 @@ export default {
       // S17-U4 S-4: slow Top5 row with no samples (null p95)
       slowNoSample: 'No samples',
     },
+    // S27-F3a: route topology page toolbar (config sync chip / "who serves this URL" / create
+    // entries; copy mirrors the list page v2.routes wording)
+    routeToolbar: {
+      syncSyncing: 'Syncing',
+      syncSynced: 'Live',
+      syncDelayed: 'Sync delayed',
+      syncRetry: 'Retry',
+      whoTitle: 'Who serves this URL?',
+      whoMethod: 'Method',
+      whoPlaceholder: 'Request path, e.g. /api/user/1',
+      whoGo: 'Who serves it',
+      whoError: 'Prediction failed, please retry',
+      whoNone: 'No route matches this URL',
+      whoDebug: 'See per-predicate truth table in the debug console',
+      whoViaDispatch: '(via dispatch route {name})',
+      whoDispatchNoTarget: '(dispatch route resolved no target)',
+      create: 'New route',
+      createDispatch: 'New Dispatch Route',
+    },
     // S26-F2: route topology page (metrics-free overview variant; card header copy + the
     // single load-failed bar covering both sources)
     routeTopology: {
@@ -514,6 +533,19 @@ export default {
       zoomFit: 'Fit',
       zoomHint: 'Drag to pan · Ctrl/⌘ + scroll to zoom',
       sidePlaceholder: 'Click a route node on the map to configure its plugins in this panel',
+      // S26-F4b: shared-chain panel entry button in the placeholder (same gateway mode as the gateway node click)
+      openShared: 'Configure the shared plugin chain',
+      // S27-W1: layout wiring (reset button / add-button accessible name / save-state hints /
+      // reset confirm), right-panel tabs, empty state
+      resetLayout: 'Reset layout',
+      addNode: 'Create a route from here',
+      layoutSaving: 'Saving layout…',
+      layoutOffline: 'Failed to save the layout; it will retry automatically',
+      resetConfirmTitle: 'Reset the node layout?',
+      resetConfirmContent: 'Saved node positions (shared by all users) will be cleared and the automatic layout restored.',
+      tabOverview: 'Overview',
+      tabPlugins: 'Plugins',
+      empty: 'No routes yet; the topology map appears here after you create the first route',
     },
     routes: {
       routeLoadFailed: 'Failed to load the route list',
@@ -647,6 +679,8 @@ export default {
       // S13-U10: page positioning note (child routes attach in the decision tree — the batch API
       // has no parent_route_id; same wording as branchFirst)
       intro: 'Dispatch route wizard: route requests to different backend routes by conditions. This wizard creates the dispatch parent route (DISPATCH) together with a first branch; add more branches in the decision tree (canvas) afterwards.',
+      // S27-P4: top hint when ?parent=<routeId> preselects the parent ({name} = parent route name; kept in sync with zh-CN)
+      parentHint: 'Creating a child route under "{name}"',
       stepTemplate: 'Choose a template',
       stepMatch: 'Match conditions',
       stepTarget: 'Forwarding target',
@@ -1048,6 +1082,22 @@ export default {
       loadFailed: 'Failed to load route plugins',
       moveUp: 'Move up',
       moveDown: 'Move down'
+    },
+    // S27-F2a: route overview panel + node context menu for the route topology page (pure
+    // presentation; actions are emitted and executed by the wiring ticket; label keys reuse
+    // v2.routes.* / common.edit wherever possible, this block only carries panel-specific copy;
+    // kept strictly in sync with zh-CN)
+    routeOverview: {
+      title: 'Overview',
+      goPublishPage: 'Open publish page',
+      typeDispatch: 'Dispatch',
+      typeBackend: 'Backend',
+      fieldPath: 'Path',
+      fieldUpstream: 'Upstream',
+      shadowTitle: 'Shadowing warnings',
+      shadowCertain: 'Confirmed shadowing',
+      shadowPossible: 'Possible shadowing',
+      shadowGoDetail: 'See details'
     },
     // S26-F4a: shared plugin chain panel for the route topology side panel (shared-segment
     // semantics mirror the chain page's shared-segment lane; v2.chain.* keys are reused wherever

@@ -25,6 +25,12 @@
 
   草稿：sessionStorage 'v2-wizard-draft'，JSON { step, template, form: { route_name, path, upstream_url, plugins } }；
   底部条手动保存（toast 提示），mount 自动恢复（静默，draftRestored 文案备用）。
+
+  S27-P4 追加：?parent=<routeId> 预选父路由（getRoute 核验命中 → 页顶 wizard-parent-hint 提示
+  + payload 带 parent_route_id，建成分发路由的子路由；未命中/失败 → 忽略走原流程）；
+  ?from=<返回路径>（只认 /v2/ 开头站内相对路径，拒收 . / .. 穿越段）创建成功回
+  `<from>?select=<新路由 id>`（select 拼在 #fragment 前，hash 保留），优先于原
+  DISPATCH→画布 / BACKEND→列表 跳转。接线契约详见 __tests__/Wizard.parent-from.test.ts 头注。
 -->
 <template>
   <div class="wiz-page">
@@ -35,6 +41,11 @@
     </div>
 
     <template v-else>
+      <!-- S27-P4: parent preselected via ?parent=<routeId> (resolved route only) -->
+      <p v-if="parentRoute" class="wiz-intro" data-testid="wizard-parent-hint">
+        <FcIcon name="ri-git-branch-line" :size="14" />
+        <span>{{ t('v2.wizard.parentHint', { name: parentRoute.name }) }}</span>
+      </p>
       <!-- S13-U10：页面定位说明（本页 = 分发路由次级入口；父路由建好后子路由在决策树挂，
            不是在 /v2/routes/new——batch 接口无 parent_route_id，文案与 wizard-branch 第 3 步同口径） -->
       <p class="wiz-intro" data-testid="wizard-intro">
@@ -315,9 +326,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSectionCard, FcSelect, toast } from '@/components'
-import { createRoute, listRoutes } from '@/api/routes'
+import { createRoute, getRoute, listRoutes } from '@/api/routes'
 import type { RouteConditionDto, RouteNode } from '@/api/routes'
 import { listPlugins, type PluginItem } from '@/api/plugins'
 import { usePermission } from '@/composables/usePermission'
@@ -340,12 +351,14 @@ interface WizardDraft {
   form?: WizardDraftForm
 }
 
-/** createRoute 入参子集（DISPATCH 不带 upstream_url、带 1 条首分支 conditions，见文件头契约） */
+/** createRoute 入参子集（DISPATCH 不带 upstream_url、带 1 条首分支 conditions，见文件头契约）；
+ *  S27-P4：?parent 命中时追加 parent_route_id（建成分发路由的子路由） */
 interface WizardCreatePayload {
   route_name: string
   route_type: 'DISPATCH' | 'BACKEND'
   path: string
   upstream_url?: string
+  parent_route_id?: string
   plugin_ids: string[]
   conditions?: RouteConditionDto[]
 }
@@ -375,7 +388,49 @@ interface BranchForm {
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const { canEdit } = usePermission()
+
+/* ── S27-P4：?parent=<routeId> 预选父路由 / ?from=<返回路径> 创建后回来源页 ────────
+ * query 进页一次性读取；parent 经 getRoute 核验存在（失败 / 不存在 → 忽略参数走原流程，
+ * 不报错不崩）；from 只接受站内 /v2/ 开头相对路径，其它值忽略。 */
+const parentParam = typeof route.query.parent === 'string' ? route.query.parent.trim() : ''
+/** 命中的父路由（null = 参数缺失或核验未过 → 走原流程） */
+const parentRoute = ref<{ id: string; name: string } | null>(null)
+const fromParam = typeof route.query.from === 'string' ? route.query.from.trim() : ''
+
+/** S27-FV-e：来源页白名单（'' = 无 / 非法 → 走原跳转）。/v2/ 开头站内相对路径之外一律忽略；
+ *  带 . / .. 路径段的穿越写法同样忽略（push 会原样落成未匹配路由，按票面拒收）。 */
+function sanitizeFrom(raw: string): string {
+  if (!raw.startsWith('/v2/')) return ''
+  const pathPart = raw.split(/[?#]/, 1)[0]
+  return pathPart.split('/').some((seg) => seg === '.' || seg === '..') ? '' : raw
+}
+const fromTarget = sanitizeFrom(fromParam)
+
+/** S27-FV-e：来源页 URL 拼 select=<新路由 id>：拼进 query（须在 #fragment 之前，否则被整段
+ *  吞进 hash，来源页 query 收不到）；from 已带 query 用 & 连接；hash 原样保留；无 id 原样返回。 */
+function appendSelect(from: string, id?: string): string {
+  if (!id) return from
+  const hashAt = from.indexOf('#')
+  const base = hashAt === -1 ? from : from.slice(0, hashAt)
+  const hash = hashAt === -1 ? '' : from.slice(hashAt)
+  const sep = base.includes('?') ? '&' : '?'
+  return `${base}${sep}select=${encodeURIComponent(id)}${hash}`
+}
+
+/** 父路由存在性核验：getRoute 命中 → 记录 id + 名（提示与 payload 用）；失败 → 忽略参数 */
+async function resolveParent() {
+  if (parentParam === '') return
+  try {
+    const detail = await getRoute(parentParam)
+    const id = String(detail?.id ?? '').trim()
+    if (id === '') return
+    parentRoute.value = { id, name: String(detail?.route_name ?? '').trim() || id }
+  } catch {
+    parentRoute.value = null
+  }
+}
 
 /** 校验正则（对齐 createRoute 后端契约） */
 const NAME_RE = /^[a-zA-Z0-9_]{2,50}$/
@@ -548,6 +603,8 @@ onMounted(() => {
   restoreDraft()
   void loadPlugins()
   void loadTargets()
+  // S27-P4：?parent 核验（异步；未命中前不出提示、payload 不携带）
+  void resolveParent()
 })
 
 /** 插件数据源：listPlugins 首页全量拉取。
@@ -629,6 +686,9 @@ async function submit() {
       path: form.path.trim(),
       plugin_ids: [...selectedPlugins.value]
     }
+    // S27-P4：?parent 预选父路由 → payload 携带 parent_route_id（建成分发路由的子路由；
+    // 嵌套深度上限护栏在后端；未核验过 = 不携带，逐字节保持原 payload 形状）
+    if (parentRoute.value) payload.parent_route_id = parentRoute.value.id
     // DISPATCH 不带 upstream_url（createRoute 契约），带 1 条首分支 conditions：
     // PATH 时 key=value 同值（照种子 api_gateway 行）；HEADER/QUERY 时 key=头名/参数名。
     // priority 恒 1（首分支）。BACKEND 模板 payload 不含 conditions 键（逐字节不变）。
@@ -649,6 +709,12 @@ async function submit() {
     const created = await createRoute(payload)
     toast.success(t('v2.wizard.createSuccess'))
     clearDraft()
+    // S27-P4：带合法 ?from → 创建成功回来源页并 select 新路由（优先于原跳转）；
+    // 新路由 id 来源 = createRoute 响应 data.id（Long→String），id 缺失 → 回 from 不带 select。
+    if (fromTarget) {
+      await router.push(appendSelect(fromTarget, created?.id ? String(created.id) : undefined))
+      return
+    }
     // S15-U4-2：分发模板创建成功直达该路由的画布决策树页（「加分支」所在页 = /v2/routes/canvas/{id}
     // 的节点库，DecisionTree 页只读呈现无写操作；用户裁决「下一步加分支要自己找」收口）。
     // BACKEND 模板仍回列表（E2E 03-10「创建成功并回到列表」口径不变）；created 无 id 兜底回列表。
