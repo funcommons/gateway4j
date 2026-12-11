@@ -94,6 +94,9 @@ async function submit() {
 
 <style scoped>
 .auth-page {
+  /* S27-FV-X2：border-box —— content-box 会把上下 24px padding 排在 100vh 之外
+   * （900+48=948），登录卡整体偏下 24px 且页面凭空多 48px 纵向滚动。 */
+  box-sizing: border-box;
   min-height: 100vh;
   display: flex;
   align-items: center;

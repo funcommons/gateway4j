@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -73,6 +75,18 @@ async function factory(opts: { initialRoute?: { path: string; query?: any } } = 
 }
 
 describe('Login.vue', () => {
+  // S27-FV-X2：.auth-page 用 min-height:100vh 铺满视口并让登录卡垂直居中，必须是
+  // border-box —— 默认 content-box 会把上下 24px padding 加在 100vh 之外（900+48=948），
+  // 卡片整体偏下 24px 且页面凭空多 48px 纵向滚动（2026-12-11 真浏览器 1440×900 实测）。
+  // 源文本断言（jsdom 无布局量不出来），照 src/styles/themes.test.ts 的既有模式。
+  it('.auth-page 是 border-box（S27-FV-X2，100vh 含 padding）', () => {
+    const src = readFileSync(resolve(__dirname, 'Login.vue'), 'utf8')
+    const rule = src.match(/\.auth-page\s*\{([^}]*)\}/)
+    expect(rule, '.auth-page 规则应存在').toBeTruthy()
+    expect(rule![1]).toMatch(/min-height:\s*100vh/)
+    expect(rule![1]).toMatch(/box-sizing:\s*border-box/)
+  })
+
   it('mounts without errors', async () => {
     const wrapper = await factory()
     expect(wrapper.html()).toContain('auth-page')

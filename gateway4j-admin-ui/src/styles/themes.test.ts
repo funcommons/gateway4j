@@ -33,4 +33,13 @@ describe('styles stub files', () => {
     const p = resolve(root, 'styles/mixins.scss')
     expect(readFileSync(p, 'utf8').length).toBeGreaterThan(10)
   })
+
+  // S27-X2：全局基线必须清掉 body 的 UA 默认外边距（上下各 8px）—— 否则与壳层
+  // min-height:100vh（LayoutV2 .v2-shell / Login .auth-page）叠加，全站每页
+  // scrollHeight = clientHeight + 16，凭空多出一条纵向滚动条。
+  it('SDK theme.scss 定义全局 body 基线（margin 0，S27-X2）', () => {
+    const p = resolve(sdkRoot, 'theme/theme.scss')
+    const src = readFileSync(p, 'utf8')
+    expect(src).toMatch(/(^|\n)body\s*\{[^}]*margin:\s*0/)
+  })
 })

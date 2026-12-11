@@ -31,6 +31,10 @@ async function goHome() {
 
 <style scoped>
 .notfound-page {
+  /* S27-FV-X2：border-box —— content-box 会把上下 24px padding 排在 min-height:100%
+   * 之外（.v2-page 内容盒 811+48=859，底边 932 超出视口 32px），短内容凭空多 32px
+   * 纵向滚动且 404 卡整体偏下；与登录页 .auth-page 同类修法。 */
+  box-sizing: border-box;
   min-height: 100%;
   display: flex;
   align-items: center;
