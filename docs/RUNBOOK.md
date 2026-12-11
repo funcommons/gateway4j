@@ -101,6 +101,9 @@ try/catch**——`gw_route` 不存在时 `BadSqlGrammarException` 直接炸上�
   `version` 每写 +1；写布局需 `route:edit`（后端只校验登录，权限由前端控制）；
   限流 PATCH 60/min/IP、DELETE 30/min/IP。表与端点细节见
   `docs/DATABASE_DESIGN.md` §5.17、`docs/API_CONTRACT.md` §22。
+- **开发库基线核对口径**：升级 / 跑 E2E 后核对基线以清理后的 route 7 / 插件 9 / 绑定 9
+  （共享段 7 + 路由段 2）为准——12-09 至 12-11 期间一度为 10 / 10（用户手动操作，
+  已按裁决清理，备份 `/tmp/s27/deleted-rows-backup.json`）。
 
 ## 2. 凭证清单与轮换（全量登出语义）
 
