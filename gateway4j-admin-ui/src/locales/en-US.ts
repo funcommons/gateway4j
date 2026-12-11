@@ -511,7 +511,7 @@ export default {
       syncRetry: 'Retry',
       whoTitle: 'Who serves this URL?',
       whoMethod: 'Method',
-      whoPlaceholder: 'Request path, e.g. /api/user/1',
+      whoPlaceholder: 'e.g. /api/user/1',
       whoGo: 'Who serves it',
       whoError: 'Prediction failed, please retry',
       whoNone: 'No route matches this URL',

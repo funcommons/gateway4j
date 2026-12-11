@@ -436,8 +436,9 @@ test.describe('BL-02 监控大盘', () => {
     // ② 右键路由节点 → 菜单出现 →「详情」进 /v2/routes/<id>/detail → 返回拓扑页
     const menuNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
     if ((await menuNode.count()) > 0) {
+      // S27-FV-W1-R(2a)：data-testid = topo-node-<key>（key = dispatch|backend-<routeId>），剥整段前缀才是路由 id
       const tid = (await menuNode.getAttribute('data-testid')) ?? ''
-      const routeId = tid.replace(/^(dispatch|backend)-/, '')
+      const routeId = tid.replace(/^topo-node-(?:dispatch|backend)-/, '')
       await menuNode.click({ button: 'right' })
       await expect(page.getByTestId('rt-menu-detail')).toBeVisible({ timeout: 10_000 })
       await shot('dashboard', 'S27-W1-topo-menu', false)
@@ -456,8 +457,9 @@ test.describe('BL-02 监控大盘', () => {
     let dispatchCount = 0
     if ((await dispatchNode.count()) > 0) {
       await dispatchNode.click()
-      const dtid = (await dispatchNode.getAttribute('data-testid')) ?? ''
-      await expect(page.getByTestId(`topo-node-add-${dtid}`)).toBeVisible({ timeout: 10_000 })
+      // S27-FV-W1-R(2a)：「＋」钮 testid = topo-node-add-<key>（TopologyGraph `topo-node-add-${n.key}`），key 不含 topo-node- 前缀
+      const dkey = ((await dispatchNode.getAttribute('data-testid')) ?? '').replace(/^topo-node-(?:dispatch|backend)-/, '')
+      await expect(page.getByTestId(`topo-node-add-${dkey}`)).toBeVisible({ timeout: 10_000 })
       dispatchCount = await page.locator('[data-testid^="topo-node-dispatch-"]').count()
     }
     await shot('dashboard', 'S27-W1-topo-add', false)

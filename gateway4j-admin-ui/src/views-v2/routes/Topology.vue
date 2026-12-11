@@ -24,7 +24,14 @@
       <!-- S26-F3: fixed two columns on desktop (map + 336px panel, both viewport-fitting);
            ≤1100px collapses to one column with the panel below the map. -->
       <div class="rt-grid">
-        <div class="rt-canvas-card" data-testid="rt-canvas">
+        <!-- S27-W1-D1: capture-level pointer/wheel taps mark the map as user-touched — a layout
+             landing afterwards must not steal the view back to fit (see layoutRefitKey below) -->
+        <div
+          class="rt-canvas-card"
+          data-testid="rt-canvas"
+          @pointerdown.capture="markMapTouched"
+          @wheel.capture="markMapTouched"
+        >
           <div class="rt-card-h">
             <b>{{ t('v2.routeTopology.title') }}</b>
             <span class="rt-card-hint">{{ t('v2.routeTopology.hint') }}</span>
@@ -50,14 +57,17 @@
           <!-- Both sources must succeed before drawing (ticket contract). S27-W1 wiring:
                node-drag + positions override (same ref into the layout composable and the
                component), key-based selection (gateway highlight), focus pulse, add button
-               (route:edit only) and context menu; the map container width no longer follows
-               selection, so the component is mounted without a re-fit key. Hidden while the
-               first load is in flight or when there are no routes at all (empty state below). -->
+               (route:edit only) and context menu. S27-W1-D1: refitKey bumps when a server
+               layout lands (load / refresh / reset) so a late-arriving layout is fitted too —
+               selection still never triggers a re-fit; the map container width no longer
+               follows selection. Hidden while the first load is in flight or when there are
+               no routes at all (empty state below). -->
           <TopologyGraph
             v-if="!failed && topoNodes.length > 0"
             pan-zoom
             node-drag
             context-menu
+            :refit-key="layoutRefitKey"
             :show-add-button="canEditRoutePerm"
             :zoom-labels="zoomLabels"
             :nodes="visibleNodes"
@@ -155,6 +165,11 @@
               @changed="reloadAll"
               @open-chain="openChainFromPanel"
             />
+            <!-- S27-W1(L5) overview tab with no config row yet (topology ahead of the route
+                 list): keep the tabs but show a placeholder row — never a blank panel body -->
+            <div v-else-if="rtTab === 'overview'" class="rt-skeleton" data-testid="rt-overview-pending">
+              <FcSkeleton variant="text" :rows="3" />
+            </div>
           </template>
           <!-- S26-F4b: gateway selection = shared plugin-chain panel (shared-segment writes only) -->
           <SharedChainPanel
@@ -268,24 +283,66 @@ const layoutSyncText = computed(() => {
   return ''
 })
 
+// ── S27-W1-D1：首图「适应」与布局位置落地的竞速收口 ─────────────────────────
+// 拓扑先到、布局位置后到时，组件的首图 fit 会按自动布局闩死，远位置节点初始在视野外。
+// 页面在布局 load / refresh / reset 落定后 bump 一次 refitKey 传给地图组件（语义 = 变化即重新适应）；
+// 用户碰过地图（拖动 / 平移 / 选中起手，容器捕获层置位）后外部位置落地不再抢视图。
+const mapTouched = ref(false)
+function markMapTouched(): void {
+  mapTouched.value = true
+}
+const layoutRefitKey = ref(0)
+function refitAfterLayoutLands(): void {
+  if (disposed || mapTouched.value) return
+  layoutRefitKey.value += 1
+}
+/** S27-W1-L8：拓扑重拉 / 窗口重可见时刷新布局（自带 flush 欠账），落地后按需补适应 */
+function refreshLayout(): void {
+  void layout.refresh().then(refitAfterLayoutLands)
+}
+
 // ── S27-W1：首次装载骨架（retry / 面板 changed 不回骨架）与空状态（G）────────────
 const loading = ref(true)
 const empty = computed(() => !loading.value && !failed.value && topoNodes.value.length === 0)
 
 // ── S27-W1：URL 选中（F，?select=<id> 创建后返回的深链）──
+// S27-W1-N1（2b 裁决）：选中态进地址栏，双向同步——
+//  (a) 进入时 ?select= 命中 → 选中 + 聚焦，地址栏【保留】select（不再 replace 摘除，刷新/后退回来仍在）；
+//  (b) 用户改选中 → router.replace 同步 select；选中网关 / 清选中 → 移除（本来没有就不动）；
+//  (e) select 指向不存在的 id → 忽略且地址栏原样，重拉出现该 id 后补选（applyPendingSelect）；
+//  (f) 首装失败 → 重试成功 → 补选命中（失败清选中不同步地址栏，select 留给重试）；
+//  (g) 重拉后选中路由消失 → 清选中的同时移除地址栏 select；
+//  (h) 卸载（disposed）后不再 replace、不再改选中（initLoad / reloadBoth 的异步尾巴全部以此为闸）。
+let disposed = false
+
+/** 地址栏 ↔ 选中态同步（replace 不新增历史项；目标值与当前值相同则零操作，天然防回环） */
+function syncSelectQuery(id: string | null): void {
+  if (disposed) return
+  const cur = typeof route.query.select === 'string' ? route.query.select : ''
+  const next = id ?? ''
+  if (cur === next) return
+  const query = { ...route.query }
+  if (next) query.select = next
+  else delete query.select
+  void router.replace({ query })
+}
+
+/** URL 驱动选中：query.select 命中拓扑节点才选中 + 聚焦；已有选中时不抢（用户驱动优先） */
+function applyPendingSelect(): void {
+  if (disposed || sel.value != null) return
+  const selectId = typeof route.query.select === 'string' ? route.query.select.trim() : ''
+  if (!selectId) return
+  const n = nodes.value.find((x) => x.routeId != null && x.routeId === selectId)
+  if (!n) return
+  selectRouteNode(selectId)
+  pulseFocus(n.key)
+}
+
 async function initLoad(): Promise<void> {
   loading.value = true
   await Promise.all([loadTopology(), loadRoutes(), layout.load()])
-  const selectId = typeof route.query.select === 'string' ? route.query.select.trim() : ''
-  if (selectId) {
-    const n = nodes.value.find((x) => x.routeId != null && x.routeId === selectId)
-    if (n) {
-      selectRouteNode(selectId)
-      pulseFocus(n.key)
-    }
-    // 命中与否都摘掉 select（刷新不重复触发；不存在的 id 忽略）
-    void router.replace({ query: { ...route.query, select: undefined } })
-  }
+  applyPendingSelect()
+  refitAfterLayoutLands() // S27-W1-D1：布局位置落地后补一次适应（修复首图 fit 与位置落地的竞速）
   loading.value = false
 }
 
@@ -298,6 +355,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true // S27-W1-N1(h)：此后不再 replace 地址栏 / 不再改选中（异步尾巴全以此为闸）
   window.removeEventListener('resize', onResize)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   // S27-W1：布局去抖定时器与删除撤销窗口都随页收口
@@ -310,7 +368,7 @@ function onResize(): void {
 }
 
 function onVisibilityChange(): void {
-  if (document.visibilityState === 'visible') void layout.refresh()
+  if (document.visibilityState === 'visible') refreshLayout()
 }
 
 // ── S26-F3 追加 ②：桌面高度用满 —— 根钉到「视口高 − 根顶实测偏移 − 外壳下内边距」，页面不出
@@ -363,10 +421,28 @@ async function loadRoutes() {
   }
 }
 
-/** 面板 changed / 错误条重试共用：两份各重拉一次（互不拖垮，各自落各自的失败位） */
+/**
+ * 面板 changed / 错误条重试 / 操作类动作收尾共用：两份各重拉一次（互不拖垮，各自落各自的失败位）。
+ * 落定后依次：S27-W1-L4 收敛 removedIds 残留（真删成功后拓扑里已消失的 id；重拉前不清，避免节点闪回）、
+ * S27-W1-L8 刷新布局（flush 欠账 + 拉服务端）、S27-W1-N1(e) 补选地址栏 select 还没命中的路由。
+ */
+async function reloadBoth(): Promise<void> {
+  await Promise.all([loadTopology(), loadRoutes()])
+  pruneRemovedIds()
+  refreshLayout()
+  applyPendingSelect()
+}
+
 function reloadAll() {
-  void loadTopology()
-  void loadRoutes()
+  void reloadBoth()
+}
+
+/** S27-W1-L4：removedIds 只收敛「新拓扑里仍存在」的 id——真删成功的残留 id 随首次重拉离场 */
+function pruneRemovedIds(): void {
+  if (removedIds.value.size === 0) return
+  const alive = new Set(topoNodes.value.map((n) => n.id))
+  const next = new Set([...removedIds.value].filter((id) => alive.has(id)))
+  if (next.size !== removedIds.value.size) removedIds.value = next
 }
 
 /** S26-F2：listRoutes 树拍平成 id → { name, path } 索引（useTopologyLayout 配置模式数据源） */
@@ -433,13 +509,15 @@ const visibleEdges = computed<LaidEdge[]>(() => {
 
 // ── S26-F3：缩放工具条文案（组件不写死文案，全经 zoom-labels 传入）──────────────
 // S27-W1（A/B）：resetLayout = 重置钮（有值才渲染）、addNode = 选中节点「＋」的可访问名
+// S27-W1-DEF-1（2b）：无 route:edit 不传 resetLayout——「重置布局」钮不渲染（重置写布局影响所有
+// 用户，与「＋」同一权限口径；只读用户点击只会清本机缓存，确认文案却称对所有人生效，误导）。
 const zoomLabels = computed(() => ({
   zoomIn: t('v2.routeTopology.zoomIn'),
   zoomOut: t('v2.routeTopology.zoomOut'),
   zoomFit: t('v2.routeTopology.zoomFit'),
   hint: t('v2.routeTopology.zoomHint'),
-  resetLayout: t('v2.routeTopology.resetLayout'),
-  addNode: t('v2.routeTopology.addNode')
+  addNode: t('v2.routeTopology.addNode'),
+  ...(canEditRoutePerm.value ? { resetLayout: t('v2.routeTopology.resetLayout') } : {})
 }))
 
 // ── 生命周期角标（S26-F2 新增小增强）：文案复用 v2.routes.status* 既有 key；
@@ -458,11 +536,14 @@ function lifecycleText(status: string): string {
 type RtSelection = { kind: 'route'; routeId: string } | { kind: 'gateway' } | null
 const sel = ref<RtSelection>(null)
 
-/** RoutePluginPanel 的 v-model:route-id 接线（面板内切换路由 → 选中态跟随） */
+/** RoutePluginPanel 的 v-model:route-id 接线（面板内切换路由 → 选中态跟随；S27-W1-N1(b) 地址栏同步） */
 const selRouteId = computed({
   get: () => (sel.value?.kind === 'route' ? sel.value.routeId : ''),
   set: (v: string) => {
-    if (v) sel.value = { kind: 'route', routeId: v }
+    if (v) {
+      sel.value = { kind: 'route', routeId: v }
+      syncSelectQuery(v)
+    }
   }
 })
 
@@ -470,13 +551,17 @@ const selRouteId = computed({
 // ① 任一源失败 → 地图已撤（v-if=!failed），选中态一并清（右栏回占位态）；
 // ② 重拉成功但选中路由不在存活节点里（路由被删 / 撤销期乐观移除）→ 同样回占位态。
 // 与总览「重拉后仍保持选中」的差异是票面明定的收口：本页选中态跟随地图存活。
+// S27-W1-N1(f)：失败清选中【不同步】地址栏——?select= 留给重试成功后的补选（applyPendingSelect）。
 watch(failed, (isFailed) => {
   if (isFailed && sel.value) sel.value = null
 })
 watch(visibleNodes, (list) => {
   const cur = sel.value
   if (cur?.kind !== 'route') return
-  if (!list.some((n) => n.routeId != null && n.routeId === cur.routeId)) sel.value = null
+  if (!list.some((n) => n.routeId != null && n.routeId === cur.routeId)) {
+    sel.value = null
+    syncSelectQuery(null) // S27-W1-N1(g)：路由确实消失（重拉 / 乐观移除），地址栏 select 一并移除
+  }
 })
 
 // ── S27-W1（B）：节点 key 选中（网关等 routeId=null 的节点也能高亮）与聚焦脉冲 ────
@@ -509,10 +594,11 @@ function openNodeDetail(n: LaidNode): void {
   openRouteDetail(n.routeId)
 }
 
-/** 选中路由节点：打开右栏面板；≤1100px 单列下沉时把面板滚进视口（桌面双列无感） */
+/** 选中路由节点：打开右栏面板 + 地址栏 select 同步（S27-W1-N1(b)）；≤1100px 单列下沉时把面板滚进视口 */
 function selectRouteNode(routeId: string): void {
   if (!routeId) return
   sel.value = { kind: 'route', routeId }
+  syncSelectQuery(routeId)
   scrollSideIntoView()
 }
 
@@ -522,6 +608,7 @@ function selectRouteNode(routeId: string): void {
  */
 function selectGatewayNode(): void {
   sel.value = { kind: 'gateway' }
+  syncSelectQuery(null) // S27-W1-N1(b)：网关无路由 id，地址栏 select 移除（本来没有就不动）
   scrollSideIntoView()
 }
 
@@ -546,10 +633,11 @@ function scrollSideIntoView(): void {
   })
 }
 
-/** 关闭面板（rpp-close / 面板内 Esc）→ 清选中回占位态，焦点回来源路由节点（节点随重拉可能重建 → 按 routeId 现查） */
+/** 关闭面板（rpp-close / 面板内 Esc / S27-W1-L2 概览标签下 Esc）→ 清选中回占位态 + 地址栏 select 移除，焦点回来源路由节点 */
 function closeRoutePanel(): void {
   const prev = sel.value
   sel.value = null
+  syncSelectQuery(null)
   if (prev?.kind !== 'route') return
   void nextTick(() => {
     const n = visibleNodes.value.find((x) => x.routeId != null && x.routeId === prev.routeId)
@@ -587,9 +675,10 @@ function openChainFromPanel(routeId: string): void {
 }
 
 // ── S26-F4b：共享段面板（gateway 模式）的关闭与跳转 ─────────────────────────
-/** 关闭共享段面板（Esc，焦点在面板内）→ 清选中回占位态，焦点回来源节点（网关） */
+/** 关闭共享段面板（Esc，焦点在面板内）→ 清选中回占位态 + 地址栏 select 移除，焦点回来源节点（网关） */
 function closeGatewayPanel(): void {
   sel.value = null
+  syncSelectQuery(null)
   void nextTick(() => {
     // 首选焦点回网关节点（key 恒为 gateway）；地图组件目前只给路由 / 链节点 tabindex
     //（S26-F4b 不在票内，归地图组件票）→ 落不上时兜底把焦点送到占位态入口按钮，
@@ -605,10 +694,14 @@ function closeGatewayPanel(): void {
 
 /**
  * 右栏容器 Esc 分发（S26-F4b）：SharedChainPanel 自身不处理 Esc（组件无 close emit，归页面层）；
- * 路由面板已自处理并 emit close（此处 kind 守卫与之互斥，不会双重处理）。
+ * route + 插件标签由 RoutePluginPanel 自处理并 emit close（kind/tag 守卫互斥，不会双重处理）。
+ * S27-W1-L6：菜单开着时此处让位——RouteNodeMenu 的 document 级 Esc 只收菜单，右栏不动；
+ * S27-W1-L2：route + 概览标签（概览面板无关闭钮）也走 closeRoutePanel，键盘用户有出口。
  */
 function onSideEsc(): void {
+  if (menuOpen.value) return
   if (sel.value?.kind === 'gateway') closeGatewayPanel()
+  else if (sel.value?.kind === 'route' && rtTab.value === 'overview') closeRoutePanel()
 }
 
 /** 共享段面板「在插件链页打开」→ 链页（共享段视图，无深链参数） */

@@ -507,7 +507,7 @@ export default {
       syncRetry: '重试',
       whoTitle: '谁会接这个 URL？',
       whoMethod: '请求方法',
-      whoPlaceholder: '输入请求路径，如 /api/user/1',
+      whoPlaceholder: '如 /api/user/1',
       whoGo: '谁会接',
       whoError: '预测失败，请重试',
       whoNone: '没有路由会接住这个 URL',

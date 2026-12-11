@@ -49,15 +49,18 @@
         </FcButton>
       </span>
 
-      <!-- Right: create entries (hidden without edit permission; navigation stays with the page) -->
-      <span class="rt-toolbar-spacer" aria-hidden="true"></span>
-      <FcButton v-if="canEdit" variant="secondary" data-testid="rt-create-dispatch" @click="emit('createDispatch')">
-        <FcIcon name="ri-git-merge-line" :size="14" />
-        <span>{{ t('v2.routeToolbar.createDispatch') }}</span>
-      </FcButton>
-      <FcButton v-if="canEdit" variant="primary" data-testid="rt-create" :icon="Plus" @click="emit('create')">
-        {{ t('v2.routeToolbar.create') }}
-      </FcButton>
+      <!-- Right: create entries as one non-breaking group pushed right (margin-left:auto);
+           when the row cannot fit it the whole group wraps together and stays right-aligned
+           (S27-W1 fix M1 — previously the last button wrapped alone to a left-aligned line) -->
+      <span class="rt-toolbar-create">
+        <FcButton v-if="canEdit" variant="secondary" data-testid="rt-create-dispatch" @click="emit('createDispatch')">
+          <FcIcon name="ri-git-merge-line" :size="14" />
+          <span>{{ t('v2.routeToolbar.createDispatch') }}</span>
+        </FcButton>
+        <FcButton v-if="canEdit" variant="primary" data-testid="rt-create" :icon="Plus" @click="emit('create')">
+          {{ t('v2.routeToolbar.create') }}
+        </FcButton>
+      </span>
     </div>
 
     <!-- Result bar: winner name / via dispatch / no target / none + debug console deep link -->
@@ -195,17 +198,26 @@ async function runWho() {
 </script>
 
 <style scoped lang="scss">
-/* S27-F3a toolbar: one row that wraps on narrow viewports; token only */
+/* S27-F3a toolbar: one row that wraps on narrow viewports; token only.
+   S27-W1 fix M1: tighter gap + a shrinkable who-input let the row stay on one line at
+   1440x900 (~758px available); below that the create group wraps as a whole. */
 .rt-toolbar-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 12px;
 }
 
-/* Grows to push the create buttons right */
-.rt-toolbar-spacer { flex: 1 1 auto; min-width: 0; }
+/* S27-W1 fix M1: create entries stick to the right and never split — the whole group
+   wraps as a unit and margin-left:auto keeps it right-aligned on its own line */
+.rt-toolbar-create {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
 
 /* Config sync chip: three phase tints, same recipe as the list page chip */
 .rt-sync {
@@ -246,7 +258,13 @@ async function runWho() {
 .rt-who-select { padding: 0 6px; }
 
 .rt-who-input {
-  min-width: 200px;
+  /* S27-W1 fix M1: flex line breaking uses the flex BASE size (shrink never anticipates a
+     wrap), so the basis itself must leave room for the create group: measured at 1440x900
+     the other items + 5x6px gaps = 607px, toolbar content = 741px → basis 100px (+22
+     border/padding = 122 hypothetical) fits with headroom; grow lets the input take the
+     leftover (~134px total on one line), min-width keeps it usable on narrow viewports. */
+  flex: 1 1 100px;
+  min-width: 100px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   &:focus { border-color: var(--app-primary); outline: none; }
