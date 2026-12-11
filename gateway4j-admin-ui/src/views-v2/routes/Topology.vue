@@ -5,7 +5,8 @@
        desktop viewport-fitting height (is-full, measured offset), gateway-origin compact map.
        S26-F4b: gateway node click / placeholder button both enter gateway mode — the right
        panel hosts the shared plugin-chain panel (SharedChainPanel).
-       S27-W1: full wiring — toolbar above the map (sync chip / who-URL / create entries),
+       S27-W1: full wiring — toolbar above the map (who-URL / create entries), config sync
+       chip in the card header (S27-X1, moved out of the toolbar so it stays one line),
        server-backed node layout (drag / reset / save-state hint), node add button, node
        context menu, right-panel tabs (overview / plugins), delete undo bar, empty state,
        first-load skeleton and shadow-warning markers. -->
@@ -34,16 +35,27 @@
         >
           <div class="rt-card-h">
             <b>{{ t('v2.routeTopology.title') }}</b>
-            <span class="rt-card-hint">{{ t('v2.routeTopology.hint') }}</span>
+            <!-- S27-X1: config sync chip at the far right of the card header — moved out of
+                 the toolbar (user ruling: the toolbar stays on one line in every sync state,
+                 including the delayed state's extra retry button). The hint + chip share a
+                 right-aligned wrapper so narrow single-column viewports wrap them as a unit
+                 (chip right-aligned, never overlapping the title / hint text). Hidden while
+                 the first load failed, same as the toolbar line below (chip followed the
+                 toolbar). -->
+            <span class="rt-card-h-right">
+              <span class="rt-card-hint">{{ t('v2.routeTopology.hint') }}</span>
+              <SyncStatusChip v-if="!failed" ref="syncRef" />
+            </span>
           </div>
-          <!-- S27-W1: toolbar above the map (hidden with the map on failure).
+          <!-- S27-W1: toolbar above the map (hidden with the map on failure). S27-X1: the
+               row holds only the who-URL group + create group, so its height never changes
+               with sync state (the sync chip lives in the card header above).
                S27-W1-D-2: the layout save-state hint used to share this flex row — its
                appearance squeezed the toolbar into a second line (+38px) and the map jumped
                on every save. It is now an overlay inside the map card (see below), so this
                row's height never changes with save state. -->
           <div v-if="!failed" class="rt-toolbar-line">
             <TopologyToolbar
-              ref="toolbarRef"
               :can-edit="canEditRoutePerm"
               @create="goCreateRoute"
               @create-dispatch="goCreateDispatch"
@@ -227,7 +239,8 @@
 //    操作区共用 onRouteAction；菜单关闭后焦点回来源节点。
 // ⑦ 右栏标签页：路由选中 = 「概览（默认）/ 插件」，切路由保持当前标签；gateway / 占位态不变。
 // ⑧ 删除撤销条（地图卡底部浮层，列表页同语义：乐观移除 + 5s 窗口 + 超时真删）。
-// ⑨ 工具条（同步 chip / 谁会接 / 新建入口）+「＋」创建入口 URL 契约（S27-P4）+ ?select= 深链选中。
+// ⑨ 工具条（谁会接 / 新建入口；S27-X1 起同步 chip 在地图卡卡头 = SyncStatusChip，页内唯一
+//    同步轮询唯一实例）+「＋」创建入口 URL 契约（S27-P4）+ ?select= 深链选中。
 // ⑩ 空状态 / 首装骨架 / 遮蔽预警标记（routeInfo.shadow_warnings，归纳同 List.vue）。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -251,7 +264,9 @@ import { useRouteActions } from '@/composables/useRouteActions'
 import { usePermission } from '@/composables/usePermission'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 // S27-F2/F3 零件：工具条 / 概览面板 / 右键菜单 / 菜单条目（显隐矩阵与列表页逐项对齐）
+// S27-X1：同步 chip 独立组件（卡头右端；发布成功后经其 expose 的 restartSync 重启轮询）
 import TopologyToolbar from '@/views-v2/routes/components/TopologyToolbar.vue'
+import SyncStatusChip from '@/views-v2/routes/components/SyncStatusChip.vue'
 import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
 import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
 import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
@@ -391,9 +406,9 @@ function measureFull(): void {
     fullH.value = null
     return
   }
-  // 偏移全走实测：根顶 y（已含 body UA 上外边距的既有偏移）+ 外壳 .v2-page 下内边距。
-  // 注：全站页面 scrollHeight = 100vh + 16（body UA 外边距 8 + .v2-side 100vh 自 body 偏移起量）
-  // —— 这是外壳全局性状（总览页同值），不属本页可修；本页保证「内容不再额外撑出滚动」。
+  // 偏移全走实测：根顶 y + 外壳 .v2-page 下内边距（S27-X2 全局基线 body{margin:0} 后无 UA
+  // 外边距偏移；旧注「全站 scrollHeight = 100vh + 16」已随该基线作废——修后实测本页贴底、
+  // 恰无纵向滚动；本页保证「内容不再额外撑出滚动」。）
   const page = document.querySelector('.v2-page')
   const padBottom = page ? parseFloat(getComputedStyle(page).paddingBottom) || 0 : 0
   const h = Math.round(inner - el.getBoundingClientRect().top - padBottom)
@@ -716,8 +731,10 @@ function openSharedChainPage(): void {
   void router.push('/v2/plugins/chain')
 }
 
-// ══ S27-W1（E）：工具条接线（同步 chip / 谁会接 / 新建入口）══════════════════
-const toolbarRef = ref<InstanceType<typeof TopologyToolbar> | null>(null)
+// ══ S27-W1（E）：工具条接线（谁会接 / 新建入口）══════════════════════════════
+// S27-X1：同步 chip 在卡头（SyncStatusChip，页内唯一同步轮询实例）——发布成功后
+// 的 restartSync 走它的 expose，工具条不再承担同步状态（任何状态下都单行）。
+const syncRef = ref<InstanceType<typeof SyncStatusChip> | null>(null)
 
 /** 新建路由（工具条按钮 / 空状态按钮共用）：与列表页一致，不带 from 之外的选择 */
 function goCreateRoute(): void {
@@ -832,8 +849,8 @@ const selectedRoute = computed(() => (sel.value?.kind === 'route' ? routeById.va
 const routeActions = useRouteActions({
   canEdit: () => canEditRoutePerm.value,
   reload: reloadAll,
-  // 发布成功 → 重启工具条同步 chip 轮询（列表页 sync.start 同口径）
-  restartSync: () => toolbarRef.value?.restartSync(),
+  // 发布成功 → 重启卡头同步 chip 轮询（S27-X1 起为 SyncStatusChip 的 expose；列表页 sync.start 同口径）
+  restartSync: () => syncRef.value?.restartSync(),
   // 乐观移除唯一出口：先把节点从地图拿掉（撤销条期间不渲染）
   onRemoved: (id) => removedIds.value.add(id),
   // 撤销 / 超时真删失败 → 节点放回
@@ -966,6 +983,10 @@ function onOverviewAction(key: string): void {
 .rt-card-h {
   display: flex;
   align-items: center;
+  /* S27-X1: the card header now also hosts the sync chip (far right) — wrap instead of
+     overlap on narrow single-column viewports; the hint+chip pair wraps as a right-aligned
+     unit (see .rt-card-h-right) */
+  flex-wrap: wrap;
   gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--app-border-extra-light);
@@ -975,8 +996,20 @@ function onOverviewAction(key: string): void {
     color: var(--app-text);
   }
 }
-.rt-card-hint {
+/* S27-X1: hint + sync chip live in one right-aligned wrapper — desktop identical to the
+   old hint-only margin-left:auto (pair flush right), narrow viewports wrap the pair as a
+   whole to its own right-aligned line, and at extreme widths hint/chip wrap internally
+   (justify-content keeps both flush right), never overlapping the title */
+.rt-card-h-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
   margin-left: auto;
+}
+.rt-card-hint {
   font-size: 11.5px;
   color: var(--app-text-tertiary);
 }

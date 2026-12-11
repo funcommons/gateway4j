@@ -153,17 +153,15 @@ vi.mock('@/views-v2/plugins/components/SharedChainPanel.vue', () => ({
   }
 }))
 
-// S27-W1：工具条替身 —— 复刻 props/emits/expose 契约（canEdit / create / createDispatch /
-// whoResolved / restartSync），页面接线断言全走它（真件契约见 TopologyToolbar.test.ts）
+// S27-W1：工具条替身 —— 复刻 props/emits 契约（canEdit / create / createDispatch /
+// whoResolved），页面接线断言全走它（真件契约见 TopologyToolbar.test.ts）。
+// S27-X1：同步 chip 已挪出工具条（卡头的 SyncStatusChip 接管），替身不再 expose restartSync——
+// quickPublish 的 restartSync 断言因此只能命中 chip 替身（下方 S27-X1 describe 钉这一接线）。
 vi.mock('@/views-v2/routes/components/TopologyToolbar.vue', () => ({
   default: {
     name: 'TopologyToolbarStub',
     props: { canEdit: { type: Boolean, default: false } },
     emits: ['create', 'createDispatch', 'whoResolved'],
-    setup(_props: unknown, { expose }: { expose: (o: unknown) => void }) {
-      expose({ restartSync: mocks.restartSync })
-      return {}
-    },
     template: `
       <div data-testid="rt-toolbar">
         <button data-testid="rt-emit-create" @click="$emit('create')">create</button>
@@ -173,6 +171,18 @@ vi.mock('@/views-v2/routes/components/TopologyToolbar.vue', () => ({
         <button data-testid="rt-emit-who-null" @click="$emit('whoResolved', { routeId: null, viaDispatch: false, noTarget: false })">who-null</button>
       </div>
     `
+  }
+}))
+
+// S27-X1：同步 chip 替身 —— 卡头渲染 + expose 契约（restartSync），真件契约见 SyncStatusChip.test.ts
+vi.mock('@/views-v2/routes/components/SyncStatusChip.vue', () => ({
+  default: {
+    name: 'SyncStatusChipStub',
+    setup(_props: unknown, { expose }: { expose: (o: unknown) => void }) {
+      expose({ restartSync: mocks.restartSync })
+      return {}
+    },
+    template: `<span data-testid="rt-sync-chip" data-phase="stub" />`
   }
 }))
 
@@ -972,7 +982,7 @@ describe('v2 route topology — S27-W1 概览操作区动作', () => {
     expect(router.currentRoute.value.path).toBe('/v2/routes/tree/d1')
   })
 
-  it('quickPublish → bulkPublishRoutes([id]) + restartSync（工具条 expose）+ 两源重拉', async () => {
+  it('quickPublish → bulkPublishRoutes([id]) + restartSync（S27-X1：卡头同步 chip 的 expose，非工具条）+ 两源重拉', async () => {
     const { wrapper } = await factory({ canEdit: true })
     await node(wrapper, 'backend-b1').trigger('click')
     await flushPromises()
@@ -1143,6 +1153,56 @@ describe('v2 route topology — S27-W1 工具条接线', () => {
     await flushPromises()
     expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBe('true')
     expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(false)
+  })
+})
+
+// ══ S27-X1：同步 chip 挪出工具条 → 地图卡卡头右端（用户裁决「工具条始终单行」）══
+// 行为口径：chip 三态与迁移前完全一致（真件契约见 SyncStatusChip.test.ts）；本 describe
+// 只钉页面接线——chip 在卡头、不在工具条行内，quickPublish 的 restartSync 命中 chip。
+describe('v2 route topology — S27-X1 同步 chip 进卡头（工具条始终单行）', () => {
+  it('卡头出 chip（.rt-card-h 内）；工具条行内不再有 chip（testid 不变 rt-sync-chip）', async () => {
+    const { wrapper } = await factory()
+    const chip = one(wrapper, 'rt-sync-chip')
+    expect(chip.exists(), '卡头应挂同步 chip rt-sync-chip').toBe(true)
+    // chip 就在卡头容器内（父链上应有 .rt-card-h）
+    let inCardHeader = false
+    let p = chip.element.parentElement
+    while (p) {
+      if (p.classList.contains('rt-card-h')) { inCardHeader = true; break }
+      p = p.parentElement
+    }
+    expect(inCardHeader, 'chip 应渲染在 .rt-card-h（卡头）内').toBe(true)
+    // 工具条行（.rt-toolbar-line）内没有 chip
+    expect(wrapper.find('.rt-toolbar-line [data-testid="rt-sync-chip"]').exists()).toBe(false)
+    // 失败态（地图撤）时 chip 随之隐藏（与迁移前「chip 随工具条隐藏」口径一致）
+    await wrapper.unmount()
+    wrappers.pop()
+    mocks.getTopology.mockRejectedValue(new Error('down'))
+    const { wrapper: w2 } = await factory()
+    expect(one(w2, 'rt-error').exists()).toBe(true)
+    expect(one(w2, 'rt-sync-chip').exists(), '失败态不出 chip（迁移前口径）').toBe(false)
+  })
+
+  it('quickPublish 成功 → restartSync 落在卡头 chip（stub expose），工具条替身无 restartSync 可命中', async () => {
+    const { wrapper } = await factory({ canEdit: true })
+    await node(wrapper, 'backend-b1').trigger('click')
+    await flushPromises()
+    await one(wrapper, 'rt-act-quickPublish').trigger('click')
+    await flushPromises()
+    expect(mocks.restartSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('fs 契约：TopologyToolbar.vue 不再含同步 chip（无 rt-sync-chip / rt-sync-retry / usePublishSync）；页面仅 SyncStatusChip 起轮询', () => {
+    const toolbarSrc = fs.readFileSync(path.resolve(__dirname, '../components/TopologyToolbar.vue'), 'utf-8')
+    expect(toolbarSrc).not.toContain('rt-sync-chip')
+    expect(toolbarSrc).not.toContain('rt-sync-retry')
+    expect(toolbarSrc).not.toContain('usePublishSync')
+    const pageSrc = fs.readFileSync(path.resolve(__dirname, '../Topology.vue'), 'utf-8')
+    expect(pageSrc).toContain('SyncStatusChip')
+    expect(pageSrc).not.toContain('usePublishSync')
+    const chipSrc = fs.readFileSync(path.resolve(__dirname, '../components/SyncStatusChip.vue'), 'utf-8')
+    expect(chipSrc).toContain('usePublishSync')
+    expect(chipSrc.match(/usePublishSync\(/g)?.length).toBe(1)
   })
 })
 

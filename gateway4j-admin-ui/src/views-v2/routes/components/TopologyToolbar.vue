@@ -1,30 +1,9 @@
 <template>
   <div class="rt-toolbar" data-testid="rt-toolbar">
     <div class="rt-toolbar-row">
-      <!-- Left: config sync chip (one per component, starts polling on mount; retry when delayed) -->
-      <span
-        v-if="syncPhase !== 'idle'"
-        class="rt-sync"
-        :class="`is-${syncPhase}`"
-        :data-phase="syncPhase"
-        data-testid="rt-sync-chip"
-        role="status"
-      >
-        <FcIcon :name="syncIcon" :size="12" />
-        <span>{{ syncLabel }}</span>
-        <FcButton
-          v-if="syncPhase === 'delayed'"
-          class="rt-sync-retry"
-          variant="text"
-          size="sm"
-          data-testid="rt-sync-retry"
-          @click="sync.retry()"
-        >
-          {{ t('v2.routeToolbar.syncRetry') }}
-        </FcButton>
-      </span>
-
-      <!-- Middle: who serves this URL (predict-only; native select/input kept jsdom-drivable, list-page precedent) -->
+      <!-- S27-X1: the config sync chip moved out of this toolbar to the map card header
+           (SyncStatusChip.vue) so this row stays on one line in every sync state. -->
+      <!-- Left: who serves this URL (predict-only; native select/input kept jsdom-drivable, list-page precedent) -->
       <span class="rt-who-title">{{ t('v2.routeToolbar.whoTitle') }}</span>
       <select v-model="whoMethod" class="rt-who-select" data-testid="rt-who-method" :aria-label="t('v2.routeToolbar.whoMethod')">
         <option v-for="m in WHO_METHODS" :key="m" :value="m">{{ m }}</option>
@@ -83,9 +62,10 @@
 defineOptions({ name: 'V2RouteTopologyToolbar' })
 /**
  * S27-F3a：路由拓扑页工具条（自包含单行组件，放地图卡片上方；接线由后续票做）。
- * 左 = 配置同步 chip：内部 usePublishSync 挂载即 start()（列表页 OPT-6 同口径，整组件恰一枚），
- *     delayed 出重试钮；页面发布类动作成功后经 expose 的 restartSync() 重启一轮。
- * 中 = 「谁会接这个 URL」只预测（routeSimulate 动态 import，List.vue S13-U8-E 同款）：成功 emit
+ * S27-X1（用户裁决「工具条任何状态下单行」）：配置同步 chip 挪出本组件 → 地图卡卡头
+ * SyncStatusChip（三态/testid 不变；页内唯一同步轮询实例随迁，本组件不再起轮询、
+ * 不再 expose restartSync——页面发布类动作成功后改经卡头 chip 的 expose 重启）。
+ * 左 = 「谁会接这个 URL」只预测（routeSimulate 动态 import，List.vue S13-U8-E 同款）：成功 emit
  *     whoResolved 供页面高亮赢家节点并移入视野；失败显式错误条 + 重试（失败 ≠ 空态）；输入
  *     变化清结果并补发 routeId=null 事件让页面摘除节点高亮（陈旧答案比没有答案更误导）。
  * 右 = 新建路由 / 新建分发路由入口（canEdit=false 不渲染；导航归页面）。本组件不做筛选、
@@ -93,17 +73,15 @@ defineOptions({ name: 'V2RouteTopologyToolbar' })
  * props: { canEdit: boolean }（= canEdit('route')）
  * emits: create / createDispatch（无参）/ whoResolved({ routeId, viaDispatch, noTarget })——
  *     预测成功必发；预测失败与结果被输入变化废弃时发 routeId=null（页面摘高亮）。
- * expose: restartSync()
- * testid: rt-toolbar / rt-sync-chip（data-phase ∈ polling|synced|delayed）/ rt-sync-retry /
- *     rt-who-method / rt-who-input / rt-who-go / rt-who-error / rt-who-retry / rt-who-result /
- *     rt-who-name / rt-who-via / rt-who-no-target / rt-who-none / rt-who-debug /
+ * expose: 无（S27-X1 起 restartSync 归 SyncStatusChip）
+ * testid: rt-toolbar / rt-who-method / rt-who-input / rt-who-go / rt-who-error / rt-who-retry /
+ *     rt-who-result / rt-who-name / rt-who-via / rt-who-no-target / rt-who-none / rt-who-debug /
  *     rt-create / rt-create-dispatch
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus } from '@element-plus/icons-vue'
 import { FcButton, FcIcon } from '@/components'
-import { usePublishSync } from '@/composables/usePublishSync'
 // routeSimulate 运行时走动态 import（见 runWho——List.vue S13-U8-E 同款）；形状归纳在 whoSimulate
 import { WHO_METHODS, summarizeWho, type WhoOutcome, type WhoResolvedPayload } from './whoSimulate'
 
@@ -122,33 +100,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-// ── 左：配置同步 chip（一个组件实例一个轮询——usePublishSync 铁律；挂载即 start()）──
-const sync = usePublishSync()
-onMounted(() => sync.start())
-
-// 发布类动作成功后由页面经 ref 调用 restartSync：重启一轮同步轮询（列表页批量发布收尾同口径）
-defineExpose({ restartSync: () => sync.start() })
-
-const syncPhase = computed(() => sync.phase.value)
-
-const syncLabel = computed(() => {
-  switch (syncPhase.value) {
-    case 'polling': return t('v2.routeToolbar.syncSyncing')
-    case 'synced': return t('v2.routeToolbar.syncSynced')
-    case 'delayed': return t('v2.routeToolbar.syncDelayed')
-    default: return ''
-  }
-})
-
-const syncIcon = computed(() => {
-  switch (syncPhase.value) {
-    case 'synced': return 'ri-check-line'
-    case 'delayed': return 'ri-error-warning-line'
-    default: return 'ri-time-line'
-  }
-})
-
-// ── 中：「谁会接这个 URL」（只预测，不发真实流量）──
+// ── 左：「谁会接这个 URL」（只预测，不发真实流量）──
 const whoMethod = ref<string>('GET')
 const whoPath = ref('')
 const whoRunning = ref(false)
@@ -219,24 +171,6 @@ async function runWho() {
   margin-left: auto;
 }
 
-/* Config sync chip: three phase tints, same recipe as the list page chip */
-.rt-sync {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  font-size: 12px;
-  border-radius: var(--app-radius-full);
-  border: 1px solid transparent;
-  white-space: nowrap;
-
-  &.is-polling { color: var(--app-accent-text-on-tint); background: color-mix(in srgb, var(--app-primary) 12%, transparent); border-color: color-mix(in srgb, var(--app-primary) 30%, transparent); }
-  &.is-synced { color: var(--app-color-success-text-on-tint); background: color-mix(in srgb, var(--app-color-success) 12%, transparent); border-color: color-mix(in srgb, var(--app-color-success) 30%, transparent); }
-  &.is-delayed { color: var(--app-color-warning-text-on-tint); background: color-mix(in srgb, var(--app-color-warning) 12%, transparent); border-color: color-mix(in srgb, var(--app-color-warning) 30%, transparent); }
-}
-
-.rt-sync-retry { height: 20px; padding: 0 6px; }
-
 /* Who serves this URL: native select + mono input */
 .rt-who-title {
   font-size: 12px;
@@ -259,11 +193,10 @@ async function runWho() {
 
 .rt-who-input {
   /* S27-W1 fix M1: flex line breaking uses the flex BASE size (shrink never anticipates a
-     wrap), so the basis itself must leave room for the create group: measured at 1440x900
-     the other items + 5x5px gaps = 602px, toolbar content = 741px → basis 90px (+22
-     border/padding = 112 hypothetical) fits with headroom (and leaves ~29px more than the
-     100px basis, for the delayed sync chip's retry button); grow lets the input take the
-     leftover (~139px total on one line), min-width keeps it usable on narrow viewports. */
+     wrap), so the basis itself must leave room for the create group. S27-X1: the sync chip
+     (and its delayed-state retry button) no longer share this row — it lives in the map
+     card header — so every sync state keeps the same single-line geometry; grow lets the
+     input take the leftover, min-width keeps it usable on narrow viewports. */
   flex: 1 1 90px;
   min-width: 90px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

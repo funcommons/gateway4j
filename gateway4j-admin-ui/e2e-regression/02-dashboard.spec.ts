@@ -416,7 +416,7 @@ test.describe('BL-02 监控大盘', () => {
     await page.goto('/v2/routes/topology')
     await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('[data-testid^="topo-node-"]').first()).toBeVisible({ timeout: 20_000 })
-    // 工具条挂上（同步 chip / 谁会接 / 新建入口）
+    // 工具条挂上（谁会接 / 新建入口；S27-X1 起配置同步 chip 在地图卡卡头右端 = rt-sync-chip）
     await expect(page.getByTestId('rt-toolbar')).toBeVisible({ timeout: 20_000 })
 
     // ① 选中路由节点 → rt-tabs 出现、默认「概览」面板 → 切「插件」→ rpp-panel → 切回概览

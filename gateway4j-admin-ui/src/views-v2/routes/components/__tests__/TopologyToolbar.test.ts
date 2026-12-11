@@ -1,25 +1,26 @@
 /**
- * S27-F3a【T/RED】：路由拓扑页工具条组件 TopologyToolbar——配置同步 chip /「谁会接这个 URL」/
- * 新建入口。先红是预期（组件尚不存在），由 C 步实现后转绿。
- * 场景自 List.sync.test.ts（同步 chip）与 List.enhance.test.ts（who / 新建入口）移植，
- * 行为与路由列表页逐项对齐；不做筛选、不做批量、无指标 / 健康数据（S27 批既定约束）。
+ * S27-F3a【T/RED】→ S27-X1【改】：路由拓扑页工具条组件 TopologyToolbar——「谁会接这个 URL」/
+ * 新建入口。S27-X1（用户裁决「工具条任何状态下单行」）：配置同步 chip 挪出工具条 →
+ * 地图卡卡头 SyncStatusChip（组件 + 用例一并迁出，行为零变化，testid 不变 rt-sync-chip /
+ * rt-sync-retry），工具条只留「谁会接」组 + 新建组。
+ * 场景自 List.enhance.test.ts（who / 新建入口）移植；不做筛选、不做批量、无指标 / 健康数据
+ * （S27 批既定约束）。
  *
- * ── 组件契约（本文件即契约，C 步按此实现）────────────────────────────────
+ * ── 组件契约（S27-X1 后）─────────────────────────────────────────────────
  * props: { canEdit: boolean }（接线票传 canEdit('route')）
  * emits: create / createDispatch（无参，导航归页面）/
  *        whoResolved({ routeId, viaDispatch, noTarget })——预测成功必发；预测失败与
  *        结果被输入变化废弃时发 routeId=null（页面据此摘除节点高亮）。
- * expose: restartSync()（页面在发布类动作成功后调用，重启一轮同步轮询）
- * 内部：usePublishSync 挂载即 start()（与列表页 OPT-6 同口径，整组件恰一枚）；
- *       routeSimulate 走动态 import（List.vue S13-U8-E 同款，测试零 mock 负担）。
+ * expose: 无（S27-X1 起 restartSync 归卡头 SyncStatusChip，页面经它重启同步轮询）
+ * 内部：routeSimulate 走动态 import（List.vue S13-U8-E 同款，测试零 mock 负担）。
  *
- * ── testid 全表 ─────────────────────────────────────────────────────────
- * rt-toolbar / rt-sync-chip（data-phase ∈ polling|synced|delayed）/ rt-sync-retry
- * rt-who-method / rt-who-input / rt-who-go / rt-who-error / rt-who-retry
+ * ── testid 全表（S27-X1 后）──────────────────────────────────────────────
+ * rt-toolbar / rt-who-method / rt-who-input / rt-who-go / rt-who-error / rt-who-retry
  * rt-who-result / rt-who-name / rt-who-via / rt-who-no-target / rt-who-none / rt-who-debug
  * rt-create / rt-create-dispatch
+ * （rt-sync-chip / rt-sync-retry 归 SyncStatusChip，见其测试）
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -28,15 +29,12 @@ import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
 
 const mocks = vi.hoisted(() => ({
-  getSyncStatus: vi.fn(),
   routeSimulate: vi.fn(),
   // 真实信封形态端到端用（V 实播修复① 同款）：只桩 axios 实例，真 routeSimulate 链路照常
   httpPost: vi.fn(),
   httpGet: vi.fn()
 }))
 
-// 真品 usePublishSync 的依赖：只 mock getSyncStatus（usePublishSync.test.ts 同款惯例）
-vi.mock('@/api/misc', () => ({ getSyncStatus: mocks.getSyncStatus }))
 vi.mock('@/api/debug', () => ({ routeSimulate: mocks.routeSimulate }))
 vi.mock('@/api/http', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/http')>()
@@ -77,18 +75,6 @@ async function factory(canEdit = true): Promise<VueWrapper<any>> {
   return mount(TopologyToolbar, { props: { canEdit }, global: { plugins: [ElementPlus, i18n, router] } })
 }
 
-/** 全局同步状态（GET /v1/config/sync-status 契约，List.sync.test.ts 同款夹具） */
-function inSync(v: boolean) {
-  return {
-    available: true,
-    gateway: { version: v ? 42 : 41, fingerprint: 'fp', updated_at: 1, instance: 'gw-1' },
-    db_version: 42,
-    in_sync: v
-  }
-}
-/** 永不 resolve 的查询（卡在 polling 态观察「同步中」） */
-const pending = () => new Promise(() => {})
-
 /** 只预测返回形状（RouteSimulateResult 最小面；List.enhance.test.ts 同款夹具） */
 function simResult(over: Record<string, unknown> = {}): RouteSimulateResult {
   return {
@@ -102,20 +88,15 @@ function simResult(over: Record<string, unknown> = {}): RouteSimulateResult {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers()
-  mocks.getSyncStatus.mockReset().mockImplementation(pending)
   mocks.routeSimulate.mockReset()
   mocks.httpPost.mockReset()
   mocks.httpGet.mockReset()
 })
 
-afterEach(() => {
-  vi.useRealTimers()
-})
+// ── i18n（v2.routeToolbar 块，双语铁律；S27-X1 起本组件不再用 sync* 四 key，
+//    但 syncRetry 仍被 who 错误条的重试钮复用，故保留在其列表里）──────────────
 
-// ── i18n（v2.routeToolbar 新块，双语铁律）─────────────────────────────────
-
-const KEYS = ['syncSyncing', 'syncSynced', 'syncDelayed', 'syncRetry', 'whoTitle', 'whoMethod',
+const KEYS = ['syncRetry', 'whoTitle', 'whoMethod',
   'whoPlaceholder', 'whoGo', 'whoError', 'whoNone', 'whoDebug', 'whoViaDispatch',
   'whoDispatchNoTarget', 'create', 'createDispatch'].map((k) => `v2.routeToolbar.${k}`)
 
@@ -126,79 +107,19 @@ describe('S27-F3a — i18n key 双语存在（铁律 6）', () => {
   })
 })
 
-// ── 左：配置同步 chip（场景自 List.sync.test.ts 移植）────────────────────
+// ── 左：配置同步 chip——S27-X1 已迁出至 SyncStatusChip.test.ts（组件挪去地图卡卡头，
+//    工具条任何状态下单行）；此处钉「工具条不再含 chip」，防回流 ──────────────
 
-describe('S27-F3a 同步 chip — 挂载即启动 + polling 态', () => {
-  it('挂载后 getSyncStatus 首查即时发出，chip 出现 data-phase=polling「同步中」', async () => {
-    const wrapper = await factory()
-    expect(mocks.getSyncStatus, '挂载应立即发出第一次同步查询').toHaveBeenCalledTimes(1)
-    const chip = one(wrapper, 'rt-sync-chip')
-    expect(chip.exists(), '工具条应挂同步 chip rt-sync-chip').toBe(true)
-    expect(chip.attributes('data-phase')).toBe('polling')
-    expect(chip.text()).toContain(t('v2.routeToolbar.syncSyncing'))
-  })
-})
-
-describe('S27-F3a 同步 chip — synced 即停', () => {
-  it('in_sync=true → synced「已生效」即停；再推进 5s 不产生新查询', async () => {
-    mocks.getSyncStatus.mockResolvedValue(inSync(true))
-    const wrapper = await factory()
-    await vi.advanceTimersByTimeAsync(0)
-    const chip = one(wrapper, 'rt-sync-chip')
-    expect(chip.attributes('data-phase')).toBe('synced')
-    expect(chip.text()).toContain(t('v2.routeToolbar.syncSynced'))
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(mocks.getSyncStatus).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('S27-F3a 同步 chip — 15s 超时 delayed + 重试', () => {
-  it('持续 in_sync=false → 15s 封顶转 delayed 并停止；重试钮出现，点击回 polling 并重启查询', async () => {
-    mocks.getSyncStatus.mockResolvedValue(inSync(false))
-    const wrapper = await factory()
-    await vi.advanceTimersByTimeAsync(16000)
-    const chip = one(wrapper, 'rt-sync-chip')
-    expect(chip.attributes('data-phase'), '15s 超时应转 delayed').toBe('delayed')
-    expect(chip.text()).toContain(t('v2.routeToolbar.syncDelayed'))
-    const calls = mocks.getSyncStatus.mock.calls.length
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(mocks.getSyncStatus.mock.calls.length, 'delayed 后不再续查').toBe(calls)
-    const retry = one(wrapper, 'rt-sync-retry')
-    expect(retry.exists(), 'delayed 应出现重试入口').toBe(true)
-    expect(retry.text()).toContain(t('v2.routeToolbar.syncRetry'))
-    mocks.getSyncStatus.mockImplementation(pending)
-    await retry.trigger('click')
-    expect(one(wrapper, 'rt-sync-chip').attributes('data-phase')).toBe('polling')
-    expect(mocks.getSyncStatus.mock.calls.length, '重试应立即重启查询').toBeGreaterThan(calls)
-  })
-})
-
-describe('S27-F3a 同步 chip — 接口不可用降级', () => {
-  it('getSyncStatus reject → 立即 delayed + 重试，仅一次调用不再续查（不空转 15s）', async () => {
-    mocks.getSyncStatus.mockRejectedValue(new Error('404'))
-    const wrapper = await factory()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(one(wrapper, 'rt-sync-chip').attributes('data-phase')).toBe('delayed')
-    expect(one(wrapper, 'rt-sync-chip').text()).toContain(t('v2.routeToolbar.syncDelayed'))
-    expect(one(wrapper, 'rt-sync-retry').exists()).toBe(true)
-    expect(mocks.getSyncStatus).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(15000)
-    expect(mocks.getSyncStatus).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('S27-F3a 同步 chip — restartSync expose（接线票在发布成功后调用）', () => {
-  it('restartSync() 重启一轮：phase 回 polling 且新查询发出', async () => {
-    mocks.getSyncStatus.mockResolvedValueOnce(inSync(true))
-    const wrapper = await factory()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(one(wrapper, 'rt-sync-chip').attributes('data-phase')).toBe('synced')
-    expect(mocks.getSyncStatus).toHaveBeenCalledTimes(1)
-    mocks.getSyncStatus.mockImplementation(pending)
-    ;(wrapper.vm as unknown as { restartSync: () => void }).restartSync()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(one(wrapper, 'rt-sync-chip').attributes('data-phase')).toBe('polling')
-    expect(mocks.getSyncStatus, 'expose 的 restartSync 应重启查询').toHaveBeenCalledTimes(2)
+describe('S27-X1 — 工具条不再含同步 chip（已迁至卡头 SyncStatusChip）', () => {
+  it('canEdit=true 与 false 两个形态都不出 rt-sync-chip；who 工具条不受迁移影响', async () => {
+    const wrapper = await factory(true)
+    expect(one(wrapper, 'rt-sync-chip').exists(), '工具条不得再挂同步 chip（S27-X1 迁出）').toBe(false)
+    expect(one(wrapper, 'rt-sync-retry').exists()).toBe(false)
+    expect(one(wrapper, 'rt-who-go').exists()).toBe(true)
+    await wrapper.unmount()
+    const w2 = await factory(false)
+    expect(one(w2, 'rt-sync-chip').exists()).toBe(false)
+    expect(one(w2, 'rt-who-go').exists()).toBe(true)
   })
 })
 
@@ -434,11 +355,10 @@ describe('S27-F3a 新建入口', () => {
     expect(wrapper.emitted('createDispatch')).toEqual([[]])
   })
 
-  it('canEdit=false：两钮都不渲染；同步 chip 与 who 工具条不受影响', async () => {
+  it('canEdit=false：两钮都不渲染；who 工具条不受影响（S27-X1 后无同步 chip 可断言）', async () => {
     const wrapper = await factory(false)
     expect(one(wrapper, 'rt-create').exists()).toBe(false)
     expect(one(wrapper, 'rt-create-dispatch').exists()).toBe(false)
-    expect(one(wrapper, 'rt-sync-chip').exists()).toBe(true)
     expect(one(wrapper, 'rt-who-go').exists()).toBe(true)
     expect(one(wrapper, 'rt-who-input').exists()).toBe(true)
   })
