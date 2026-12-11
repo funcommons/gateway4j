@@ -384,6 +384,92 @@ test.describe('BL-02 监控大盘', () => {
     writeEvidence('dashboard', 'S26-F3-topo-panzoom', diag, `初始=${initial}; 放大后=${zoomed}`)
   })
 
+  // S26-F4b（S26钉）路由拓扑页点「网关集群」→ 右栏共享段面板 scp-panel 打开，面板卡片数
+  // （scp-card-*，含 DISABLED 置灰尾）= GET /v1/plugins/global-chain 的 chain 长度。
+  // 只读对账：不做任何写操作（开发库共享段是实播基线，7 个位置）。
+  test('S26-F4b (S26钉) 路由拓扑点网关集群 → scp-panel 打开，卡片数=global-chain 长度（只读）', async ({ page, shot, diag }) => {
+    await page.goto('/v2/routes/topology')
+    await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
+    const gw = page.getByTestId('topo-node-gateway')
+    await expect(gw).toBeVisible({ timeout: 20_000 })
+    await gw.click()
+    await expect(page.getByTestId('scp-panel')).toBeVisible({ timeout: 20_000 })
+    // 对账：接口 chain 全量（面板状态分桶但全量渲染 = ENABLED 在前 + DISABLED 置灰尾）
+    const res = await apiCall(page, 'GET', '/v1/plugins/global-chain')
+    const data = res.payload?.data ?? res.payload
+    const chain: any[] = Array.isArray(data?.chain) ? data.chain : []
+    await expect
+      .poll(() => page.locator('[data-testid^="scp-card-"]').count(), { timeout: 20_000 })
+      .toBe(chain.length)
+    const n = await page.locator('[data-testid^="scp-card-"]').count()
+    // 只读：不点任何开关 / 排序 / 位置配置 / 移出 / 添加（开发库共享段是实播基线）
+    await shot('dashboard', 'S26-F4b-topo-shared-panel', false)
+    writeEvidence('dashboard', 'S26-F4b-topo-shared-panel', diag, `scp-card 数=${n}, global-chain 长度=${chain.length}`)
+  })
+
+  // S27-W1（S27钉）路由拓扑页总接线（只读钉）：① 选中路由节点 → 右栏「概览/插件」标签页
+  // （默认概览，切换到插件面板再切回）；② 右键路由节点 → 菜单 →「详情」进详情页（焦点回来源
+  // 节点的断言归单测）；③ 选中节点出「＋」（网关恒在；分发节点存在才验）；④ 工具条「谁会接
+  // 这个 URL」出结果条。不拖节点、不重置布局、不点删除/发布/下线 —— 布局是多用户共用数据，
+  // 任何写动作都会污染真实环境（布局写请求是 PATCH /v1/ui/layouts/route-topology）。
+  test('S27-W1 (S27钉) 路由拓扑总接线：概览/插件标签、右键菜单进详情、节点「＋」、谁会接结果条（只读）', async ({ page, shot, diag }) => {
+    await page.goto('/v2/routes/topology')
+    await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-testid^="topo-node-"]').first()).toBeVisible({ timeout: 20_000 })
+    // 工具条挂上（同步 chip / 谁会接 / 新建入口）
+    await expect(page.getByTestId('rt-toolbar')).toBeVisible({ timeout: 20_000 })
+
+    // ① 选中路由节点 → rt-tabs 出现、默认「概览」面板 → 切「插件」→ rpp-panel → 切回概览
+    const routeNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
+    if ((await routeNode.count()) > 0) {
+      await routeNode.click()
+      await expect(page.getByTestId('rt-tabs')).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('rt-tab-overview')).toBeVisible()
+      await expect(page.getByTestId('rt-overview')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('rt-tab-plugins').click()
+      await expect(page.getByTestId('rpp-panel')).toBeVisible({ timeout: 20_000 })
+      await page.getByTestId('rt-tab-overview').click()
+      await expect(page.getByTestId('rt-overview')).toBeVisible({ timeout: 10_000 })
+      await shot('dashboard', 'S27-W1-topo-tabs', false)
+    }
+
+    // ② 右键路由节点 → 菜单出现 →「详情」进 /v2/routes/<id>/detail → 返回拓扑页
+    const menuNode = page.locator('[data-testid^="topo-node-dispatch-"], [data-testid^="topo-node-backend-"]').first()
+    if ((await menuNode.count()) > 0) {
+      const tid = (await menuNode.getAttribute('data-testid')) ?? ''
+      const routeId = tid.replace(/^(dispatch|backend)-/, '')
+      await menuNode.click({ button: 'right' })
+      await expect(page.getByTestId('rt-menu-detail')).toBeVisible({ timeout: 10_000 })
+      await shot('dashboard', 'S27-W1-topo-menu', false)
+      await page.getByTestId('rt-menu-detail').click()
+      await expect(page).toHaveURL(new RegExp(`/v2/routes/${routeId}/detail`), { timeout: 15_000 })
+      await page.goBack()
+      await expect(page.getByTestId('rt-canvas')).toBeVisible({ timeout: 20_000 })
+    }
+
+    // ③ 选中节点出「＋」（可访问名来自 zoomLabels.addNode；网关恒在，分发存在才验）
+    const gw = page.getByTestId('topo-node-gateway')
+    await gw.click()
+    const gwAdd = page.getByTestId('topo-node-add-gateway')
+    await expect(gwAdd).toBeVisible({ timeout: 10_000 })
+    const dispatchNode = page.locator('[data-testid^="topo-node-dispatch-"]').first()
+    let dispatchCount = 0
+    if ((await dispatchNode.count()) > 0) {
+      await dispatchNode.click()
+      const dtid = (await dispatchNode.getAttribute('data-testid')) ?? ''
+      await expect(page.getByTestId(`topo-node-add-${dtid}`)).toBeVisible({ timeout: 10_000 })
+      dispatchCount = await page.locator('[data-testid^="topo-node-dispatch-"]').count()
+    }
+    await shot('dashboard', 'S27-W1-topo-add', false)
+
+    // ④ 「谁会接这个 URL」出结果条（未命中也是结果条 rt-who-none；预测失败才走 rt-who-error）
+    await page.getByTestId('rt-who-input').fill(`/e2e/who/${uniq('w1')}`)
+    await page.getByTestId('rt-who-go').click()
+    await expect(page.getByTestId('rt-who-result')).toBeVisible({ timeout: 15_000 })
+    writeEvidence('dashboard', 'S27-W1-topo-wiring', diag, `分发节点数=${dispatchCount}`)
+    await shot('dashboard', 'S27-W1-topo-wiring', false)
+  })
+
   // ── c 类注释保留（v2 无对应面，缺口不造数，契约 §4.5）─────────────────
   // test('02-03 路由状态 Tab：关键词搜索过滤生效', async ({ page }) => {
   //   // 旧页 .status-toolbar input 过滤 el-table 行；v2 监控面无路由状态表 → 搜索无落点

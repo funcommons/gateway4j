@@ -2,7 +2,13 @@
   <!-- S26-F2: route topology page — the overview map without metrics/health data.
        Root defines --ov-violet (dispatch node semantic violet alias, same as Overview).
        S26-F3: fixed two-column shell (map + always-present right panel), pan/zoom enabled,
-       desktop viewport-fitting height (is-full, measured offset), gateway-origin compact map. -->
+       desktop viewport-fitting height (is-full, measured offset), gateway-origin compact map.
+       S26-F4b: gateway node click / placeholder button both enter gateway mode — the right
+       panel hosts the shared plugin-chain panel (SharedChainPanel).
+       S27-W1: full wiring — toolbar above the map (sync chip / who-URL / create entries),
+       server-backed node layout (drag / reset / save-state hint), node add button, node
+       context menu, right-panel tabs (overview / plugins), delete undo bar, empty state,
+       first-load skeleton and shadow-warning markers. -->
   <div
     ref="rootEl"
     class="v2-route-topology"
@@ -23,18 +29,45 @@
             <b>{{ t('v2.routeTopology.title') }}</b>
             <span class="rt-card-hint">{{ t('v2.routeTopology.hint') }}</span>
           </div>
-          <!-- Both sources must succeed before drawing (ticket contract). pan-zoom (S26-F3):
-               zoom/pan toolbar; the map container width no longer follows selection, so the
-               component is mounted without a re-fit key (selection must not re-scale the map). -->
+          <!-- S27-W1: toolbar above the map (hidden with the map on failure); the small text
+               on the right is the layout save-state hint (pending / offline only, else silent) -->
+          <div v-if="!failed" class="rt-toolbar-line">
+            <TopologyToolbar
+              ref="toolbarRef"
+              :can-edit="canEditRoutePerm"
+              @create="goCreateRoute"
+              @create-dispatch="goCreateDispatch"
+              @who-resolved="onWhoResolved"
+            />
+            <span
+              v-if="layoutSyncText"
+              class="rt-layout-sync"
+              data-testid="rt-layout-sync"
+              :data-state="layoutSyncState"
+              role="status"
+            >{{ layoutSyncText }}</span>
+          </div>
+          <!-- Both sources must succeed before drawing (ticket contract). S27-W1 wiring:
+               node-drag + positions override (same ref into the layout composable and the
+               component), key-based selection (gateway highlight), focus pulse, add button
+               (route:edit only) and context menu; the map container width no longer follows
+               selection, so the component is mounted without a re-fit key. Hidden while the
+               first load is in flight or when there are no routes at all (empty state below). -->
           <TopologyGraph
-            v-if="!failed"
+            v-if="!failed && topoNodes.length > 0"
             pan-zoom
+            node-drag
+            context-menu
+            :show-add-button="canEditRoutePerm"
             :zoom-labels="zoomLabels"
-            :nodes="nodes"
-            :edges="edges"
+            :nodes="visibleNodes"
+            :edges="visibleEdges"
             :canvas-w="canvasW"
             :canvas-h="canvasH"
+            :positions="positions"
             :selected-route-id="selRouteId"
+            :selected-node-key="selectedNodeKey"
+            :focus-key="focusKey"
             :plugins-degraded="pluginsDegraded"
             show-lifecycle
             :lifecycle-text="lifecycleText"
@@ -42,27 +75,115 @@
             @node-dblclick="openNodeDetail"
             @node-enter="onNodeEnter"
             @node-space="onNodeSpace"
+            @node-move="onNodeMove"
+            @node-add="onNodeAdd"
+            @layout-reset="onLayoutReset"
+            @node-contextmenu="onNodeContextmenu"
           />
+          <!-- S27-W1: empty state (no routes at all) with a create entry (route:edit only) -->
+          <div v-else-if="empty" class="rt-empty" data-testid="rt-empty">
+            <FcEmpty type="empty" :title="t('v2.routeTopology.empty')" />
+            <FcButton v-if="canEditRoutePerm" variant="primary" size="sm" data-testid="rt-empty-create" @click="goCreateRoute">
+              {{ t('v2.routes.create') }}
+            </FcButton>
+          </div>
+          <!-- S27-W1: first-load skeleton (retry keeps the error bar / map instead) -->
+          <div v-if="loading && !failed" class="rt-skeleton" data-testid="rt-skeleton">
+            <FcSkeleton variant="text" :rows="6" />
+          </div>
+          <!-- S27-W1: undo bar for pending deletes (same semantics as the list page:
+               optimistic removal here, real delete after the 5s window, restore on undo) -->
+          <div v-if="undoEntries.length > 0" class="rt-undo-bar" data-testid="rt-undo-bar" role="status">
+            <div v-for="p in undoEntries" :key="p.id" class="rt-undo-item" :data-testid="`rt-undo-${p.id}`">
+              <span class="rt-undo-text">{{ t('v2.routes.delUndoDeleted', { name: p.name }) }}</span>
+              <span class="rt-undo-countdown" :data-testid="`rt-undo-countdown-${p.id}`">{{ t('v2.routes.delUndoCountdown', { n: p.remaining }) }}</span>
+              <FcButton
+                variant="secondary"
+                size="sm"
+                :data-testid="`rt-undo-btn-${p.id}`"
+                :disabled="busy"
+                @click="routeActions.undoRemove(p.id)"
+              >
+                {{ t('v2.routes.delUndoBtn') }}
+              </FcButton>
+            </div>
+          </div>
         </div>
 
-        <!-- S26-F3: right panel column is always present. Route branch = RoutePluginPanel
-             (S25-F2b shared component); empty selection = placeholder (an entry for the
-             shared-chain panel will be added here in S26-F4). -->
-        <div class="rt-side" data-testid="rt-side">
-          <RoutePluginPanel
-            v-if="sel?.kind === 'route'"
-            v-model:route-id="selRouteId"
-            @close="closeRoutePanel"
+        <!-- S26-F3: right panel column is always present. S27-W1: route branch = tabs
+             (overview [default] / plugins), tab choice survives route switches; gateway
+             branch = SharedChainPanel (S26-F4b, the panel handles Esc nowhere itself — the
+             page dispatches it on this container by kind); empty selection = placeholder
+             with the shared-chain entry button. -->
+        <div class="rt-side" data-testid="rt-side" @keydown.esc="onSideEsc">
+          <template v-if="sel?.kind === 'route'">
+            <!-- S27-W1: right panel tabs -->
+            <div class="rt-tabs" data-testid="rt-tabs" role="tablist">
+              <button
+                type="button"
+                class="rt-tab"
+                :class="{ 'is-active': rtTab === 'overview' }"
+                role="tab"
+                :aria-selected="rtTab === 'overview'"
+                data-testid="rt-tab-overview"
+                @click="rtTab = 'overview'"
+              >{{ t('v2.routeTopology.tabOverview') }}</button>
+              <button
+                type="button"
+                class="rt-tab"
+                :class="{ 'is-active': rtTab === 'plugins' }"
+                role="tab"
+                :aria-selected="rtTab === 'plugins'"
+                data-testid="rt-tab-plugins"
+                @click="rtTab = 'plugins'"
+              >{{ t('v2.routeTopology.tabPlugins') }}</button>
+            </div>
+            <!-- overview tab: config-only summary + list-parity actions (the panel only
+                 emits — confirms / toasts / navigation live in onRouteAction) -->
+            <RouteOverviewPanel
+              v-if="rtTab === 'overview' && selectedRoute"
+              :route="selectedRoute"
+              :can-edit="canEditRoutePerm"
+              :busy="busy"
+              @action="onOverviewAction"
+            />
+            <!-- plugins tab: the S25-F2b shared panel, behavior unchanged -->
+            <RoutePluginPanel
+              v-else-if="rtTab === 'plugins'"
+              v-model:route-id="selRouteId"
+              @close="closeRoutePanel"
+              @changed="reloadAll"
+              @open-chain="openChainFromPanel"
+            />
+          </template>
+          <!-- S26-F4b: gateway selection = shared plugin-chain panel (shared-segment writes only) -->
+          <SharedChainPanel
+            v-else-if="sel?.kind === 'gateway'"
             @changed="reloadAll"
-            @open-chain="openChainFromPanel"
+            @open-chain="openSharedChainPage"
           />
           <div v-else class="rt-side-ph" data-testid="rt-side-placeholder">
             <FcIcon name="ri-cursor-line" :size="22" />
             <p>{{ t('v2.routeTopology.sidePlaceholder') }}</p>
+            <!-- S26-F4b: second entry into the shared-chain panel (same gateway mode) -->
+            <FcButton variant="secondary" size="sm" data-testid="rt-open-shared" @click="selectGatewayNode">
+              <FcIcon name="ri-plug-line" :size="13" />
+              <span>{{ t('v2.routeTopology.openShared') }}</span>
+            </FcButton>
           </div>
         </div>
       </div>
     </FcSection>
+    <!-- S27-W1: route node context menu (teleported; entries from buildRouteMenu,
+         execution shared with the overview panel via onRouteAction) -->
+    <RouteNodeMenu
+      :open="menuOpen"
+      :x="menuPos.x"
+      :y="menuPos.y"
+      :items="menuItems"
+      @select="onMenuSelect"
+      @close="onMenuClose"
+    />
   </div>
 </template>
 
@@ -72,24 +193,51 @@
 // 不碰 traffic-summary / 审计接口）；两份都成功才画图，任一失败 → rt-error 错误条 + 重试（重拉两份）。
 // S26-F3：① pan-zoom 平移缩放地图（文案走 i18n，经 zoom-labels 传入，组件不写死）；
 // ② 桌面高度用满（is-full = innerHeight − 根顶实测偏移 − 外壳 .v2-page 下内边距，窄屏回自然流）；
-// ③ 右栏固定两列常驻（未选中 = 占位态，S26-F4 将加共享段面板入口）；选中不触发重新适应（不传再适应 key）；
+// ③ 右栏固定两列常驻（未选中 = 占位态；S26-F4b 起网关节点 / 占位态按钮 → gateway 模式 = 共享段面板）；选中不触发重新适应（不传再适应 key）；
 // ④ gateway 起点模式（origin: 'gateway'，去掉客户端/插件链节点）+ 紧凑节点（compact: true）。
+// S27-W1：总接线 ——
+// ⑤ 布局存储 createServerTopologyLayoutStore（多用户共用一份，页面只用 patch / reset）：
+//    同一个 positions 同时传给 useTopologyLayout 与地图组件（连线与包围盒跟随，接线约定）；
+//    拖完 patch（存储层去抖合并 PATCH），重置走确认；窗口重可见 refresh；卸载 dispose；
+//    syncState pending/offline 出小字提示（rt-layout-sync），其余静默。
+// ⑥ 节点动作：node-drag / show-add-button（仅 route:edit）/ context-menu / selected-node-key
+//    （网关 = 'gateway'）/ focus-key；右键菜单（buildRouteMenu 过滤 visible）与右栏「概览」
+//    操作区共用 onRouteAction；菜单关闭后焦点回来源节点。
+// ⑦ 右栏标签页：路由选中 = 「概览（默认）/ 插件」，切路由保持当前标签；gateway / 占位态不变。
+// ⑧ 删除撤销条（地图卡底部浮层，列表页同语义：乐观移除 + 5s 窗口 + 超时真删）。
+// ⑨ 工具条（同步 chip / 谁会接 / 新建入口）+「＋」创建入口 URL 契约（S27-P4）+ ?select= 深链选中。
+// ⑩ 空状态 / 首装骨架 / 遮蔽预警标记（routeInfo.shadow_warnings，归纳同 List.vue）。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
-import { FcIcon, FcSection } from '@/components'
+import { useRoute, useRouter } from 'vue-router'
+import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
 import { listRoutes, type RouteNode } from '@/api/routes'
 import { withTransientRetry } from '@/api/http'
 // S25-F2b：路由插件侧栏面板（自包含组件，自己取数自己发写请求；本页只管选中态与事件编排）
 import RoutePluginPanel from '@/views-v2/plugins/components/RoutePluginPanel.vue'
+// S26-F4b：共享段面板（自包含组件，只做共享段写操作；本页管 gateway 选中态 / Esc / 跳链页）
+import SharedChainPanel from '@/views-v2/plugins/components/SharedChainPanel.vue'
 // S26-F1：拓扑地图共用件（布局 composable 配置模式 + 纯展示组件）；LaidNode 供节点事件签名
 import TopologyGraph from '@/components-v2/topology/TopologyGraph.vue'
-import { useTopologyLayout, type LaidNode } from '@/components-v2/topology/useTopologyLayout'
+import { useTopologyLayout, type LaidNode, type LaidEdge, type TopologyRouteInfo } from '@/components-v2/topology/useTopologyLayout'
+// S27-W1：布局存储（服务端为主、本机缓存）与单条路由动作（列表页同语义）
+import { createServerTopologyLayoutStore } from '@/utils/topologyLayoutServerStore'
+import type { NodePosition } from '@/utils/topologyLayoutStore'
+import { useRouteActions } from '@/composables/useRouteActions'
+import { usePermission } from '@/composables/usePermission'
+import { useFcConfirm } from '@/composables/useFcConfirm'
+// S27-F2/F3 零件：工具条 / 概览面板 / 右键菜单 / 菜单条目（显隐矩阵与列表页逐项对齐）
+import TopologyToolbar from '@/views-v2/routes/components/TopologyToolbar.vue'
+import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
+import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
+import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
+import type { WhoResolvedPayload } from '@/views-v2/routes/components/whoSimulate'
 
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 
 const topoNodes = ref<TopologyNode[]>([])
 const topoEdges = ref<TopologyEdge[]>([])
@@ -101,18 +249,68 @@ const routesFailed = ref(false)
 /** 两份都成功才画图；任一失败 → 单一错误条（重试重拉两份，口径同票面） */
 const failed = computed(() => topoFailed.value || routesFailed.value)
 
+// ── S27-W1：权限（usePermission 单一事实源；canEdit('route') = route:edit）────────
+const { canEdit } = usePermission()
+const canEditRoutePerm = computed(() => canEdit('route'))
+
+// ── S27-W1：布局存储（A）——多用户共用一份：页面只用 patch / reset，不用整份 save ──
+const layout = createServerTopologyLayoutStore({
+  layoutKey: 'route-topology',
+  writable: () => canEditRoutePerm.value
+})
+/** 布局位置（同时进布局 composable 与地图组件 —— 接线约定，缺一连线/包围盒就跟错） */
+const positions = computed<Record<string, NodePosition>>(() => layout.current.value?.positions ?? {})
+const layoutSyncState = computed(() => layout.syncState.value)
+/** 保存状态提示：pending = 保存中 / offline = 离线稍后重试；其余（idle/loading/synced）静默 */
+const layoutSyncText = computed(() => {
+  if (layoutSyncState.value === 'pending') return t('v2.routeTopology.layoutSaving')
+  if (layoutSyncState.value === 'offline') return t('v2.routeTopology.layoutOffline')
+  return ''
+})
+
+// ── S27-W1：首次装载骨架（retry / 面板 changed 不回骨架）与空状态（G）────────────
+const loading = ref(true)
+const empty = computed(() => !loading.value && !failed.value && topoNodes.value.length === 0)
+
+// ── S27-W1：URL 选中（F，?select=<id> 创建后返回的深链）──
+async function initLoad(): Promise<void> {
+  loading.value = true
+  await Promise.all([loadTopology(), loadRoutes(), layout.load()])
+  const selectId = typeof route.query.select === 'string' ? route.query.select.trim() : ''
+  if (selectId) {
+    const n = nodes.value.find((x) => x.routeId != null && x.routeId === selectId)
+    if (n) {
+      selectRouteNode(selectId)
+      pulseFocus(n.key)
+    }
+    // 命中与否都摘掉 select（刷新不重复触发；不存在的 id 忽略）
+    void router.replace({ query: { ...route.query, select: undefined } })
+  }
+  loading.value = false
+}
+
 onMounted(() => {
   measureFull()
   window.addEventListener('resize', onResize)
-  void reloadAll()
+  // S27-W1：窗口重新可见 → 补传欠账 + 重拉服务端布局（多用户共用，别人可能改过）
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  void initLoad()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  // S27-W1：布局去抖定时器与删除撤销窗口都随页收口
+  layout.dispose()
+  routeActions.dispose()
 })
 
 function onResize(): void {
   measureFull()
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') void layout.refresh()
 }
 
 // ── S26-F3 追加 ②：桌面高度用满 —— 根钉到「视口高 − 根顶实测偏移 − 外壳下内边距」，页面不出
@@ -173,10 +371,33 @@ function reloadAll() {
 
 /** S26-F2：listRoutes 树拍平成 id → { name, path } 索引（useTopologyLayout 配置模式数据源） */
 const routeInfo = computed(() => {
-  const map = new Map<string, { name?: string; path?: string }>()
+  const map = new Map<string, TopologyRouteInfo>()
   const walk = (list: RouteNode[]) => {
     for (const n of list ?? []) {
-      map.set(n.id, { name: n.route_name, path: n.path })
+      map.set(n.id, { name: n.route_name, path: n.path, ...shadowInfo(n) })
+      if (n.children?.length) walk(n.children)
+    }
+  }
+  walk(routes.value)
+  return map
+})
+
+/** S27-W1（H）：遮蔽预警 → 节点标记（归纳同 List.vue shadowLevel：any certain → certain） */
+function shadowInfo(n: RouteNode): Pick<TopologyRouteInfo, 'shadowLevel' | 'shadowMessages'> {
+  const ws = n.shadow_warnings ?? []
+  if (!ws.length) return {}
+  return {
+    shadowLevel: ws.some((w) => w?.level === 'certain') ? 'certain' : 'possible',
+    shadowMessages: ws.map((w) => w?.message ?? '')
+  }
+}
+
+/** S27-W1（C）：listRoutes 树拍平 id → RouteNode（概览面板 / 菜单条目的配置数据源） */
+const routeById = computed(() => {
+  const map = new Map<string, RouteNode>()
+  const walk = (list: RouteNode[]) => {
+    for (const n of list ?? []) {
+      map.set(n.id, n)
       if (n.children?.length) walk(n.children)
     }
   }
@@ -185,21 +406,40 @@ const routeInfo = computed(() => {
 })
 
 // ── S26-F3 追加 B/C：gateway 起点模式（无客户端/插件链节点，网关→根路由合成边）+ 紧凑节点 ──
+// S27-W1（A）：positions 选项与组件 prop 同源（见上），连线与画布包围盒跟着覆盖位置走。
 const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
   topoNodes,
   topoEdges,
   text: t,
   routeInfo,
   origin: 'gateway',
-  compact: true
+  compact: true,
+  positions
+})
+
+// ── S27-W1（D）：删除撤销期的乐观移除（节点先从地图拿掉，撤销 / 失败回滚放回）──────
+const removedIds = ref(new Set<string>())
+const visibleNodes = computed(() => nodes.value.filter((n) => n.routeId == null || !removedIds.value.has(n.routeId)))
+/** 被移除节点的连线一并摘除（边端点都在存活集合才渲染） */
+const visibleEdges = computed<LaidEdge[]>(() => {
+  if (removedIds.value.size === 0) return edges.value
+  const alive = new Set(visibleNodes.value.map((n) => n.eid))
+  return edges.value.filter((e) => {
+    const m = /^topo-edge-(.+)-(.+)$/.exec(e.key)
+    if (!m) return true
+    return alive.has(m[1]) && alive.has(m[2])
+  })
 })
 
 // ── S26-F3：缩放工具条文案（组件不写死文案，全经 zoom-labels 传入）──────────────
+// S27-W1（A/B）：resetLayout = 重置钮（有值才渲染）、addNode = 选中节点「＋」的可访问名
 const zoomLabels = computed(() => ({
   zoomIn: t('v2.routeTopology.zoomIn'),
   zoomOut: t('v2.routeTopology.zoomOut'),
   zoomFit: t('v2.routeTopology.zoomFit'),
-  hint: t('v2.routeTopology.zoomHint')
+  hint: t('v2.routeTopology.zoomHint'),
+  resetLayout: t('v2.routeTopology.resetLayout'),
+  addNode: t('v2.routeTopology.addNode')
 }))
 
 // ── 生命周期角标（S26-F2 新增小增强）：文案复用 v2.routes.status* 既有 key；
@@ -214,9 +454,7 @@ function lifecycleText(status: string): string {
   return key ? t(key) : ''
 }
 
-// ── 右栏选择对象（S26-F3 追加 A；S26-F4 结构预留）────────────────────────
-// 本票只落 route 分支（RoutePluginPanel）与占位态；gateway 分支为下一票「共享段面板」预留，
-// 本票网关节点不可选中（页面层忽略它的单击，组件照常上抛 nodeClick）。
+// ── 右栏选择对象（S26-F3 追加 A；S26-F4b 起 gateway 分支落地 = 共享段面板）────────
 type RtSelection = { kind: 'route'; routeId: string } | { kind: 'gateway' } | null
 const sel = ref<RtSelection>(null)
 
@@ -230,16 +468,36 @@ const selRouteId = computed({
 
 // S26-FV（票面 A2.2）：失败后不得残留上一次成功时的半截地图与选中态 ——
 // ① 任一源失败 → 地图已撤（v-if=!failed），选中态一并清（右栏回占位态）；
-// ② 重拉成功但选中路由不在新拓扑（路由被删 / 拓扑不再含它）→ 同样回占位态。
+// ② 重拉成功但选中路由不在存活节点里（路由被删 / 撤销期乐观移除）→ 同样回占位态。
 // 与总览「重拉后仍保持选中」的差异是票面明定的收口：本页选中态跟随地图存活。
 watch(failed, (isFailed) => {
   if (isFailed && sel.value) sel.value = null
 })
-watch(nodes, (list) => {
+watch(visibleNodes, (list) => {
   const cur = sel.value
   if (cur?.kind !== 'route') return
   if (!list.some((n) => n.routeId != null && n.routeId === cur.routeId)) sel.value = null
 })
+
+// ── S27-W1（B）：节点 key 选中（网关等 routeId=null 的节点也能高亮）与聚焦脉冲 ────
+const selectedNodeKey = computed(() => {
+  const cur = sel.value
+  if (cur?.kind === 'gateway') return 'gateway'
+  if (cur?.kind === 'route') {
+    return visibleNodes.value.find((n) => n.routeId != null && n.routeId === cur.routeId)?.key ?? ''
+  }
+  return ''
+})
+
+const focusKey = ref('')
+/** 聚焦脉冲：先清再设 —— 同一节点重复聚焦（who 命中 / ?select）也能再次触发组件 watch */
+function pulseFocus(key: string): void {
+  if (!key) return
+  focusKey.value = ''
+  void nextTick(() => {
+    focusKey.value = key
+  })
+}
 
 /** id 空兜底不导航不 throw（Overview 同款落点） */
 function openRouteDetail(id: string | null | undefined): void {
@@ -255,6 +513,23 @@ function openNodeDetail(n: LaidNode): void {
 function selectRouteNode(routeId: string): void {
   if (!routeId) return
   sel.value = { kind: 'route', routeId }
+  scrollSideIntoView()
+}
+
+/**
+ * S26-F4b：选中网关集群 → gateway 模式（右栏切共享段面板）。
+ * S27-W1 起网关节点自身也带选中高亮（selected-node-key="gateway"）。
+ */
+function selectGatewayNode(): void {
+  sel.value = { kind: 'gateway' }
+  scrollSideIntoView()
+}
+
+/**
+ * ≤1100px 单列：右栏滚进视野（S25-F2b 既有逻辑自 selectRouteNode 抽出，路由 / 共享段两个
+ * 入口共用）。桌面双列 no-op。
+ */
+function scrollSideIntoView(): void {
   void nextTick(() => {
     if (typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1100px)').matches) return
     const scrollSide = () => (document.querySelector('.rt-side') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' })
@@ -277,19 +552,27 @@ function closeRoutePanel(): void {
   sel.value = null
   if (prev?.kind !== 'route') return
   void nextTick(() => {
-    const n = nodes.value.find((x) => x.routeId != null && x.routeId === prev.routeId)
+    const n = visibleNodes.value.find((x) => x.routeId != null && x.routeId === prev.routeId)
     if (!n) return
     ;(document.querySelector(`[data-testid="topo-node-${n.key}"]`) as HTMLElement | null)?.focus()
   })
 }
 
-/** 单击：路由节点 = 选中开右栏面板（不导航，双击才是详情）；网关等其余节点本票不选中（S26-F4 预留） */
+/** 单击：路由节点 = 选中开右栏面板（不导航，双击才是详情）；网关集群 = gateway 模式开共享段面板（S26-F4b） */
 function onNodeClick(n: LaidNode): void {
+  if (n.kind === 'gateway') {
+    selectGatewayNode()
+    return
+  }
   if (n.routeId != null) selectRouteNode(n.routeId)
 }
 
-/** 路由节点 Space = 单击语义（.prevent 防页面滚动） */
+/** 路由 / 网关节点 Space = 单击语义（.prevent 防页面滚动） */
 function onNodeSpace(n: LaidNode): void {
+  if (n.kind === 'gateway') {
+    selectGatewayNode()
+    return
+  }
   if (n.routeId != null) selectRouteNode(n.routeId)
 }
 
@@ -301,6 +584,212 @@ function onNodeEnter(n: LaidNode): void {
 /** 面板「在插件链页打开」→ 链页路由视图并选中该路由（链页读 query 深链） */
 function openChainFromPanel(routeId: string): void {
   void router.push(`/v2/plugins/chain?scope=route&route=${routeId}`)
+}
+
+// ── S26-F4b：共享段面板（gateway 模式）的关闭与跳转 ─────────────────────────
+/** 关闭共享段面板（Esc，焦点在面板内）→ 清选中回占位态，焦点回来源节点（网关） */
+function closeGatewayPanel(): void {
+  sel.value = null
+  void nextTick(() => {
+    // 首选焦点回网关节点（key 恒为 gateway）；地图组件目前只给路由 / 链节点 tabindex
+    //（S26-F4b 不在票内，归地图组件票）→ 落不上时兜底把焦点送到占位态入口按钮，
+    // 键盘连续性不落空（Esc 后可直接 Enter 重开共享段面板）。
+    const gw = document.querySelector('[data-testid="topo-node-gateway"]') as HTMLElement | null
+    if (gw && gw.getAttribute('tabindex') != null) {
+      gw.focus()
+      return
+    }
+    ;(document.querySelector('[data-testid="rt-open-shared"]') as HTMLElement | null)?.focus()
+  })
+}
+
+/**
+ * 右栏容器 Esc 分发（S26-F4b）：SharedChainPanel 自身不处理 Esc（组件无 close emit，归页面层）；
+ * 路由面板已自处理并 emit close（此处 kind 守卫与之互斥，不会双重处理）。
+ */
+function onSideEsc(): void {
+  if (sel.value?.kind === 'gateway') closeGatewayPanel()
+}
+
+/** 共享段面板「在插件链页打开」→ 链页（共享段视图，无深链参数） */
+function openSharedChainPage(): void {
+  void router.push('/v2/plugins/chain')
+}
+
+// ══ S27-W1（E）：工具条接线（同步 chip / 谁会接 / 新建入口）══════════════════
+const toolbarRef = ref<InstanceType<typeof TopologyToolbar> | null>(null)
+
+/** 新建路由（工具条按钮 / 空状态按钮共用）：与列表页一致，不带 from 之外的选择 */
+function goCreateRoute(): void {
+  void router.push('/v2/routes/new')
+}
+
+/** 新建分发路由：与列表页一致（向导页） */
+function goCreateDispatch(): void {
+  void router.push('/v2/routes/wizard')
+}
+
+/** 谁会接这个 URL：命中且在拓扑 → 选中 + 聚焦（高亮 + 移入视野）；null / 不在拓扑 → 不动作 */
+function onWhoResolved(p: WhoResolvedPayload): void {
+  if (!p.routeId) return
+  const n = nodes.value.find((x) => x.routeId != null && x.routeId === p.routeId)
+  if (!n) return
+  selectRouteNode(p.routeId)
+  pulseFocus(n.key)
+}
+
+// ══ S27-W1（B）：「＋」创建入口（S27-P4 URL 契约）════════════════════════════
+/** 创建成功后的回跳目标（encodeURIComponent 后拼进 from） */
+const TOPOLOGY_FROM = encodeURIComponent('/v2/routes/topology')
+
+/** 网关「＋」→ 新建页（不支持 parent）；分发「＋」→ 向导并预选父路由；后置不显示（组件口径） */
+function onNodeAdd(n: LaidNode): void {
+  if (n.kind === 'gateway') {
+    void router.push(`/v2/routes/new?from=${TOPOLOGY_FROM}`)
+    return
+  }
+  if (n.kind === 'dispatch' && n.routeId != null) {
+    void router.push(`/v2/routes/wizard?parent=${n.routeId}&from=${TOPOLOGY_FROM}`)
+  }
+}
+
+// ══ S27-W1（A）：拖动 / 重置（布局存储的页面出口）════════════════════════════
+/** 节点拖动松手（或 Shift+方向微调）→ 坐标钳到 ≥0 后入存储层 patch（立即本机可见，去抖后
+ *  合并 PATCH）。钳位是评审补充的硬约束：画布包围盒只向右 / 下增长，负坐标会把节点拖出画布 */
+function onNodeMove(pos: { key: string; x: number; y: number }): void {
+  layout.patch(pos.key, { x: Math.max(0, pos.x), y: Math.max(0, pos.y) })
+}
+
+/** 重置布局：确认（复用既有确认样式）→ DELETE 服务端 + 清本机缓存 */
+async function onLayoutReset(): Promise<void> {
+  const ok = await fcConfirm({
+    title: t('v2.routeTopology.resetConfirmTitle'),
+    content: t('v2.routeTopology.resetConfirmContent'),
+    variant: 'danger'
+  })
+  if (!ok) return
+  await layout.reset()
+}
+
+// ══ S27-W1（B/D）：节点右键菜单（执行与概览操作区共用 onRouteAction）══════════
+const { confirm: fcConfirm } = useFcConfirm()
+
+const menuOpen = ref(false)
+const menuPos = ref({ x: 0, y: 0 })
+const menuRouteId = ref<string | null>(null)
+const menuSourceKey = ref<string | null>(null)
+
+/** 菜单条目 = buildRouteMenu 过滤 visible（显隐矩阵与列表页逐项对齐，纯函数出自零件） */
+const menuItems = computed<RouteMenuItem[]>(() => {
+  const r = menuRouteId.value != null ? routeById.value.get(menuRouteId.value) : null
+  return r ? buildRouteMenu(r, { canEdit: canEditRoutePerm.value }).filter((i) => i.visible) : []
+})
+
+/** 右键：仅路由节点且配置清单就绪才出菜单（网关 / 虚拟节点不出） */
+function onNodeContextmenu(n: LaidNode, pos: { x: number; y: number }): void {
+  if (n.kind === 'gateway' || n.routeId == null) return
+  if (!routeById.value.has(n.routeId)) return
+  menuSourceKey.value = n.key
+  menuRouteId.value = n.routeId
+  menuPos.value = { x: pos.x, y: pos.y }
+  menuOpen.value = true
+}
+
+/** 关闭（点外 / Esc / 选中后）→ 收菜单 + 焦点回来源节点（零件不负责回焦，页面兜） */
+function onMenuClose(): void {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  const key = menuSourceKey.value
+  menuSourceKey.value = null
+  if (!key) return
+  void nextTick(() => {
+    ;(document.querySelector(`[data-testid="topo-node-${key}"]`) as HTMLElement | null)?.focus()
+  })
+}
+
+/** 菜单选中 → 派发动作（close 由 RouteNodeMenu 紧随 emit，onMenuClose 统一收口回焦） */
+function onMenuSelect(key: string): void {
+  const r = menuRouteId.value != null ? routeById.value.get(menuRouteId.value) : null
+  if (!r) {
+    onMenuClose()
+    return
+  }
+  onRouteAction(key, r)
+}
+
+// ══ S27-W1（C/D）：右栏标签页 + 操作执行 ═════════════════════════════════════
+/** 当前标签（概览默认；切换路由保持 —— ref 不随选中重置） */
+const rtTab = ref<'overview' | 'plugins'>('overview')
+
+/** 概览面板数据源：选中路由的配置行（拓扑到了清单未到的窗口期为 null，面板暂缺） */
+const selectedRoute = computed(() => (sel.value?.kind === 'route' ? routeById.value.get(sel.value.routeId) ?? null : null))
+
+// ── S27-W1（D）：单条路由动作（useRouteActions = 列表页同语义的确认 / toast / 撤销窗口）──
+const routeActions = useRouteActions({
+  canEdit: () => canEditRoutePerm.value,
+  reload: reloadAll,
+  // 发布成功 → 重启工具条同步 chip 轮询（列表页 sync.start 同口径）
+  restartSync: () => toolbarRef.value?.restartSync(),
+  // 乐观移除唯一出口：先把节点从地图拿掉（撤销条期间不渲染）
+  onRemoved: (id) => removedIds.value.add(id),
+  // 撤销 / 超时真删失败 → 节点放回
+  onRestored: (id) => removedIds.value.delete(id)
+})
+const { undoEntries, isCommitting } = routeActions
+/** 操作在途（真删 committing）：概览操作区与撤销钮禁用 */
+const busy = isCommitting
+
+/**
+ * 动作分发（右键菜单 / 概览操作区共用）。导航类直接 push；执行类全走 useRouteActions
+ *（确认 / toast / reload / restartSync 由它负责）；copy 成功后页面补一次重拉让副本上地图。
+ */
+function onRouteAction(key: string, row: RouteNode): void {
+  const id = row.id
+  switch (key) {
+    case 'detail':
+      void router.push(`/v2/routes/${id}/detail`)
+      break
+    case 'debug':
+      void router.push('/v2/debug')
+      break
+    case 'try':
+      void router.push({ path: '/v2/debug', query: { mode: 'sim', route_id: id, path: row.path ?? '' } })
+      break
+    case 'edit':
+      void router.push({ path: `/v2/routes/${id}/detail`, query: { edit: '1' } })
+      break
+    case 'publish':
+      void router.push(`/v2/publish/${id}`)
+      break
+    case 'canvas':
+      void router.push(`/v2/routes/canvas/${id}`)
+      break
+    case 'tree':
+      void router.push(`/v2/routes/tree/${id}`)
+      break
+    case 'quickPublish':
+      void routeActions.quickPublish(id, row.route_name)
+      break
+    case 'offline':
+      void routeActions.offline(id)
+      break
+    case 'copy':
+      void routeActions.duplicate(id).then((ok) => {
+        if (ok) reloadAll()
+      })
+      break
+    case 'delete':
+      void routeActions.remove(id, row.route_name)
+      break
+    default:
+      break
+  }
+}
+
+/** 概览操作区（面板只 emit，路由恒为当前选中） */
+function onOverviewAction(key: string): void {
+  const r = selectedRoute.value
+  if (r) onRouteAction(key, r)
 }
 </script>
 
@@ -345,6 +834,7 @@ function openChainFromPanel(routeId: string): void {
   min-height: 0;
 }
 .rt-canvas-card {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -387,7 +877,100 @@ function openChainFromPanel(routeId: string): void {
   color: var(--app-text-tertiary);
 }
 
-/* S26-F3 追加 A：右栏占位态（未选中）——S26-F4 会在此容器加「配置插件链（共享段）」入口 */
+/* S27-W1：工具条行（地图卡内、卡头之下）；右端小字 = 布局保存状态提示 */
+.rt-toolbar-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 16px 0;
+
+  > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.rt-layout-sync {
+  flex: none;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--app-text-tertiary);
+  white-space: nowrap;
+}
+
+/* S27-W1：空状态（无任何路由）与首装骨架 */
+.rt-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 16px;
+}
+.rt-skeleton {
+  padding: 16px;
+}
+
+/* S27-W1：删除撤销条 —— 地图卡底部浮层（列表页同语义；真删在途时撤销钮禁用） */
+.rt-undo-bar {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(420px, 80%);
+}
+.rt-undo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--app-text);
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-md);
+  box-shadow: var(--app-shadow-sm);
+}
+.rt-undo-countdown {
+  color: var(--app-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* S27-W1：右栏标签页（概览 / 插件）—— 下划线式分段，令牌配色 */
+.rt-tabs {
+  display: flex;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--app-border-extra-light);
+}
+.rt-tab {
+  padding: 4px 12px;
+  font-size: 12.5px;
+  color: var(--app-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--app-radius-sm);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--app-bg-muted);
+    color: var(--app-text);
+  }
+  &.is-active {
+    font-weight: 600;
+    color: var(--app-accent-text-on-tint);
+    background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 1px;
+  }
+}
+
+/* S26-F3 追加 A：右栏占位态（未选中）——S26-F4b 起内含「配置插件链（共享段）」入口按钮 */
 .rt-side-ph {
   flex: 1;
   display: flex;
