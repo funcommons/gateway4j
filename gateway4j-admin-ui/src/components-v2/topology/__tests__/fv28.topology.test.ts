@@ -299,3 +299,25 @@ describe('S28-FV 拖动独立钉 — 连字符 id 多组合 + 松手逐字段一
     expect(((w.vm as unknown as { $: { setupState: { edgesRendered: LaidEdge[] } } }).$.setupState.edgesRendered)).toEqual(before)
   })
 })
+
+// ══ S28-P：拖动中被拖节点压住连线标签（主 agent 看 mid-drag 截图发现）══════════
+// 现象：拖动节点时 .topo-node.is-dragging { z-index: 2 } 把被拖节点（连同选中光圈）抬到
+// 标签层之上 —— U2 R2 的「标签永不被盖住」在这一瞬被破坏。修法口径：标签层恒在节点
+//（含拖动中节点）之上，但仍低于浮动工具条（.pz-ui z-index:5）。jsdom 读不到 SCSS 计算
+// 值，本钉经 inline style 钉数值关系：标签层 z-index ∈ (2, 5) —— 2 = is-dragging 样式值、
+// 5 = pz-ui 样式值（两处 SCSS 若改值，必须同步本钉与组件内注释的层级表）。
+describe('S28-P 组件独立钉 — 标签层恒在拖动节点之上', () => {
+  it('FV-P：.topo-edge-labels 层显式 z-index，高于拖动节点（is-dragging=2）且低于浮动工具条（pz-ui=5）', () => {
+    const w = mount(TopologyGraph, {
+      props: { nodes: [ln({ key: 'gateway', eid: 'gw', kind: 'gateway', name: '网关' })], edges: [le('topo-edge-gw-x')], canvasW: 800, canvasH: 400 },
+      global: { plugins: [i18n] }
+    })
+    const style = w.find('svg.topo-edge-labels').attributes('style') ?? ''
+    const m = /(?:^|;)\s*z-index:\s*(\d+)\s*(?:;|$)/.exec(style)
+    expect(m, `标签层应显式声明 z-index（现 style="${style}"）`).toBeTruthy()
+    const z = Number(m![1])
+    expect(z, `标签层 z-index=${z} 必须高于拖动节点 is-dragging 的 2`).toBeGreaterThan(2)
+    expect(z, `标签层 z-index=${z} 必须低于浮动工具条 pz-ui 的 5`).toBeLessThan(5)
+    w.unmount()
+  })
+})

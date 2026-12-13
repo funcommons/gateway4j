@@ -112,8 +112,10 @@
       <!-- S28-U2 R2：连线标签独立顶层 —— 在节点之后渲染，节点永远盖不住标签；整层
            pointer-events:none 不影响点节点 / 拖节点 / 右键。锚点 lx/ly 由布局侧沿曲线
            放置（R3），overlap=true 的标签画不透明底板（卡片底色 + 细边框）保证可读；
-           完整文字 fullLabel 进 <title>（截断由布局侧完成）。 -->
-      <svg class="topo-edge-labels" :width="canvasW" :height="canvasH" aria-hidden="true" style="position: absolute; top: 0; left: 0; pointer-events: none">
+           完整文字 fullLabel 进 <title>（截断由布局侧完成）。
+           S28-P：显式 z-index:3 —— 恒在节点（含拖动中 is-dragging=2）之上、低于浮动
+           工具条（.pz-ui=5）；层级表见样式区注释，SCSS 改值须同步此处与 FV-P 测试。 -->
+      <svg class="topo-edge-labels" :width="canvasW" :height="canvasH" aria-hidden="true" style="position: absolute; top: 0; left: 0; pointer-events: none; z-index: 3">
         <g v-for="e in edgesRendered" :key="e.key">
           <rect v-if="e.overlap" class="topo-edge-label-plate" :x="e.lx - e.lw / 2 - 3" :y="e.ly - 21" :width="e.lw + 6" :height="20" rx="4" />
           <text
@@ -707,7 +709,10 @@ onBeforeUnmount(() => {
   stroke-width: 3px;
 }
 /* S28-U2 R2：标签顶层 svg（节点之后渲染 → 永不被节点盖住）不接指针事件已在模板 inline
-   style 声明；overlap 标签的底板 = 卡片底色 + 细边框的小底板（保证压节点时仍可读） */
+   style 声明；overlap 标签的底板 = 卡片底色 + 细边框的小底板（保证压节点时仍可读）。
+   S28-P 层级表（stage 内）：无 z-index 节点 < is-dragging 2 < 标签层 3（模板 inline）<
+   .pz-ui 工具条 5 —— 标签恒在节点（含拖动中）之上、工具条仍可点；改值须同步 inline
+   style 与 fv28.topology.test.ts 的 FV-P 钉。 */
 .topo-edge-label-plate {
   fill: var(--app-bg-card);
   stroke: color-mix(in srgb, var(--app-border-strong) 40%, transparent);
