@@ -201,8 +201,14 @@ export function formatQps(s?: RouteTrafficSummaryItem): string {
   return Number.isFinite(n) ? String(Math.round(n)) : '—'
 }
 
-const ROW_PITCH = 136
+// ── S29-U1：分层树布局的行带常量（y 方向）────────────────────────────────
+// 行带（band）= 一片叶子占的竖直区带：带高 = 该模式最高节点（指标 140 = 84 基础 + 34 上游
+// chip + 22 插件行；compact 74 = 52 + 22），行距 = max(既有行距, 带高 + 间隙)。叶子按子树
+// DFS 序各占一条行带（中心 = TOP_PAD + k·行距 + 带高/2）；旧「同层按出现顺序各占一行」退役。
 const TOP_PAD = 20
+const LEAF_GAP = 12
+const BAND_H_METRIC = 140
+const BAND_H_COMPACT = 74
 /** 列横坐标：client 第 0 列 / gateway 第 1 列 / chain 第 2 列（S14-U2 动态列整体右移一层）/ 动态根从第 3 列起逐层推进 */
 const colX = (depth: number) => (depth === 0 ? 20 : depth === 1 ? 176 : 348 + (depth - 2) * 220)
 const KIND_W: Record<LaidNode['kind'], number> = { client: 112, gateway: 148, chain: 188, dispatch: 168, backend: 188 }
@@ -273,15 +279,6 @@ export function useTopologyLayout(
       return d
     }
 
-    // 行号：固定节点先占各自列第 0 行，动态层独立计数，同层按 topology.nodes 原序
-    const layerRows = new Map<number, number>()
-    const nextRow = (depth: number) => { const r = layerRows.get(depth) ?? 0; layerRows.set(depth, r + 1); return r }
-    nextRow(0)
-    if (!gwOrigin) {
-      nextRow(1)
-      nextRow(2)
-    }
-
     // 固定节点缺省字段工厂
     const base = (p: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind' | 'name' | 'icon'>): LaidNode =>
       ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, draft: false, routeStatus: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
@@ -311,13 +308,72 @@ export function useTopologyLayout(
           })
         ]
 
-    // S28-U2：两遍装配 —— 先记下每个动态节点的深度与行号（列 x 要按标签宽度加宽后再赋值）
-    const dyn: Array<{ raw: TopologyNode; depth: number; row: number }> = []
+    // S28-U2：两遍装配 —— 先记下每个动态节点的深度（列 x 要按标签宽度加宽后再赋值）。
+    // S29-U1：行号退役（y 改由下方分层树布局给出）
+    const dyn: Array<{ raw: TopologyNode; depth: number }> = []
     for (const raw of topoNodes.value) {
       if (raw.type !== 'DISPATCH' && raw.type !== 'BACKEND') continue
-      const depth = depthOf(raw.id)
-      dyn.push({ raw, depth, row: nextRow(depth) })
+      dyn.push({ raw, depth: depthOf(raw.id) })
     }
+
+    // ── S29-U1：分层树布局（y 方向）——父对准子中点 / 子树打包 / 起点居中 ──────────
+    // 叶子按「子树 DFS 序」占全局行带（slot）；有子节点的节点 y 中心 = 首尾子节点中心的平均
+    //（父对准子组中间，递归成立）；每个子树的 slot 区间连续且互不交错（打包不重叠）→ 同层
+    // 任意两节点中心距 ≥ 行距 → 包围盒（≤ 带高）两两不相交。确定性：子序 = topology.nodes
+    // 原序（orderOf），无随机数 / 时钟；环成员（无从根可达）按剩余 slot 兜底占行，不死循环。
+    const BAND_H = compact ? BAND_H_COMPACT : BAND_H_METRIC
+    const PITCH = Math.max(compact ? 92 : 136, BAND_H + LEAF_GAP)
+    const slotCenter = (k: number): number => TOP_PAD + k * PITCH + BAND_H / 2
+
+    const dynIds = new Set(dyn.map((it) => it.raw.id))
+    const kidsOf = new Map<string, string[]>() // 父 eid → 子 eid[]（每节点至多一个父 → 树林）
+    for (const it of dyn) {
+      const p = parentOf.get(it.raw.id)
+      if (p == null || !dynIds.has(p)) continue // 无父 / 父不是图内节点 → 根（不建树边）
+      const list = kidsOf.get(p)
+      if (list) list.push(it.raw.id)
+      else kidsOf.set(p, [it.raw.id])
+    }
+    const orderOf = new Map(dyn.map((it, i) => [it.raw.id, i] as const))
+    for (const list of kidsOf.values()) list.sort((a, b) => orderOf.get(a)! - orderOf.get(b)!)
+
+    const centerBy = new Map<string, number>()
+    const placed = new Set<string>()
+    const place = (rootId: string): void => {
+      // 显式栈后序 DFS（业务树深 ≤5，仍不递归防极端深链爆栈）；placed 在入栈时置位防环重入
+      const stack: Array<{ id: string; expanded: boolean }> = [{ id: rootId, expanded: false }]
+      placed.add(rootId)
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1]
+        if (!top.expanded) {
+          top.expanded = true
+          const kids = kidsOf.get(top.id) ?? []
+          // 逆序入栈 → 出栈（处理）仍按 topology.nodes 原序，行带 slot 分配不反向
+          for (let i = kids.length - 1; i >= 0; i--) {
+            const k = kids[i]
+            if (placed.has(k)) continue // 环防护：已在栈 / 已处理的子不再下钻（该节点仍有兜底落位）
+            placed.add(k)
+            stack.push({ id: k, expanded: false })
+          }
+          continue
+        }
+        stack.pop()
+        const kids = (kidsOf.get(top.id) ?? []).filter((k) => centerBy.has(k))
+        if (kids.length === 0) {
+          centerBy.set(top.id, slotCenter(slotCursor++)) // 叶子（或环截断后的末端）依次占行带
+        } else {
+          const first = centerBy.get(kids[0])!
+          const last = centerBy.get(kids[kids.length - 1])!
+          centerBy.set(top.id, (first + last) / 2) // 父中心 = 首尾子中心平均
+        }
+      }
+    }
+    let slotCursor = 0
+    for (const it of dyn) {
+      const p = parentOf.get(it.raw.id)
+      if ((p == null || !dynIds.has(p)) && !placed.has(it.raw.id)) place(it.raw.id)
+    }
+    for (const it of dyn) if (!placed.has(it.raw.id)) place(it.raw.id) // 成环 / 孤儿兜底（每次至少收编 1 个新节点，必收敛）
 
     // S28-U2 R5：动态列 x = max(基线公式, 上一列最宽节点右缘 + 该列间最宽标签(截断后估宽) + 两侧留白)。
     // 固定列（总览 client/gateway/chain；gateway 起点的网关与根路由列）不动；只在放不下时加大、
@@ -363,6 +419,9 @@ export function useTopologyLayout(
       // S26-F1：生命周期原文随节点透传（S26-F2 角标数据源；总览不消费）
       const rawStatus = (raw as { route_status?: unknown }).route_status
       const routeStatus = typeof rawStatus === 'string' && rawStatus !== '' ? rawStatus : null
+      // S26-F3 追加 C / S29-U1：高度照旧（52/84 基础 + 上游 34 + 插件 22）；y = 树布局中心 − h/2
+      const nodeH = compact ? 52 + (hasPlugins ? 22 : 0) : 84 + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
+      const center = centerBy.get(raw.id)
       laid.push({
         key: isDispatch ? `dispatch-${raw.id}` : `backend-${raw.id}`, eid: raw.id, kind, routeId: raw.id,
         name: raw.name || (isMetric ? s?.route_name : infoOf(raw.id)?.name) || raw.id,
@@ -379,14 +438,31 @@ export function useTopologyLayout(
         // S27-F1a：遮蔽预警透传（配置模式 routeInfo 条目；无预警 / 指标模式 → undefined 不渲染）
         shadowLevel: infoOf(raw.id)?.shadowLevel,
         shadowMessages: infoOf(raw.id)?.shadowMessages,
-        // S28-U2：x = 加宽后的列坐标；y 行号来自第一遍（原 nextRow 语义逐字段不变）
+        // S28-U2：x = 加宽后的列坐标；S29-U1：y = 分层树布局（父对准子中点 / 叶子占行带）
         x: colXs.get(it.depth)!,
-        // S26-F3 追加 C：紧凑模式行距 92（原 136）；高度 52 + 插件行 22（原 84 基础）
-        y: TOP_PAD + it.row * (compact ? 92 : ROW_PITCH),
+        y: center != null ? center - nodeH / 2 : TOP_PAD,
         w: KIND_W[kind],
-        h: compact ? 52 + (hasPlugins ? 22 : 0) : 84 + (up ? 34 : 0) + (hasPlugins ? 22 : 0),
+        h: nodeH,
         ...(compact ? { compact: true } : {}) // 指标模式不带该字段（逐字段不变）
       })
+    }
+    // ── S29-U1：起点节点居中（只动 y，x 不动）────────────────────────────
+    // gateway 起点（路由拓扑页）：网关中心 = 根路由组（树林根）首尾中心的平均；
+    // 总览（full）：插件链对准根组中点，网关对准插件链，客户端对准网关（依次对准右侧，
+    // 三者中心汇于同一点）。无动态节点（空图）保持 TOP_PAD 原位。
+    const rootCenters = dyn
+      .filter((it) => {
+        const p = parentOf.get(it.raw.id)
+        return p == null || !dynIds.has(p)
+      })
+      .map((it) => centerBy.get(it.raw.id))
+      .filter((c): c is number => c != null && Number.isFinite(c))
+    if (rootCenters.length > 0) {
+      const mid = (Math.min(...rootCenters) + Math.max(...rootCenters)) / 2
+      for (const n of laid) {
+        if (gwOrigin && n.kind === 'gateway') n.y = mid - n.h / 2
+        else if (!gwOrigin && (n.kind === 'client' || n.kind === 'gateway' || n.kind === 'chain')) n.y = mid - n.h / 2
+      }
     }
     // S27-F1a：位置覆盖 —— 按 key 覆盖 x/y（拖动布局）；canvasW/H 按覆盖后的实际位置求包围盒
     const posMap = options.positions?.value

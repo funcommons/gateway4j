@@ -137,6 +137,15 @@
     <div v-if="panZoom" class="pz-ui" data-testid="topo-zoom-toolbar">
       <span class="pz-hint" data-testid="topo-zoom-hint">{{ zoomLabels?.hint }}</span>
       <div class="pz-bar">
+        <!-- S29-U1: auto-layout (replaces the S27-F1a icon-only "reset layout" button) —
+             icon + text button, first in the bar (left of the zoom group). Disabled with the
+             idle hint when props.positions has no manual entries (parent passes the same
+             positions it feeds the layout composable, so this stays reactive). The parent
+             owns run / undo semantics; the component never hardcodes copy. -->
+        <button v-if="zoomLabels?.autoLayout" type="button" class="pz-btn pz-auto" data-testid="topo-auto-layout" :disabled="autoLayoutIdle" :aria-label="autoLayoutIdle ? zoomLabels.autoLayoutIdle : zoomLabels.autoLayout" :title="autoLayoutIdle ? zoomLabels.autoLayoutIdle : zoomLabels.autoLayout" @click="emit('autoLayout')">
+          <FcIcon name="ri-magic-line" :size="14" />
+          <span class="pz-auto-text">{{ zoomLabels.autoLayout }}</span>
+        </button>
         <button type="button" class="pz-btn" data-testid="topo-zoom-out" :disabled="pzAtMin" :aria-label="zoomLabels?.zoomOut" :title="zoomLabels?.zoomOut" @click="pzZoomStep(-1)">
           <FcIcon name="ri-subtract-line" :size="14" />
         </button>
@@ -146,11 +155,6 @@
         </button>
         <button type="button" class="pz-btn" data-testid="topo-zoom-fit" :aria-label="zoomLabels?.zoomFit" :title="zoomLabels?.zoomFit" @click="pzFitNow()">
           <FcIcon name="ri-aspect-ratio-line" :size="14" />
-        </button>
-        <!-- S27-F1a: layout reset — shown only when zoomLabels.resetLayout provides the label
-             (component never hardcodes copy); parent owns the reset semantics. -->
-        <button v-if="zoomLabels?.resetLayout" type="button" class="pz-btn" data-testid="topo-layout-reset" :aria-label="zoomLabels.resetLayout" :title="zoomLabels.resetLayout" @click="emit('layoutReset')">
-          <FcIcon name="ri-restart-line" :size="14" />
         </button>
       </div>
     </div>
@@ -166,8 +170,9 @@ import { FcIcon } from '@/components'
 import { toNum, buildEdgeGeom, edgeLabelBox, type LabelBox, type LaidNode, type LaidEdge } from './useTopologyLayout'
 import type { NodePosition } from '@/utils/topologyLayoutStore'
 
-// S27-F1a：resetLayout / addNode 可选 —— 有值才渲染对应按钮（重置布局 / 「＋」可访问名）
-interface TopologyZoomLabels { zoomIn: string; zoomOut: string; zoomFit: string; hint: string; resetLayout?: string; addNode?: string }
+// S27-F1a：addNode 可选；S29-U1：resetLayout 退役 → autoLayout / autoLayoutIdle 可选
+//（有值才渲染「自动排版」钮；置灰提示文案同走 prop，组件不写死文案）
+interface TopologyZoomLabels { zoomIn: string; zoomOut: string; zoomFit: string; hint: string; autoLayout?: string; autoLayoutIdle?: string; addNode?: string }
 
 const props = withDefaults(defineProps<{
   nodes: LaidNode[]
@@ -208,11 +213,17 @@ const emit = defineEmits<{
   (e: 'nodeClick' | 'nodeDblclick' | 'nodeEnter' | 'nodeSpace', n: LaidNode): void
   (e: 'nodeMove', pos: { key: string; x: number; y: number }): void
   (e: 'nodeAdd', n: LaidNode, anchor: { x: number; y: number }): void
-  (e: 'layoutReset'): void
+  (e: 'autoLayout'): void
   (e: 'nodeContextmenu', n: LaidNode, pos: { x: number; y: number }): void
 }>()
 
 const { t } = useI18n()
+
+/** S29-U1：无手动位置（positions 空）= 已是自动排版 → 按钮置灰（页面不发请求的兜底在页面层） */
+const autoLayoutIdle = computed(() => {
+  const p = props.positions
+  return !p || Object.keys(p).length === 0
+})
 
 /** S28-U4b：「＋」激活（click / Enter / Space 共用）——上抛节点 + 菜单锚点 =
  *  按钮左下角下方 4px 的视口坐标（父层据此把弹出菜单钉在按钮下，越界翻转归父层菜单组件） */
@@ -973,6 +984,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   pointer-events: none;
+  /* S29-U1：加了带文字的「自动排版」钮后仍恒单行（flex 本就 nowrap，这里显式钉死 + 文字不折行） */
+  white-space: nowrap;
 }
 .pz-hint {
   font-size: 11px;
@@ -1020,5 +1033,17 @@ onBeforeUnmount(() => {
   text-align: center;
   color: var(--app-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+/* S29-U1：「自动排版」图标 + 文字钮（宽度随文案；缩放钮仍定宽 26，本钮排在它们左侧） */
+.pz-auto {
+  width: auto;
+  gap: 4px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.pz-auto-text {
+  font-size: 11px;
+  color: inherit;
+  white-space: nowrap;
 }
 </style>

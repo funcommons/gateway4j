@@ -95,7 +95,7 @@
             @node-space="onNodeSpace"
             @node-move="onNodeMove"
             @node-add="onNodeAdd"
-            @layout-reset="onLayoutReset"
+            @auto-layout="onAutoLayout"
             @node-contextmenu="onNodeContextmenu"
           />
           <!-- S27-W1: empty state (no routes at all) with a create entry (route:edit only) -->
@@ -121,8 +121,23 @@
             role="status"
           >{{ layoutSyncText }}</div>
           <!-- S27-W1: undo bar for pending deletes (same semantics as the list page:
-               optimistic removal here, real delete after the 5s window, restore on undo) -->
-          <div v-if="undoEntries.length > 0" class="rt-undo-bar" data-testid="rt-undo-bar" role="status">
+               optimistic removal here, real delete after the 5s window, restore on undo).
+               S29-U1: the auto-layout undo row lives in the same bottom-left column (first
+               item) — both kinds can be visible at once and stack without overlapping. -->
+          <div v-if="undoEntries.length > 0 || layoutUndo" class="rt-undo-bar" data-testid="rt-undo-bar" role="status">
+            <div v-if="layoutUndo" class="rt-undo-item" data-testid="rt-layout-undo">
+              <span class="rt-undo-text">{{ t('v2.routeTopology.autoLayoutDone') }}</span>
+              <span class="rt-undo-countdown" data-testid="rt-layout-undo-countdown">{{ t('v2.routes.delUndoCountdown', { n: layoutUndo.remaining }) }}</span>
+              <FcButton
+                variant="secondary"
+                size="sm"
+                data-testid="rt-layout-undo-btn"
+                :disabled="autoLayoutBusy"
+                @click="undoAutoLayout"
+              >
+                {{ t('v2.routes.delUndoBtn') }}
+              </FcButton>
+            </div>
             <div v-for="p in undoEntries" :key="p.id" class="rt-undo-item" :data-testid="`rt-undo-${p.id}`">
               <span class="rt-undo-text">{{ t('v2.routes.delUndoDeleted', { name: p.name }) }}</span>
               <span class="rt-undo-countdown" :data-testid="`rt-undo-countdown-${p.id}`">{{ t('v2.routes.delUndoCountdown', { n: p.remaining }) }}</span>
@@ -280,7 +295,6 @@ import { createServerTopologyLayoutStore } from '@/utils/topologyLayoutServerSto
 import type { NodePosition } from '@/utils/topologyLayoutStore'
 import { useRouteActions } from '@/composables/useRouteActions'
 import { usePermission } from '@/composables/usePermission'
-import { useFcConfirm } from '@/composables/useFcConfirm'
 // S27-F2/F3 零件：工具条 / 概览面板 / 右键菜单 / 菜单条目（显隐矩阵与列表页逐项对齐）
 // S27-X1：同步 chip 独立组件（卡头右端；发布成功后经其 expose 的 restartSync 重启轮询）
 import TopologyToolbar from '@/views-v2/routes/components/TopologyToolbar.vue'
@@ -402,7 +416,8 @@ onBeforeUnmount(() => {
   disposed = true // S27-W1-N1(h)：此后不再 replace 地址栏 / 不再改选中（异步尾巴全以此为闸）
   window.removeEventListener('resize', onResize)
   document.removeEventListener('visibilitychange', onVisibilityChange)
-  // S27-W1：布局去抖定时器与删除撤销窗口都随页收口
+  // S27-W1：布局去抖定时器与删除撤销窗口都随页收口；S29-U1：自动排版撤销窗口同收口
+  closeLayoutUndo()
   layout.dispose()
   routeActions.dispose()
 })
@@ -549,16 +564,19 @@ const visibleEdges = computed<LaidEdge[]>(() => {
 })
 
 // ── S26-F3：缩放工具条文案（组件不写死文案，全经 zoom-labels 传入）──────────────
-// S27-W1（A/B）：resetLayout = 重置钮（有值才渲染）、addNode = 选中节点「＋」的可访问名
-// S27-W1-DEF-1（2b）：无 route:edit 不传 resetLayout——「重置布局」钮不渲染（重置写布局影响所有
-// 用户，与「＋」同一权限口径；只读用户点击只会清本机缓存，确认文案却称对所有人生效，误导）。
+// S27-W1（A/B）：addNode = 选中节点「＋」的可访问名；S29-U1：resetLayout 退役 →
+// autoLayout（「自动排版」钮文案）+ autoLayoutIdle（无手动位置时的置灰提示）
+// S27-W1-DEF-1（2b）口径沿用：无 route:edit 不传——「自动排版」钮不渲染（写布局影响
+// 所有用户，与「＋」同一权限口径）。
 const zoomLabels = computed(() => ({
   zoomIn: t('v2.routeTopology.zoomIn'),
   zoomOut: t('v2.routeTopology.zoomOut'),
   zoomFit: t('v2.routeTopology.zoomFit'),
   hint: t('v2.routeTopology.zoomHint'),
   addNode: t('v2.routeTopology.addNode'),
-  ...(canEditRoutePerm.value ? { resetLayout: t('v2.routeTopology.resetLayout') } : {})
+  ...(canEditRoutePerm.value
+    ? { autoLayout: t('v2.routeTopology.autoLayout'), autoLayoutIdle: t('v2.routeTopology.autoLayoutIdle') }
+    : {})
 }))
 
 // ── 生命周期角标（S26-F2 新增小增强）：文案复用 v2.routes.status* 既有 key；
@@ -890,23 +908,87 @@ function onNodeMove(pos: { key: string; x: number; y: number }): void {
   layout.patch(pos.key, { x: Math.max(0, pos.x), y: Math.max(0, pos.y) })
 }
 
-/** 重置布局：确认（复用既有确认样式）→ DELETE 服务端 + 清本机缓存。
- *  S27-W1-DEF-2：重置是用户的明确意图——落定后（positions 已清、画布包围盒已按自动布局重算）
- *  无视 mapTouched（点重置钮本身会在画布卡捕获层置位）强制补一次适应，并复位碰图标志。 */
-async function onLayoutReset(): Promise<void> {
-  const ok = await fcConfirm({
-    title: t('v2.routeTopology.resetConfirmTitle'),
-    content: t('v2.routeTopology.resetConfirmContent'),
-    variant: 'danger'
-  })
-  if (!ok) return
-  await layout.reset()
+// ── S29-U1：自动排版（一键回自动布局 + 10s 撤销窗口）────────────────────────
+// 语义与原「重置布局」一致（清手动位置 → 所有用户回自动布局），但：无确认框直接执行；
+// 执行后出 10s 撤销条；无手动位置时按钮置灰（组件层）且这里兜底不发请求；执行中防重复
+// 点击；reset 失败（存储层不抛错、失败落 syncState=offline）时把执行前位置原样逐条
+// patch 写回（本机立即可见 + 待发队列合并 PATCH 回服务端），toast 明确提示，不留
+// 「本机清了服务端没清」的半成品。撤销 = 全部手动位置逐条 patch 写回 + 恢复本机视图。
+const AUTO_LAYOUT_UNDO_MS = 10000
+const autoLayoutBusy = ref(false)
+const layoutUndo = ref<{ positions: Record<string, NodePosition>; remaining: number } | null>(null)
+let layoutUndoTimer: ReturnType<typeof setTimeout> | null = null
+let layoutUndoTicker: ReturnType<typeof setInterval> | null = null
+
+/** 把一份位置快照原样写回（撤销 / 失败恢复共用）：patch 立即改本机（视图即时恢复），
+ *  可写时入待发队列，去抖合并成一次 PATCH（存储层合并语义不变，页面不整份 save）。
+ *  S29-F1：恢复 = 完整回到快照——快照里没有、当前还挂着的键（失败恢复瞬间不会有；
+ *  撤销前执行后新拖的会有）以 null 入队（PATCH null = 删键，契约 §22.3；本机经
+ *  sanitize 同步丢键）。否则「执行后拖动再撤销」会留半截位置：同一动作、结果却取决于
+ *  该节点执行前是否恰好有手动位置。 */
+function restoreLayoutPositions(prev: Record<string, NodePosition>): void {
+  const cur = layout.current.value?.positions ?? {}
+  for (const key of Object.keys(cur)) {
+    if (!(key in prev)) layout.patch(key, null as unknown as NodePosition)
+  }
+  for (const [key, pos] of Object.entries(prev)) layout.patch(key, pos)
+}
+
+function closeLayoutUndo(): void {
+  if (layoutUndoTimer != null) clearTimeout(layoutUndoTimer)
+  if (layoutUndoTicker != null) clearInterval(layoutUndoTicker)
+  layoutUndoTimer = null
+  layoutUndoTicker = null
+  layoutUndo.value = null
+}
+
+function openLayoutUndo(prev: Record<string, NodePosition>): void {
+  closeLayoutUndo()
+  layoutUndo.value = { positions: prev, remaining: Math.round(AUTO_LAYOUT_UNDO_MS / 1000) }
+  layoutUndoTicker = setInterval(() => {
+    const cur = layoutUndo.value
+    if (!cur) return
+    const remaining = cur.remaining - 1
+    if (remaining <= 0) closeLayoutUndo()
+    else layoutUndo.value = { ...cur, remaining }
+  }, 1000)
+  layoutUndoTimer = setTimeout(closeLayoutUndo, AUTO_LAYOUT_UNDO_MS)
+}
+
+async function onAutoLayout(): Promise<void> {
+  if (autoLayoutBusy.value) return // 执行中防重复点击
+  const prev = { ...(layout.current.value?.positions ?? {}) }
+  if (Object.keys(prev).length === 0) return // 无手动位置：组件已置灰，这里兜底不发请求
+  autoLayoutBusy.value = true
+  try {
+    await layout.reset()
+  } finally {
+    autoLayoutBusy.value = false
+  }
+  // 失败判定：存储层 reset 吞错落 offline（rt-layout-sync 离线浮层同源）；成功为 synced
+  if (layout.syncState.value === 'offline') {
+    restoreLayoutPositions(prev)
+    toast.error(t('v2.routeTopology.autoLayoutFailed'))
+    return
+  }
+  // S27-W1-DEF-2 口径沿用：自动排版是用户明确意图——落定后无视 mapTouched 强制补适应
+  mapTouched.value = false
+  refitAfterLayoutLands(true)
+  openLayoutUndo(prev)
+}
+
+/** 撤销：执行前的全部手动位置原样写回（服务端 + 本机）+ 恢复本机视图（强制补适应回旧包围盒） */
+function undoAutoLayout(): void {
+  const snap = layoutUndo.value
+  if (!snap) return
+  closeLayoutUndo()
+  restoreLayoutPositions(snap.positions)
   mapTouched.value = false
   refitAfterLayoutLands(true)
 }
 
 // ══ S27-W1（B/D）：节点右键菜单（执行与概览操作区共用 onRouteAction）══════════
-const { confirm: fcConfirm } = useFcConfirm()
+// S29-U1：确认框出口随「重置布局」一并退役（删除/发布/下线的确认在 useRouteActions 内）
 
 const menuOpen = ref(false)
 const menuPos = ref({ x: 0, y: 0 })

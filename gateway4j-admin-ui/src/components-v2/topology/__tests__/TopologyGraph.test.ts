@@ -12,6 +12,8 @@
  * - DOM / class / testid 与 Overview 现状一致（根元素 .topo-scroll；缩放适配一次性 latch）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'fs'
+import path from 'path'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -83,7 +85,7 @@ interface MountOpts {
   showLifecycle?: boolean
   lifecycleText?: (status: string) => string
   panZoom?: boolean
-  zoomLabels?: { zoomIn: string; zoomOut: string; zoomFit: string; hint: string; resetLayout?: string; addNode?: string }
+  zoomLabels?: { zoomIn: string; zoomOut: string; zoomFit: string; hint: string; autoLayout?: string; autoLayoutIdle?: string; addNode?: string }
   // ── S27-F1a 新增可选 props ──
   nodeDrag?: boolean
   positions?: Record<string, NodePosition>
@@ -665,7 +667,8 @@ describe('TopologyGraph — panZoom=true 指针平移与限位（S26-F3）', () 
 // 契约：全部走可选 props，缺省（不传）DOM / class / testid / 行为与现状一字不变；
 // nodeDrag 手势 = 从节点起拖、位移 >4px 进入拖动、位移 ÷ 当前总缩放、松手 emit nodeMove（舞台坐标、
 // 取整）、拖动后那次 click 不选中、节点内按钮起拖不拖节点；positions 缺 key 的节点保持传入位置。
-const FZ27 = { ...FZ, addNode: '新建路由', resetLayout: '重置布局' }
+// S29-U1：resetLayout 退役 → autoLayout（图标 + 文字钮）+ autoLayoutIdle（置灰提示）
+const FZ27 = { ...FZ, addNode: '新建路由', autoLayout: '自动排版', autoLayoutIdle: '当前已是自动排版' }
 
 describe('TopologyGraph — nodeDrag 节点拖动（S27-F1a，仅 panzoom 模式）', () => {
   it('真实指针序列 down→move 超阈值→up：节点跟随（位移÷缩放、取整）、is-dragging、连线实时跟随；松手 emit nodeMove、复位、拖后 click 不选中', async () => {
@@ -956,21 +959,41 @@ describe('TopologyGraph — focusKey 聚焦（S27-F1a）', () => {
   })
 })
 
-describe('TopologyGraph — 工具条「重置布局」（S27-F1a）', () => {
-  it('zoomLabels.resetLayout 有值 → topo-layout-reset 按钮（可访问名来自 prop）；点击 emit layoutReset', async () => {
-    const w = mountGraph({ panZoom: true, zoomLabels: FZ27 })
-    expect(one(w, 'topo-layout-reset').exists()).toBe(true)
-    expect(one(w, 'topo-layout-reset').attributes('aria-label')).toBe('重置布局')
-    expect(one(w, 'topo-layout-reset').attributes('title')).toBe('重置布局')
-    await one(w, 'topo-layout-reset').trigger('click')
-    expect(w.emitted('layoutReset')?.length).toBe(1)
+describe('TopologyGraph — 工具条「自动排版」（S29-U1，取代重置布局图标钮）', () => {
+  it('zoomLabels.autoLayout 有值 → topo-auto-layout 图标+文字钮（可访问名/标题来自 prop、位于缩放按钮组左侧）；点击 emit autoLayout', async () => {
+    const w = mountGraph({ panZoom: true, zoomLabels: FZ27, positions: { 'backend-b1': { x: 100, y: 200 } } })
+    const btn = one(w, 'topo-auto-layout')
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes('aria-label')).toBe('自动排版')
+    expect(btn.attributes('title')).toBe('自动排版')
+    expect(btn.attributes('disabled'), '有手动位置 → 可用').toBeUndefined()
+    expect(btn.text(), '带文字（非纯图标）').toContain('自动排版')
+    // 位置在缩放按钮组左侧：.pz-bar 内第一个按钮即自动排版
+    const ids = w.findAll('.pz-bar button').map((b) => b.attributes('data-testid'))
+    expect(ids[0]).toBe('topo-auto-layout')
+    await btn.trigger('click')
+    expect(w.emitted('autoLayout')?.length).toBe(1)
   })
 
-  it('zoomLabels.resetLayout 缺省 → 不渲染按钮（现状不变）', () => {
+  it('无手动位置（positions 空 / 未传）→ 置灰 + 可访问名/标题 = autoLayoutIdle 提示（不发请求的口径在页面层钉）', () => {
+    const w = mountGraph({ panZoom: true, zoomLabels: FZ27 })
+    const btn = one(w, 'topo-auto-layout')
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes('disabled')).toBeDefined()
+    expect(btn.attributes('aria-label')).toBe('当前已是自动排版')
+    expect(btn.attributes('title')).toBe('当前已是自动排版')
+    const w2 = mountGraph({ panZoom: true, zoomLabels: FZ27, positions: {} })
+    expect(one(w2, 'topo-auto-layout').attributes('disabled')).toBeDefined()
+  })
+
+  it('zoomLabels.autoLayout 缺省 → 不渲染按钮（无 route:edit 时页面不传，现状口径）；工具条单行 fs 契约（flex 未开 wrap + 文字钮 nowrap）', () => {
     const w = mountGraph({ panZoom: true, zoomLabels: FZ })
-    expect(one(w, 'topo-layout-reset').exists()).toBe(false)
+    expect(one(w, 'topo-auto-layout').exists()).toBe(false)
     const w2 = mountGraph()
-    expect(one(w2, 'topo-layout-reset').exists()).toBe(false)
+    expect(one(w2, 'topo-auto-layout').exists()).toBe(false)
+    const source = fs.readFileSync(path.resolve(__dirname, '../TopologyGraph.vue'), 'utf-8')
+    expect(source, 'pz-ui 保持单行').toMatch(/\.pz-ui\s*\{[^}]*white-space:\s*nowrap/s)
+    expect(source, '自动排版文字钮 nowrap').toMatch(/\.pz-auto\s*\{[^}]*white-space:\s*nowrap/s)
   })
 })
 

@@ -151,7 +151,12 @@ describe('S17-U3 S-1 — 拓扑进页一次性 fit（缩放适配）', () => {
     await (wrapper.vm as unknown as { loadTopology: () => Promise<void> }).loadTopology()
     await flushPromises()
     const after = wrapper.find('.topo-stage').attributes('style')
-    expect(after, 'fit 只在首图执行一次，刷新不重算缩放比').toBe(before)
+    // S29-U1：latch 只钉缩放比 —— 整串 style 断言退役（旧 y 按顺序占行时刷新前后 canvasH
+    // 恰好都不变，整串相等是巧合；树布局下 canvasH 实时跟随节点包围盒重算，本就该变）。
+    // 缩放比必须逐字不变（latch 语义本体）：
+    const scaleOf = (style: string | undefined) => /scale\(([\d.]+)\)/.exec(style ?? '')?.[1]
+    expect(scaleOf(after), 'fit 只在首图执行一次，刷新不重算缩放比').toBe(scaleOf(before))
+    expect(scaleOf(after), '确已进入 fit 态（有缩放）').toBeDefined()
     // 新节点照常渲染（fit 不影响数据更新本身）
     expect(one(wrapper, 'topo-node-backend-b3').exists()).toBe(true)
   })

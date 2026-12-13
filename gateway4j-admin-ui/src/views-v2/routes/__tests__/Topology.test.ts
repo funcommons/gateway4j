@@ -8,7 +8,7 @@
  *
  * S27-W1（本批总接线，测试与实现同步落）：
  * - 布局存储：createServerTopologyLayoutStore（mock 替身）——挂载 load、positions 双传
- *   （布局 composable + 地图组件）、nodeMove → patch、layoutReset → confirm → reset、
+ *   （布局 composable + 地图组件）、nodeMove → patch、autoLayout → reset（S29-U1 起无确认）+ 10s 撤销、
  *   writable 随 route:edit、syncState 两种提示、卸载 dispose、窗口重可见 refresh。
  * - 地图接线：node-drag / show-add-button（仅 route:edit）/ context-menu / selected-node-key
  *   （网关 = 'gateway'）/ focus-key（who 命中与 ?select= 深链）。
@@ -321,8 +321,12 @@ beforeEach(() => {
   layoutState.syncState.value = 'idle'
   layoutState.opts = null
   mocks.layoutLoad.mockReset().mockResolvedValue(null)
-  mocks.layoutPatch.mockReset().mockImplementation((key: string, pos: { x: number; y: number }) => {
-    layoutState.current.value = { v: 1, positions: { ...((layoutState.current.value as { positions?: Record<string, unknown> } | null)?.positions ?? {}), [key]: pos }, savedAt: 1 }
+  // S29-F1：mock 与真实 store / 契约 §22.3 对齐 —— patch null = 删键（sanitize 白名单丢 null）
+  mocks.layoutPatch.mockReset().mockImplementation((key: string, pos: { x: number; y: number } | null) => {
+    const merged = { ...((layoutState.current.value as { positions?: Record<string, unknown> } | null)?.positions ?? {}) } as Record<string, unknown>
+    if (pos === null) delete merged[key]
+    else merged[key] = pos
+    layoutState.current.value = { v: 1, positions: merged, savedAt: 1 }
     return layoutState.current.value
   })
   mocks.layoutReset.mockReset().mockImplementation(() => {
@@ -341,10 +345,11 @@ const KEYS = [
   'v2.routeTopology.zoomIn', 'v2.routeTopology.zoomOut', 'v2.routeTopology.zoomFit', 'v2.routeTopology.zoomHint', 'v2.routeTopology.sidePlaceholder',
   // S26-F4b：占位态里的共享段面板入口按钮
   'v2.routeTopology.openShared',
-  // S27-W1：布局（重置 / 「＋」可访问名 / 保存状态 / 重置确认）+ 右栏标签页 + 空状态
-  'v2.routeTopology.resetLayout', 'v2.routeTopology.addNode', 'v2.routeTopology.layoutSaving', 'v2.routeTopology.layoutOffline',
-  'v2.routeTopology.resetConfirmTitle', 'v2.routeTopology.resetConfirmContent',
-  'v2.routeTopology.tabOverview', 'v2.routeTopology.tabPlugins', 'v2.routeTopology.empty'
+  // S27-W1：布局（「＋」可访问名 / 保存状态）+ 右栏标签页 + 空状态
+  'v2.routeTopology.addNode', 'v2.routeTopology.layoutSaving', 'v2.routeTopology.layoutOffline',
+  'v2.routeTopology.tabOverview', 'v2.routeTopology.tabPlugins', 'v2.routeTopology.empty',
+  // S29-U1：自动排版（按钮 / 置灰提示 / 撤销条文案 / 失败提示）
+  'v2.routeTopology.autoLayout', 'v2.routeTopology.autoLayoutIdle', 'v2.routeTopology.autoLayoutDone', 'v2.routeTopology.autoLayoutFailed'
 ]
 
 describe('v2 route topology — i18n key 双语存在（铁律 6）', () => {
@@ -466,16 +471,14 @@ describe('v2 route topology — S27-W1 布局存储接线', () => {
     expect(mocks.layoutPatch).toHaveBeenLastCalledWith('backend-b1', { x: 10, y: 0 })
   })
 
-  it('layoutReset → 确认后 layout.reset；取消不发', async () => {
-    const { wrapper } = await factory()
-    wrapper.findComponent(TopologyGraph).vm.$emit('layoutReset')
+  // S29-U1：自动排版取代「重置布局 + 确认框」——完整执行 / 撤销 / 失败 / 防连点契约见下方
+  // S29-U1 专组；这里只钉权限内通用接线（emit → 执行）。
+  it('autoLayout → 不弹确认直接 layout.reset（S29-U1 起无确认框）', async () => {
+    layoutState.current.value = { v: 1, positions: { 'backend-b1': { x: 333, y: 444 } }, savedAt: 1 }
+    const { wrapper } = await factory({ canEdit: true })
+    wrapper.findComponent(TopologyGraph).vm.$emit('autoLayout')
     await flushPromises()
-    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
-    expect(mocks.layoutReset).toHaveBeenCalledTimes(1)
-    // 取消：不 reset
-    mocks.fcConfirm.mockResolvedValueOnce(false)
-    wrapper.findComponent(TopologyGraph).vm.$emit('layoutReset')
-    await flushPromises()
+    expect(mocks.fcConfirm, '不再弹确认框').not.toHaveBeenCalled()
     expect(mocks.layoutReset).toHaveBeenCalledTimes(1)
   })
 
@@ -509,15 +512,16 @@ describe('v2 route topology — S27-W1 布局存储接线', () => {
     expect(one(wrapper, 'rt-layout-sync').exists()).toBe(false)
   })
 
-  it('DEF-2：重置布局确认后无视 mapTouched 强制补适应（refitKey +1 且碰图标志复位）', async () => {
-    const { wrapper } = await factory()
-    // 模拟「用户碰过地图」（拖出右缘后再点重置——点重置钮本身也会在捕获层置位）
+  it('DEF-2：自动排版执行后无视 mapTouched 强制补适应（refitKey +1 且碰图标志复位；S29-U1 起无确认框）', async () => {
+    layoutState.current.value = { v: 1, positions: { 'backend-b1': { x: 333, y: 444 } }, savedAt: 1 }
+    const { wrapper } = await factory({ canEdit: true })
+    // 模拟「用户碰过地图」（拖出右缘后再点自动排版——点钮本身也会在捕获层置位）
     await one(wrapper, 'rt-canvas').trigger('pointerdown')
     const graph = wrapper.findComponent(TopologyGraph)
     const n0 = graph.props('refitKey') as number
-    wrapper.findComponent(TopologyGraph).vm.$emit('layoutReset')
+    wrapper.findComponent(TopologyGraph).vm.$emit('autoLayout')
     await flushPromises()
-    expect(mocks.fcConfirm).toHaveBeenCalledTimes(1)
+    expect(mocks.fcConfirm).not.toHaveBeenCalled()
     expect(mocks.layoutReset).toHaveBeenCalledTimes(1)
     expect(graph.props('refitKey')).toBe(n0 + 1)
     // 碰图标志已复位：此后的外部布局落地恢复「未碰图则补适应」的默认语义
@@ -568,6 +572,186 @@ describe('v2 route topology — S27-W1 布局存储接线', () => {
     expect(source).toMatch(/compact: true,\s*\n\s*positions\s*\n\s*\}/)
     expect(source).toContain('visibilitychange')
     expect(source).toContain('layout.dispose()')
+  })
+})
+
+// ══ S29-U1：自动排版（一键回自动布局 + 10s 撤销窗口）══════════════════════
+// 契约（票面 A）：点「自动排版」直接执行不弹确认 → layout.reset（清服务端 + 本机）→
+// 强制重新适应 → 出 10s 撤销条「已自动排版 · [撤销]」；撤销 = 执行前的全部手动位置原样
+// 逐条 patch 写回（服务端合并语义）+ 恢复本机视图；超时落定；执行中防重复点击；接口
+// 失败（reset 落 syncState=offline）→ 明确提示 + 原位置原样写回（不留半成品）；无手动
+// 位置按钮置灰并提示、点击不发请求；与删除撤销条同列堆叠互不覆盖。
+describe('v2 route topology — S29-U1 自动排版（无确认执行 + 10s 撤销）', () => {
+  /** 带两条手动位置的挂载（撤销 / 失败写回的断言数据源） */
+  async function factoryWithLayout(canEdit = true) {
+    layoutState.current.value = {
+      v: 1,
+      positions: { 'backend-b1': { x: 333, y: 444 }, 'dispatch-d1': { x: 50, y: 60 } },
+      savedAt: 1
+    }
+    return factory({ canEdit })
+  }
+
+  it('点击 → 不弹确认 → layout.reset 恰一次 → refitKey+1 → 撤销条出现（10s 倒计时文案）；执行后按钮置灰', async () => {
+    const { wrapper } = await factoryWithLayout()
+    const graph = wrapper.findComponent(TopologyGraph)
+    const n0 = graph.props('refitKey') as number
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await flushPromises()
+    expect(mocks.fcConfirm, '不弹确认框').not.toHaveBeenCalled()
+    expect(mocks.layoutReset).toHaveBeenCalledTimes(1)
+    expect(graph.props('refitKey')).toBe(n0 + 1)
+    expect(one(wrapper, 'rt-layout-undo').exists(), '撤销条出现').toBe(true)
+    expect(one(wrapper, 'rt-layout-undo').text()).toContain(t('v2.routeTopology.autoLayoutDone'))
+    expect(one(wrapper, 'rt-layout-undo-countdown').text()).toBe('10s') // v2.routes.delUndoCountdown {n} 插值
+    expect(one(wrapper, 'rt-layout-undo-btn').text()).toBe(t('v2.routes.delUndoBtn'))
+    // 位置已清 → 按钮置灰（提示「当前已是自动排版」）
+    expect(one(wrapper, 'topo-auto-layout').attributes('disabled')).toBeDefined()
+    expect(one(wrapper, 'topo-auto-layout').attributes('title')).toBe(t('v2.routeTopology.autoLayoutIdle'))
+  })
+
+  it('点撤销 → 执行前的全部手动位置逐条 patch 原样写回 + 撤销条消失', async () => {
+    const { wrapper } = await factoryWithLayout()
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await flushPromises()
+    mocks.layoutPatch.mockClear()
+    await one(wrapper, 'rt-layout-undo-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('backend-b1', { x: 333, y: 444 })
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('dispatch-d1', { x: 50, y: 60 })
+    expect(one(wrapper, 'rt-layout-undo').exists()).toBe(false)
+  })
+
+  // S29-F1 评审补钉：撤销 = 完整回到执行前快照。执行后又拖动了快照外的节点（执行前无手动
+  // 位置）再点撤销——旧实现只 patch 快照内的键，新拖的键留在服务端与本机 → 半截恢复
+  //（同一动作、结果却取决于该节点执行前是否恰好有位置，不一致且违背「恢复执行前视图」）。
+  it('执行后又拖动新节点再点撤销：快照外的键以 null 清除（PATCH null = 删键，契约 §22.3），完整回到快照', async () => {
+    const { wrapper } = await factoryWithLayout()
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await flushPromises()
+    // 执行后用户拖动一个执行前没有手动位置的节点
+    wrapper.findComponent(TopologyGraph).vm.$emit('nodeMove', { key: 'backend-c9', x: 120, y: 80 })
+    await flushPromises()
+    expect((layoutState.current.value as { positions: Record<string, { x: number; y: number }> } | null)?.positions?.['backend-c9']).toEqual({ x: 120, y: 80 })
+    mocks.layoutPatch.mockClear()
+    await one(wrapper, 'rt-layout-undo-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('backend-b1', { x: 333, y: 444 })
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('dispatch-d1', { x: 50, y: 60 })
+    expect(mocks.layoutPatch, '快照外新增键清 null').toHaveBeenCalledWith('backend-c9', null)
+    expect((layoutState.current.value as { positions: Record<string, unknown> } | null)?.positions?.['backend-c9']).toBeUndefined()
+    expect(one(wrapper, 'rt-layout-undo').exists()).toBe(false)
+  })
+
+  // S29-F1 评审补钉：执行后又拖动「快照内已有位置」的节点再撤销 → 恢复为快照值（覆盖执行后拖动值），
+  // 且只 patch 该键一次（先清后写的顺序不得产生多余写）。
+  it('执行后又拖动快照内节点再点撤销：恢复为快照值（执行后拖动值一并回滚）', async () => {
+    const { wrapper } = await factoryWithLayout()
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await flushPromises()
+    wrapper.findComponent(TopologyGraph).vm.$emit('nodeMove', { key: 'backend-b1', x: 11, y: 22 })
+    await flushPromises()
+    mocks.layoutPatch.mockClear()
+    await one(wrapper, 'rt-layout-undo-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('backend-b1', { x: 333, y: 444 })
+    expect(mocks.layoutPatch).not.toHaveBeenCalledWith('backend-b1', { x: 11, y: 22 })
+    expect((layoutState.current.value as { positions: Record<string, { x: number; y: number }> } | null)?.positions?.['backend-b1']).toEqual({ x: 333, y: 444 })
+  })
+
+  // S29-F1 评审补钉：页面卸载时撤销窗口收口（closeLayoutUndo），卸载后定时器不再触发任何写回。
+  it('页面卸载清撤销窗口计时器：卸载后推进 20s 无 patch 写回、无异常', async () => {
+    vi.useFakeTimers()
+    try {
+      const { wrapper } = await factoryWithLayout()
+      await one(wrapper, 'topo-auto-layout').trigger('click')
+      await flushPromises()
+      expect(one(wrapper, 'rt-layout-undo').exists()).toBe(true)
+      wrapper.unmount()
+      wrappers.pop()
+      const errSpy = vi.spyOn(console, 'error')
+      vi.advanceTimersByTime(20000)
+      await flushPromises()
+      expect(mocks.layoutPatch, '卸载后无定时器写回').not.toHaveBeenCalled()
+      expect(errSpy).not.toHaveBeenCalled()
+      errSpy.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('10s 超时 → 撤销条消失、不再可撤销（无 patch 写回）', async () => {
+    vi.useFakeTimers()
+    try {
+      const { wrapper } = await factoryWithLayout()
+      await one(wrapper, 'topo-auto-layout').trigger('click')
+      await flushPromises()
+      expect(one(wrapper, 'rt-layout-undo').exists()).toBe(true)
+      mocks.layoutPatch.mockClear()
+      vi.advanceTimersByTime(10100)
+      await flushPromises()
+      expect(one(wrapper, 'rt-layout-undo').exists()).toBe(false)
+      expect(mocks.layoutPatch, '超时落定：不写回').not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('执行中连点只执行一次（reset 在途时再点不触发第二次）', async () => {
+    let resolveReset: () => void = () => {}
+    mocks.layoutReset.mockImplementation(() => new Promise<void>((res) => { resolveReset = res }))
+    const { wrapper } = await factoryWithLayout()
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    resolveReset()
+    await flushPromises()
+    expect(mocks.layoutReset).toHaveBeenCalledTimes(1)
+  })
+
+  it('失败（reset 落 offline）→ toast.error 明确提示 + 原位置逐条写回（不留半成品）+ 不出撤销条', async () => {
+    const { wrapper } = await factoryWithLayout()
+    mocks.layoutReset.mockImplementation(() => {
+      layoutState.syncState.value = 'offline'
+      return Promise.resolve()
+    })
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await flushPromises()
+    expect(mocks.toast.error, '明确失败提示').toHaveBeenCalledTimes(1)
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('backend-b1', { x: 333, y: 444 })
+    expect(mocks.layoutPatch).toHaveBeenCalledWith('dispatch-d1', { x: 50, y: 60 })
+    expect(one(wrapper, 'rt-layout-undo').exists()).toBe(false)
+    expect(one(wrapper, 'rt-layout-sync').exists(), '离线浮层提示同源可见').toBe(true)
+  })
+
+  it('无手动位置 → 按钮置灰 + 提示「当前已是自动排版」；点击不发 reset', async () => {
+    const { wrapper } = await factory({ canEdit: true })
+    const btn = one(wrapper, 'topo-auto-layout')
+    expect(btn.attributes('disabled')).toBeDefined()
+    expect(btn.attributes('title')).toBe(t('v2.routeTopology.autoLayoutIdle'))
+    expect(btn.attributes('aria-label')).toBe(t('v2.routeTopology.autoLayoutIdle'))
+    await btn.trigger('click')
+    await flushPromises()
+    expect(mocks.layoutReset).not.toHaveBeenCalled()
+    expect(one(wrapper, 'rt-layout-undo').exists()).toBe(false)
+  })
+
+  it('与删除撤销条同时出现：同一左下撤销列容器内堆叠（两项同时可见，互不覆盖）', async () => {
+    const { wrapper } = await factoryWithLayout()
+    // 先开删除撤销条（右键 → 删除 → 确认）
+    await node(wrapper, 'backend-b1').trigger('contextmenu')
+    await flushPromises()
+    ;(menuEl('rt-menu-delete') as HTMLElement).click()
+    await flushPromises()
+    expect(one(wrapper, 'rt-undo-b1').exists()).toBe(true)
+    // 再执行自动排版
+    await one(wrapper, 'topo-auto-layout').trigger('click')
+    await flushPromises()
+    expect(one(wrapper, 'rt-layout-undo').exists()).toBe(true)
+    expect(one(wrapper, 'rt-undo-b1').exists()).toBe(true)
+    // 同一个撤销列容器（.rt-undo-bar）内 → flex 列堆叠，天然不重叠
+    const bar = wrapper.find('[data-testid="rt-undo-bar"]')
+    expect(bar.find('[data-testid="rt-layout-undo"]').exists()).toBe(true)
+    expect(bar.find('[data-testid="rt-undo-b1"]').exists()).toBe(true)
   })
 })
 
@@ -1507,9 +1691,10 @@ describe('v2 route topology — S27-W1 遮蔽预警标记', () => {
 
 // ══ S26-F3：放大缩小与平移 + 右栏固定面板 + 高度用满 ══════════════════════════
 describe('v2 route topology — S26-F3 缩放工具条（pan-zoom）', () => {
-  it('工具条渲染：testid 齐、百分比初始 100%（jsdom 量不到容器不 fit）、文案与可访问名来自 i18n；S27-W1 起含布局重置钮（DEF-1 后重置钮仅 route:edit 可见，故本例带权限挂载）', async () => {
+  it('工具条渲染：testid 齐、百分比初始 100%（jsdom 量不到容器不 fit）、文案与可访问名来自 i18n；S29-U1 起含「自动排版」钮（仅 route:edit 可见 + 有手动位置才可用，故本例带权限与位置挂载）', async () => {
+    layoutState.current.value = { v: 1, positions: { 'backend-b1': { x: 333, y: 444 } }, savedAt: 1 }
     const { wrapper } = await factory({ canEdit: true })
-    for (const tid of ['topo-zoom-toolbar', 'topo-zoom-hint', 'topo-zoom-level', 'topo-zoom-in', 'topo-zoom-out', 'topo-zoom-fit', 'topo-layout-reset']) {
+    for (const tid of ['topo-zoom-toolbar', 'topo-zoom-hint', 'topo-zoom-level', 'topo-zoom-in', 'topo-zoom-out', 'topo-zoom-fit', 'topo-auto-layout']) {
       expect(one(wrapper, tid).exists(), `缺 ${tid}`).toBe(true)
     }
     expect(one(wrapper, 'topo-zoom-level').text()).toBe('100%')
@@ -1517,7 +1702,8 @@ describe('v2 route topology — S26-F3 缩放工具条（pan-zoom）', () => {
     expect(one(wrapper, 'topo-zoom-in').attributes('aria-label')).toBe(t('v2.routeTopology.zoomIn'))
     expect(one(wrapper, 'topo-zoom-out').attributes('aria-label')).toBe(t('v2.routeTopology.zoomOut'))
     expect(one(wrapper, 'topo-zoom-fit').attributes('aria-label')).toBe(t('v2.routeTopology.zoomFit'))
-    expect(one(wrapper, 'topo-layout-reset').attributes('aria-label')).toBe(t('v2.routeTopology.resetLayout'))
+    expect(one(wrapper, 'topo-auto-layout').attributes('aria-label')).toBe(t('v2.routeTopology.autoLayout'))
+    expect(one(wrapper, 'topo-auto-layout').text()).toContain(t('v2.routeTopology.autoLayout'))
   })
 
   it('总览页不开 pan-zoom（fs）：Overview 源码无 pan-zoom / topo-zoom（零变化由其既有用例另钉）', () => {
@@ -1684,15 +1870,15 @@ describe('v2 route topology — S26-F3 高度用满（追加 ②）', () => {
 
 // ══ S27-FV-W1(2b) 修复轮：DEF-1 / D-1 / L2 / L4 / L5 / L6 / L8 ═══════════════
 describe('v2 route topology — S27-FV-W1(2b) 修复轮（重置钮权限 / 布局落地补适应 / Esc 出口 / removedIds 收敛 / 占位行 / 重拉刷布局）', () => {
-  it('DEF-1：无 route:edit → topo-layout-reset 不渲染（zoomLabels 无 resetLayout）；有权限 → 渲染', async () => {
+  it('DEF-1：无 route:edit → topo-auto-layout 不渲染（zoomLabels 无 autoLayout）；有权限 → 渲染（S29-U1 口径同旧重置钮）', async () => {
     const { wrapper } = await factory()
-    expect(one(wrapper, 'topo-layout-reset').exists()).toBe(false)
-    expect(wrapper.findComponent(TopologyGraph).props('zoomLabels')?.resetLayout).toBeUndefined()
+    expect(one(wrapper, 'topo-auto-layout').exists()).toBe(false)
+    expect(wrapper.findComponent(TopologyGraph).props('zoomLabels')?.autoLayout).toBeUndefined()
     await wrapper.unmount()
     wrappers.pop()
     const { wrapper: w2 } = await factory({ canEdit: true })
-    expect(one(w2, 'topo-layout-reset').exists()).toBe(true)
-    expect(w2.findComponent(TopologyGraph).props('zoomLabels')?.resetLayout).toBe(t('v2.routeTopology.resetLayout'))
+    expect(one(w2, 'topo-auto-layout').exists()).toBe(true)
+    expect(w2.findComponent(TopologyGraph).props('zoomLabels')?.autoLayout).toBe(t('v2.routeTopology.autoLayout'))
   })
 
   it('D-1：布局位置随 load 落地 → refitKey bump 一次；nodeMove（用户拖动）不 bump；mapTouched 后外部落地也不 bump', async () => {

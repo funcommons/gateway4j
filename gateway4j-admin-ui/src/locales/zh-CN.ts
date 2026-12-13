@@ -565,13 +565,15 @@ export default {
       sidePlaceholder: '点击地图上的路由节点，在右侧配置它的插件',
       // S26-F4b：占位态里的共享段面板入口按钮（与网关节点单击进同一 gateway 模式）
       openShared: '配置插件链（共享段）',
-      // S27-W1：布局接线（重置钮 /「＋」可访问名 / 保存状态提示 / 重置确认）、右栏标签页、空状态
-      resetLayout: '重置布局',
+      // S27-W1：布局接线（「＋」可访问名 / 保存状态提示）+ S29-U1 自动排版（按钮 / 置灰
+      // 提示 / 撤销条 / 失败提示；「撤销」「{n}s」复用 v2.routes.delUndo* 既有 key）、右栏标签页、空状态
       addNode: '从此处新建路由',
       layoutSaving: '布局保存中…',
       layoutOffline: '布局保存失败，稍后自动重试',
-      resetConfirmTitle: '确定重置节点布局？',
-      resetConfirmContent: '将清除已保存的节点位置（对所有用户生效），恢复为自动布局。',
+      autoLayout: '自动排版',
+      autoLayoutIdle: '当前已是自动排版',
+      autoLayoutDone: '已自动排版',
+      autoLayoutFailed: '自动排版失败，已保留原布局',
       tabOverview: '概览',
       tabPlugins: '插件',
       empty: '暂无路由，创建第一条路由后这里会显示拓扑地图',

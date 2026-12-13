@@ -68,10 +68,12 @@ describe('S28-FV 布局独立钉 — 缺省布局零遮挡（比实现者更多�
       makeTraffic(n.id, { path: i === 1 ? longPath : `/${n.id}${i > 1 && i < 6 ? '/' + 'x'.repeat(20 + i) : ''}/**` })
     )
     const { nodes, edges } = useTopologyLayout({ topoNodes: ref(topoNodes), topoEdges: ref(topoEdges), text, traffic: ref(traffic), trafficFailed: ref(false) })
-    // 同排水平连线存在（r0 与 c0 中心 y 相同）
+    // S29-U1：父对准子组首尾中点（旧「父与首个子同排」退役）——r0 的子 = c0..c7 + k1 深链，
+    // 首子中心 = c0 中心、尾子中心 = k1 中心（单链逐级传递到 leaf 的中心）
     const r0 = nodes.value.find((n) => n.key === 'dispatch-r0')!
     const c0 = nodes.value.find((n) => n.key === 'backend-c0')!
-    expect(r0.y + r0.h / 2, '父与首个子同排（水平连线）').toBe(c0.y + c0.h / 2)
+    const k1 = nodes.value.find((n) => n.key === 'dispatch-k1')!
+    expect(r0.y + r0.h / 2, '父中心 = 首尾子中心平均（S29-U1 分层树布局）').toBe((c0.y + c0.h / 2 + k1.y + k1.h / 2) / 2)
     // 混型同列：c1（DISPATCH）与 c0（BACKEND）同 depth 同列
     expect(c0.x, '同列混型 x 相同').toBe(nodes.value.find((n) => n.key === 'dispatch-c1')!.x)
     assertDefaultClear(nodes.value, edges.value, 'FV-多样树')

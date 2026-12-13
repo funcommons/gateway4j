@@ -571,14 +571,16 @@ export default {
       sidePlaceholder: 'Click a route node on the map to configure its plugins in this panel',
       // S26-F4b: shared-chain panel entry button in the placeholder (same gateway mode as the gateway node click)
       openShared: 'Configure the shared plugin chain',
-      // S27-W1: layout wiring (reset button / add-button accessible name / save-state hints /
-      // reset confirm), right-panel tabs, empty state
-      resetLayout: 'Reset layout',
+      // S27-W1: layout wiring (add-button accessible name / save-state hints) + S29-U1 auto
+      // layout (button / idle hint / undo bar / failure toast; "Undo" and "{n}s" reuse the
+      // existing v2.routes.delUndo* keys), right-panel tabs, empty state
       addNode: 'Create a route from here',
       layoutSaving: 'Saving layout…',
       layoutOffline: 'Failed to save the layout; it will retry automatically',
-      resetConfirmTitle: 'Reset the node layout?',
-      resetConfirmContent: 'Saved node positions (shared by all users) will be cleared and the automatic layout restored.',
+      autoLayout: 'Auto layout',
+      autoLayoutIdle: 'Already in auto layout',
+      autoLayoutDone: 'Layout arranged',
+      autoLayoutFailed: 'Auto layout failed — your layout was kept',
       tabOverview: 'Overview',
       tabPlugins: 'Plugins',
       empty: 'No routes yet; the topology map appears here after you create the first route',

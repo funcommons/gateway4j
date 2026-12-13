@@ -4,7 +4,7 @@
  *
  * 契约（票面钉死，S26-F2 按此使用）：
  * - 指标模式（总览用）：traffic + trafficFailed —— 行为与 Overview 原实现逐字段一致：
- *   列坐标 colX / 行距 ROW_PITCH=136 / 高度公式（基础 84，上游 chip +34，插件行 +22）、
+ *   列坐标 colX / 行带距（S29-U1 分层树布局：指标 152 / compact 92）/ 高度公式（基础 84，上游 chip +34，插件行 +22）、
  *   网关节点统计（Σqps 取整 / P95 均值，trafficFailed → —）、meta 取流量 path、
  *   边标签优先流量 path、回退 edge.condition。
  * - 配置模式（S26-F2 新页用）：routeInfo: Ref<Map<string, { name?, path? }>> ——
@@ -91,12 +91,15 @@ describe('useTopologyLayout 指标模式 — 列坐标 / 行距 / 高度公式',
     expect(byKey(nodes.value, 'backend-b2').x).toBe(865)
   })
 
-  it('行距 136：同层序号从 0 起 —— depth4 首个 b1 y=20、第二个 b2 y=156；动态根 d1 与固定节点同排 20', () => {
+  it('S29-U1 分层树布局：叶子 b1 占首行带 y=20、b2 次行带 y=183（行距 152 = 指标最高节点 140 + 间隙 12）；父 d1 对准子组中点 y=124 —— 旧「同层按顺序占行 / 父与首子同排」退役（本票有意改变）', () => {
     const { nodes } = useTopologyLayout({ topoNodes: ref(topoNodes()), topoEdges: ref(topoEdges()), text, traffic: ref(metricTraffic()), trafficFailed: ref(false) })
-    expect(byKey(nodes.value, 'client').y).toBe(20)
-    expect(byKey(nodes.value, 'dispatch-d1').y).toBe(20)
     expect(byKey(nodes.value, 'backend-b1').y).toBe(20)
-    expect(byKey(nodes.value, 'backend-b2').y).toBe(156)
+    expect(byKey(nodes.value, 'backend-b2').y).toBe(183)
+    expect(byKey(nodes.value, 'dispatch-d1').y).toBe(124)
+    // 起点节点居中（S29-U1 B3）：client/gateway/chain 中心对齐根组中点 166
+    expect(byKey(nodes.value, 'client').y).toBe(146)
+    expect(byKey(nodes.value, 'gateway').y).toBe(128)
+    expect(byKey(nodes.value, 'chain-global').y).toBe(130)
   })
 
   it('高度公式：基础 84；上游 chip +34；插件行 +22（b1=84+34+22=140，b2=84+34=118，d1=84）', () => {
@@ -175,12 +178,12 @@ describe('useTopologyLayout 指标模式 — 边几何与标签', () => {
     expect(edge(edges.value, 'topo-edge-client-gw').label).toBe('')
   })
 
-  it('水平贝塞尔公式不变（端点随列距加宽平移）：d1(765,62)→b1(865, 20+140/2=90) = M 765 62 C 815 62, 815 90, 865 90，中点 (815,76)（S28-U2：几何公式与控制点外推不变，标签锚点仍从中点起）', () => {
+  it('水平贝塞尔公式不变（端点随列距 / 树布局平移）：d1(765,166)→b1(865, 20+140/2=90) = M 765 166 C 815 166, 815 90, 865 90，中点 (815,128)（S28-U2 几何公式不变；端点 y 随 S29-U1 树布局变化）', () => {
     const { edges } = useTopologyLayout({ topoNodes: ref(topoNodes()), topoEdges: ref(topoEdges()), text, traffic: ref(metricTraffic()), trafficFailed: ref(false) })
     const e = edge(edges.value, 'topo-edge-d1-b1')
-    expect(e.d).toBe('M 765 62 C 815 62, 815 90, 865 90')
+    expect(e.d).toBe('M 765 166 C 815 166, 815 90, 865 90')
     expect(e.mx).toBe(815)
-    expect(e.my).toBe(76)
+    expect(e.my).toBe(128)
   })
 
   it('画布尺寸：canvasW = max(620, 最右 x+w+24)=1077（S28-U2：列距按标签加宽后右缘 865+188+24）；canvasH = max(480, 最下 y+h+20)=480', () => {
@@ -213,8 +216,9 @@ describe('useTopologyLayout 配置模式 — 无指标：showStats 全 false / u
     const { nodes, edges } = layout()
     expect(byKey(nodes.value, 'gateway').h).toBe(40)
     expect(byKey(nodes.value, 'client').h).toBe(40)
-    // 网关矮了 36 → gw→chain 边几何随之收紧：sy=20+40/2=40、ty=20+72/2=56、中点 my=48
-    expect(edge(edges.value, 'topo-edge-gw-chain').my).toBe(48)
+    // 网关矮了 36 → gw→chain 边几何随之收紧：S29-U1 起三固定节点中心对齐根组中点 166
+    //（client y=146 / gateway y=146 / chain y=130）→ sy=146+20=166、ty=130+36=166、中点 my=166
+    expect(edge(edges.value, 'topo-edge-gw-chain').my).toBe(166)
   })
 
   it('meta = 路由配置 path；无配置的路由用同一占位文案；高度不含上游 +34（b1=84+22=106、b2=84）', () => {
@@ -245,11 +249,11 @@ describe('useTopologyLayout 配置模式 — 无指标：showStats 全 false / u
     expect(edge(edges.value, 'topo-edge-d1-b2').label).toBe('PATH CONTAINS /api/order')
   })
 
-  it('几何与指标模式同源：列坐标 / 行距公式一致（b1 h=106 → 边终点 y=73；S28-U2 列距按本模式标签加宽：condition 24 字符 153.6 → col4 = ceil(765+153.6+16)=935）', () => {
+  it('几何与指标模式同源：列坐标 / 行带公式一致（b1 h=106 → 占首行带 y=37、中心 90；S28-U2 列距按本模式标签加宽：condition 24 字符 153.6 → col4 = ceil(765+153.6+16)=935）', () => {
     const { nodes, edges, canvasW } = layout()
     expect(byKey(nodes.value, 'dispatch-d1').x).toBe(597)
-    expect(byKey(nodes.value, 'backend-b1').y).toBe(20)
-    expect(edge(edges.value, 'topo-edge-d1-b1').d).toBe('M 765 62 C 850 62, 850 73, 935 73')
+    expect(byKey(nodes.value, 'backend-b1').y).toBe(37) // S29-U1：y = 行带中心 90 − h/2 = 37（旧首行 y=20 退役）
+    expect(edge(edges.value, 'topo-edge-d1-b1').d).toBe('M 765 166 C 850 166, 850 90, 935 90')
     expect(canvasW.value).toBe(1147) // 935 + 188 + 24
   })
 })
@@ -305,11 +309,11 @@ describe('useTopologyLayout gateway 起点（origin=gateway）+ 紧凑尺寸（S
     expect(byKey(nodes.value, 'backend-b9').x).toBe(609)
   })
 
-  it('紧凑尺寸：行距 92（r9 y=112）；路由节点 h=52、插件行 +22（d1=74、b1=74、r9=52）；网关 h=40；compact 标记只挂在路由节点', () => {
+  it('紧凑尺寸：行带 92（b9/r9 占次行带 y=123 = 20+92+(74−52)/2，短节点居行带中线）；路由节点 h=52、插件行 +22（d1=74、b1=74、r9=52）；网关 h=40；compact 标记只挂在路由节点', () => {
     const { nodes } = layoutGw()
-    expect(byKey(nodes.value, 'dispatch-r9').y).toBe(112)
+    expect(byKey(nodes.value, 'dispatch-r9').y).toBe(123)
     expect(byKey(nodes.value, 'dispatch-d1').y).toBe(20)
-    expect(byKey(nodes.value, 'backend-b9').y).toBe(112)
+    expect(byKey(nodes.value, 'backend-b9').y).toBe(123)
     expect(byKey(nodes.value, 'dispatch-d1').h).toBe(74)
     expect(byKey(nodes.value, 'backend-b1').h).toBe(74)
     expect(byKey(nodes.value, 'dispatch-r9').h).toBe(52)
@@ -332,12 +336,12 @@ describe('useTopologyLayout gateway 起点（origin=gateway）+ 紧凑尺寸（S
     expect(edge(edges.value, 'topo-edge-r9-b9').label).toBe('/cfg/b9/**')
   })
 
-  it('合成边几何走同一条水平贝塞尔公式：gw(168,40)→d1(348,57) = M 168 40 C 258 40, 258 57, 348 57', () => {
+  it('合成边几何走同一条水平贝塞尔公式：S29-U1 起网关对准根组中点（y=83）→ gw(168,103)→d1(348,57) = M 168 103 C 258 103, 258 57, 348 57', () => {
     const { edges } = layoutGw()
     const e = edge(edges.value, 'topo-edge-gw-d1')
-    expect(e.d).toBe('M 168 40 C 258 40, 258 57, 348 57')
+    expect(e.d).toBe('M 168 103 C 258 103, 258 57, 348 57')
     expect(e.mx).toBe(258)
-    expect(e.my).toBe(48.5)
+    expect(e.my).toBe(80)
   })
 
   it('画布尺寸随 gateway 起点收紧：canvasW = 609+188+24 = 821（S28-U2 子列加宽后）；canvasH 仍兜底 480', () => {
@@ -359,7 +363,7 @@ describe('useTopologyLayout positions 位置覆盖 + shadow 透传（S27-F1a）'
     expect(byKey(nodes.value, 'backend-b1').x).toBe(500)
     expect(byKey(nodes.value, 'backend-b1').y).toBe(300)
     expect(byKey(nodes.value, 'dispatch-d1').x).toBe(597) // S28-U2：自动布局列距按标签加宽
-    expect(byKey(nodes.value, 'dispatch-d1').y).toBe(20)
+    expect(byKey(nodes.value, 'dispatch-d1').y).toBe(124) // S29-U1：未覆盖节点保持树布局位置（父对准子中点）
     expect(byKey(nodes.value, 'client').x).toBe(20)
   })
 
@@ -555,10 +559,11 @@ describe('S28-U2 R1 缺省布局零遮挡 — 标签盒与节点盒不相交', (
     }
     const { nodes, edges } = useTopologyLayout({ topoNodes: ref(topoNodes), topoEdges: ref(topoEdges), text, traffic: ref([]), trafficFailed: ref(false), origin: 'gateway', compact: true })
     assertLabelsClear(nodes.value, edges.value, '同父8子')
-    // 同排水平连线存在（父与首个子节点同一行、同一中心 y）
+    // S29-U1：父对准子组首尾中点（旧「父与首个子同排」退役——父 y = 首尾子节点中心的平均）
     const p1 = nodes.value.find((n) => n.key === 'dispatch-p1')
     const c1 = nodes.value.find((n) => n.key === 'backend-c1')
-    expect(p1 && c1 && p1.y + p1.h / 2 === c1.y + c1.h / 2, '父与 c1 同排（中心 y 相同）').toBe(true)
+    const c8 = nodes.value.find((n) => n.key === 'backend-c8')
+    expect(p1 && c1 && c8 && p1.y + p1.h / 2 === (c1.y + c1.h / 2 + c8.y + c8.h / 2) / 2, '父中心 = 首尾子中心平均').toBe(true)
   })
 
   it('固定种子随机树 ×20（含中文路径与超上限标签）同样零遮挡', () => {
@@ -687,7 +692,8 @@ describe('S28-U2 R5 固定列不动、间距只增不减', () => {
     const { nodes, edges } = useTopologyLayout({ topoNodes: ref(devDbTopo().topoNodes), topoEdges: ref(devDbTopo().topoEdges), text, routeInfo: longInfo, origin: 'gateway', compact: true })
     expect(nodes.value.find((n) => n.key === 'gateway')!.x).toBe(20)
     for (const n of nodes.value) {
-      if (n.kind === 'dispatch' && n.y === 20) expect(n.x, '根路由列固定 348').toBe(348)
+      // S29-U1：根路由 y 改由树布局给出（不再恒 20），按 kind 判定（分发 = 根路由列的节点型）
+      if (n.kind === 'dispatch') expect(n.x, '根路由列固定 348').toBe(348)
     }
     // 固定列间放不下的 gw→根标签：挪位或标 overlap（不许无声压节点）
     const gwEdge = edges.value.find((e) => e.key.startsWith('topo-edge-gw-') && e.label)
@@ -768,6 +774,169 @@ describe('S28-U3 LaidEdge.from/to 显式两端', () => {
       expect(e.to, `${e.key} to 非空`).toBeTruthy()
       expect(eids.has(e.from), `${e.key} from 是真实节点`).toBe(true)
       expect(eids.has(e.to), `${e.key} to 是真实节点`).toBe(true)
+    }
+  })
+})
+
+// ══ S29-U1：自动排版（分层树布局）══════════════════════════════════════════
+// 契约（票面 B）：y 从「同层按出现顺序各占一行」换成分层树布局——
+//  B1 父节点 y = 首尾子节点中心的平均；叶子按子树 DFS 序依次占行带；
+//  B2 同层相邻留固定间距、不同父的子树间距更大、任意两节点包围盒不相交；
+//  B3 起点节点居中（gateway 起点 = 网关对准根路由组中点；总览 = client/gateway/chain 依次
+//     对准右侧，只动 y）；B4 确定性（同输入逐字段相等，序以 topology.nodes 原序为准）；
+//  B5 x 与列距规则不变（R5 组照过）；B6 画布仍按节点包围盒；B7 环 / 缺父不死循环、无 NaN /
+//     负坐标；B8 positions 覆盖优先（既有 positions 组照过）。
+/** 节点包围盒不相交（贴边判等用 ≤） */
+const nodeBoxesDisjoint = (a: LaidNode, b: LaidNode): boolean =>
+  a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+
+describe('S29-U1 分层树布局 — 父对准子中点 / 叶子占行 / 子树打包 / 起点居中', () => {
+  const metricOptsU1 = () => ({ topoNodes: ref(topoNodes()), topoEdges: ref(topoEdges()), text, traffic: ref(metricTraffic()), trafficFailed: ref(false) })
+
+  it('B1 父节点中心 = 首尾子节点中心的平均：d1 中心 = (b1 中心 90 + b2 中心 242)/2 = 166', () => {
+    const { nodes } = useTopologyLayout(metricOptsU1())
+    const d1 = byKey(nodes.value, 'dispatch-d1')
+    const b1 = byKey(nodes.value, 'backend-b1')
+    const b2 = byKey(nodes.value, 'backend-b2')
+    expect(d1.y + d1.h / 2, '父中心 = 首尾子中心平均').toBe((b1.y + b1.h / 2 + b2.y + b2.h / 2) / 2)
+    expect(d1.y + d1.h / 2).toBe(166) // 行带 slotCenter(k) = 20 + 152k + 70 → b1=90、b2=242
+  })
+
+  it('B2 叶子按 DFS 序占行带：b1 y=20、b2 y=20+152+(140−118)/2=183（行距 152 = 指标最高节点 140 + 间隙 12）', () => {
+    const { nodes } = useTopologyLayout(metricOptsU1())
+    expect(byKey(nodes.value, 'backend-b1').y).toBe(20)
+    expect(byKey(nodes.value, 'backend-b2').y).toBe(183)
+  })
+
+  it('B2 子树打包：两个根的子树各占连续行带——后一子树的最小中心 ≥ 前一子树的最大中心 + 行距 152', () => {
+    const topoNodes: TopologyNode[] = [
+      { id: 'r1', name: 'r1', type: 'DISPATCH', status: 'HEALTHY' },
+      { id: 'r2', name: 'r2', type: 'DISPATCH', status: 'HEALTHY' },
+      { id: 'a1', name: 'a1', type: 'BACKEND', status: 'HEALTHY' },
+      { id: 'a2', name: 'a2', type: 'BACKEND', status: 'HEALTHY' },
+      { id: 'c1', name: 'c1', type: 'BACKEND', status: 'HEALTHY' },
+      { id: 'c2', name: 'c2', type: 'BACKEND', status: 'HEALTHY' }
+    ]
+    const topoEdges: TopologyEdge[] = [
+      { source_id: 'r1', target_id: 'a1', condition: '' },
+      { source_id: 'r1', target_id: 'a2', condition: '' },
+      { source_id: 'r2', target_id: 'c1', condition: '' },
+      { source_id: 'r2', target_id: 'c2', condition: '' }
+    ]
+    const { nodes } = useTopologyLayout({ topoNodes: ref(topoNodes), topoEdges: ref(topoEdges), text, traffic: ref([]), trafficFailed: ref(false) })
+    const sub1 = ['dispatch-r1', 'backend-a1', 'backend-a2'].map((k) => byKey(nodes.value, k))
+    const sub2 = ['dispatch-r2', 'backend-c1', 'backend-c2'].map((k) => byKey(nodes.value, k))
+    const max1 = Math.max(...sub1.map((n) => n.y + n.h / 2))
+    const min2 = Math.min(...sub2.map((n) => n.y + n.h / 2))
+    expect(min2 - max1, '不同父子树间距（≥ 行带高 + 间隙）').toBeGreaterThanOrEqual(152)
+  })
+
+  it('B3 起点居中（gateway 起点）：网关中心 = 根路由组首尾中心的平均（d1 57 / r9 149 → 网关 y=83）', () => {
+    function gwTopo2() {
+      return {
+        topoNodes: [
+          { id: 'd1', name: 'api_gateway', type: 'DISPATCH', status: 'HEALTHY' },
+          { id: 'b1', name: 'user_service', type: 'BACKEND', status: 'HEALTHY' },
+          { id: 'r9', name: 'legacy_api', type: 'DISPATCH', status: 'HEALTHY' },
+          { id: 'b9', name: 'legacy_service', type: 'BACKEND', status: 'HEALTHY' }
+        ],
+        topoEdges: [
+          { source_id: 'd1', target_id: 'b1', condition: '' },
+          { source_id: 'r9', target_id: 'b9', condition: '' }
+        ]
+      }
+    }
+    const { nodes } = useTopologyLayout({ topoNodes: ref(gwTopo2().topoNodes), topoEdges: ref(gwTopo2().topoEdges), text, routeInfo: ref(new Map()), origin: 'gateway', compact: true })
+    const gw = byKey(nodes.value, 'gateway')
+    const d1 = byKey(nodes.value, 'dispatch-d1')
+    const r9 = byKey(nodes.value, 'dispatch-r9')
+    expect(gw.y + gw.h / 2, '网关中心 = 根组首尾中心平均').toBe((d1.y + d1.h / 2 + r9.y + r9.h / 2) / 2)
+    expect(gw.y).toBe(83)
+  })
+
+  it('B3 起点居中（总览 full）：client/gateway/chain 三节点中心对齐根组中点，x 不动（只动 y）', () => {
+    const { nodes } = useTopologyLayout(metricOptsU1())
+    const mid = byKey(nodes.value, 'dispatch-d1').y + byKey(nodes.value, 'dispatch-d1').h / 2
+    for (const key of ['client', 'gateway', 'chain-global']) {
+      const n = byKey(nodes.value, key)
+      expect(n.y + n.h / 2, `${key} 中心对准根组中点`).toBe(mid)
+    }
+    expect(byKey(nodes.value, 'client').x).toBe(20)
+    expect(byKey(nodes.value, 'gateway').x).toBe(176)
+    expect(byKey(nodes.value, 'chain-global').x).toBe(348)
+  })
+
+  it('B4 确定性：同一输入两次计算，nodes / edges / canvas 逐字段相等（序以 topology.nodes 原序为准）', () => {
+    const a = useTopologyLayout(metricOptsU1())
+    const b = useTopologyLayout(metricOptsU1())
+    expect(b.nodes.value).toEqual(a.nodes.value)
+    expect(b.edges.value).toEqual(a.edges.value)
+    expect(b.canvasW.value).toBe(a.canvasW.value)
+    expect(b.canvasH.value).toBe(a.canvasH.value)
+  })
+
+  it('B7 环（a↔b 无根可达）与缺父（父不在图内）：不死循环、全部节点有限坐标且 y ≥ 0', () => {
+    const cycNodes: TopologyNode[] = [
+      { id: 'a', name: 'a', type: 'DISPATCH', status: 'HEALTHY' },
+      { id: 'b', name: 'b', type: 'BACKEND', status: 'HEALTHY' }
+    ]
+    const cycEdges: TopologyEdge[] = [
+      { source_id: 'a', target_id: 'b', condition: '' },
+      { source_id: 'b', target_id: 'a', condition: '' }
+    ]
+    const cyc = useTopologyLayout({ topoNodes: ref(cycNodes), topoEdges: ref(cycEdges), text, traffic: ref([]), trafficFailed: ref(false) })
+    expect(cyc.nodes.value.length).toBe(5) // full 模式 3 固定节点 + 成环 2 节点（RED 时误写 2，见报告 §5①）
+    for (const n of cyc.nodes.value) {
+      expect(Number.isFinite(n.x) && Number.isFinite(n.y), `${n.key} 有限坐标`).toBe(true)
+      expect(n.y, `${n.key} 非负`).toBeGreaterThanOrEqual(0)
+    }
+    const orphanNodes: TopologyNode[] = [
+      { id: 'r', name: 'r', type: 'DISPATCH', status: 'HEALTHY' },
+      { id: 'c', name: 'c', type: 'BACKEND', status: 'HEALTHY' }
+    ]
+    const orphanEdges: TopologyEdge[] = [{ source_id: 'ghost', target_id: 'c', condition: '' }]
+    const orphan = useTopologyLayout({ topoNodes: ref(orphanNodes), topoEdges: ref(orphanEdges), text, traffic: ref([]), trafficFailed: ref(false) })
+    for (const n of orphan.nodes.value) expect(Number.isFinite(n.y), `${n.key} 有限坐标`).toBe(true)
+  })
+
+  it('B2/B4/B7 随机树性质 ×24（固定种子：深 5 / 扇出 8 / 单链 / 混合，指标与 compact 双模式）：任意两节点包围盒不相交 + 无 NaN / 负坐标 + 两次计算逐字段相等', () => {
+    for (let round = 0; round < 24; round++) {
+      const rnd = mulberry32(291300 + round)
+      const compactMode = round % 2 === 1
+      const topoNodes: TopologyNode[] = []
+      const topoEdges: TopologyEdge[] = []
+      const count = 5 + Math.floor(rnd() * 12)
+      const depths = new Map<string, number>([['n0', 2]])
+      topoNodes.push({ id: 'n0', name: 'n0', type: 'DISPATCH', status: 'HEALTHY' })
+      for (let i = 1; i < count; i++) {
+        const id = `n${i}`
+        const roll = rnd()
+        if (roll < 0.12) {
+          depths.set(id, 2) // 新根（多树森林）
+        } else {
+          const pid = roll < 0.42 ? `n${i - 1}` : `n${Math.floor(rnd() * i)}` // 单链 / 随机挂
+          const d = Math.min((depths.get(pid) ?? 2) + 1, 7)
+          depths.set(id, d)
+          topoEdges.push({ source_id: pid, target_id: id, condition: '' })
+        }
+        topoNodes.push({ id, name: id, type: rnd() < 0.4 ? 'DISPATCH' : 'BACKEND', status: 'HEALTHY' })
+      }
+      const traffic = topoNodes.map((n) => makeTraffic(n.id, { path: `/${n.id}-${'x'.repeat(Math.floor(rnd() * 20))}/**` }))
+      const opts = compactMode
+        ? { topoNodes: ref(topoNodes), topoEdges: ref(topoEdges), text, routeInfo: ref(new Map(topoNodes.map((n) => [n.id, { path: `/${n.id}/**` } as TopologyRouteInfo]))), origin: 'gateway' as const, compact: true }
+        : { topoNodes: ref(topoNodes), topoEdges: ref(topoEdges), text, traffic: ref(traffic), trafficFailed: ref(false) }
+      const a = useTopologyLayout(opts)
+      const b = useTopologyLayout(opts)
+      expect(b.nodes.value, `随机树#${round} 两次计算逐字段相等`).toEqual(a.nodes.value)
+      for (const n of a.nodes.value) {
+        expect(Number.isFinite(n.x) && Number.isFinite(n.y), `随机树#${round} ${n.key} 有限坐标`).toBe(true)
+        expect(n.y, `随机树#${round} ${n.key} 非负`).toBeGreaterThanOrEqual(0)
+      }
+      for (let i = 0; i < a.nodes.value.length; i++) {
+        for (let j = i + 1; j < a.nodes.value.length; j++) {
+          expect(nodeBoxesDisjoint(a.nodes.value[i], a.nodes.value[j]), `随机树#${round} ${a.nodes.value[i].key} 与 ${a.nodes.value[j].key} 包围盒不相交`).toBe(true)
+        }
+      }
     }
   })
 })
