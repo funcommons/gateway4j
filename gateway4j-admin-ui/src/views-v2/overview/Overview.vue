@@ -97,16 +97,18 @@
                   @click="toggleGroup(g.key)"
                 >
                   <span class="event-action" :title="g.action">{{ g.label }}</span>
-                  <span class="event-meta">{{ g.meta }}</span>
+                  <!-- S28-U1：时间单独成元素——今天 HH:mm / 非今天带日期，悬停 title 精确到秒 -->
+                  <span class="event-meta">{{ g.metaLead }}<span class="event-time" :title="g.timeTitle">{{ g.time }}</span></span>
                 </button>
                 <div v-else class="event-item" data-testid="event-item">
                   <span class="event-action" :title="g.action">{{ g.label }}</span>
-                  <span class="event-meta">{{ g.meta }}</span>
+                  <!-- S28-U1：同组行口径（单条 metaLead = actor · ） -->
+                  <span class="event-meta">{{ g.metaLead }}<span class="event-time" :title="g.timeTitle">{{ g.time }}</span></span>
                 </div>
                 <template v-if="g.count > 1 && expandedGroups.has(g.key)">
                   <div v-for="ev in g.items" :key="ev.id" class="event-item is-sub" :data-testid="`topo-evt-item-${ev.id}`">
                     <span class="event-action" :title="ev.action">{{ auditActionLabel(ev.action) }}</span>
-                    <span class="event-meta">{{ eventMeta(ev) }}</span>
+                    <span class="event-meta">{{ eventMetaLead(ev) }}<span class="event-time" :title="fmtTimeTitle(ev.created_at)">{{ fmtTime(ev.created_at) }}</span></span>
                   </div>
                 </template>
               </template>
@@ -148,6 +150,8 @@ import { fetchTrafficSummary, type RouteTrafficSummaryItem, type RouteTrafficUps
 import { getTopology, listAuditLogs, type TopologyNode, type TopologyEdge, type AuditLogItem } from '@/api/misc'
 import { withTransientRetry } from '@/api/http'
 import { auditActionLabel, auditActorLabel } from '@/utils/auditLabels'
+// S28-U1：事件非今天的时间口径对齐全站 formatDate（YYYY-MM-DD HH:mm）
+import { formatDate } from '@/utils'
 // S25-F2b：路由插件侧栏面板（S25-F2a/F2b 共用件；面板自取数，本页只管选中态与事件编排）
 import RoutePluginPanel from '@/views-v2/plugins/components/RoutePluginPanel.vue'
 // S26-F1：拓扑地图抽为共用件（布局 composable + 纯展示组件），总览改为消费方；
@@ -239,15 +243,20 @@ interface EventGroup {
   label: string
   count: number
   items: AuditLogItem[]
-  /** 展示行文案：组 = 「×N · actor · time」，单条 = 「actor · time」（script 拼装，模板零裸文本） */
-  meta: string
+  /** 展示行文案（时间前段，含尾随「 · 」）：组 = 「×N · actor · 」，单条 = 「actor · 」
+   *  （script 拼装、模板零裸文本——@intlify/no-raw-text 同 Publish.vue 口径） */
+  metaLead: string
+  /** 组内最新一条的时间展示（S28-U1：今天 HH:mm / 非今天 YYYY-MM-DD HH:mm） */
+  time: string
+  /** 悬停精确到秒（YYYY-MM-DD HH:mm:ss；解析失败 = ''，title 不出） */
+  timeTitle: string
 }
 
 const expandedGroups = ref<Set<string>>(new Set())
 
-/** 事件行次级信息（actor · 时间；script 侧拼装，模板不落裸文本） */
-function eventMeta(ev: AuditLogItem): string {
-  return `${auditActorLabel(ev.actor)} · ${fmtTime(ev.created_at)}`
+/** S28-U1：组内展开逐条的时间前段（actor · ，含尾随分隔点——script 拼装、模板零裸文本） */
+function eventMetaLead(ev: AuditLogItem): string {
+  return `${auditActorLabel(ev.actor)} · `
 }
 
 function toggleGroup(key: string): void {
@@ -269,14 +278,15 @@ const eventGroups = computed<EventGroup[]>(() => {
     const seq = runSeq.get(base) ?? 0
     runSeq.set(base, seq + 1)
     const actor = auditActorLabel(head.actor)
-    const time = fmtTime(head.created_at)
     groups.push({
       key: `${base}-${seq}`,
       action: head.action,
       label: auditActionLabel(head.action),
       count: run.length,
       items: run,
-      meta: run.length > 1 ? `×${run.length} · ${actor} · ${time}` : `${actor} · ${time}`
+      metaLead: run.length > 1 ? `×${run.length} · ${actor} · ` : `${actor} · `,
+      time: fmtTime(head.created_at),
+      timeTitle: fmtTimeTitle(head.created_at)
     })
     run = []
   }
@@ -347,12 +357,26 @@ function upstreamLabel(up: RouteTrafficUpstream): string {
   return Number.isFinite(ms) ? `${base} · ${ms} ms` : base
 }
 
+/** S28-U1：事件时间口径对齐全站 formatDate——今天（浏览器本地日）仍只显 HH:mm，
+ * 非今天显 YYYY-MM-DD HH:mm（不带日期的跨天事件会读起来像今天刚发生）；缺失/解析失败维持占位 */
 function fmtTime(v: string | number): string {
   const n = eventTs(v)
   if (!n) return t('v2.routes.placeholder')
   const d = new Date(n)
   const p = (x: number) => String(x).padStart(2, '0')
-  return `${p(d.getHours())}:${p(d.getMinutes())}`
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`
+  const now = new Date()
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  return sameDay ? hm : formatDate(d)
+}
+
+/** S28-U1：事件时间悬停 title 精确到秒（今天/非今天都给）；解析失败返回空串（title 落空） */
+function fmtTimeTitle(v: string | number): string {
+  const n = eventTs(v)
+  if (!n) return ''
+  const d = new Date(n)
+  const p = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
 // ── S14-U2 / S23-U2：全局插件链节点正文（单列表一行：「插件 N」+ 前 3 个名字，悬停 title=全名单）──
