@@ -1,0 +1,20 @@
+用例: 13-07a-toolbar-create-jump
+时间: 2026-12-13T11:46:48.030Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/topology
