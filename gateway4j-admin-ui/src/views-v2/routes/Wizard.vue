@@ -366,9 +366,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSectionCard, FcSelect, toast } from '@/components'
-import { addCondition, createRoute, getRoute, listRoutes } from '@/api/routes'
+import { createRoute, getRoute, listRoutes } from '@/api/routes'
 import type { RouteConditionDto, RouteNode } from '@/api/routes'
-import { fetchDecisionTree } from '@/api/v2'
+import { deriveAttachPrefix, attachRouteToParent } from './composables/routeAttach'
 import { listPlugins, type PluginItem } from '@/api/plugins'
 import { usePermission } from '@/composables/usePermission'
 // S28-U4a：分发嵌套深度上限常量复用画布校验模块（同源 GatewayConstants.MAX_DISPATCH_DEPTH = 5）
@@ -583,22 +583,8 @@ const templateTitle = computed(() => {
 /** 挂载适用 = 父路由核验命中且是 DISPATCH（条件挂在 BACKEND 上无分发语义，不写脏行） */
 const attachApplicable = computed(() => parentRoute.value?.dispatch === true)
 
-/** 挂载条件值 P：新路由路径去掉末尾一段通配（/** 或 /*），无通配用路径本身；
- *  去完为空（整个路径就是通配，如 /**）回退原路径；多段通配只去末尾一段；查询串不属通配。 */
-function deriveAttachPrefix(rawPath: string): string {
-  const path = rawPath.trim()
-  if (path.endsWith('/**')) {
-    const stripped = path.slice(0, -3)
-    return stripped === '' ? path : stripped
-  }
-  if (path.endsWith('/*')) {
-    const stripped = path.slice(0, -2)
-    return stripped === '' ? path : stripped
-  }
-  return path
-}
-
-/** P 的实时推导（页顶提示与第 5 步汇总共用；路径未填时显示占位） */
+/** P 的实时推导（页顶提示与第 5 步汇总共用；路径未填时显示占位）。
+ *  S28-U4b 起 P 推导用共用模块 composables/routeAttach（与拓扑页「＋」新建窗体同一份逻辑）。 */
 const attachPrefix = computed(() => deriveAttachPrefix(form.path))
 
 /** 挂载条件一句话（PATH CONTAINS P + 可在决策树修改），hint 与汇总行同一句 */
@@ -799,32 +785,15 @@ async function navigateAfterCreate(newId: string) {
   }
 }
 
-/** S28-U4a：挂到父分发（幂等）。先读父路由现有条件（GET /v1/v2/routes/{id}/decision-tree，
- *  root.children = 该路由条件边、带 priority）：已有指向新路由的条件 = 已挂上（重试防重复
- *  POST，直接当成功）；否则 addCondition(PATH CONTAINS，key=value=P，target=新路由，
- *  priority = 现有最大 priority + 1)。S28-F4a：读失败 = 不挂载（按挂载失败处理，可重试）——
- *  不带 priority 落库会按后端缺省 0 排到所有已有分支前面，新子路由路径宽时抢走原分支流量；
- *  条件分发按 priority 升序求值（RouteDecisionTreeService：组内 priority 升序 = 求值序）。 */
+/** S28-U4a → S28-U4b：挂到父分发改为调用共用模块 composables/routeAttach（一份挂载逻辑，
+ *  与拓扑页「＋」新建窗体共用）。模块内契约不变：幂等闸（已有指向新路由的条件 = 已挂上，
+ *  重试不再 POST）＋ addCondition(PATH CONTAINS，key=value=P，target=新路由，priority =
+ *  现有最大 priority + 1)；S28-F4a：读失败 = 不挂载（抛调用方给的带原因文案，按挂载失败
+ *  处理可重试）——不带 priority 落库会按后端缺省 0 排到所有已有分支前面抢流量。 */
 async function attachToParent(newId: string, prefix: string) {
   const parent = parentRoute.value
   if (!parent) return
-  let maxPriority: number
-  try {
-    const tree = await fetchDecisionTree(parent.id)
-    const branches = Array.isArray(tree?.children) ? tree.children : []
-    if (branches.some((b) => String(b?.target_route_id ?? '') === newId)) return
-    maxPriority = branches.reduce((m, b) => Math.max(m, Number(b?.priority ?? 0) || 0), 0)
-  } catch {
-    throw new Error(t('v2.wizard.attachReadFailed'))
-  }
-  await addCondition(parent.id, {
-    condition_type: 'PATH',
-    operator: 'CONTAINS',
-    condition_key: prefix,
-    condition_value: prefix,
-    target_route_id: newId,
-    priority: maxPriority + 1
-  })
+  await attachRouteToParent(parent.id, newId, prefix, { readFailedMessage: t('v2.wizard.attachReadFailed') })
 }
 
 /** 挂载失败后的「重试挂载」：幂等闸在 attachToParent（已有指向新路由的条件 = 成功不再 POST）；

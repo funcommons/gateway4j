@@ -34,7 +34,16 @@ function ln(over: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind'>): L
     x: 0, y: 0, w: 120, h: 40, ...over
   }
 }
-const le = (key: string, label = ''): LaidEdge => ({ key, d: 'M 0 0 C 0 0, 0 0, 0 0', mx: 0, my: 0, label })
+/** S28-U2：夹具带新字段缺省（from/to 自 key 简单拆；拖动/标签层用例按需覆写） */
+const le = (key: string, label = ''): LaidEdge => {
+  const body = key.slice('topo-edge-'.length)
+  const cut = body.indexOf('-')
+  return {
+    key, from: body.slice(0, cut), to: body.slice(cut + 1),
+    d: 'M 0 0 C 0 0, 0 0, 0 0', mx: 0, my: 0, label, fullLabel: label,
+    overlap: false, lx: 0, ly: 0, lw: 0, t: 0.5
+  }
+}
 
 /** 固定 3 节点（合成期形状）+ 可选路由节点 */
 function syntheticNodes(): LaidNode[] {
@@ -206,7 +215,7 @@ describe('TopologyGraph — 节点 / 边渲染（testid 与 DOM 契约）', () =
     for (const tid of ['topo-edge-client-gw', 'topo-edge-gw-chain', 'topo-edge-chain-d1', 'topo-edge-d1-b1']) {
       expect(one(w, tid).exists(), `缺 ${tid}`).toBe(true)
     }
-    expect(one(w, 'topo-edge-d1-b1').text()).toContain('/api/user/**')
+    expect(one(w, 'topo-edge-d1-b1').text()).toBe('')
     expect(one(w, 'topo-edge-client-gw').text()).toBe('')
     expect(one(w, 'topo-node-backend-b1').find('[data-testid="topo-qps"]').text()).toContain('118')
     expect(one(w, 'topo-node-backend-b1').find('[data-testid="topo-up-b1"]').exists()).toBe(true)
@@ -1020,6 +1029,39 @@ describe('TopologyGraph — 选中节点「＋」（showAddButton，S27-F1a）',
   })
 })
 
+describe('TopologyGraph — 「＋」菜单锚点（nodeAdd 双参，S28-U4b）', () => {
+  /** 给「＋」钮钉一个已知视口矩形（左下角 = (40,50)，20×20）——jsdom getBoundingClientRect 恒 0 */
+  function pinAddRect(w: VueWrapper<any>, tid: string): void {
+    const btn = one(w, tid).element as HTMLElement
+    btn.getBoundingClientRect = () =>
+      ({ x: 40, y: 30, left: 40, top: 30, right: 60, bottom: 50, width: 20, height: 20 } as DOMRect)
+  }
+
+  it('点「＋」上抛 nodeAdd(n, 锚点)：锚点 = 按钮左下角下方 4px 的视口坐标；不上抛 nodeClick', async () => {
+    const w = mountGraph({ nodes: routeNodes(), showAddButton: true, selectedRouteId: 'd1', zoomLabels: FZ27 })
+    pinAddRect(w, 'topo-node-add-dispatch-d1')
+    await one(w, 'topo-node-add-dispatch-d1').trigger('click')
+    const args = w.emitted('nodeAdd')?.[0] as unknown[]
+    expect((args[0] as LaidNode).key).toBe('dispatch-d1')
+    expect(args[1], '锚点 = 左下角 (40,50) 再往下 4px').toEqual({ x: 40, y: 54 })
+    expect(w.emitted('nodeClick')).toBeUndefined()
+  })
+
+  it('聚焦「＋」后 Enter / Space 同样上抛 nodeAdd（带锚点）；不冒泡进节点键盘语义（nodeEnter / nodeSpace 不发）', async () => {
+    const w = mountGraph({ nodes: routeNodes(), showAddButton: true, selectedRouteId: 'd1', zoomLabels: FZ27 })
+    pinAddRect(w, 'topo-node-add-dispatch-d1')
+    const btn = one(w, 'topo-node-add-dispatch-d1')
+    await btn.trigger('keydown.enter')
+    await btn.trigger('keydown.space')
+    const calls = w.emitted('nodeAdd')
+    expect(calls?.length, 'Enter 与 Space 各一次').toBe(2)
+    expect((calls![0] as unknown[])[1]).toEqual({ x: 40, y: 54 })
+    expect((calls![1] as unknown[])[1]).toEqual({ x: 40, y: 54 })
+    expect(w.emitted('nodeEnter')).toBeUndefined()
+    expect(w.emitted('nodeSpace')).toBeUndefined()
+  })
+})
+
 describe('TopologyGraph — 右键 contextmenu（contextMenu，S27-F1a）', () => {
   it('contextMenu=true：节点上 contextmenu → preventDefault + emit nodeContextmenu(n, 视口坐标)', async () => {
     const w = mountGraph({ nodes: routeNodes(), contextMenu: true })
@@ -1070,5 +1112,151 @@ describe('TopologyGraph — 遮蔽预警标记（S27-F1a）', () => {
     const w = mountGraph({ nodes: routeNodes() })
     expect(one(w, 'topo-shadow-backend-b1').exists()).toBe(false)
     expect(one(w, 'topo-shadow-dispatch-d1').exists()).toBe(false)
+  })
+})
+
+// ══ S28-U2：连线标签独立顶层（R2）+ 挪位锚点渲染（R3）════════════════════
+// 契约：标签 <text> 不再画在 .topo-edges（节点之前渲染会被节点盖住），改画在节点之后的
+// 独立顶层 SVG（.topo-edge-labels，整层 pointer-events:none 不影响点节点 / 拖节点）；
+// text 锚点 = 布局侧给的 lx/ly（渲染 y = ly − 7，与旧中点约定同源）、class topo-edge-label
+// 不变、新增 data-testid="topo-edge-label-<from>-<to>"；overlap=true 的标签带 data-overlap
+// 与不透明底板（卡片底色 + 细边框，3px 内边距）；完整文字 fullLabel 进 <title>；空标签不出 text。
+describe('TopologyGraph — 连线标签顶层（S28-U2 R2/R3）', () => {
+  it('标签画在节点之后的独立 .topo-edge-labels SVG 层（DOM 序在所有节点后）+ 整层 pointer-events:none', () => {
+    const w = mountGraph({ nodes: routeNodes() })
+    const layer = w.find('.topo-edge-labels')
+    expect(layer.exists(), '缺 .topo-edge-labels 顶层').toBe(true)
+    expect(layer.attributes('style')).toContain('pointer-events: none')
+    const stageChildren = Array.from(w.find('.topo-stage').element.children)
+    const lastNodeIdx = stageChildren.map((el) => el.classList.contains('topo-node')).lastIndexOf(true)
+    const layerIdx = stageChildren.findIndex((el) => el.classList.contains('topo-edge-labels'))
+    expect(layerIdx, '标签层必须渲染在最后一个节点之后').toBeGreaterThan(lastNodeIdx)
+    // 旧 .topo-edges 层不再承载 text（节点盖标签的根源移除）
+    expect(w.find('svg.topo-edges text').exists()).toBe(false)
+  })
+
+  it('text 锚点 = lx/ly（y = ly − 7）+ data-testid=topo-edge-label-<from>-<to>，class topo-edge-label 不变', () => {
+    const edges = [
+      le('topo-edge-client-gw'),
+      { ...le('topo-edge-chain-d1', '/api/**'), lx: 552, ly: 80, lw: 44.8 },
+      { ...le('topo-edge-d1-b1', '/api/user/**'), lx: 825, ly: 90, lw: 76.8 }
+    ]
+    const w = mountGraph({ nodes: routeNodes(), edges })
+    const t1 = one(w, 'topo-edge-label-chain-d1')
+    expect(t1.exists()).toBe(true)
+    expect(t1.classes()).toContain('topo-edge-label')
+    expect(t1.attributes('x')).toBe('552')
+    expect(t1.attributes('y')).toBe('73') // ly − 7
+    expect(one(w, 'topo-edge-label-d1-b1').attributes('y')).toBe('83')
+    // 空标签不出 text
+    expect(one(w, 'topo-edge-label-client-gw').exists()).toBe(false)
+  })
+
+  it('overlap=true → data-overlap="true" + 不透明底板 rect（lx/ly/lw 外扩 3px）；无重叠无底板无标记', () => {
+    const edges = [
+      { ...le('topo-edge-chain-d1', '/api/**'), lx: 552, ly: 80, lw: 44.8, overlap: true },
+      { ...le('topo-edge-d1-b1', '/api/user/**'), lx: 825, ly: 90, lw: 76.8, overlap: false }
+    ]
+    const w = mountGraph({ nodes: routeNodes(), edges })
+    expect(one(w, 'topo-edge-label-chain-d1').attributes('data-overlap')).toBe('true')
+    expect(one(w, 'topo-edge-label-d1-b1').attributes('data-overlap')).toBeUndefined()
+    const plate = w.find('.topo-edge-label-plate')
+    expect(plate.exists(), '重叠标签应带底板').toBe(true)
+    expect(plate.attributes('x')).toBe('526.6') // 552 − 44.8/2 − 3
+    expect(plate.attributes('y')).toBe('59') // ly − 7 − 14 → 上缘再外扩 3
+    expect(plate.attributes('width')).toBe('50.8') // 44.8 + 6
+    expect(plate.attributes('height')).toBe('20') // 14 + 6
+  })
+
+  it('完整文字进 <title>（截断时 label ≠ fullLabel；未截断两者一致）', () => {
+    const edges = [{ ...le('topo-edge-d1-b1', '/api/use…'), fullLabel: '/api/user/**', lx: 825, ly: 90, lw: 60 }]
+    const w = mountGraph({ nodes: routeNodes(), edges })
+    const t = one(w, 'topo-edge-label-d1-b1')
+    expect(t.find('title').exists(), '标签应带 <title>').toBe(true)
+    expect(t.find('title').text()).toBe('/api/user/**')
+    expect(t.text()).toContain('/api/use…')
+  })
+})
+
+// ══ S28-U3：拖节点连线跟随（连字符 id）══════════════════════════════════
+// 契约：patchEdgeAt 不再从 key 正则反拆两端（贪婪匹配把 topo-edge--100--104 拆成
+// from='-100-' / to='104'，两端都对不上被拖节点 → 开发库负数 id 拖动连线纹丝不动）；
+// LaidEdge 带显式 from/to；拖动中与静止共用同一套 连线 + 标签 算法；拖动中被拖节点按
+// 临时位置当障碍参与标签避让；非被拖节点的连线保持原引用；松手回到静止布局。
+const gw = { zoomIn: '放大', zoomOut: '缩小', zoomFit: '适应', hint: 'hint' }
+
+/** 连字符 id 夹具：gw(20,20) → 分发 -100(348,20, 168×52) → 后置 -104(609,20, 188×52)；canvasW=1136 → fit 恰 0.5 */
+function dashedNodes(): LaidNode[] {
+  return [
+    ln({ key: 'gateway', eid: 'gw', kind: 'gateway', name: '网关集群', x: 20, y: 20, w: 148, h: 40 }),
+    ln({ key: 'dispatch--100', eid: '-100', kind: 'dispatch', name: 'api_gateway', typeLabel: '分发', icon: 'ri-git-merge-line', meta: '/api/**', routeId: '-100', x: 348, y: 20, w: 168, h: 52, compact: true }),
+    ln({ key: 'backend--104', eid: '-104', kind: 'backend', name: 'order_service', typeLabel: '后置', icon: 'ri-git-branch-line', meta: '/api/order/**', routeId: '-104', x: 609, y: 20, w: 188, h: 52, compact: true })
+  ]
+}
+function dashedEdges(): LaidEdge[] {
+  return [
+    { ...le('topo-edge-gw--100'), from: 'gw', to: '-100', d: 'M 168 40 C 258 40, 258 46, 348 46' },
+    { ...le('topo-edge--100--104', '/api/order/**'), from: '-100', to: '-104', d: 'M 516 46 C 562.5 46, 562.5 46, 609 46', lx: 562.5, ly: 46, lw: 83.2 }
+  ]
+}
+
+/** 合成期挂载 → 600×480 容器 → 连字符 id 拓扑到达 → fit 0.5（(600−32)/1136） */
+async function mountDashedFitted(opts: MountOpts = {}): Promise<VueWrapper<any>> {
+  patchedWidth = 600
+  patchedHeight = 480
+  const w = mountGraph({ canvasW: 1136, canvasH: 400, ...opts, panZoom: true, zoomLabels: opts.zoomLabels ?? gw, attach: true })
+  await flushPromises()
+  await w.setProps({ nodes: dashedNodes(), edges: dashedEdges() })
+  await flushPromises()
+  await nextTick()
+  return w
+}
+
+describe('TopologyGraph — 拖动连线跟随（S28-U3，连字符 id）', () => {
+  it('拖 -104：以它为端点的连线 d 端点落在临时位置、标签锚点随同一 t 跟随；无关节点连线不动；松手回到静止布局', async () => {
+    const w = await mountDashedFitted({ nodeDrag: true })
+    const nodeEl = one(w, 'topo-node-backend--104').element
+    // down (700,46) → move (750,76)：位移 (50,30) ÷0.5 → 舞台 (100,60) → 临时位置 (709,80)
+    firePointer(nodeEl, 'pointerdown', 700, 46)
+    firePointer(nodeEl, 'pointermove', 750, 76)
+    await nextTick()
+    expect(one(w, 'topo-node-backend--104').attributes('style')).toContain('left: 709px')
+    // 连线终点 = 临时位置左缘中点 (709, 80+52/2=106)，控制点水平外推 dx=96.5
+    expect(one(w, 'topo-edge--100--104').find('path').attributes('d')).toBe('M 516 46 C 612.5 46, 612.5 106, 709 106')
+    // 标签锚点随同一 t（0.5）落在 (612.5,76) → text y = 69
+    const lbl = one(w, 'topo-edge-label--100--104')
+    expect(lbl.attributes('x')).toBe('612.5')
+    expect(lbl.attributes('y')).toBe('69')
+    // 以被拖节点为端点的连线重算了；无关节点的连线原样
+    expect(one(w, 'topo-edge-gw--100').find('path').attributes('d')).toBe('M 168 40 C 258 40, 258 46, 348 46')
+    // 松手：nodeMove 上抛后未回写 → 回到 laid 位置与静止几何（与拖前逐字符一致）
+    firePointer(nodeEl, 'pointerup', 750, 76)
+    await flushPromises()
+    await nextTick()
+    expect(w.emitted('nodeMove')?.[0]?.[0]).toEqual({ key: 'backend--104', x: 709, y: 80 })
+    expect(one(w, 'topo-node-backend--104').attributes('style')).toContain('left: 609px')
+    expect(one(w, 'topo-edge--100--104').find('path').attributes('d')).toBe('M 516 46 C 562.5 46, 562.5 46, 609 46')
+    expect(one(w, 'topo-edge-label--100--104').attributes('x')).toBe('562.5')
+  })
+
+  it('拖 -104 盖住标签锚点：拖动中按临时位置重新判定 → 挪不开标 overlap + 底板；松手恢复无底板', async () => {
+    const w = await mountDashedFitted({ nodeDrag: true })
+    const nodeEl = one(w, 'topo-node-backend--104').element
+    // down (700,46) → move (675.5,46)：位移 −24.5 ÷0.5 → 舞台 −49 → 临时位置 (560,20)，盖住标签锚点带
+    firePointer(nodeEl, 'pointerdown', 700, 46)
+    firePointer(nodeEl, 'pointermove', 675.5, 46)
+    await nextTick()
+    expect(one(w, 'topo-node-backend--104').attributes('style')).toContain('left: 560px')
+    // 全程 t ∈ [0.15,0.85] 都被 -100 或临时 -104 压住 → overlap=true、锚点回落中点 (538,46)
+    const lbl = one(w, 'topo-edge-label--100--104')
+    expect(lbl.attributes('data-overlap'), '拖动中重新判定重叠').toBe('true')
+    expect(lbl.attributes('x')).toBe('538')
+    expect(w.find('.topo-edge-label-plate').exists(), '拖动中出底板').toBe(true)
+    // 松手：回写前以 laid 位置为准 → 恢复无重叠、无底板
+    firePointer(nodeEl, 'pointerup', 675.5, 46)
+    await flushPromises()
+    await nextTick()
+    expect(one(w, 'topo-edge-label--100--104').attributes('data-overlap')).toBeUndefined()
+    expect(w.find('.topo-edge-label-plate').exists()).toBe(false)
   })
 })

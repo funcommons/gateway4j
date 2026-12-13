@@ -241,14 +241,16 @@ describe('v2 overview — 拓扑画布（固定坐标 SVG：客户端→网关�
     expect(canvas.exists()).toBe(true)
     expect(canvas.text()).toContain(t('v2.overview.canvasTitle'))
     expect(canvas.text()).toContain(t('v2.overview.canvasHint'))
-    expect(wrapper.findAll('[data-testid^="topo-edge-"]').length).toBe(7)
+    // S28-U2：标签挪到独立顶层后带 topo-edge-label-* testid（前缀同以 topo-edge- 开头），
+    // 数边要剔除标签层，仍钉 7 条边；标签文字改经 topo-edge-label-{from}-{to} 断言
+    expect(wrapper.findAll('[data-testid^="topo-edge-"]').filter((e) => !(e.attributes('data-testid') ?? '').startsWith('topo-edge-label-')).length).toBe(7)
     for (const tid of ['topo-edge-client-gw', 'topo-edge-gw-chain', 'topo-edge-chain-d1', 'topo-edge-chain-b3', 'topo-edge-chain-dr1', 'topo-edge-d1-b1', 'topo-edge-d1-b2']) {
       expect(one(wrapper, tid).exists(), `缺少边 ${tid}`).toBe(true)
     }
-    expect(one(wrapper, 'topo-edge-chain-d1').text()).toContain('/api/**')
-    expect(one(wrapper, 'topo-edge-d1-b1').text()).toContain('/api/user/**')
-    expect(one(wrapper, 'topo-edge-d1-b2').text()).toContain('/api/order/**')
-    expect(one(wrapper, 'topo-edge-chain-b3').text()).toContain('/api/product/**')
+    expect(one(wrapper, 'topo-edge-label-chain-d1').text()).toContain('/api/**')
+    expect(one(wrapper, 'topo-edge-label-d1-b1').text()).toContain('/api/user/**')
+    expect(one(wrapper, 'topo-edge-label-d1-b2').text()).toContain('/api/order/**')
+    expect(one(wrapper, 'topo-edge-label-chain-b3').text()).toContain('/api/product/**')
   })
 
   it('节点 stats 合并 traffic：QPS/P95 数字 + topo-dot data-state（可达 ok/不可达 warn）；无 P95 → —', async () => {
@@ -308,7 +310,7 @@ describe('v2 overview — 插件链节点（S14-U2：位于网关与路由根之
     for (const tid of ['topo-edge-gw-d1', 'topo-edge-gw-b3', 'topo-edge-gw-dr1']) {
       expect(one(wrapper, tid).exists(), `${tid} 应已改锚为 chain→{id}`).toBe(false)
     }
-    expect(one(wrapper, 'topo-edge-chain-d1').text()).toContain('/api/**')
+    expect(one(wrapper, 'topo-edge-label-chain-d1').text()).toContain('/api/**')
     expect(one(wrapper, 'topo-edge-d1-b1').exists(), '分发→后置条件边不变').toBe(true)
   })
 

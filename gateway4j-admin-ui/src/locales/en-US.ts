@@ -521,6 +521,42 @@ export default {
       create: 'New route',
       createDispatch: 'New Dispatch Route',
     },
+    // S28-U4b: route topology page "+" → in-page create dialog (no navigation; both titles
+    // reuse v2.routes.create / v2.routeToolbar.createDispatch; field validation mirrors the
+    // wizard; attach logic lives in composables/routeAttach)
+    routeCreate: {
+      nameLabel: 'Route name',
+      pathLabel: 'Match path',
+      upstreamLabel: 'Upstream URL',
+      branchSection: 'First branch (created with the route, editable in the decision tree)',
+      branchTypeLabel: 'Condition type',
+      operatorLabel: 'Operator',
+      keyLabel: 'Key',
+      valueLabel: 'Value',
+      targetLabel: 'Target route',
+      nameInvalid: 'Route name must be 2-50 letters, digits or underscores',
+      pathInvalid: 'Path must start with / and contain no spaces',
+      upstreamInvalid: 'Upstream URL must start with http(s)://',
+      branchValueInvalid: 'Condition value is required',
+      branchPathValueInvalid: 'PATH condition value must start with /',
+      branchKeyInvalid: 'This condition type requires a key (header / query name)',
+      branchTargetInvalid: 'Select a target route',
+      targetEmpty: 'No backend routes available: create a backend route first',
+      targetLoadFailed: 'Failed to load target routes',
+      retryLoad: 'Retry',
+      attachPlan: 'After creation it attaches to {name}: dispatch condition PATH CONTAINS {cond}, editable in the decision tree',
+      depthWarn: 'Parent route is already at the max nesting depth ({max}); one more level will be rejected at publish pre-check',
+      submit: 'Create',
+      attachReadFailed: 'Cannot read existing conditions of the parent route; attach skipped (avoid priority-0 stealing traffic)',
+      notAttachedTitle: 'Created but not attached',
+      notAttachedReason: 'Route created, but attaching to the parent dispatch failed: {reason}',
+      notAttachedHint: 'Retry attach, or close and add the condition manually in the decision tree later.',
+      retryAttach: 'Retry attach',
+      close: 'Close',
+      noIdWarn: 'Route created, but the response has no id; attach it manually in the decision tree',
+      toastCreated: 'Route created',
+      toastNotAttached: 'Route created, but not attached to the parent dispatch yet',
+    },
     // S26-F2: route topology page (metrics-free overview variant; card header copy + the
     // single load-failed bar covering both sources)
     routeTopology: {

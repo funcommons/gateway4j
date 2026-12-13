@@ -14,7 +14,6 @@
       <svg class="topo-edges" :width="canvasW" :height="canvasH" aria-hidden="true">
         <g v-for="e in edgesRendered" :key="e.key" class="topo-edge" :data-testid="e.key">
           <path :d="e.d" />
-          <text v-if="e.label" :x="e.mx" :y="e.my - 7" text-anchor="middle" class="topo-edge-label">{{ e.label }}</text>
         </g>
       </svg>
       <!-- OPT-1: route nodes (routeId non-null) drill down on dblclick/Enter; chain node
@@ -88,7 +87,11 @@
         </div>
         <!-- S27-F1a: add button on the selected gateway / dispatch node only (backends and
              unselected nodes never get one). All events stop here: click never selects the
-             node, pointerdown never starts a node drag, keydown never reaches node handlers. -->
+             node, pointerdown never starts a node drag, keydown never reaches node handlers.
+             S28-U4b: activation (click / Enter / Space) emits nodeAdd(n, anchor) — anchor is
+             the button's bottom-left corner +4px below, in viewport coords, so the parent can
+             anchor a popup menu under the button; .prevent on Enter/Space suppresses the
+             native button activation (no double fire). -->
         <button
           v-if="showAddButton && canAddFrom(n)"
           type="button"
@@ -96,7 +99,9 @@
           :data-testid="`topo-node-add-${n.key}`"
           :aria-label="zoomLabels?.addNode"
           :title="zoomLabels?.addNode"
-          @click.stop="emit('nodeAdd', n)"
+          @click.stop="onAddActivate($event, n)"
+          @keydown.enter.stop.prevent="onAddActivate($event, n)"
+          @keydown.space.prevent="onAddActivate($event, n)"
           @pointerdown.stop
           @dblclick.stop
           @keydown.stop
@@ -104,6 +109,24 @@
           <FcIcon name="ri-add-line" :size="12" />
         </button>
       </div>
+      <!-- S28-U2 R2：连线标签独立顶层 —— 在节点之后渲染，节点永远盖不住标签；整层
+           pointer-events:none 不影响点节点 / 拖节点 / 右键。锚点 lx/ly 由布局侧沿曲线
+           放置（R3），overlap=true 的标签画不透明底板（卡片底色 + 细边框）保证可读；
+           完整文字 fullLabel 进 <title>（截断由布局侧完成）。 -->
+      <svg class="topo-edge-labels" :width="canvasW" :height="canvasH" aria-hidden="true" style="position: absolute; top: 0; left: 0; pointer-events: none">
+        <g v-for="e in edgesRendered" :key="e.key">
+          <rect v-if="e.overlap" class="topo-edge-label-plate" :x="e.lx - e.lw / 2 - 3" :y="e.ly - 21" :width="e.lw + 6" :height="20" rx="4" />
+          <text
+            v-if="e.label"
+            :x="e.lx"
+            :y="e.ly - 7"
+            text-anchor="middle"
+            class="topo-edge-label"
+            :data-testid="`topo-edge-label-${e.key.slice('topo-edge-'.length)}`"
+            :data-overlap="e.overlap ? 'true' : undefined"
+          ><title>{{ e.fullLabel }}</title>{{ e.label }}</text>
+        </g>
+      </svg>
       </div>
     </div>
     <!-- S26-F3: pan/zoom toolbar (panZoom only) — floats bottom-right; pointer-events pass
@@ -138,7 +161,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcIcon } from '@/components'
-import { toNum, type LaidNode, type LaidEdge } from './useTopologyLayout'
+import { toNum, buildEdgeGeom, edgeLabelBox, type LabelBox, type LaidNode, type LaidEdge } from './useTopologyLayout'
 import type { NodePosition } from '@/utils/topologyLayoutStore'
 
 // S27-F1a：resetLayout / addNode 可选 —— 有值才渲染对应按钮（重置布局 / 「＋」可访问名）
@@ -182,12 +205,19 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: 'nodeClick' | 'nodeDblclick' | 'nodeEnter' | 'nodeSpace', n: LaidNode): void
   (e: 'nodeMove', pos: { key: string; x: number; y: number }): void
-  (e: 'nodeAdd', n: LaidNode): void
+  (e: 'nodeAdd', n: LaidNode, anchor: { x: number; y: number }): void
   (e: 'layoutReset'): void
   (e: 'nodeContextmenu', n: LaidNode, pos: { x: number; y: number }): void
 }>()
 
 const { t } = useI18n()
+
+/** S28-U4b：「＋」激活（click / Enter / Space 共用）——上抛节点 + 菜单锚点 =
+ *  按钮左下角下方 4px 的视口坐标（父层据此把弹出菜单钉在按钮下，越界翻转归父层菜单组件） */
+function onAddActivate(e: MouseEvent | KeyboardEvent, n: LaidNode): void {
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+  emit('nodeAdd', n, { x: rect?.left ?? 0, y: (rect?.bottom ?? 0) + 4 })
+}
 
 /** S26-F3：平移拖动后的那次合成 click 不得触发节点选中（阈值逻辑在指针状态机里） */
 function onNodeClick(n: LaidNode): void {
@@ -555,7 +585,9 @@ watch(() => props.nodes, (list) => {
 
 // ── S27-F1a：拖动中连线实时跟随 ─────────────────────────────────────────
 // 未拖动时 edgesRendered === props.edges（同一引用，DOM 一字不变）；拖动中仅重算以被拖节点
-// 为端点的那几条（公式与 useTopologyLayout 同源：源右缘中点 → 目标左缘中点，控制点水平外推）。
+// 为端点的那几条。S28-U3：两端判定不再从 key 正则反拆（id 含连字符时贪婪拆错 → 拖动跟随
+// 失效），改用 LaidEdge.from/to 显式字段；几何 + 标签（挪位 / 重叠 / 截断）与静止 edges 共用
+// useTopologyLayout.buildEdgeGeom 同一套算法，被拖节点按临时位置当障碍参与标签避让。
 // S27-FV-b（独立评审）接线约定：被拖节点之外的另一端点读 props.nodes 上的 laid 坐标 —— 布局侧
 // 已按 positions 覆盖它。页面必须把同一个 positions 同时传给 useTopologyLayout 与本组件，
 // 只传组件的话拖动中另一端会退回自动布局位置（连线脱手）。
@@ -564,26 +596,19 @@ const edgesRendered = computed<LaidEdge[]>(() => {
   if (!d) return props.edges
   const moved = props.nodes.find((n) => n.key === d.key)
   if (!moved) return props.edges
-  return props.edges.map((e) => patchEdgeAt(e, d, moved))
+  const tempBox = { x: d.x, y: d.y, w: moved.w, h: moved.h }
+  const involved = (e: LaidEdge) => e.from === moved.eid || e.to === moved.eid
+  const obstacles: LabelBox[] = props.nodes.map((n) => (n.key === moved.key ? tempBox : { x: n.x, y: n.y, w: n.w, h: n.h }))
+  const occupied = props.edges.filter((e) => !involved(e) && e.lw > 0).map(edgeLabelBox)
+  return props.edges.map((e) => {
+    if (!involved(e)) return e
+    const other = props.nodes.find((n) => n.eid === (e.from === moved.eid ? e.to : e.from))
+    if (!other) return e
+    const s = e.from === moved.eid ? tempBox : { x: other.x, y: other.y, w: other.w, h: other.h }
+    const t = e.from === moved.eid ? { x: other.x, y: other.y, w: other.w, h: other.h } : tempBox
+    return buildEdgeGeom({ key: e.key, from: e.from, to: e.to, s, t, fullLabel: e.fullLabel, obstacles, occupied })
+  })
 })
-
-/** S27-F1a：单条边端点跟随 —— 被拖节点端用临时位置，另一端用 laid 位置重算该条贝塞尔 */
-function patchEdgeAt(e: LaidEdge, d: { key: string; x: number; y: number }, moved: LaidNode): LaidEdge {
-  const m = /^topo-edge-(.+)-(.+)$/.exec(e.key)
-  if (!m) return e
-  const [, from, to] = m
-  if (from !== moved.eid && to !== moved.eid) return e
-  const other = props.nodes.find((n) => n.eid === (from === moved.eid ? to : from))
-  if (!other) return e
-  const s = from === moved.eid ? { x: d.x, y: d.y, w: moved.w, h: moved.h } : { x: other.x, y: other.y, w: other.w, h: other.h }
-  const t = from === moved.eid ? { x: other.x, y: other.y, w: other.w, h: other.h } : { x: d.x, y: d.y, w: moved.w, h: moved.h }
-  const sx = s.x + s.w
-  const sy = s.y + s.h / 2
-  const tx = t.x
-  const ty = t.y + t.h / 2
-  const dx = Math.max(36, (tx - sx) / 2)
-  return { ...e, d: `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`, mx: (sx + tx) / 2, my: (sy + ty) / 2 }
-}
 
 // ── S27-F1a：聚焦（focusKey 变化 → 平移进视野 + is-focused 约 2 秒脉冲）────────────
 // 缩放不变；已在视野内（留 24px 内边距）不动；panzoom 未量到容器时只加脉冲类。
@@ -680,6 +705,12 @@ onBeforeUnmount(() => {
   paint-order: stroke;
   stroke: var(--app-bg-card);
   stroke-width: 3px;
+}
+/* S28-U2 R2：标签顶层 svg（节点之后渲染 → 永不被节点盖住）不接指针事件已在模板 inline
+   style 声明；overlap 标签的底板 = 卡片底色 + 细边框的小底板（保证压节点时仍可读） */
+.topo-edge-label-plate {
+  fill: var(--app-bg-card);
+  stroke: color-mix(in srgb, var(--app-border-strong) 40%, transparent);
 }
 
 /* 节点卡：白底圆角 + 类型色边框（violet=分发 / warning 暖色=网关 / 绿系 chip=上游） */

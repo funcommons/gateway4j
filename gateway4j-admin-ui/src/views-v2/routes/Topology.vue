@@ -218,6 +218,24 @@
       @select="onMenuSelect"
       @close="onMenuClose"
     />
+    <!-- S28-U4b: node-add two-item menu (same RouteNodeMenu presentation; anchored under the
+         "＋" button via the nodeAdd anchor) + the in-page create dialog it opens. Opening one
+         closes the other; dialog close returns focus to the "＋" (createSourceKey). -->
+    <RouteNodeMenu
+      :open="addMenuOpen"
+      :x="addMenuPos.x"
+      :y="addMenuPos.y"
+      :items="addMenuItems"
+      @select="onAddMenuSelect"
+      @close="onAddMenuClose"
+    />
+    <RouteCreateDialog
+      v-model:open="createDialogOpen"
+      :kind="createKind"
+      :parent="createParent"
+      :parent-at-max-depth="createParentAtMaxDepth"
+      @created="onRouteCreated"
+    />
   </div>
 </template>
 
@@ -245,7 +263,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton } from '@/components'
+import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
 import { listRoutes, type RouteNode } from '@/api/routes'
@@ -270,6 +288,10 @@ import SyncStatusChip from '@/views-v2/routes/components/SyncStatusChip.vue'
 import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
 import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
 import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
+// S28-U4b：「＋」→ 页内新建窗体（URL 不变不跳页；创建 / 挂载 / 失败态全在组件内）
+import RouteCreateDialog from '@/views-v2/routes/components/RouteCreateDialog.vue'
+// S28-U4b：父路由最大嵌套深度常量（与画布校验 / 向导同源 GatewayConstants.MAX_DISPATCH_DEPTH = 5）
+import { MAX_DISPATCH_DEPTH } from '@/views-v2/canvas/composables/useCanvasValidation'
 import type { WhoResolvedPayload } from '@/views-v2/routes/components/whoSimulate'
 
 const { t } = useI18n()
@@ -518,15 +540,12 @@ const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
 // ── S27-W1（D）：删除撤销期的乐观移除（节点先从地图拿掉，撤销 / 失败回滚放回）──────
 const removedIds = ref(new Set<string>())
 const visibleNodes = computed(() => nodes.value.filter((n) => n.routeId == null || !removedIds.value.has(n.routeId)))
-/** 被移除节点的连线一并摘除（边端点都在存活集合才渲染） */
+/** 被移除节点的连线一并摘除（边端点都在存活集合才渲染）；S28-U3：两端取显式 from/to 字段
+ *  （旧实现从 key 正则反拆，id 含连字符时贪婪拆错 → 撤销期负数 id 路由的连线被误摘/误留） */
 const visibleEdges = computed<LaidEdge[]>(() => {
   if (removedIds.value.size === 0) return edges.value
   const alive = new Set(visibleNodes.value.map((n) => n.eid))
-  return edges.value.filter((e) => {
-    const m = /^topo-edge-(.+)-(.+)$/.exec(e.key)
-    if (!m) return true
-    return alive.has(m[1]) && alive.has(m[2])
-  })
+  return edges.value.filter((e) => alive.has(e.from) && alive.has(e.to))
 })
 
 // ── S26-F3：缩放工具条文案（组件不写死文案，全经 zoom-labels 传入）──────────────
@@ -719,9 +738,10 @@ function closeGatewayPanel(): void {
  * route + 插件标签由 RoutePluginPanel 自处理并 emit close（kind/tag 守卫互斥，不会双重处理）。
  * S27-W1-L6：菜单开着时此处让位——RouteNodeMenu 的 document 级 Esc 只收菜单，右栏不动；
  * S27-W1-L2：route + 概览标签（概览面板无关闭钮）也走 closeRoutePanel，键盘用户有出口。
+ * S28-U4b：「＋」菜单同口径让位（两套菜单共用 RouteNodeMenu 的 document 级 Esc）。
  */
 function onSideEsc(): void {
-  if (menuOpen.value) return
+  if (menuOpen.value || addMenuOpen.value) return
   if (sel.value?.kind === 'gateway') closeGatewayPanel()
   else if (sel.value?.kind === 'route' && rtTab.value === 'overview') closeRoutePanel()
 }
@@ -755,20 +775,113 @@ function onWhoResolved(p: WhoResolvedPayload): void {
   pulseFocus(n.key)
 }
 
-// ══ S27-W1（B）：「＋」创建入口（S27-P4 URL 契约）════════════════════════════
-/** 创建成功后的回跳目标（encodeURIComponent 后拼进 from） */
-const TOPOLOGY_FROM = encodeURIComponent('/v2/routes/topology')
+// ══ S27-W1（B）：「＋」创建入口 → S28-U4b：弹两项菜单，选中后页内弹「新建窗体」═════
+//（URL 不变不跳页；工具条上两个新建按钮仍跳页 = goCreateRoute / goCreateDispatch 不动）
 
-/** 网关「＋」→ 新建页（不支持 parent）；分发「＋」→ 向导并预选父路由；后置不显示（组件口径） */
-function onNodeAdd(n: LaidNode): void {
+// ── S28-U4b：「＋」两项菜单（复用 RouteNodeMenu 外观，不另造第三种菜单）——
+//    文案复用既有 key（工具条 createDispatch / 列表页 routes.create，不新增 i18n）；
+//    icon 与工具条同款：分发 ri-git-merge-line、路由 ri-add-line（「＋」钮同款）。
+const addMenuOpen = ref(false)
+const addMenuPos = ref({ x: 0, y: 0 })
+const addMenuNode = ref<LaidNode | null>(null)
+const addMenuSourceKey = ref<string | null>(null)
+
+const addMenuItems: RouteMenuItem[] = [
+  { key: 'createDispatch', labelKey: 'v2.routeToolbar.createDispatch', icon: 'ri-git-merge-line', visible: true },
+  { key: 'createRoute', labelKey: 'v2.routes.create', icon: 'ri-add-line', visible: true }
+]
+
+/** 「＋」激活（点 / Enter / Space）：记节点与锚点开两项菜单；两套菜单互斥：开着右键菜单
+ *  先收（焦点随即被新菜单的第一项接管）；后置不显示（组件口径） */
+function onNodeAdd(n: LaidNode, anchor: { x: number; y: number }): void {
+  if (n.kind !== 'gateway' && !(n.kind === 'dispatch' && n.routeId != null)) return
+  if (menuOpen.value) onMenuClose()
+  addMenuNode.value = n
+  addMenuSourceKey.value = n.key
+  addMenuPos.value = { x: anchor.x, y: anchor.y }
+  addMenuOpen.value = true
+}
+
+/** 菜单选中 → 当前页弹「新建窗体」（URL 不变；组件自己管创建 / 挂载 / 失败态）：
+ *  网关 = 根路由（无父挂载）；分发 D = 带 D 进窗体，创建后自动挂到 D（routeAttach）。 */
+function onAddMenuSelect(key: string): void {
+  const n = addMenuNode.value
+  if (!n) return
   if (n.kind === 'gateway') {
-    void router.push(`/v2/routes/new?from=${TOPOLOGY_FROM}`)
+    createKind.value = key === 'createDispatch' ? 'DISPATCH' : 'BACKEND'
+    createParent.value = null
+  } else if (n.kind === 'dispatch' && n.routeId != null) {
+    const r = routeById.value.get(n.routeId)
+    createKind.value = key === 'createDispatch' ? 'DISPATCH' : 'BACKEND'
+    // S28-FV（F1）：父取自节点本身（拓扑里它就是分发路由）——routeById 只是配置名的精修来源，
+    // 两源滞后（清单暂缺该路由）时不得静默降级成 parent=null（那会建成无挂载的根路由）
+    createParent.value = { id: n.routeId, name: r?.route_name || n.name, dispatch: true }
+  } else {
     return
   }
-  if (n.kind === 'dispatch' && n.routeId != null) {
-    void router.push(`/v2/routes/wizard?parent=${n.routeId}&from=${TOPOLOGY_FROM}`)
-  }
+  createSourceKey.value = n.key
+  createDialogOpen.value = true
 }
+
+/** 关闭（点外 / Esc / 选中后）→ 收菜单 + 焦点回那个「＋」按钮（页面兜底，右键菜单同款口径） */
+function onAddMenuClose(): void {
+  if (!addMenuOpen.value) return
+  addMenuOpen.value = false
+  const key = addMenuSourceKey.value
+  addMenuNode.value = null
+  addMenuSourceKey.value = null
+  if (!key) return
+  void nextTick(() => {
+    ;(document.querySelector(`[data-testid="topo-node-add-${key}"]`) as HTMLElement | null)?.focus()
+  })
+}
+
+// ── S28-U4b：新建窗体（页内模态）────────────────────────────────────────
+const createDialogOpen = ref(false)
+const createKind = ref<'DISPATCH' | 'BACKEND'>('BACKEND')
+const createParent = ref<{ id: string; name: string; dispatch: boolean } | null>(null)
+/** 触发窗体的那个「＋」（关窗回焦用；addMenuSourceKey 在菜单关闭时已清，这里单独记） */
+const createSourceKey = ref<string | null>(null)
+
+/** 父路由是否已在最大嵌套深度（listRoutes 树层数，根 = 1；树里找不到 = 不警示） */
+const createParentAtMaxDepth = computed(() => {
+  const pid = createParent.value?.id
+  if (!pid) return false
+  const walk = (list: RouteNode[] | undefined, depth: number): number | null => {
+    for (const n of list ?? []) {
+      if (String(n.id) === pid) return depth
+      const found = walk(n.children, depth + 1)
+      if (found != null) return found
+    }
+    return null
+  }
+  const d = walk(routes.value, 1)
+  return d != null && d >= MAX_DISPATCH_DEPTH
+})
+
+/** 窗体收口（完全成功 / 离开未挂载态都发）：关窗 + 提示 + 两源重拉 + 选中新节点并移入视野。
+ *  attached=false = 已创建未挂载（孤立根节点）→ warning 文案区分。 */
+async function onRouteCreated(p: { id: string; attached: boolean }): Promise<void> {
+  if (p.attached) toast.success(t('v2.routeCreate.toastCreated'))
+  else toast.warning(t('v2.routeCreate.toastNotAttached'))
+  createDialogOpen.value = false
+  await reloadBoth()
+  const n = nodes.value.find((x) => x.routeId != null && x.routeId === p.id)
+  if (!n) return
+  selectRouteNode(p.id)
+  pulseFocus(n.key)
+}
+
+/** 窗体关闭（含未创建的取消 / Esc / X）→ 焦点回触发它的「＋」（回焦口径与菜单关闭一致） */
+watch(createDialogOpen, (v) => {
+  if (v) return
+  const key = createSourceKey.value
+  createSourceKey.value = null
+  if (!key) return
+  void nextTick(() => {
+    ;(document.querySelector(`[data-testid="topo-node-add-${key}"]`) as HTMLElement | null)?.focus()
+  })
+})
 
 // ══ S27-W1（A）：拖动 / 重置（布局存储的页面出口）════════════════════════════
 /** 节点拖动松手（或 Shift+方向微调）→ 坐标钳到 ≥0 后入存储层 patch（立即本机可见，去抖后
@@ -806,10 +919,12 @@ const menuItems = computed<RouteMenuItem[]>(() => {
   return r ? buildRouteMenu(r, { canEdit: canEditRoutePerm.value }).filter((i) => i.visible) : []
 })
 
-/** 右键：仅路由节点且配置清单就绪才出菜单（网关 / 虚拟节点不出） */
+/** 右键：仅路由节点且配置清单就绪才出菜单（网关 / 虚拟节点不出）；S28-U4b：两套菜单互斥 ——
+ *  「＋」菜单开着先收（焦点随即由右键菜单第一项接管） */
 function onNodeContextmenu(n: LaidNode, pos: { x: number; y: number }): void {
   if (n.kind === 'gateway' || n.routeId == null) return
   if (!routeById.value.has(n.routeId)) return
+  if (addMenuOpen.value) onAddMenuClose()
   menuSourceKey.value = n.key
   menuRouteId.value = n.routeId
   menuPos.value = { x: pos.x, y: pos.y }
