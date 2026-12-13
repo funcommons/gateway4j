@@ -674,6 +674,18 @@ export default {
       intro: '分发路由向导：按条件把请求分发到不同后置路由。本向导创建分发父路由（DISPATCH）并带上首分支；更多分支在创建后到决策树（画布）里继续添加。',
       // S27-P4：?parent=<routeId> 预选父路由的页顶提示（{name} = 父路由名；与 en-US 严格同步）
       parentHint: '正在「{name}」下新建子路由',
+      // S28-U4a：带父路由创建后自动挂载（{name} = 父路由名、{cond} = PATH CONTAINS 的条件值；
+      // 页顶提示与第 5 步汇总挂载行同一句；{max} = MAX_DISPATCH_DEPTH）
+      parentAttachPlan: '创建后挂到「{name}」，分发条件 PATH CONTAINS {cond}，可在决策树修改',
+      summaryAttach: '挂载',
+      attachFailed: '路由已创建，但没能挂到父路由：{reason}',
+      attachRetry: '重试挂载',
+      attachSkip: '不挂载，直接离开',
+      // S28-F4a：读父路由现有条件失败的挂载失败原因（attachFailed 的 {reason} 取这里）
+      attachReadFailed: '读取父路由现有分发条件失败',
+      // S28-F4a：创建响应缺 id（无法自动挂载）的明确提示
+      attachNoIdWarn: '路由已创建，但创建响应缺少路由 id，未能自动挂到父路由；请到决策树手动添加分发条件',
+      parentDepthWarn: '父路由已处于最大嵌套深度（{max} 层），创建后整条链可能无法通过发布校验',
       stepTemplate: '选择模板',
       stepMatch: '匹配条件',
       stepTarget: '转发目标',

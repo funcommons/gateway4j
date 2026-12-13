@@ -681,6 +681,18 @@ export default {
       intro: 'Dispatch route wizard: route requests to different backend routes by conditions. This wizard creates the dispatch parent route (DISPATCH) together with a first branch; add more branches in the decision tree (canvas) afterwards.',
       // S27-P4: top hint when ?parent=<routeId> preselects the parent ({name} = parent route name; kept in sync with zh-CN)
       parentHint: 'Creating a child route under "{name}"',
+      // S28-U4a: auto-attach after creating under a parent ({name} = parent route name, {cond} =
+      // PATH CONTAINS value; one sentence shared by the top hint and the step-5 summary row; {max} = MAX_DISPATCH_DEPTH)
+      parentAttachPlan: 'After creation, attaches under "{name}" with dispatch condition PATH CONTAINS {cond}, editable in the decision tree',
+      summaryAttach: 'Attach',
+      attachFailed: 'Route created, but attaching to the parent route failed: {reason}',
+      attachRetry: 'Retry attach',
+      attachSkip: 'Skip attach and leave',
+      // S28-F4a: reason when reading the parent route's existing dispatch conditions fails (feeds attachFailed {reason})
+      attachReadFailed: 'Failed to read the existing dispatch conditions of the parent route',
+      // S28-F4a: explicit notice when the create response lacks a route id (auto-attach impossible)
+      attachNoIdWarn: 'Route created, but the create response lacked a route id, so it was not attached to the parent route; add the dispatch condition manually in the decision tree',
+      parentDepthWarn: 'The parent route is already at the max nesting depth ({max} levels); the resulting chain may fail publish validation',
       stepTemplate: 'Choose a template',
       stepMatch: 'Match conditions',
       stepTarget: 'Forwarding target',

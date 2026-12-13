@@ -13,6 +13,9 @@
  * 无 from / parent 时行为与本文件之外的原契约逐字节一致（Wizard.test.ts 钉住）。
  *
  * 本文件只增不改：Wizard.test.ts 既有用例零改动（mock 工厂含 getRoute，静态引入安全）。
+ * S28-U4a 增补 mock（addCondition / fetchDecisionTree）：带 parent 的创建成功后多一步「自动
+ * 挂载」（Wizard.attach.test.ts 钉新契约），mock 默认挂载成功 → 本文件既有导航断言原样成立，
+ * 既有用例零改动。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
@@ -28,6 +31,9 @@ const mocks = vi.hoisted(() => ({
   createRoute: vi.fn(),
   listRoutes: vi.fn(),
   getRoute: vi.fn(),
+  // S28-U4a：带 parent 创建成功后追加「挂载」（读父条件 + addCondition），本文件场景默认成功
+  addCondition: vi.fn(),
+  fetchDecisionTree: vi.fn(),
   listPlugins: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
   hasPermission: vi.fn(() => true),
@@ -35,11 +41,14 @@ const mocks = vi.hoisted(() => ({
   canEdit: vi.fn(() => true)
 }))
 
-vi.mock('@/api/routes', () => ({
-  createRoute: mocks.createRoute,
-  listRoutes: mocks.listRoutes,
-  getRoute: mocks.getRoute
-}))
+vi.mock('@/api/routes', async (importOriginal) => {
+  const actual: Record<string, unknown> = await importOriginal()
+  return { ...actual, createRoute: mocks.createRoute, listRoutes: mocks.listRoutes, getRoute: mocks.getRoute, addCondition: mocks.addCondition }
+})
+vi.mock('@/api/v2', async (importOriginal) => {
+  const actual: Record<string, unknown> = await importOriginal()
+  return { ...actual, fetchDecisionTree: mocks.fetchDecisionTree }
+})
 vi.mock('@/api/plugins', () => ({
   listPlugins: mocks.listPlugins
 }))
@@ -145,6 +154,9 @@ beforeEach(() => {
   mocks.createRoute.mockReset().mockResolvedValue({ id: 'new-1', route_name: 'user_service', route_type: 'BACKEND', status: 'DRAFT' })
   mocks.listRoutes.mockReset().mockResolvedValue(TARGET_ROUTES)
   mocks.getRoute.mockReset().mockResolvedValue({ id: '-150', route_name: 'vip_dispatch', route_type: 'DISPATCH', status: 'PUBLISHED' })
+  // S28-U4a：挂载默认成功（父条件无既有行 → priority 1），保持本文件「导航契约」用例原断言成立
+  mocks.addCondition.mockReset().mockResolvedValue({ id: 'c-1' })
+  mocks.fetchDecisionTree.mockReset().mockResolvedValue({ route_id: '-150', route_name: 'vip_dispatch', route_type: 'DISPATCH', children: [] })
   mocks.listPlugins.mockReset().mockResolvedValue({ records: ROUTE_PLUGINS, total: ROUTE_PLUGINS.length, size: 100, current: 1, pages: 1 })
   Object.values(mocks.toast).forEach((fn) => (fn as any).mockClear())
   mocks.canEdit.mockReturnValue(true)
@@ -158,12 +170,14 @@ describe('S27-P4 — i18n：v2.wizard.parentHint 双语存在', () => {
 })
 
 describe('S27-P4 — ?parent=<routeId>：预选父路由', () => {
+  // S28-U4a 改断言：夹具父路由 -150 是 DISPATCH → 提示升级为「挂载计划」句（含父路由名），
+  // 原「正在「{name}」下新建子路由」只在不挂载（父路由 BACKEND）时出现（Wizard.attach.test.ts 钉）
   it('parent 命中 → 页顶 wizard-parent-hint 出现且带父路由名', async () => {
     const { wrapper } = await factory({ parent: '-150' })
     const hint = wrapper.find('[data-testid="wizard-parent-hint"]')
     expect(hint.exists(), '缺父路由提示条').toBe(true)
     expect(hint.text()).toContain('vip_dispatch')
-    expect(hint.text()).toContain(t('v2.wizard.parentHint').split('{name}')[0])
+    expect(hint.text()).toContain(t('v2.wizard.parentAttachPlan').split('{name}')[0])
   })
 
   it('parent 命中 → submit payload 带 parent_route_id（BACKEND 模板同样携带）', async () => {

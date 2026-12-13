@@ -31,6 +31,20 @@
   ?from=<返回路径>（只认 /v2/ 开头站内相对路径，拒收 . / .. 穿越段）创建成功回
   `<from>?select=<新路由 id>`（select 拼在 #fragment 前，hash 保留），优先于原
   DISPATCH→画布 / BACKEND→列表 跳转。接线契约详见 __tests__/Wizard.parent-from.test.ts 头注。
+
+  S28-U4a 追加：?type=DISPATCH|BACKEND 预选模板（显式传值压过草稿模板，非法/缺省忽略）；
+  带 ?parent 且父路由是 DISPATCH → 创建成功后自动「挂载」：先读父路由现有条件
+  （GET /v1/v2/routes/{id}/decision-tree 只读接口；已有指向新路由的条件 = 幂等当成功），
+  再 addCondition(PATH CONTAINS，key=value=P，target=新路由，priority=现有最大+1；
+  S28-F4a：读失败 = 不挂载——不带 priority 会按后端缺省 0 排到所有已有分支前面抢流量)。
+  P = 新路由路径去掉末尾一段通配（/** 或 /*），无通配用路径本身；创建成功那一刻冻结，
+  重试挂载只用冻结值。拓扑连线 / 实际分发都来自 gw_route_condition（parent_route_id 只建
+  树嵌套）——不挂载 = 新路由是拓扑孤立根、父分发不分给它。挂载失败不跳转不静默：
+  wizard-attach-error（原因 + 重试挂载[幂等] + 离开出口），挂载态再点完成创建不会重复建
+  路由（按钮同步 disabled）。创建响应缺 id → 无法挂载也不静默（toast.warning 明示）。
+  父路由在路由树层数 ≥ MAX_DISPATCH_DEPTH(5) → wizard-parent-depth-warn 警示（后端
+  create/addCondition 均不查深度，超深链要等发布预检才拒，故只警示不阻断）。
+  挂载契约详见 __tests__/Wizard.attach.test.ts 头注。
 -->
 <template>
   <div class="wiz-page">
@@ -41,10 +55,17 @@
     </div>
 
     <template v-else>
-      <!-- S27-P4: parent preselected via ?parent=<routeId> (resolved route only) -->
+      <!-- S27-P4: parent preselected via ?parent=<routeId> (resolved route only)。
+           S28-U4a：父路由是分发路由时，把「创建后自动挂载」计划写明（PATH CONTAINS <P>） -->
       <p v-if="parentRoute" class="wiz-intro" data-testid="wizard-parent-hint">
         <FcIcon name="ri-git-branch-line" :size="14" />
-        <span>{{ t('v2.wizard.parentHint', { name: parentRoute.name }) }}</span>
+        <span>{{ attachPlanText || t('v2.wizard.parentHint', { name: parentRoute.name }) }}</span>
+      </p>
+      <!-- S28-U4a：父路由已在最大嵌套深度的警示（后端 create/addCondition 均不查深度，
+           超深链要等发布预检才拒——这里明示，不阻断） -->
+      <p v-if="parentAtMaxDepth" class="wiz-intro is-warn" data-testid="wizard-parent-depth-warn" role="alert">
+        <FcIcon name="ri-alert-line" :size="14" />
+        <span>{{ t('v2.wizard.parentDepthWarn', { max: MAX_DISPATCH_DEPTH }) }}</span>
       </p>
       <!-- S13-U10：页面定位说明（本页 = 分发路由次级入口；父路由建好后子路由在决策树挂，
            不是在 /v2/routes/new——batch 接口无 parent_route_id，文案与 wizard-branch 第 3 步同口径） -->
@@ -243,6 +264,11 @@
                   <dt>{{ t('v2.wizard.summaryBranch') }}</dt>
                   <dd class="wiz-mono">{{ branchSummaryLine }}</dd>
                 </div>
+                <!-- S28-U4a：挂载行（创建后自动挂到父分发 + 条件一句话，与页顶提示同一句） -->
+                <div v-if="attachApplicable" class="wiz-sum-row" data-testid="wizard-summary-attach">
+                  <dt>{{ t('v2.wizard.summaryAttach') }}</dt>
+                  <dd class="wiz-mono">{{ attachPlanText }}</dd>
+                </div>
                 <div class="wiz-sum-row">
                   <dt>{{ t('v2.wizard.summaryPlugins') }}</dt>
                   <dd>{{ selectedPlugins.length }}</dd>
@@ -299,6 +325,18 @@
         <span>{{ t('v2.wizard.createFailed') }}{{ t('v2.wizard.summarySep') }} {{ submitError }}</span>
       </div>
 
+      <!-- S28-U4a：挂载失败错误条（创建已成功 → 不跳转不静默：重试挂载（幂等）或离开出口 -->
+      <div v-if="attachFailed" class="wiz-banner is-error" data-testid="wizard-attach-error" role="alert">
+        <FcIcon name="ri-error-warning-line" :size="14" />
+        <span>{{ t('v2.wizard.attachFailed', { reason: attachFailed.reason }) }}</span>
+        <FcButton variant="text" size="sm" :disabled="attaching" data-testid="wizard-attach-retry" @click="retryAttach">
+          {{ t('v2.wizard.attachRetry') }}
+        </FcButton>
+        <FcButton variant="text" size="sm" data-testid="wizard-attach-skip" @click="skipAttach">
+          {{ t('v2.wizard.attachSkip') }}
+        </FcButton>
+      </div>
+
       <!-- 底部操作条 -->
       <div class="wiz-actions">
         <FcButton variant="secondary" size="sm" data-testid="wizard-draft" @click="saveDraft">
@@ -314,7 +352,7 @@
             <span>{{ t('v2.wizard.next') }}</span>
             <FcIcon name="ri-arrow-right-s-line" :size="14" />
           </FcButton>
-          <FcButton v-else variant="primary" :disabled="submitting" data-testid="wizard-submit" @click="submit">
+          <FcButton v-else variant="primary" :disabled="submitting || attachFailed != null" data-testid="wizard-submit" @click="submit">
             <span>{{ t('v2.wizard.submit') }}</span>
           </FcButton>
         </div>
@@ -328,10 +366,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { FcButton, FcIcon, FcInput, FcSectionCard, FcSelect, toast } from '@/components'
-import { createRoute, getRoute, listRoutes } from '@/api/routes'
+import { addCondition, createRoute, getRoute, listRoutes } from '@/api/routes'
 import type { RouteConditionDto, RouteNode } from '@/api/routes'
+import { fetchDecisionTree } from '@/api/v2'
 import { listPlugins, type PluginItem } from '@/api/plugins'
 import { usePermission } from '@/composables/usePermission'
+// S28-U4a：分发嵌套深度上限常量复用画布校验模块（同源 GatewayConstants.MAX_DISPATCH_DEPTH = 5）
+import { MAX_DISPATCH_DEPTH } from '../canvas/composables/useCanvasValidation'
 
 /** 模板 id（草稿 template 字段与 payload route_type 的映射见文件头缺口声明） */
 type TemplateId = 'basic' | 'dispatch' | 'canary' | 'copy' | 'blank'
@@ -393,11 +434,15 @@ const { canEdit } = usePermission()
 
 /* ── S27-P4：?parent=<routeId> 预选父路由 / ?from=<返回路径> 创建后回来源页 ────────
  * query 进页一次性读取；parent 经 getRoute 核验存在（失败 / 不存在 → 忽略参数走原流程，
- * 不报错不崩）；from 只接受站内 /v2/ 开头相对路径，其它值忽略。 */
+ * 不报错不崩）；from 只接受站内 /v2/ 开头相对路径，其它值忽略。
+ * S28-U4a 追加 ?type=DISPATCH|BACKEND 预选模板：显式传值压过草稿模板，非法/缺省忽略。 */
 const parentParam = typeof route.query.parent === 'string' ? route.query.parent.trim() : ''
 /** 命中的父路由（null = 参数缺失或核验未过 → 走原流程） */
-const parentRoute = ref<{ id: string; name: string } | null>(null)
+const parentRoute = ref<{ id: string; name: string; dispatch: boolean } | null>(null)
 const fromParam = typeof route.query.from === 'string' ? route.query.from.trim() : ''
+/** S28-U4a：?type 预选映射（仅这两个值合法；非法/缺省 = 忽略，行为不变） */
+const TYPE_TEMPLATE: Record<string, TemplateId> = { DISPATCH: 'dispatch', BACKEND: 'basic' }
+const typeParam = typeof route.query.type === 'string' ? route.query.type.trim().toUpperCase() : ''
 
 /** S27-FV-e：来源页白名单（'' = 无 / 非法 → 走原跳转）。/v2/ 开头站内相对路径之外一律忽略；
  *  带 . / .. 路径段的穿越写法同样忽略（push 会原样落成未匹配路由，按票面拒收）。 */
@@ -419,14 +464,18 @@ function appendSelect(from: string, id?: string): string {
   return `${base}${sep}select=${encodeURIComponent(id)}${hash}`
 }
 
-/** 父路由存在性核验：getRoute 命中 → 记录 id + 名（提示与 payload 用）；失败 → 忽略参数 */
+/** 父路由存在性核验：getRoute 命中 → 记录 id + 名 + 是否分发（提示 / payload / 挂载用）；失败 → 忽略参数 */
 async function resolveParent() {
   if (parentParam === '') return
   try {
     const detail = await getRoute(parentParam)
     const id = String(detail?.id ?? '').trim()
     if (id === '') return
-    parentRoute.value = { id, name: String(detail?.route_name ?? '').trim() || id }
+    parentRoute.value = {
+      id,
+      name: String(detail?.route_name ?? '').trim() || id,
+      dispatch: String(detail?.route_type ?? '') === 'DISPATCH'
+    }
   } catch {
     parentRoute.value = null
   }
@@ -492,10 +541,12 @@ async function loadTargets() {
   targetsLoading.value = true
   try {
     const tree = await listRoutes()
+    routeTree.value = tree ?? []
     targets.value = flattenRoutes(tree).filter((r) => r.route_type === 'BACKEND' && (r.environment ?? 'default') === 'default')
     targetsFailed.value = false
   } catch {
     // 失败 ≠ 空态：候选清空但亮行内失败条（wizard-branch-target-error），可重试
+    routeTree.value = []
     targets.value = []
     targetsFailed.value = true
   } finally {
@@ -525,6 +576,63 @@ const templateTitle = computed(() => {
   const tpl = TEMPLATES.find((item) => item.id === templateId.value)
   return tpl ? t(tpl.titleKey) : '—'
 })
+
+/* ── S28-U4a：带父路由创建成功后自动挂载（补 S27-P4 缺口：parent_route_id 只建树嵌套，
+ *   拓扑连线与实际分发都来自 gw_route_condition —— 不加条件 = 拓扑孤立根 + 父不分发）── */
+
+/** 挂载适用 = 父路由核验命中且是 DISPATCH（条件挂在 BACKEND 上无分发语义，不写脏行） */
+const attachApplicable = computed(() => parentRoute.value?.dispatch === true)
+
+/** 挂载条件值 P：新路由路径去掉末尾一段通配（/** 或 /*），无通配用路径本身；
+ *  去完为空（整个路径就是通配，如 /**）回退原路径；多段通配只去末尾一段；查询串不属通配。 */
+function deriveAttachPrefix(rawPath: string): string {
+  const path = rawPath.trim()
+  if (path.endsWith('/**')) {
+    const stripped = path.slice(0, -3)
+    return stripped === '' ? path : stripped
+  }
+  if (path.endsWith('/*')) {
+    const stripped = path.slice(0, -2)
+    return stripped === '' ? path : stripped
+  }
+  return path
+}
+
+/** P 的实时推导（页顶提示与第 5 步汇总共用；路径未填时显示占位） */
+const attachPrefix = computed(() => deriveAttachPrefix(form.path))
+
+/** 挂载条件一句话（PATH CONTAINS P + 可在决策树修改），hint 与汇总行同一句 */
+const attachPlanText = computed(() =>
+  attachApplicable.value ? t('v2.wizard.parentAttachPlan', { name: parentRoute.value?.name ?? '', cond: attachPrefix.value || '—' }) : ''
+)
+
+/** listRoutes 原始树（targets 只留拍平结果；深度警示要按嵌套算层数） */
+const routeTree = ref<RouteNode[]>([])
+
+/** 父路由在路由树里的层数（根 = 1；树里找不到 / 未命中父路由 → null） */
+const parentDepth = computed<number | null>(() => {
+  const pid = parentRoute.value?.id
+  if (!pid) return null
+  const walk = (nodes: RouteNode[] | undefined, depth: number): number | null => {
+    for (const n of nodes ?? []) {
+      if (String(n.id) === pid) return depth
+      const found = walk(n.children, depth + 1)
+      if (found != null) return found
+    }
+    return null
+  }
+  return walk(routeTree.value, 1)
+})
+
+/** 父路由已在最大深度：再挂一层必超 MAX_DISPATCH_DEPTH。后端 create / addCondition 都不查深度
+ *  （只有发布预检 /validate 与导入包拒），故这里只警示不阻断，明示「超深链要等发布预检才拒」 */
+const parentAtMaxDepth = computed(() => parentDepth.value != null && parentDepth.value >= MAX_DISPATCH_DEPTH)
+
+/** 挂载失败态（null = 无；非空 = 创建已成功但 addCondition 失败，不跳转、可重试可离开；
+ *  prefix = 创建成功那一刻冻结的挂载条件值——重试只用冻结值，不取表单现值，防失败态
+ *  改路径后把别的前缀挂到已建成的路由上） */
+const attachFailed = ref<{ id: string; prefix: string; reason: string } | null>(null)
+const attaching = ref(false)
 
 function isTemplateId(v: unknown): v is TemplateId {
   return typeof v === 'string' && TEMPLATE_IDS.some((id) => id === v)
@@ -601,6 +709,9 @@ function stepDone(n: number): boolean {
 
 onMounted(() => {
   restoreDraft()
+  // S28-U4a：?type=DISPATCH|BACKEND 显式预选模板，压过草稿里恢复出来的 template；
+  // 非法/缺省 = 忽略（草稿恢复等其余行为不变）
+  if (TYPE_TEMPLATE[typeParam]) templateId.value = TYPE_TEMPLATE[typeParam]
   void loadPlugins()
   void loadTargets()
   // S27-P4：?parent 核验（异步；未命中前不出提示、payload 不携带）
@@ -674,9 +785,79 @@ function clearDraft() {
   }
 }
 
+/** 创建成功后的统一出口：带合法 ?from → 回来源页并 select 新路由（优先）；否则沿用原跳转
+ *  （DISPATCH → 画布决策树页 / BACKEND → 列表，S15-U4-2 口径）；id 缺失 → 回 from 不带 select。 */
+async function navigateAfterCreate(newId: string) {
+  if (fromTarget) {
+    await router.push(appendSelect(fromTarget, newId || undefined))
+    return
+  }
+  if (routeType.value === 'DISPATCH' && newId) {
+    await router.push(`/v2/routes/canvas/${newId}`)
+  } else {
+    await router.push('/v2/routes')
+  }
+}
+
+/** S28-U4a：挂到父分发（幂等）。先读父路由现有条件（GET /v1/v2/routes/{id}/decision-tree，
+ *  root.children = 该路由条件边、带 priority）：已有指向新路由的条件 = 已挂上（重试防重复
+ *  POST，直接当成功）；否则 addCondition(PATH CONTAINS，key=value=P，target=新路由，
+ *  priority = 现有最大 priority + 1)。S28-F4a：读失败 = 不挂载（按挂载失败处理，可重试）——
+ *  不带 priority 落库会按后端缺省 0 排到所有已有分支前面，新子路由路径宽时抢走原分支流量；
+ *  条件分发按 priority 升序求值（RouteDecisionTreeService：组内 priority 升序 = 求值序）。 */
+async function attachToParent(newId: string, prefix: string) {
+  const parent = parentRoute.value
+  if (!parent) return
+  let maxPriority: number
+  try {
+    const tree = await fetchDecisionTree(parent.id)
+    const branches = Array.isArray(tree?.children) ? tree.children : []
+    if (branches.some((b) => String(b?.target_route_id ?? '') === newId)) return
+    maxPriority = branches.reduce((m, b) => Math.max(m, Number(b?.priority ?? 0) || 0), 0)
+  } catch {
+    throw new Error(t('v2.wizard.attachReadFailed'))
+  }
+  await addCondition(parent.id, {
+    condition_type: 'PATH',
+    operator: 'CONTAINS',
+    condition_key: prefix,
+    condition_value: prefix,
+    target_route_id: newId,
+    priority: maxPriority + 1
+  })
+}
+
+/** 挂载失败后的「重试挂载」：幂等闸在 attachToParent（已有指向新路由的条件 = 成功不再 POST）；
+ *  前缀用失败态里冻结的值（不取表单现值） */
+async function retryAttach() {
+  const failed = attachFailed.value
+  if (!failed || attaching.value) return
+  attaching.value = true
+  try {
+    await attachToParent(failed.id, failed.prefix)
+    attachFailed.value = null
+    toast.success(t('v2.wizard.createSuccess'))
+    await navigateAfterCreate(failed.id)
+  } catch (e) {
+    attachFailed.value = { id: failed.id, prefix: failed.prefix, reason: e instanceof Error && e.message ? e.message : String(e) }
+  } finally {
+    attaching.value = false
+  }
+}
+
+/** 挂载失败的离开出口：不再挂载，按 ?from 规则回去并选中已创建的新路由 */
+async function skipAttach() {
+  const failed = attachFailed.value
+  if (!failed) return
+  attachFailed.value = null
+  toast.success(t('v2.wizard.createSuccess'))
+  await navigateAfterCreate(failed.id)
+}
+
 /** 创建：payload 对齐 createRoute 真实契约；失败停留当前步展示 e.message，可重试 */
 async function submit() {
-  if (submitting.value) return
+  // S28-U4a：挂载失败态走「重试挂载 / 离开」出口，不许再点完成创建重复建路由
+  if (submitting.value || attachFailed.value) return
   submitError.value = ''
   submitting.value = true
   try {
@@ -707,22 +888,29 @@ async function submit() {
       ]
     }
     const created = await createRoute(payload)
-    toast.success(t('v2.wizard.createSuccess'))
+    const newId = created?.id ? String(created.id) : ''
     clearDraft()
-    // S27-P4：带合法 ?from → 创建成功回来源页并 select 新路由（优先于原跳转）；
-    // 新路由 id 来源 = createRoute 响应 data.id（Long→String），id 缺失 → 回 from 不带 select。
-    if (fromTarget) {
-      await router.push(appendSelect(fromTarget, created?.id ? String(created.id) : undefined))
-      return
+    // S28-U4a：带父路由（DISPATCH）→ 创建成功后追加「挂载」；失败不许静默也不许丢：
+    // 不跳转，亮 wizard-attach-error（原因 + 重试挂载 + 离开出口），成功 toast 移到挂载有了结局再弹。
+    // S28-F4a：挂载条件值 P 在创建成功那一刻冻结进失败态（重试只用冻结值）；响应缺 id →
+    // 无法挂载也不许静默（路由已建成，toast.warning 明示去决策树手动加条件）。
+    if (attachApplicable.value) {
+      if (!newId) {
+        // 缺 id：warning 已含「路由已创建」，不再叠成功 toast 掩盖问题；照常按出口跳转（无 select 可带）
+        toast.warning(t('v2.wizard.attachNoIdWarn'))
+        await navigateAfterCreate(newId)
+        return
+      }
+      const prefix = deriveAttachPrefix(form.path)
+      try {
+        await attachToParent(newId, prefix)
+      } catch (e) {
+        attachFailed.value = { id: newId, prefix, reason: e instanceof Error && e.message ? e.message : String(e) }
+        return
+      }
     }
-    // S15-U4-2：分发模板创建成功直达该路由的画布决策树页（「加分支」所在页 = /v2/routes/canvas/{id}
-    // 的节点库，DecisionTree 页只读呈现无写操作；用户裁决「下一步加分支要自己找」收口）。
-    // BACKEND 模板仍回列表（E2E 03-10「创建成功并回到列表」口径不变）；created 无 id 兜底回列表。
-    if (routeType.value === 'DISPATCH' && created?.id) {
-      await router.push(`/v2/routes/canvas/${created.id}`)
-    } else {
-      await router.push('/v2/routes')
-    }
+    toast.success(t('v2.wizard.createSuccess'))
+    await navigateAfterCreate(newId)
   } catch (e) {
     submitError.value = e instanceof Error && e.message ? e.message : String(e)
   } finally {
@@ -731,8 +919,8 @@ async function submit() {
 }
 
 // vm 通道（jsdom 无法驱动 FcSelect 交互面，RouteEditForm.test.ts ⑥ 先例）：
-// 首分支表单状态与目标候选供测试经 wrapper.vm 驱动/断言
-defineExpose({ branchForm, targetOptions, targetsFailed, loadTargets })
+// 首分支表单状态与目标候选供测试经 wrapper.vm 驱动/断言（S28-U4a 增 templateId 读 ?type 预选）
+defineExpose({ branchForm, targetOptions, targetsFailed, loadTargets, templateId })
 </script>
 
 <style scoped lang="scss">
@@ -794,6 +982,12 @@ defineExpose({ branchForm, targetOptions, targetsFailed, loadTargets })
   color: var(--app-text-secondary); background: var(--app-bg-card);
   border: 1px solid var(--app-border-extra-light); border-radius: var(--app-radius-lg);
   .el-icon, svg { flex-shrink: 0; margin-top: 1px; }
+  /* S28-U4a：深度警示态（警示黄，配方同 wiz-banner.is-error 换 warning token） */
+  &.is-warn {
+    color: var(--app-color-warning-text-on-tint);
+    background: color-mix(in srgb, var(--app-color-warning) 12%, transparent);
+    border-color: color-mix(in srgb, var(--app-color-warning) 30%, transparent);
+  }
 }
 
 /* 错误条（步内校验 / 创建失败）——与 List.vue hint-banner 同一 token 配方 */
