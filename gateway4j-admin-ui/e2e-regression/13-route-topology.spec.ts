@@ -4,6 +4,8 @@ import type { Locator, Page, Route } from '@playwright/test'
 /**
  * 13 · 路由拓扑 / 总览拓扑的 S28 回归钉（S28-P 批；建议清单来自 S28-FV 评审报告 §9 +
  * ticket-u2-edge-label / ticket-u3-drag-follow / ticket-u4b-add-menu 的验收口径）。
+ * S29-P 追加 13-08/09/10：「自动排版」（S29-U1，f5fbe3e）的回归钉——只读 + 拦截，
+ * 不建任何路由/布局数据（与 13-04~06 的建夹具批不同）。
  *
  * 钉什么（票面 7 条，一条一用例）：
  *   13-01 总览迷你图：标签盒 ∩ 节点盒 = 空（U2 R1 缺省布局零遮挡，只读）+「实时事件」
@@ -25,6 +27,19 @@ import type { Locator, Page, Route } from '@playwright/test'
  *   13-06 挂载失败可重试且幂等：page.route abort 第一次 POST conditions → 「已创建未挂载」
  *        态 → 重试挂载成功 → 父分发指向该子路由的条件恰 1 条、createRoute 恰 1 次。
  *   13-07a/b 工具条「新建路由」「新建分发路由」仍跳页（S28 未改行为，只读各一条）。
+ *   13-08 自动排版 + 撤销（S29-U1）：无确认框直接执行；节点回自动布局（网关中心 ≈ 根路由组
+ *        中心、api_gateway(-100) 中心 ≈ 其子节点首尾中心，包围盒容差 1px）；撤销条（已自动
+ *        排版 + 倒计时 + 撤销钮）出现、按钮转置灰并提示「当前已是自动排版」；10s 内撤销 →
+ *        两颗钉节点逐个回到手动坐标、撤销条消失、按钮恢复可用。
+ *   13-09 自动排版超时落定（S29-U1）：不点撤销，撤销条约 10s 自行消失后节点保持自动位置、
+ *        按钮仍置灰。
+ *   13-08/09 布局零透传（票面铁律：布局是多用户共用数据、开发库存着用户自己拖的布局）：
+ *        page.route 同时接管布局 GET（回固定手动布局夹具：backend--104/-105 在明显偏离自动
+ *        位置的坐标）与写（DELETE/PATCH 本地 fulfill 并计数、宽匹配兜底收口形态外）；头尾各
+ *        一次真实接口（apiCall）读 version 断言前后一致 —— 自动排版的实现是 DELETE 服务端
+ *        布局，绝不许透传。
+ *   13-10 总览迷你图完整可见（只读）：所有 .topo-node 包围盒都落在 .topo-scroll 可视区内、
+ *        无内部滚动条（标签零相交已由 13-01 钉住，此处不重复）。
  *
  * S28-V 实跑修复（只动钉、不动产品）：① 13-03 的「放行写」计数器与被拦计数同支自增，
  * 断言 =0 与「被拦恰 1 条」自相矛盾永假 —— 改为宽匹配兜底 escapedWrites（=0）+ version
@@ -150,7 +165,155 @@ async function layoutVersion(page: Page): Promise<string> {
   return String(rec.version ?? '')
 }
 
-test.describe('BL-13 路由拓扑钉（S28）', () => {
+// ── S29-P：自动排版钉（13-08/09）共用零件 ─────────────────────────────────────
+/** 手动布局夹具（拦截应答固定内容，只进页面内存）：-104/-105 放在明显偏离自动位置的坐标
+ *  （自动位置：-104 在 api_gateway 子树第 3 列的行带上、-105 在根路由列 x=348）。非空
+ *  positions 是「有手动位置」态的前提（空 = 按钮置灰，13-08/09 都进不了执行分支）。 */
+const MANUAL_FIXTURE: Record<string, { x: number; y: number }> = {
+  'backend--104': { x: 1400, y: 30 },
+  'backend--105': { x: 40, y: 640 },
+}
+
+/** 1px 容差坐标比对（readAutoGeom 的内联 left/top 是整数舞台坐标；任一侧缺位 = false） */
+function near(p: { x: number; y: number } | null, q: { x: number; y: number } | null): boolean {
+  if (!p || !q) return false
+  return Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1
+}
+
+/** 布局接管（零透传口径同 13-03，但 GET 一并接管）：注册【前】先真实读一次 version 作头值；
+ *  此后页面视角里 GET /v1/ui/layouts/route-topology 恒回固定手动布局夹具（version 900，
+ *  只进页面内存随上下文销毁）、PATCH / DELETE 本地 fulfill 并计数、宽匹配兜底收口形态外写。
+ *  unroute() 幂等撤掉全部拦截（尾读 version 前调用一次；finally 再调一次兜失败路径）——
+ *  自动排版的实现是 DELETE 服务端布局，而开发库 gw_ui_layout 存着用户自己拖的布局，
+ *  任何钉都绝不许把它透传到真实后端。 */
+interface LayoutIntercept {
+  versionBefore: string
+  intercepted: Array<{ method: string; body: string }>
+  escapedCount: () => number
+  unroute: () => Promise<void>
+}
+
+async function interceptLayoutWithManualFixture(
+  page: Page,
+  fixturePositions: Record<string, { x: number; y: number }>
+): Promise<LayoutIntercept> {
+  const versionBefore = await layoutVersion(page)
+  const intercepted: Array<{ method: string; body: string }> = []
+  let escaped = 0
+  const fulfillOk = async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 0,
+        success: true,
+        message: 'ok',
+        data: { layout_key: 'route-topology', layout: { v: 1, positions: {} }, version: '900', updated_by: null, updated_at: null },
+      }),
+    })
+  }
+  const widePred = (url: URL) => url.pathname.toLowerCase().includes('/ui/layouts')
+  const layoutPred = (url: URL) => url.pathname.startsWith('/v1/ui/layouts/')
+  const wideHandler = async (route: Route) => {
+    escaped += 1
+    await fulfillOk(route)
+  }
+  const layoutHandler = async (route: Route) => {
+    const req = route.request()
+    if (req.method() === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 0,
+          success: true,
+          message: 'ok',
+          data: {
+            layout_key: 'route-topology',
+            layout: { v: 1, positions: fixturePositions },
+            version: '900',
+            updated_by: null,
+            updated_at: null,
+          },
+        }),
+      })
+      return
+    }
+    intercepted.push({ method: req.method(), body: req.postData() ?? '' })
+    await fulfillOk(route)
+  }
+  // 先注册宽兜底、后注册精确匹配（Playwright 后注册者优先）——与 13-03 同款收口
+  await page.route(widePred, wideHandler)
+  await page.route(layoutPred, layoutHandler)
+  return {
+    versionBefore,
+    intercepted,
+    escapedCount: () => escaped,
+    unroute: async () => {
+      await page.unroute(widePred, wideHandler)
+      await page.unroute(layoutPred, layoutHandler)
+    },
+  }
+}
+
+/** 自动布局几何读数（包围盒口径，单次 evaluate 快照）：
+ *  - gwDelta = 网关中心 cy − 根路由组中心 cy（根 = 没有「非网关来源」边指向的路由节点，
+ *    与布局侧 rootCenters 同一定义）；
+ *  - kidDelta = api_gateway(-100) 中心 cy − 其子节点首尾中心 cy（兄弟按子树 DFS 序占连续
+ *    行带 → 首尾即 min/max，不依赖 DOM 顺序）；布局侧父中心 = 首尾子中心平均，二者应相等；
+ *  - pos104/pos105 = 两颗钉节点内联 left/top（舞台坐标，与 pan/zoom 缩放无关）。
+ *  读不到时给 1e9 让 expect.poll 超时显形，不静默通过。 */
+interface AutoGeomRead {
+  gwDelta: number
+  kidDelta: number
+  roots: number
+  kids: number
+  pos104: { x: number; y: number } | null
+  pos105: { x: number; y: number } | null
+}
+
+function readAutoGeom(page: Page): Promise<AutoGeomRead> {
+  return page.evaluate(() => {
+    const cyOf = (el: Element) => {
+      const b = el.getBoundingClientRect()
+      return b.top + b.height / 2
+    }
+    const centers = new Map<string, number>()
+    for (const el of Array.from(document.querySelectorAll('.topo-node'))) {
+      const key = (el.getAttribute('data-testid') ?? '').slice('topo-node-'.length)
+      if (key) centers.set(key, cyOf(el))
+    }
+    const eidOf = (key: string) => key.replace(/^(dispatch|backend)-/, '')
+    const targets = new Set<string>()
+    const kids100: string[] = []
+    for (const el of Array.from(document.querySelectorAll('.topo-edge'))) {
+      // 边 testid = topo-edge-<fromEid>-<toEid>；负数 id 自带连字符 → 末段 -?\d+$ 拆出 to
+      const m = /^topo-edge-(.+?)-(-?\d+)$/.exec(el.getAttribute('data-testid') ?? '')
+      if (!m) continue
+      if (m[1] !== 'gw') targets.add(m[2]) // gw→根 的合成边不计入（布局侧同样不建 parentOf）
+      if (m[1] === '-100') kids100.push(m[2])
+    }
+    const rootCy = Array.from(centers.entries())
+      .filter(([k]) => /^(dispatch|backend)-/.test(k) && !targets.has(eidOf(k)))
+      .map(([, c]) => c)
+    const gw = centers.get('gateway')
+    const kidCy = kids100
+      .map((id) => centers.get(`backend-${id}`) ?? centers.get(`dispatch-${id}`))
+      .filter((c): c is number => c != null)
+    const gwDelta = gw != null && rootCy.length > 0 ? Math.abs(gw - (Math.min(...rootCy) + Math.max(...rootCy)) / 2) : 1e9
+    const c100 = centers.get('dispatch--100') ?? centers.get('backend--100')
+    const kidDelta = c100 != null && kidCy.length >= 2 ? Math.abs(c100 - (Math.min(...kidCy) + Math.max(...kidCy)) / 2) : 1e9
+    const posOf = (key: string): { x: number; y: number } | null => {
+      const st = document.querySelector(`[data-testid="topo-node-${key}"]`)?.getAttribute('style') ?? ''
+      const l = /left:\s*(-?\d+(?:\.\d+)?)px/.exec(st)
+      const t = /top:\s*(-?\d+(?:\.\d+)?)px/.exec(st)
+      return l && t ? { x: Number(l[1]), y: Number(t[1]) } : null
+    }
+    return { gwDelta, kidDelta, roots: rootCy.length, kids: kidCy.length, pos104: posOf('backend--104'), pos105: posOf('backend--105') }
+  })
+}
+
+test.describe('BL-13 路由拓扑钉（S28/S29）', () => {
   test.beforeEach(async ({ page }) => {
     await loginV2(page, '/v2/routes/topology')
   })
@@ -597,5 +760,182 @@ test.describe('BL-13 路由拓扑钉（S28）', () => {
     await page.getByTestId('rt-create-dispatch').click()
     await expect(page).toHaveURL(/\/v2\/routes\/wizard$/, { timeout: 15_000 })
     writeEvidence('topo', '13-07b-toolbar-create-dispatch-jump', diag)
+  })
+
+  // S29-U1 主链路（S29-P 钉）。自动排版 = 清手动位置回树布局 + 10s 撤销窗口；实现是 DELETE
+  // 服务端布局 —— 本钉把布局 GET/写全部拦在 Playwright 路由层（本地 fulfill、绝不透传），
+  // 头尾各一次真实接口读 version 断言一致（见 interceptLayoutWithManualFixture 头注）。
+  test('13-08 (S29钉) 自动排版 + 撤销：无确认框、节点回自动布局（网关/-100 对中，容差 1px）、撤销条 + 按钮置灰提示、撤销还原手动坐标；布局写零透传', async ({ page, shot, diag }) => {
+    const ic = await interceptLayoutWithManualFixture(page, MANUAL_FIXTURE)
+    try {
+      // 整页导航让拦截应答进图（beforeEach 那次装载读到的是真实布局，不带夹具坐标）
+      await gotoTopology(page, () => page.goto('/v2/routes/topology'))
+      const autoBtn = page.getByTestId('topo-auto-layout')
+      await expect(autoBtn, '带文字「自动排版」钮应渲染（admin 有 route:edit）').toBeVisible({ timeout: 20_000 })
+      await expect(autoBtn, '有手动位置 → 可用且提示=自动排版').toBeEnabled()
+      await expect(autoBtn).toHaveAttribute('title', '自动排版')
+      // 两颗钉节点确实在手动坐标上（拦截 GET 生效；内联 left/top = 舞台坐标，缩放无关）
+      await expect
+        .poll(
+          async () => {
+            const g = await readAutoGeom(page)
+            return near(g.pos104, MANUAL_FIXTURE['backend--104']) && near(g.pos105, MANUAL_FIXTURE['backend--105'])
+          },
+          { timeout: 15_000 }
+        )
+        .toBe(true)
+      await autoBtn.click()
+      // 无确认框（口径同 helpers v2Confirm：只数可见的 fc-confirm-dialog，壳层常驻隐藏 modal 不算）
+      await expect(page.locator('.fc-dialog.fc-confirm-dialog:visible')).toHaveCount(0)
+      // 撤销条出现：已自动排版 + 倒计时 + 撤销钮可用
+      await expect(page.getByTestId('rt-undo-bar')).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('rt-layout-undo')).toContainText('已自动排版')
+      await expect(page.getByTestId('rt-layout-undo-countdown')).toHaveText(/^\d+s$/)
+      await expect(page.getByTestId('rt-layout-undo-btn')).toBeEnabled()
+      // 节点回自动位置：网关中心 ≈ 根路由组中心、-100 中心 ≈ 其子节点首尾中心（包围盒，容差 1px）
+      await expect
+        .poll(
+          async () => {
+            const g = await readAutoGeom(page)
+            return Math.max(g.gwDelta, g.kidDelta)
+          },
+          { timeout: 10_000 }
+        )
+        .toBeLessThanOrEqual(1)
+      const gAuto = await readAutoGeom(page)
+      expect(gAuto.roots, '应能从图上识别出根路由组（对中读数才成立）').toBeGreaterThan(0)
+      expect(gAuto.kids, 'api_gateway 应有 ≥2 个子节点参与首尾对中').toBeGreaterThanOrEqual(2)
+      expect(gAuto.pos104, '-104 节点应在图上').toBeTruthy()
+      expect(gAuto.pos105, '-105 节点应在图上').toBeTruthy()
+      expect(near(gAuto.pos104, MANUAL_FIXTURE['backend--104']), '-104 应离开手动坐标').toBe(false)
+      expect(near(gAuto.pos105, MANUAL_FIXTURE['backend--105']), '-105 应离开手动坐标').toBe(false)
+      // 按钮转置灰 + 提示「当前已是自动排版」
+      await expect(autoBtn, '手动位置清空 → 按钮置灰').toBeDisabled()
+      await expect(autoBtn).toHaveAttribute('title', '当前已是自动排版')
+      await shot('topo', '13-08-auto-layout-done', false)
+      // 10s 窗口内撤销：手动坐标逐个还原（容差 1px）、撤销条消失、按钮恢复可用
+      await page.getByTestId('rt-layout-undo-btn').click()
+      await expect
+        .poll(
+          async () => {
+            const g = await readAutoGeom(page)
+            return near(g.pos104, MANUAL_FIXTURE['backend--104']) && near(g.pos105, MANUAL_FIXTURE['backend--105'])
+          },
+          { timeout: 10_000 }
+        )
+        .toBe(true)
+      await expect(page.getByTestId('rt-undo-bar')).toBeHidden({ timeout: 10_000 })
+      await expect(autoBtn, '撤销后手动位置回来 → 按钮恢复可用').toBeEnabled()
+      await expect(autoBtn).toHaveAttribute('title', '自动排版')
+      await shot('topo', '13-08-undo-restored', false)
+      // 零透传核对：被拦 DELETE 恰 1 次、PATCH ≥1 次（撤销写回的去抖 PATCH，1s 内到达）、形态外兜底 0
+      await expect
+        .poll(() => ic.intercepted.filter((w) => w.method === 'PATCH').length, { timeout: 8_000 })
+        .toBeGreaterThanOrEqual(1)
+      expect(ic.intercepted.filter((w) => w.method === 'DELETE'), `被拦 DELETE 应恰 1 次（实际 ${JSON.stringify(ic.intercepted.map((w) => w.method))}）`).toHaveLength(1)
+      expect(ic.escapedCount(), `布局写应全部被拦本地（形态外兜底 ${ic.escapedCount()} 条）`).toBe(0)
+      // 撤掉拦截后真实接口尾读 version：与头值一致 = 开发库的用户布局零改动
+      await ic.unroute()
+      const versionAfter = await layoutVersion(page)
+      expect(versionAfter, `服务端布局 version 应前后一致（前 ${ic.versionBefore} / 后 ${versionAfter}）`).toBe(ic.versionBefore)
+      writeEvidence(
+        'topo',
+        '13-08-auto-layout-undo-zero-write',
+        diag,
+        `拦截=${JSON.stringify(ic.intercepted.map((w) => w.method))} 形态外=${ic.escapedCount()} version ${ic.versionBefore}→${versionAfter} 对中偏差=${JSON.stringify({ gw: gAuto.gwDelta, kid: gAuto.kidDelta, roots: gAuto.roots, kids: gAuto.kids })}`
+      )
+    } finally {
+      await ic.unroute()
+    }
+  })
+
+  // S29-U1 超时分支（S29-P 钉）：不点撤销，撤销条约 10s 自行消失 —— 落定后节点保持自动
+  // 位置、按钮仍置灰；零透传口径与 13-08 相同（超时路径只有那次被拦 DELETE、无 PATCH 写回）。
+  test('13-09 (S29钉) 自动排版超时落定：撤销条约 10s 自行消失后节点保持自动位置、按钮仍置灰；布局写零透传', async ({ page, shot, diag }) => {
+    const ic = await interceptLayoutWithManualFixture(page, MANUAL_FIXTURE)
+    try {
+      await gotoTopology(page, () => page.goto('/v2/routes/topology'))
+      const autoBtn = page.getByTestId('topo-auto-layout')
+      await expect(autoBtn).toBeVisible({ timeout: 20_000 })
+      await expect(autoBtn).toBeEnabled()
+      await expect
+        .poll(
+          async () => {
+            const g = await readAutoGeom(page)
+            return near(g.pos104, MANUAL_FIXTURE['backend--104']) && near(g.pos105, MANUAL_FIXTURE['backend--105'])
+          },
+          { timeout: 15_000 }
+        )
+        .toBe(true)
+      await autoBtn.click()
+      await expect(page.getByTestId('rt-layout-undo-btn')).toBeVisible({ timeout: 10_000 })
+      // 回自动位置（对中口径同 13-08），记下此刻坐标
+      await expect
+        .poll(
+          async () => {
+            const g = await readAutoGeom(page)
+            return Math.max(g.gwDelta, g.kidDelta)
+          },
+          { timeout: 10_000 }
+        )
+        .toBeLessThanOrEqual(1)
+      const gAuto = await readAutoGeom(page)
+      // 不撤销：等撤销条自己消失（10s 窗口 + 余量；toBeHidden 对已卸载元素也判 hidden）
+      await expect(page.getByTestId('rt-undo-bar')).toBeHidden({ timeout: 16_000 })
+      // 落定：节点保持自动位置（与刚点完时一致，容差 1px）、按钮仍置灰 + 提示
+      const gSettled = await readAutoGeom(page)
+      expect(near(gSettled.pos104, gAuto.pos104), '超时后 -104 应保持自动位置').toBe(true)
+      expect(near(gSettled.pos105, gAuto.pos105), '超时后 -105 应保持自动位置').toBe(true)
+      expect(near(gSettled.pos104, MANUAL_FIXTURE['backend--104']), '超时后不应回到手动坐标').toBe(false)
+      await expect(autoBtn).toBeDisabled()
+      await expect(autoBtn).toHaveAttribute('title', '当前已是自动排版')
+      await shot('topo', '13-09-auto-layout-timeout', false)
+      // 零透传核对：被拦 DELETE 恰 1 次、无 PATCH 写回（超时不落任何写）、形态外兜底 0、version 前后一致
+      expect(ic.intercepted.filter((w) => w.method === 'DELETE'), `被拦 DELETE 应恰 1 次（实际 ${JSON.stringify(ic.intercepted.map((w) => w.method))}）`).toHaveLength(1)
+      expect(ic.intercepted.filter((w) => w.method === 'PATCH'), `超时路径不应有 PATCH（实际 ${JSON.stringify(ic.intercepted.map((w) => w.method))}）`).toHaveLength(0)
+      expect(ic.escapedCount(), `布局写应全部被拦本地（形态外兜底 ${ic.escapedCount()} 条）`).toBe(0)
+      await ic.unroute()
+      const versionAfter = await layoutVersion(page)
+      expect(versionAfter, `服务端布局 version 应前后一致（前 ${ic.versionBefore} / 后 ${versionAfter}）`).toBe(ic.versionBefore)
+      writeEvidence(
+        'topo',
+        '13-09-auto-layout-timeout-zero-write',
+        diag,
+        `拦截=${JSON.stringify(ic.intercepted.map((w) => w.method))} 形态外=${ic.escapedCount()} version ${ic.versionBefore}→${versionAfter}`
+      )
+    } finally {
+      await ic.unroute()
+    }
+  })
+
+  // S29-P 只读补钉：总览迷你图「完整可见」——13-01 已钉标签零相交，这里补图不溢出卡片：
+  // 所有 .topo-node 包围盒都落在 .topo-scroll 可视区内、容器无内部滚动条（总览不吃服务端
+  // 布局、本钉只读，无任何拦截）。
+  test('13-10 (S29钉) 总览迷你图完整可见：所有节点包围盒都在 .topo-scroll 可视区内、无内部滚动条（只读）', async ({ page, shot, diag }) => {
+    await page.goto('/v2/overview')
+    await expect(page.getByTestId('topo-canvas')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.topo-node').first()).toBeVisible({ timeout: 20_000 })
+    const fit = await page.evaluate(() => {
+      const scroll = document.querySelector('.topo-scroll')
+      if (!scroll) return null
+      const s = scroll.getBoundingClientRect()
+      const bad = Array.from(document.querySelectorAll('.topo-node'))
+        .map((el) => ({ key: el.getAttribute('data-testid') ?? '?', b: el.getBoundingClientRect() }))
+        .filter(({ b }) => b.left < s.left - 0.5 || b.top < s.top - 0.5 || b.right > s.right + 0.5 || b.bottom > s.bottom + 0.5)
+        .map(({ key, b }) => `${key}@[${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.right)},${Math.round(b.bottom)}]`)
+      return {
+        bad,
+        overflowX: scroll.scrollWidth - scroll.clientWidth,
+        overflowY: scroll.scrollHeight - scroll.clientHeight,
+        nodes: document.querySelectorAll('.topo-node').length,
+      }
+    })
+    expect(fit, '总览页应有 .topo-scroll 容器').toBeTruthy()
+    expect(fit!.nodes, '总览迷你图应渲染节点').toBeGreaterThan(0)
+    expect(fit!.bad, `所有节点应完整落在 .topo-scroll 可视区内；出界: ${fit!.bad.join(' | ')}`).toEqual([])
+    expect(fit!.overflowX, `无横向内部滚动（scrollWidth−clientWidth=${fit!.overflowX}）`).toBeLessThanOrEqual(1)
+    expect(fit!.overflowY, `无纵向内部滚动（scrollHeight−clientHeight=${fit!.overflowY}）`).toBeLessThanOrEqual(1)
+    await shot('topo', '13-10-overview-fully-visible', false)
+    writeEvidence('topo', '13-10-overview-fully-visible', diag, `节点数=${fit!.nodes} 横向溢出=${fit!.overflowX} 纵向溢出=${fit!.overflowY}`)
   })
 })

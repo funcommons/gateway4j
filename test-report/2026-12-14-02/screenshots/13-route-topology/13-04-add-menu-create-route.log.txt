@@ -1,0 +1,47 @@
+用例: 13-04-add-menu-create-route
+时间: 2026-12-13T17:17:34.706Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/monitor/topology :: net::ERR_ABORTED
+GET http://localhost:9302/v1/routes :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 POST /v1/routes
+200 GET /v1/monitor/topology
+200 POST /v1/routes
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 POST /v1/auth/refresh
+200 GET /v1/permissions
+200 POST /v1/auth/login
+200 GET /v1/permissions
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/topology
+200 POST /v1/routes
+200 GET /v1/v2/routes/2132163021534330881/decision-tree
+200 POST /v1/routes/2132163021534330881/conditions
+200 GET /v1/routes
+200 GET /v1/monitor/topology
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/routes
+200 GET /v1/routes/2132163024692641794
+200 GET /v1/v2/routes/2132163021534330881/decision-tree
+
+--- Extra ---
+父=2132163021534330881 新=2132163024692641794 目标=2132163021483999234 计划句=创建后挂到〈e2e_u4b_mxm3wt47126_p〉：分发条件 PATH CONTAINS 〈/e2e/u4b_mxm3wt47126/new〉，可在决策树修改
