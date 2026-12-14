@@ -353,19 +353,19 @@ describe('S6 — 批量发布成功收尾 → start() 重启同步轮询到 sync
   })
 })
 
-// ── S7 单条 act-publish 仅导航，不重启轮询 ─────────────────────────────────
+// ── S7 单条 act-publish 页内直接发布并重启轮询 ────────────────────────────
 
-describe('S7 — 行内 act-publish 仅导航到 Publish 页（回调在那边），List 不重启同步轮询', () => {
-  it('展开 r1 → act-publish → 跳转 /v2/publish/r1，getSyncStatus 不新增调用', async () => {
+describe('S7 — 行内 act-publish 直接发布（bulkPublishRoutes）并重启同步轮询', () => {
+  it('展开 DRAFT 行 r4 → act-publish → confirm → bulkPublishRoutes(["r4"]) + getSyncStatus 重启第二轮', async () => {
     mocks.getSyncStatus.mockResolvedValue(inSync(true))
-    const { wrapper, router } = await factory()
+    const { wrapper } = await factory()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.getSyncStatus).toHaveBeenCalledTimes(1)
-    await one(wrapper, 'route-expand-r1').trigger('click')
+    await one(wrapper, 'route-expand-r4').trigger('click')
     await flushPromises()
     await one(wrapper, 'act-publish').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/publish/r1')
-    expect(mocks.getSyncStatus, '单条发布入口是导航语义，不触发同步轮询').toHaveBeenCalledTimes(1)
+    expect(mocks.bulkPublishRoutes).toHaveBeenCalledWith(['r4'])
+    expect(mocks.getSyncStatus, '页内直接发布成功后重启同步轮询').toHaveBeenCalledTimes(2)
   })
 })

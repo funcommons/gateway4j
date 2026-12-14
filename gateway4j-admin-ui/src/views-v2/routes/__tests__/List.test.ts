@@ -82,6 +82,14 @@ vi.mock('@/composables/usePermission', () => ({
     canEdit: mocks.canEdit
   })
 }))
+vi.mock('@/views-v2/routes/RouteEditForm.vue', () => ({
+  default: {
+    name: 'RouteEditFormStub',
+    props: ['routeId'],
+    emits: ['saved', 'cancel'],
+    template: '<div data-testid="ref-stub" :data-route-id="routeId" />'
+  }
+}))
 
 import List from '@/views-v2/routes/List.vue'
 // 类型仅编译期使用（import type 运行时擦除，不触碰 vi.mock 工厂）
@@ -288,19 +296,18 @@ describe('v2 routes/List — 展开行懒加载与三卡片', () => {
 })
 
 describe('v2 routes/List — 快捷动作', () => {
-  it('调试→/v2/debug、编辑画布→/v2/routes/canvas/r1、发布→/v2/publish/r1', async () => {
-    const { wrapper, router } = await factory()
-    await wrapper.find('[data-testid="route-expand-r1"]').trigger('click')
+  it('DRAFT 行：编辑→页内弹窗 RouteEditForm、发布→页内直接 bulkPublishRoutes', async () => {
+    const { wrapper } = await factory()
+    await wrapper.find('[data-testid="route-expand-r4"]').trigger('click')
     await flushPromises()
-    await wrapper.find('[data-testid="act-debug"]').trigger('click')
+    await cell(wrapper, 'r4', 'act-edit').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/debug')
-    await wrapper.find('[data-testid="act-canvas"]').trigger('click')
+    const editForm = wrapper.findComponent({ name: 'RouteEditFormStub' })
+    expect(editForm.exists()).toBe(true)
+    expect(editForm.props('routeId')).toBe('r4')
+    await cell(wrapper, 'r4', 'act-publish').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/canvas/r1')
-    await wrapper.find('[data-testid="act-publish"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/publish/r1')
+    expect(mocks.bulkPublishRoutes).toHaveBeenCalledWith(['r4'])
   })
 
   it('复制配置 → duplicateRoute(r1)', async () => {
@@ -409,8 +416,8 @@ describe('P4f① 下线/删除 — 渲染与状态门禁', () => {
     await wrapper.find('[data-testid="route-expand-d1"]').trigger('click')
     await flushPromises()
     // 展开区健康校验：只读钮仍在（证明展开与断言通道有效），写钮被 canEdit 隐藏
-    expect(cell(wrapper, 'p1', 'act-detail').exists()).toBe(true)
-    expect(cell(wrapper, 'd1', 'act-detail').exists()).toBe(true)
+    expect(cell(wrapper, 'p1', 'act-copy').exists()).toBe(true)
+    expect(cell(wrapper, 'd1', 'act-copy').exists()).toBe(true)
     expect(cell(wrapper, 'p1', 'act-offline').exists()).toBe(false)
     expect(cell(wrapper, 'd1', 'act-delete').exists()).toBe(false)
   })

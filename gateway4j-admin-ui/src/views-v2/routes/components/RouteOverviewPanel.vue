@@ -54,9 +54,6 @@
       <ul class="ov-shadow-list">
         <li v-for="(msg, i) in shadow.messages" :key="i" :data-testid="`rt-shadow-msg-${i}`">{{ msg }}</li>
       </ul>
-      <button type="button" class="ov-shadow-go" data-testid="rt-shadow-go" @click="emit('action', 'detail')">
-        {{ t('v2.routeOverview.shadowGoDetail') }}
-      </button>
     </div>
 
     <!-- action area: entries + visibility come from buildRouteMenu (list-page parity);

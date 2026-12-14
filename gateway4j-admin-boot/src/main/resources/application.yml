@@ -193,12 +193,8 @@ framework4j:
       - /v1/auth/**
       - /v1/routes/**
       - /v1/plugins/**
-      - /v1/users/**
-      - /v1/roles/**
-      - /v1/config/**
       - /v1/v2/debug/**
       - /v1/open/**
-      # S27-B1：UI 布局端点（PATCH 60/min/IP + DELETE 30/min/IP 注解；GET 落 default-limit 兜底）
       - /v1/ui/layouts/**
     whitelist-paths: []
     whitelist-ips: []
@@ -212,6 +208,11 @@ framework4j:
     table-name: audit_log
 
 gateway4j:
+  # 管理后台单管理员账密（支持明文或 $2a$/$2b$/{bcrypt} 哈希，移除数据库用户管理表）
+  admin:
+    username: ${GATEWAY4J_ADMIN_USERNAME:admin}
+    password: ${GATEWAY4J_ADMIN_PASSWORD:admin123}
+
   # S19-B1 启动密钥守卫（StartupSecretGuard）判定输入之一：admin 侧无路由环境语义
   # （数据面才有 ConfigService.ENV_PROPERTY），校验与否由 security.startup-check 开关控制。
   env: ${GATEWAY4J_ENV:default}

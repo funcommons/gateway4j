@@ -4,11 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
-import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
-import fun.commons.gateway4j.admin.service.RouteCanvasService;
-import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.admin.web.AdminGlobalExceptionHandler;
 import fun.commons.gateway4j.common.model.Route;
@@ -59,9 +55,8 @@ class RouteControllerSortOrderValidationTest {
     void setUp() {
         routeService = mock(RouteService.class);
         RouteController controller = new RouteController(routeService,
-                mock(RouteCanvasService.class), mock(RouteCanvasApplyService.class),
-                mock(RouteBindingService.class), mock(RouteEnvironmentDiffService.class),
-                mock(RouteVersionService.class), mock(ConfigSyncStatusService.class),
+                mock(RouteBindingService.class),
+                mock(ConfigSyncStatusService.class),
                 mock(ShadowCheckService.class));
         ObjectMapper snakeCase = new ObjectMapper()
                 .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);

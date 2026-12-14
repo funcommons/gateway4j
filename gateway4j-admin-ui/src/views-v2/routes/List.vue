@@ -123,9 +123,6 @@
           <span v-else-if="whoResult.dispatchNoTarget" class="lst-who-via">{{ t('v2.routes.whoDispatchNoTarget') }}</span>
         </template>
         <span v-else class="lst-who-none" data-testid="lst-who-none">{{ t('v2.routes.whoNone') }}</span>
-        <router-link v-if="whoResult.debugTo" class="lst-who-debug" data-testid="lst-who-debug" :to="whoResult.debugTo">
-          {{ t('v2.routes.whoDebug') }}
-        </router-link>
       </div>
 
       <FcSkeleton v-if="loading" variant="text" :rows="8" />
@@ -242,19 +239,17 @@
                   <span data-testid="route-status"><FcStatusBadge v-bind="statusBadge(row)" /></span>
                   <!-- S13-U8 遮蔽图标：shadow_warnings 非空才渲染（certain 红 / possible 琥珀；
                        title=各条 message 换行拼接；点击跳详情——横幅在那；不触发行展开） -->
-                  <button
+                  <span
                     v-if="shadowLevel(row)"
-                    type="button"
                     class="rt-shadow"
                     :class="`is-${shadowLevel(row)}`"
                     :data-level="shadowLevel(row)"
                     :data-testid="`route-shadow-${row.id}`"
                     :title="shadowTitle(row)"
                     :aria-label="t('v2.routes.shadowAria')"
-                    @click.stop="goDetail(row.id)"
                   >
                     <FcIcon name="ri-error-warning-line" :size="13" />
-                  </button>
+                  </span>
                 </td>
                 <td class="col-num" data-testid="route-hits"><span class="rt-num">{{ formatHits(summaryOf(row.id)?.hits_24h) }}</span></td>
                 <td class="col-num" data-testid="route-p95"><span class="rt-num">{{ formatMs(summaryOf(row.id)?.p95_latency_ms) }}</span></td>
@@ -270,16 +265,6 @@
                   <!-- S17-U3 S-8：快捷钮文字提示走 FcTooltip（content 与 aria-label 同文案；
                        原生 title 摘除避免双显，读屏仍走 aria-label） -->
                   <div class="rt-qa">
-                    <FcTooltip :content="t('v2.routes.actDetail')" placement="top">
-                      <FcButton variant="text" size="sm" circle :data-testid="`qa-detail-${row.id}`" :aria-label="t('v2.routes.actDetail')" @click.stop="goDetail(row.id)">
-                        <FcIcon name="ri-file-list-3-line" :size="13" />
-                      </FcButton>
-                    </FcTooltip>
-                    <FcTooltip :content="t('v2.routes.actTry')" placement="top">
-                      <FcButton variant="text" size="sm" circle :data-testid="`qa-try-${row.id}`" :aria-label="t('v2.routes.actTry')" @click.stop="goTry(row)">
-                        <FcIcon name="ri-flask-line" :size="13" />
-                      </FcButton>
-                    </FcTooltip>
                     <FcTooltip v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" :content="t('common.edit')" placement="top">
                       <FcButton variant="text" size="sm" circle :data-testid="`qa-edit-${row.id}`" :aria-label="t('common.edit')" @click.stop="goEdit(row.id)">
                         <FcIcon name="ri-edit-line" :size="13" />
@@ -336,28 +321,11 @@
                       <FcSectionCard padding="sm" shadow="sm" class="rt-card" data-testid="card-actions">
                         <p class="rt-card-title">{{ t('v2.routes.cardActions') }}</p>
                         <div class="rt-card-body rt-wrap">
-                          <!-- S8 顺带：详情入口（v2 详情页），只增不改既有元素 -->
-                          <FcButton variant="secondary" size="sm" data-testid="act-detail" @click="router.push(`/v2/routes/${row.id}/detail`)">
-                            <FcIcon name="ri-file-list-3-line" :size="13" />
-                            {{ t('v2.routes.actDetail') }}
-                          </FcButton>
-                          <FcButton variant="secondary" size="sm" data-testid="act-debug" @click="router.push('/v2/debug')">
-                            <FcIcon name="ri-terminal-line" :size="13" />
-                            {{ t('v2.routes.actDebug') }}
-                          </FcButton>
-                          <!-- S13-U6: try-it (predict-only; carries route_id/path straight into the
-                               debug console sim mode; act-debug keeps its original behavior) -->
-                          <FcButton variant="secondary" size="sm" :data-testid="`act-try-${row.id}`"
-                            :title="t('v2.routes.actTryTip')"
-                            @click="router.push({ path: '/v2/debug', query: tryQuery(row) })">
-                            <FcIcon name="ri-flask-line" :size="13" />
-                            {{ t('v2.routes.actTry') }}
-                          </FcButton>
-                          <FcButton variant="secondary" size="sm" data-testid="act-canvas" @click="router.push(`/v2/routes/canvas/${row.id}`)">
+                          <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="secondary" size="sm" data-testid="act-edit" @click="goEdit(row.id)">
                             <FcIcon name="ri-edit-line" :size="13" />
-                            {{ t('v2.routes.actCanvas') }}
+                            {{ t('common.edit') }}
                           </FcButton>
-                          <FcButton variant="secondary" size="sm" data-testid="act-publish" @click="router.push(`/v2/publish/${row.id}`)">
+                          <FcButton v-if="canEdit('route') && (row.status === 'DRAFT' || row.status === 'OFFLINE')" variant="secondary" size="sm" data-testid="act-publish" @click="onQuickPublish(row)">
                             <FcIcon name="ri-upload-2-line" :size="13" />
                             {{ t('v2.routes.actPublish') }}
                           </FcButton>
@@ -365,9 +333,6 @@
                             <FcIcon name="ri-clipboard-line" :size="13" />
                             {{ t('v2.routes.actCopy') }}
                           </FcButton>
-                          <!-- P4f 前置票①：下线/删除写操作（门禁照旧页 src/views/routes/List.vue L452-460 +
-                               后端 RouteService：offline 仅 PUBLISHED；delete 仅 DRAFT|OFFLINE，PUBLISHED 拒删；
-                               CHANGING 两钮都不显——「放弃变更」走 offline 命令后端必拒，不迁死钮） -->
                           <FcButton v-if="canEdit('route') && row.status === 'PUBLISHED'" variant="secondary" size="sm" data-testid="act-offline" @click="onOffline(row)">
                             <FcIcon name="ri-arrow-go-back-line" :size="13" />
                             {{ t('v2.routes.actOffline') }}
@@ -414,6 +379,27 @@
         </FcButton>
       </div>
     </div>
+
+    <RouteCreateDialog
+      v-model:open="createDialogOpen"
+      :kind="createKind"
+      :parent="null"
+      :parent-at-max-depth="false"
+      @created="onRouteCreated"
+    />
+    <FcDialog
+      v-model="editDialogOpen"
+      :title="t('v2.edit.title')"
+      width="860px"
+      destroy-on-close
+    >
+      <RouteEditForm
+        v-if="editDialogOpen && editingRouteId"
+        :route-id="editingRouteId"
+        @saved="onEditSaved"
+        @close="editDialogOpen = false"
+      />
+    </FcDialog>
   </div>
 </template>
 
@@ -424,6 +410,7 @@ import { useRouter } from 'vue-router'
 import { Plus } from '@element-plus/icons-vue'
 import {
   FcButton,
+  FcDialog,
   FcEmpty,
   FcFilterBar,
   FcFilterBarDivider,
@@ -451,6 +438,8 @@ import {
   type RouteNode
 } from '@/api/routes'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
+import RouteCreateDialog from '@/views-v2/routes/components/RouteCreateDialog.vue'
+import RouteEditForm from '@/views-v2/routes/RouteEditForm.vue'
 import { envelope, withTransientRetry } from '@/api/http'
 import { fetchRouteTimeseries, fetchTrafficSummary, type RouteTrafficSummaryItem } from '@/api/v2'
 import { usePermission } from '@/composables/usePermission'
@@ -669,15 +658,31 @@ async function reload() {
   loading.value = false
 }
 
+const createDialogOpen = ref(false)
+const createKind = ref<'DISPATCH' | 'BACKEND'>('BACKEND')
+const editDialogOpen = ref(false)
+const editingRouteId = ref<string | null>(null)
+
 function goCreate() {
-  // S12-7c：入口摘除旧向导 → 跳纯 SCG 路由列表编辑器单页（/v2/routes/new，
-  // ScgRoutesForm.vue）；旧 /v2/routes/wizard 路由与页面文件保留（契约 §10 裁决①）。
-  void router.push('/v2/routes/new')
+  createKind.value = 'BACKEND'
+  createDialogOpen.value = true
 }
 
-/** S13-U10：分发路由次级入口 → 旧向导（建 DISPATCH 分发父路由；主入口 goCreate 不变） */
 function goCreateDispatch() {
-  void router.push('/v2/routes/wizard')
+  createKind.value = 'DISPATCH'
+  createDialogOpen.value = true
+}
+
+async function onRouteCreated(p: { id: string; attached: boolean }) {
+  if (p.attached) toast.success(t('v2.routeCreate.toastCreated'))
+  else toast.warning(t('v2.routeCreate.toastNotAttached'))
+  createDialogOpen.value = false
+  await reload()
+}
+
+async function onEditSaved() {
+  editDialogOpen.value = false
+  await reload()
 }
 
 function summaryOf(id: string): RouteTrafficSummaryItem | undefined {
@@ -888,19 +893,9 @@ function shadowTitle(row: DisplayRow): string {
   return (row.shadow_warnings ?? []).map((w) => w?.message ?? '').join('\n')
 }
 
-/** 详情页跳转单出口（遮蔽图标 / qa-detail 共用；横幅在详情页） */
-function goDetail(id: string) {
-  void router.push(`/v2/routes/${id}/detail`)
-}
-
-/** qa-try 与展开卡 act-try 同一 query 构造（U6 只预测模式） */
-function goTry(row: DisplayRow) {
-  void router.push({ path: '/v2/debug', query: tryQuery(row) })
-}
-
-/** qa-edit：直达详情并开编辑（详情页识别 ?edit=1 自动 openEdit，S13-U8-F） */
 function goEdit(id: string) {
-  void router.push({ path: `/v2/routes/${id}/detail`, query: { edit: '1' } })
+  editingRouteId.value = id
+  editDialogOpen.value = true
 }
 
 /**
@@ -1058,6 +1053,7 @@ async function onCopy(row: DisplayRow) {
   try {
     await duplicateRoute(row.id)
     toast.success(t('v2.routes.copySuccess'))
+    await reload()
   } catch (e) {
     toast.error(e instanceof Error && e.message ? e.message : t('v2.routes.copyFailed'))
   }

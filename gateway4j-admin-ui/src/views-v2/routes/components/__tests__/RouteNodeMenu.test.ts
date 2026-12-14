@@ -80,9 +80,8 @@ describe('RouteNodeMenu · 渲染', () => {
   it('只渲染 visible 条目，testid = rt-menu-<key>，文案走 t(labelKey)', async () => {
     wrapper = await factory()
     const keys = qa('[data-testid^="rt-menu-"]').map((el) => (el.getAttribute('data-testid') ?? '').replace('rt-menu-', ''))
-    // DRAFT + canEdit：offline 不显；其余可见（DRAFT 无 tree——夹具是 BACKEND）
-    expect(keys).toEqual(['detail', 'debug', 'try', 'edit', 'quickPublish', 'publish', 'copy', 'canvas', 'delete'])
-    expect(item('detail')?.textContent?.trim()).toBe('详情')
+    expect(keys).toEqual(['edit', 'quickPublish', 'copy', 'delete'])
+    expect(item('edit')?.textContent?.trim()).toBe('编辑')
     expect(item('delete')?.textContent?.trim()).toBe('删除')
     // 不可见条目（offline PUBLISHED 才显）绝不出现
     expect(item('offline')).toBeNull()
@@ -97,18 +96,18 @@ describe('RouteNodeMenu · 渲染', () => {
   it('容器 role=menu、条目 role=menuitem；danger 项带 danger 类', async () => {
     wrapper = await factory()
     expect(q('[role="menu"]')).not.toBeNull()
-    expect(qa('[role="menuitem"]').length).toBe(9)
+    expect(qa('[role="menuitem"]').length).toBe(4)
     expect(item('delete')?.classList.contains('danger')).toBe(true)
-    expect(item('detail')?.classList.contains('danger')).toBe(false)
+    expect(item('edit')?.classList.contains('danger')).toBe(false)
   })
 })
 
 describe('RouteNodeMenu · 关闭与选中', () => {
   it('点击条目 → select(key) + close（双发）', async () => {
     wrapper = await factory()
-    item('detail')?.click()
+    item('edit')?.click()
     await flushPromises()
-    expect(wrapper.emitted('select')).toEqual([['detail']])
+    expect(wrapper.emitted('select')).toEqual([['edit']])
     expect(wrapper.emitted('close')).toBeTruthy()
   })
 
@@ -130,20 +129,20 @@ describe('RouteNodeMenu · 关闭与选中', () => {
 })
 
 describe('RouteNodeMenu · 可访问性', () => {
-  it('打开时焦点落到第一个可见项（detail）', async () => {
+  it('打开时焦点落到第一个可见项（edit）', async () => {
     wrapper = await factory()
-    expect(document.activeElement).toBe(item('detail'))
+    expect(document.activeElement).toBe(item('edit'))
   })
 
   it('ArrowDown / ArrowUp 在可见项间移动焦点', async () => {
     wrapper = await factory()
-    expect(document.activeElement).toBe(item('detail'))
+    expect(document.activeElement).toBe(item('edit'))
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
-    expect(document.activeElement).toBe(item('debug'))
+    expect(document.activeElement).toBe(item('quickPublish'))
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
-    expect(document.activeElement).toBe(item('try'))
+    expect(document.activeElement).toBe(item('copy'))
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
-    expect(document.activeElement).toBe(item('debug'))
+    expect(document.activeElement).toBe(item('quickPublish'))
   })
 
   it('Enter 激活聚焦项（原生按钮 click → select）', async () => {
@@ -151,7 +150,7 @@ describe('RouteNodeMenu · 可访问性', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
     ;(document.activeElement as HTMLElement).click()
     await flushPromises()
-    expect(wrapper.emitted('select')).toEqual([['debug']])
+    expect(wrapper.emitted('select')).toEqual([['quickPublish']])
   })
 })
 

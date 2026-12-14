@@ -5,14 +5,12 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.web.ApiException;
-import fun.commons.gateway4j.admin.mapper.RouteCanvasMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.model.Route;
-import fun.commons.gateway4j.common.model.RouteCanvas;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.common.model.Plugin;
@@ -37,14 +35,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private final RouteValidator routeValidator;
     private final PluginService pluginService;
     private final ApplicationEventPublisher eventPublisher;
-    private final RouteVersionService routeVersionService;
-    /** S13-B1：SCG 谓词/过滤器装载与整体替换（读写模型收拢在该服务，禁 N+1）。 */
     private final RouteScgService routeScgService;
-    /** S13-B2：删除级联画布行（gw_route_canvas 只读写在 RouteCanvasService，删除经 mapper 避免循环依赖）。 */
-    private final RouteCanvasMapper canvasMapper;
-    /** S18-B2 出站地址守卫：创建/PATCH/发布对 upstream_url 做 CIDR 黑名单检查（下线刻意不拦）。 */
     private final UpstreamPolicyGuard upstreamPolicy;
-    /** S23-B6：树节点 plugins[] 项 stages 的目录来源（内置 → 目录口径，其余 []）。 */
     private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
 
     public RouteService(RouteConditionMapper conditionMapper,
@@ -52,38 +44,29 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                         RouteValidator routeValidator,
                         @Lazy PluginService pluginService,
                         ApplicationEventPublisher eventPublisher,
-                        RouteVersionService routeVersionService,
-                        RouteScgService routeScgService,
-                        RouteCanvasMapper canvasMapper) {
+                        RouteScgService routeScgService) {
         this(conditionMapper, bindingMapper, routeValidator, pluginService, eventPublisher,
-                routeVersionService, routeScgService, canvasMapper, null);
+                routeScgService, null);
     }
 
-    /** S18-B2 全参构造：守卫为 null 时用缺省黑名单（@InjectMocks/旧测试桩容忍）。 */
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
                         RouteValidator routeValidator,
                         @Lazy PluginService pluginService,
                         ApplicationEventPublisher eventPublisher,
-                        RouteVersionService routeVersionService,
                         RouteScgService routeScgService,
-                        RouteCanvasMapper canvasMapper,
                         UpstreamPolicyGuard upstreamPolicy) {
         this(conditionMapper, bindingMapper, routeValidator, pluginService, eventPublisher,
-                routeVersionService, routeScgService, canvasMapper, upstreamPolicy,
-                new BuiltinPluginTypeRegistry());
+                routeScgService, upstreamPolicy, new BuiltinPluginTypeRegistry());
     }
 
-    /** S23-B6 全参构造：目录为 null 时自供静态目录（旧测试桩容忍）。 */
     @org.springframework.beans.factory.annotation.Autowired
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
                         RouteValidator routeValidator,
                         @Lazy PluginService pluginService,
                         ApplicationEventPublisher eventPublisher,
-                        RouteVersionService routeVersionService,
                         RouteScgService routeScgService,
-                        RouteCanvasMapper canvasMapper,
                         UpstreamPolicyGuard upstreamPolicy,
                         BuiltinPluginTypeRegistry builtinPluginTypeRegistry) {
         this.conditionMapper = conditionMapper;
@@ -91,9 +74,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         this.routeValidator = routeValidator;
         this.pluginService = pluginService;
         this.eventPublisher = eventPublisher;
-        this.routeVersionService = routeVersionService;
         this.routeScgService = routeScgService;
-        this.canvasMapper = canvasMapper;
         this.upstreamPolicy = upstreamPolicy == null ? new UpstreamPolicyGuard() : upstreamPolicy;
         this.builtinPluginTypeRegistry = builtinPluginTypeRegistry == null
                 ? new BuiltinPluginTypeRegistry() : builtinPluginTypeRegistry;
@@ -448,10 +429,6 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 insertBindingOrStateConflict(binding);
             }
         }
-        // 契约 §4 S5a：修改成功路径写 UPDATE 快照（同版本多次修改按替换语义；
-        // 签名保持三参——actor 与 publish/offline 委托入口同约定记 "system"，
-        // 变更说明 update 请求无此字段传 null）
-        routeVersionService.recordSnapshot(existing, "UPDATE", "system", null);
         publishRouteChange(route.getId(), existing.getConfigVersion(), "UPDATE");
     }
 
@@ -558,10 +535,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
                 .eq(RouteCondition::getRouteId, routeId));
         bindingMapper.delete(new LambdaQueryWrapper<RoutePluginBinding>()
                 .eq(RoutePluginBinding::getRouteId, routeId));
-        // S13-B2 删除级联：谓词/filter 行（SCG 读写模型收拢在 RouteScgService）+ 画布行
         routeScgService.deleteDefinitions(routeId);
-        canvasMapper.delete(new LambdaQueryWrapper<RouteCanvas>()
-                .eq(RouteCanvas::getRouteId, routeId));
         publishRouteChange(routeId, existing.getConfigVersion(), "DELETE");
     }
 
@@ -594,8 +568,6 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         route.setStatus("PUBLISHED");
         route.setConfigVersion((route.getConfigVersion() != null ? route.getConfigVersion() : 0L) + 1);
         updateById(route);
-        // 契约 §4 S5a：发布事务内写版本快照（写失败抛 BusinessException → 本事务回滚）
-        routeVersionService.recordSnapshot(route, "PUBLISH", actor, changeDescription);
         publishRouteChange(routeId, route.getConfigVersion(), "PUBLISH");
     }
 
@@ -612,8 +584,6 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         route.setStatus("OFFLINE");
         route.setConfigVersion((route.getConfigVersion() != null ? route.getConfigVersion() : 0L) + 1);
         updateById(route);
-        // 契约 §4 S5a：下线事务内写版本快照（语义同发布）
-        routeVersionService.recordSnapshot(route, "OFFLINE", actor, null);
         publishRouteChange(routeId, route.getConfigVersion(), "OFFLINE");
     }
 

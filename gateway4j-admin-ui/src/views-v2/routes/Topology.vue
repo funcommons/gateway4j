@@ -197,7 +197,6 @@
               v-model:route-id="selRouteId"
               @close="closeRoutePanel"
               @changed="reloadAll"
-              @open-chain="openChainFromPanel"
             />
             <!-- S27-W1(L5) overview tab with no config row yet (topology ahead of the route
                  list): keep the tabs but show a placeholder row — never a blank panel body -->
@@ -209,7 +208,6 @@
           <SharedChainPanel
             v-else-if="sel?.kind === 'gateway'"
             @changed="reloadAll"
-            @open-chain="openSharedChainPage"
           />
           <div v-else class="rt-side-ph" data-testid="rt-side-placeholder">
             <FcIcon name="ri-cursor-line" :size="22" />
@@ -251,6 +249,19 @@
       :parent-at-max-depth="createParentAtMaxDepth"
       @created="onRouteCreated"
     />
+    <FcDialog
+      v-model="editDialogOpen"
+      :title="t('v2.edit.title')"
+      width="860px"
+      destroy-on-close
+    >
+      <RouteEditForm
+        v-if="editDialogOpen && editingRouteId"
+        :route-id="editingRouteId"
+        @saved="onEditSaved"
+        @close="editDialogOpen = false"
+      />
+    </FcDialog>
   </div>
 </template>
 
@@ -273,12 +284,13 @@
 // ⑦ 右栏标签页：路由选中 = 「概览（默认）/ 插件」，切路由保持当前标签；gateway / 占位态不变。
 // ⑧ 删除撤销条（地图卡底部浮层，列表页同语义：乐观移除 + 5s 窗口 + 超时真删）。
 // ⑨ 工具条（谁会接 / 新建入口；S27-X1 起同步 chip 在地图卡卡头 = SyncStatusChip，页内唯一
-//    同步轮询唯一实例）+「＋」创建入口 URL 契约（S27-P4）+ ?select= 深链选中。
+//    同步轮询唯一实例；S30-U1 起新建入口——工具条两钮 / 空状态按钮 / 「＋」——统一页内窗体，
+//    不再跳页）+ ?select= 深链选中。
 // ⑩ 空状态 / 首装骨架 / 遮蔽预警标记（routeInfo.shadow_warnings，归纳同 List.vue）。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
+import { FcButton, FcDialog, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
 import { listRoutes, type RouteNode } from '@/api/routes'
@@ -302,10 +314,9 @@ import SyncStatusChip from '@/views-v2/routes/components/SyncStatusChip.vue'
 import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
 import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
 import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
-// S28-U4b：「＋」→ 页内新建窗体（URL 不变不跳页；创建 / 挂载 / 失败态全在组件内）
 import RouteCreateDialog from '@/views-v2/routes/components/RouteCreateDialog.vue'
-// S28-U4b：父路由最大嵌套深度常量（与画布校验 / 向导同源 GatewayConstants.MAX_DISPATCH_DEPTH = 5）
-import { MAX_DISPATCH_DEPTH } from '@/views-v2/canvas/composables/useCanvasValidation'
+import RouteEditForm from '@/views-v2/routes/RouteEditForm.vue'
+const MAX_DISPATCH_DEPTH = 5
 import type { WhoResolvedPayload } from '@/views-v2/routes/components/whoSimulate'
 
 const { t } = useI18n()
@@ -643,14 +654,27 @@ function pulseFocus(key: string): void {
   })
 }
 
-/** id 空兜底不导航不 throw（Overview 同款落点） */
-function openRouteDetail(id: string | null | undefined): void {
+const editDialogOpen = ref(false)
+const editingRouteId = ref<string | null>(null)
+
+function openEditDialog(id: string | null | undefined): void {
   if (!id) return
-  void router.push(`/v2/routes/${id}/detail`)
+  const r = routeById.value.get(id)
+  if (r && r.status === 'PUBLISHED') {
+    selectRouteNode(id)
+    return
+  }
+  editingRouteId.value = id
+  editDialogOpen.value = true
+}
+
+async function onEditSaved(): Promise<void> {
+  editDialogOpen.value = false
+  await reloadBoth()
 }
 
 function openNodeDetail(n: LaidNode): void {
-  openRouteDetail(n.routeId)
+  openEditDialog(n.routeId)
 }
 
 /** 选中路由节点：打开右栏面板 + 地址栏 select 同步（S27-W1-N1(b)）；≤1100px 单列下沉时把面板滚进视口 */
@@ -728,11 +752,6 @@ function onNodeEnter(n: LaidNode): void {
   openNodeDetail(n)
 }
 
-/** 面板「在插件链页打开」→ 链页路由视图并选中该路由（链页读 query 深链） */
-function openChainFromPanel(routeId: string): void {
-  void router.push(`/v2/plugins/chain?scope=route&route=${routeId}`)
-}
-
 // ── S26-F4b：共享段面板（gateway 模式）的关闭与跳转 ─────────────────────────
 /** 关闭共享段面板（Esc，焦点在面板内）→ 清选中回占位态 + 地址栏 select 移除，焦点回来源节点（网关） */
 function closeGatewayPanel(): void {
@@ -764,24 +783,21 @@ function onSideEsc(): void {
   else if (sel.value?.kind === 'route' && rtTab.value === 'overview') closeRoutePanel()
 }
 
-/** 共享段面板「在插件链页打开」→ 链页（共享段视图，无深链参数） */
-function openSharedChainPage(): void {
-  void router.push('/v2/plugins/chain')
-}
-
 // ══ S27-W1（E）：工具条接线（谁会接 / 新建入口）══════════════════════════════
 // S27-X1：同步 chip 在卡头（SyncStatusChip，页内唯一同步轮询实例）——发布成功后
 // 的 restartSync 走它的 expose，工具条不再承担同步状态（任何状态下都单行）。
 const syncRef = ref<InstanceType<typeof SyncStatusChip> | null>(null)
 
-/** 新建路由（工具条按钮 / 空状态按钮共用）：与列表页一致，不带 from 之外的选择 */
+// S30-U1：工具条两钮与空状态按钮的新建入口统一为页内窗体（不再跳页）——与「＋」入口共用
+// openCreateDialog 一份打开与收口逻辑，窗体内容 / 校验 / 成功失败处理完全一致（URL 不变）。
+/** 新建路由（工具条「新建路由」/ 空状态按钮共用）：BACKEND、根路由不挂载 */
 function goCreateRoute(): void {
-  void router.push('/v2/routes/new')
+  openCreateDialog('BACKEND', null)
 }
 
-/** 新建分发路由：与列表页一致（向导页） */
+/** 新建分发路由（工具条钮）：DISPATCH、根分发不挂载 */
 function goCreateDispatch(): void {
-  void router.push('/v2/routes/wizard')
+  openCreateDialog('DISPATCH', null)
 }
 
 /** 谁会接这个 URL：命中且在拓扑 → 选中 + 聚焦（高亮 + 移入视野）；null / 不在拓扑 → 不动作 */
@@ -794,7 +810,7 @@ function onWhoResolved(p: WhoResolvedPayload): void {
 }
 
 // ══ S27-W1（B）：「＋」创建入口 → S28-U4b：弹两项菜单，选中后页内弹「新建窗体」═════
-//（URL 不变不跳页；工具条上两个新建按钮仍跳页 = goCreateRoute / goCreateDispatch 不动）
+//（URL 不变不跳页；S30-U1 起工具条两钮 / 空状态按钮同走页内窗体 = 共用 openCreateDialog 一份）
 
 // ── S28-U4b：「＋」两项菜单（复用 RouteNodeMenu 外观，不另造第三种菜单）——
 //    文案复用既有 key（工具条 createDispatch / 列表页 routes.create，不新增 i18n）；
@@ -826,19 +842,15 @@ function onAddMenuSelect(key: string): void {
   const n = addMenuNode.value
   if (!n) return
   if (n.kind === 'gateway') {
-    createKind.value = key === 'createDispatch' ? 'DISPATCH' : 'BACKEND'
-    createParent.value = null
+    openCreateDialog(key === 'createDispatch' ? 'DISPATCH' : 'BACKEND', null, n.key)
   } else if (n.kind === 'dispatch' && n.routeId != null) {
     const r = routeById.value.get(n.routeId)
-    createKind.value = key === 'createDispatch' ? 'DISPATCH' : 'BACKEND'
     // S28-FV（F1）：父取自节点本身（拓扑里它就是分发路由）——routeById 只是配置名的精修来源，
     // 两源滞后（清单暂缺该路由）时不得静默降级成 parent=null（那会建成无挂载的根路由）
-    createParent.value = { id: n.routeId, name: r?.route_name || n.name, dispatch: true }
+    openCreateDialog(key === 'createDispatch' ? 'DISPATCH' : 'BACKEND', { id: n.routeId, name: r?.route_name || n.name, dispatch: true }, n.key)
   } else {
     return
   }
-  createSourceKey.value = n.key
-  createDialogOpen.value = true
 }
 
 /** 关闭（点外 / Esc / 选中后）→ 收菜单 + 焦点回那个「＋」按钮（页面兜底，右键菜单同款口径） */
@@ -860,6 +872,20 @@ const createKind = ref<'DISPATCH' | 'BACKEND'>('BACKEND')
 const createParent = ref<{ id: string; name: string; dispatch: boolean } | null>(null)
 /** 触发窗体的那个「＋」（关窗回焦用；addMenuSourceKey 在菜单关闭时已清，这里单独记） */
 const createSourceKey = ref<string | null>(null)
+
+/** S30-U1：页内新建窗体的唯一打开口（「＋」菜单 / 工具条两钮 / 空状态按钮共用这一份，不复制
+ *  第二份）——kind + 父（null = 根路由，不挂载）；sourceKey 仅「＋」入口传（关窗回焦那个「＋」，
+ *  工具条 / 空状态没有「＋」可回，不传 = 关窗后不做回焦）。 */
+function openCreateDialog(
+  kind: 'DISPATCH' | 'BACKEND',
+  parent: { id: string; name: string; dispatch: boolean } | null,
+  sourceKey: string | null = null
+): void {
+  createKind.value = kind
+  createParent.value = parent
+  createSourceKey.value = sourceKey
+  createDialogOpen.value = true
+}
 
 /** 父路由是否已在最大嵌套深度（listRoutes 树层数，根 = 1；树里找不到 = 不警示） */
 const createParentAtMaxDepth = computed(() => {
@@ -1064,26 +1090,8 @@ const busy = isCommitting
 function onRouteAction(key: string, row: RouteNode): void {
   const id = row.id
   switch (key) {
-    case 'detail':
-      void router.push(`/v2/routes/${id}/detail`)
-      break
-    case 'debug':
-      void router.push('/v2/debug')
-      break
-    case 'try':
-      void router.push({ path: '/v2/debug', query: { mode: 'sim', route_id: id, path: row.path ?? '' } })
-      break
     case 'edit':
-      void router.push({ path: `/v2/routes/${id}/detail`, query: { edit: '1' } })
-      break
-    case 'publish':
-      void router.push(`/v2/publish/${id}`)
-      break
-    case 'canvas':
-      void router.push(`/v2/routes/canvas/${id}`)
-      break
-    case 'tree':
-      void router.push(`/v2/routes/tree/${id}`)
+      openEditDialog(id)
       break
     case 'quickPublish':
       void routeActions.quickPublish(id, row.route_name)

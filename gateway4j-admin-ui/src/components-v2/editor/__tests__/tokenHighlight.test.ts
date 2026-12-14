@@ -30,8 +30,7 @@ describe('S21-F6 — createTokenHighlightStyle（共享 token-only 语法高亮�
     }
   })
 
-  it('两个编辑器都挂了共享高亮（源码引用钉死）', () => {
-    expect(readSrc('../FcYamlEditor.vue')).toMatch(/createTokenHighlightStyle\(\)/)
+  it('FcCodeEditor 挂载了共享高亮（源码引用钉死）', () => {
     expect(readSrc('../FcCodeEditor.vue')).toMatch(/createTokenHighlightStyle\(\)/)
   })
 

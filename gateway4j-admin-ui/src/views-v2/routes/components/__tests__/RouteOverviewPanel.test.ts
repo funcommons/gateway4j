@@ -191,14 +191,12 @@ describe('RouteOverviewPanel · 遮蔽预警三态', () => {
     expect(one(w, 'rt-shadow-warn').exists()).toBe(false)
   })
 
-  it('possible：琥珀级、逐条 message、「去详情看」→ action(detail)', async () => {
+  it('possible：琥珀级、逐条 message 渲染', async () => {
     const w = await factory({ route: backendRoute(), canEdit: true })
     const block = one(w, 'rt-shadow-warn')
     expect(block.exists()).toBe(true)
     expect(block.attributes('data-level')).toBe('possible')
     expect(all(w, 'rt-shadow-msg-0').map((m) => m.text())).toEqual(['路径与 /api/orders/** 重叠'])
-    await one(w, 'rt-shadow-go').trigger('click')
-    expect(w.emitted('action')).toEqual([['detail']])
   })
 
   it('certain：any certain → 整块 certain（级别单出口同列表页 shadowLevel）', async () => {
@@ -222,17 +220,17 @@ describe('RouteOverviewPanel · 操作按钮区', () => {
     const keys = w.findAll('[data-testid^="rt-act-"]').map(
       (b: any) => (b.attributes('data-testid') ?? '').replace('rt-act-', '')
     )
-    expect(keys).toEqual(['detail', 'debug', 'try', 'publish', 'offline', 'copy', 'canvas'])
+    expect(keys).toEqual(['offline', 'copy'])
     await one(w, 'rt-act-offline').trigger('click')
     expect(w.emitted('action')).toEqual([['offline']])
   })
 
-  it('无编辑权限：写钮（edit/quickPublish/offline/delete）不渲染', async () => {
+  it('无编辑权限：写钮（edit/quickPublish/offline/copy/delete）全部不渲染', async () => {
     const w = await factory({ route: backendRoute({ status: 'DRAFT' }), canEdit: false })
     const keys = w.findAll('[data-testid^="rt-act-"]').map(
       (b: any) => (b.attributes('data-testid') ?? '').replace('rt-act-', '')
     )
-    expect(keys).toEqual(['detail', 'debug', 'try', 'publish', 'copy', 'canvas'])
+    expect(keys).toEqual([])
     expect(one(w, 'rt-act-edit').exists()).toBe(false)
     expect(one(w, 'rt-act-delete').exists()).toBe(false)
   })
@@ -244,12 +242,7 @@ describe('RouteOverviewPanel · 操作按钮区', () => {
     expect(buttons.length).toBeGreaterThan(0)
     for (const b of buttons) expect(b.attributes('disabled')).toBeDefined()
     // busy 下点击不 emit（disabled 拦不全程序化 click，onAction 里的 busy 守卫兜底）
-    await one(w, 'rt-act-detail').trigger('click')
+    await one(w, 'rt-act-copy').trigger('click')
     expect(w.emitted('action')).toBeFalsy()
-  })
-
-  it('分发路由比后置多「决策树」钮', async () => {
-    const w = await factory({ route: dispatchRoute({ status: 'PUBLISHED' }), canEdit: true })
-    expect(one(w, 'rt-act-tree').exists()).toBe(true)
   })
 })

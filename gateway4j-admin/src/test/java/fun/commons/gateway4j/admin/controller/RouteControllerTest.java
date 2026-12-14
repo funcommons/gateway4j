@@ -4,17 +4,12 @@ import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.web.ApiException;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
-import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
-import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
-import fun.commons.gateway4j.admin.service.RouteCanvasService;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.exception.CyclicReferenceException;
 import fun.commons.gateway4j.common.model.Route;
-import fun.commons.gateway4j.common.model.RouteCanvas;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import org.junit.jupiter.api.Test;
@@ -36,11 +31,7 @@ import static org.mockito.Mockito.*;
 class RouteControllerTest {
 
     @Mock private RouteService routeService;
-    @Mock private RouteCanvasService routeCanvasService;
-    @Mock private RouteCanvasApplyService routeCanvasApplyService;
     @Mock private RouteBindingService routeBindingService;
-    @Mock private RouteEnvironmentDiffService routeEnvironmentDiffService;
-    @Mock private RouteVersionService routeVersionService;
     @Mock private ConfigSyncStatusService configSyncStatusService;
     @Mock private ShadowCheckService shadowCheckService;
     @InjectMocks private RouteController controller;
@@ -222,21 +213,6 @@ class RouteControllerTest {
         assertNotNull(result);
     }
 
-    // ==================== P2-5 环境间 diff ====================
-
-    @Test
-    void environmentDiffDelegatesToService() {
-        Map<String, Object> report = Map.of(
-                "from", "default", "to", "staging",
-                "only_in_from", List.of(), "only_in_to", List.of(), "changed", List.of());
-        when(routeEnvironmentDiffService.diff("default", "staging")).thenReturn(report);
-
-        Map<String, Object> result = controller.environmentDiff("default", "staging");
-        assertEquals("default", result.get("from"));
-        assertEquals("staging", result.get("to"));
-        verify(routeEnvironmentDiffService).diff("default", "staging");
-    }
-
     // ==================== T1：PATCH 静默重置 status（既有缺陷回归） ====================
 
     /**
@@ -312,30 +288,6 @@ class RouteControllerTest {
     void getRouteDetailNotFound() {
         when(routeService.getById(404L)).thenReturn(null);
         assertThrows(BusinessException.class, () -> controller.getRoute(404L));
-    }
-
-    @Test
-    void getCanvas() {
-        RouteCanvas canvas = RouteCanvas.builder().routeId(1L).canvasData("{\"nodes\":[]}").build();
-        when(routeCanvasService.getCanvas(1L)).thenReturn(canvas);
-        RouteCanvas result = controller.getCanvas(1L);
-        assertEquals(1L, result.getRouteId());
-        verify(routeCanvasService).getCanvas(1L);
-    }
-
-    @Test
-    void saveCanvas() throws Exception {
-        // D19：canvas_data 为 JSON 对象 → 序列化后落库
-        var node = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readTree("{\"nodes\":[],\"edges\":[]}");
-        controller.saveCanvas(1L, new RouteController.CanvasRequest(node));
-        verify(routeCanvasService).saveCanvas(1L, "{\"nodes\":[],\"edges\":[]}");
-    }
-
-    @Test
-    void saveCanvasNull() {
-        controller.saveCanvas(1L, new RouteController.CanvasRequest(null));
-        verify(routeCanvasService).saveCanvas(1L, null);
     }
 
     @Test
@@ -426,19 +378,6 @@ class RouteControllerTest {
     }
 
         // ==================== 阶段二 ====================
-
-    @Test
-    void applyCanvas() {
-        // T1：画布应用到路由树
-        RouteCanvasApplyService.CanvasApplyRequest request =
-                new RouteCanvasApplyService.CanvasApplyRequest(List.of(), List.of(), true, null);
-        when(routeCanvasApplyService.applyCanvas(1L, request))
-                .thenReturn(Map.of("dry_run", true, "to_create", List.of()));
-
-        Map<String, Object> result = controller.applyCanvas(1L, request);
-        assertEquals(Boolean.TRUE, result.get("dry_run"));
-        verify(routeCanvasApplyService).applyCanvas(1L, request);
-    }
 
     @Test
     void duplicateRoute() {

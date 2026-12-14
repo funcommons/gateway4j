@@ -99,12 +99,7 @@ class ApiResponseEnvelopeArchTest {
         put("OpenApiController#validateImport", "待转信封：OpenAPI 导入预检返回裸 Map（与 /v1/routes/import/validate 同形）");
 
         // ---- 待转信封（后续票，前后端联动改造；此处只登记现状防止新增混入） ----
-        put("ChangeController#listChanges", "待转信封：变更记录列表裸 List");
         put("ConfigController#syncStatus", "待转信封：配置同步状态裸 Map");
-        put("ConfigController#getConfig", "待转信封：配置读取裸 Map");
-        put("ConfigController#saveConfig", "待转信封：配置保存返回裸 Map");
-        put("DictController#getDict", "待转信封：字典查询裸 List（前端下拉选项源）");
-        put("EnvironmentController#listEnvironments", "待转信封：环境清单裸 Map");
         put("MonitorController#listRouteStatus", "待转信封：监控路由状态裸 List（S16-B3 降级键钉在行内，转信封须同步前端）");
         put("MonitorController#routeMetrics", "待转信封：路由指标裸 Map（兼容端点 /v1/monitor/routes/{id}/metrics）");
         put("MonitorController#timeseries", "待转信封：时序指标裸 Map（S16 时序契约）");
@@ -122,27 +117,10 @@ class ApiResponseEnvelopeArchTest {
         put("PluginController#validateConfig", "待转信封：插件配置校验裸 Map（{is_valid,…} 校验器契约）");
         put("PluginController#validateGroovy", "待转信封：Groovy 校验裸 Map（{is_valid,violations} 校验器契约）");
         put("PluginController#uploadJar", "待转信封：JAR 上传返回裸 Plugin 对象（multipart 表单端点）");
-        put("RbacController#listRoles", "待转信封：角色列表裸 List");
-        put("RbacController#listPermissions", "待转信封：权限列表裸 List");
-        put("RbacController#createRole", "待转信封：创建角色返回裸 Role 对象");
-        put("RbacController#updateRole", "待转信封：更新角色返回裸 Role 对象");
-        put("RbacController#deleteRole", "待转信封：删除角色 void");
-        put("RbacController#listRolePermissions", "待转信封：角色权限编码裸 List<String>");
-        put("RbacController#replaceRolePermissions", "待转信封：替换角色权限返回裸 List<String>");
-        put("RbacController#listRoleUsers", "待转信封：角色用户列表裸 List");
-        put("RbacController#replaceRoleUsers", "待转信封：替换角色用户返回裸 Map");
-        put("UserController#createUser", "待转信封：创建用户返回裸 User 对象");
-        put("UserController#updateUser", "待转信封：更新用户返回裸 User 对象");
-        put("UserController#deleteUser", "待转信封：删除用户 void");
-        put("UserController#resetPassword", "待转信封：重置密码 void");
         put("RouteController#getRoute", "待转信封：路由详情裸 Route 对象");
         put("RouteController#createRoute", "待转信封：创建路由返回裸 Route 对象");
         put("RouteController#updateRoute", "待转信封：PATCH 路由返回裸 Route 对象（乐观锁 10402 信封错误码已钉，成功形态待转）");
         put("RouteController#publishRoute", "待转信封：发布路由返回裸 Route 对象");
-        put("RouteController#environmentDiff", "待转信封：环境差异裸 Map（S12-B2 契约）");
-        put("RouteController#getCanvas", "待转信封：画布读取裸 RouteCanvas 对象");
-        put("RouteController#saveCanvas", "待转信封：画布保存 void");
-        put("RouteController#applyCanvas", "待转信封：画布应用返回裸 Map（S12-4 契约）");
         put("RouteController#validateRoute", "待转信封：创建前校验裸 Map（{is_valid,errors} 校验器契约）");
         put("RouteTransferController#importRoutes", "待转信封：导入返回 {total,created,updated,skipped,errors} 裸 Map（部分成功结构；S20-B4 CP3 端点拆入 RouteTransferController，条目随迁）");
         put("RouteTransferController#validateImport", "待转信封：导入预检裸 Map（{is_valid,conflicts,…}；同上随迁）");

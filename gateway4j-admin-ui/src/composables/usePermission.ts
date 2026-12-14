@@ -1,18 +1,21 @@
 import { useAuthStore } from '@/store/auth'
 
+/**
+ * 极简管理员模式：application.yml 配置单管理员账密，登录后拥有全部操作权限。
+ */
 export function usePermission() {
   const auth = useAuthStore()
 
-  function hasPermission(code: string): boolean {
-    return auth.permissions.some(p => p.permission_code === code)
+  function hasPermission(_code?: string): boolean {
+    return auth.isLogin
   }
 
-  function hasAnyPermission(...codes: string[]): boolean {
-    return codes.some(c => hasPermission(c))
+  function hasAnyPermission(..._codes: string[]): boolean {
+    return auth.isLogin
   }
 
-  function canEdit(resource: string): boolean {
-    return hasPermission(`${resource}:edit`)
+  function canEdit(_resource?: string): boolean {
+    return auth.isLogin
   }
 
   return { hasPermission, hasAnyPermission, canEdit }

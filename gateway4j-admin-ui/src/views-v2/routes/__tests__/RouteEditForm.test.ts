@@ -161,26 +161,12 @@ vi.mock('@/composables/usePermission', () => ({
     canEdit: mocks.canEdit
   })
 }))
-vi.mock('@/store/environment', () => ({
-  useEnvironments: () => envState
-}))
 vi.mock('@/components', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   return { ...actual, toast: mocks.toast }
 })
 
 import RouteEditForm from '@/views-v2/routes/RouteEditForm.vue'
-
-// 环境维度（组件 useEnvironments() 的返回态；用例可就地改 available 模拟 404 降级）。
-// 必须 vi.hoisted：vi.mock 工厂引用它，而工厂随 import 提升执行，普通 const 会踩 TDZ。
-const envState = vi.hoisted(() => ({
-  available: true,
-  current: 'prod',
-  options: [
-    { value: 'prod', label: 'prod' },
-    { value: 'dev', label: 'dev' }
-  ]
-}))
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'en-US', messages: { 'zh-CN': zhCN, 'en-US': enUS } })
 
@@ -295,8 +281,6 @@ const lastCallArg = (fn: ReturnType<typeof vi.fn>, i = 0) => fn.mock.calls[fn.mo
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  envState.available = true
-  envState.current = 'prod'
   mocks.getRoute.mockReset().mockImplementation(async (id: string) => makeRoute(id, {
     conditions: id === 'r1' ? [makeCond()] : []
   }))
@@ -369,7 +353,6 @@ describe('装载 — 五源并行与回显', () => {
     const vm = vmOf(wrapper)
     expect(vm.form.route_type).toBe('BACKEND')
     expect(vm.form.parent_route_id ?? '').toBe('')
-    expect(vm.formEnvironment).toBe('prod')
     expect(vm.expectedVersion).toBe('42')
   })
 
@@ -520,26 +503,13 @@ describe('basic — 字段边界与校验（旧 RouteBasicForm rules 逐字随�
     expect(values).toEqual(['r2'])
   })
 
-  it('route_type 位 = FcSegmented（role=radiogroup）；环境字段 envReady 才渲染（404 降级整体不在）', async () => {
+  it('route_type 位 = FcSegmented（role=radiogroup）；不渲染冗余多环境字段且保存不携带 environment', async () => {
     const first = await factory('r1')
     expect(need(first.wrapper, 'ref-input-route_type', '类型位').attributes('role')).toBe('radiogroup')
-    expect(need(first.wrapper, 'ref-input-environment', '环境字段').exists()).toBe(true)
-    envState.available = false
-    const second = await factory('r1')
-    expect(one(second.wrapper, 'ref-input-environment').exists()).toBe(false)
-  })
-
-  it('environment PATCH 仅显式改动携带（缺省保持契约）：formEnvironment 不动 → body 无 environment；改 dev → body.environment=dev', async () => {
-    const first = await factory('r1')
+    expect(one(first.wrapper, 'ref-input-environment').exists()).toBe(false)
     await need(first.wrapper, 'ref-action-save').trigger('click')
     await flushPromises()
     expect(lastCallArg(mocks.updateRoute, 1)).not.toHaveProperty('environment')
-
-    const second = await factory('r1')
-    vmOf(second.wrapper).formEnvironment = 'dev'
-    await need(second.wrapper, 'ref-action-save').trigger('click')
-    await flushPromises()
-    expect(lastCallArg(mocks.updateRoute, 1).environment).toBe('dev')
   })
 })
 

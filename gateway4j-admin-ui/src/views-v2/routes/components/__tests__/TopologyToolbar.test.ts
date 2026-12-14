@@ -183,12 +183,6 @@ describe('S27-F3a 谁会接这个 URL — 命中归纳与 whoResolved 载荷', (
     expect(res.text()).toContain('GET /api/user/1')
     expect(one(wrapper, 'rt-who-name').text()).toBe('ok_service')
     expect(one(wrapper, 'rt-who-none').exists()).toBe(false)
-    const dbg = one(wrapper, 'rt-who-debug')
-    expect(dbg.exists()).toBe(true)
-    expect(dbg.attributes('href')).toContain('/v2/debug')
-    expect(dbg.attributes('href')).toContain('mode=sim')
-    expect(dbg.attributes('href')).toContain('path=')
-    expect(dbg.attributes('href')).toContain('method=GET')
     expect(emittedWho(wrapper)).toEqual([[{ routeId: 'r_ok', viaDispatch: false, noTarget: false }]])
   })
 
@@ -237,10 +231,6 @@ describe('S27-F3a 谁会接这个 URL — 命中归纳与 whoResolved 载荷', (
     await flushPromises()
     expect(one(wrapper, 'rt-who-result').exists()).toBe(true)
     expect(one(wrapper, 'rt-who-none').text()).toContain(t('v2.routeToolbar.whoNone'))
-    expect(one(wrapper, 'rt-who-debug').exists()).toBe(true)
-    expect(one(wrapper, 'rt-who-debug').attributes('href')).toContain('mode=sim')
-    expect(one(wrapper, 'rt-who-debug').attributes('href')).toContain('method=POST')
-    expect(one(wrapper, 'rt-who-debug').attributes('href')).toContain('path=')
     expect(emittedWho(wrapper)).toEqual([[{ routeId: null, viaDispatch: false, noTarget: false }]])
   })
 

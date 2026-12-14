@@ -356,10 +356,6 @@ async function onPick(pluginId: string) {
   <div class="scp" :data-testid="`${pfx}-panel`" role="complementary" :aria-label="t('v2.sharedChainPanel.title')">
     <div class="scp-head">
       <b class="scp-title">{{ t('v2.sharedChainPanel.title') }}</b>
-      <FcButton variant="secondary" size="sm" :data-testid="`${pfx}-open-chain`" @click="emit('openChain')">
-        <FcIcon name="ri-external-link-line" :size="13" />
-        <span>{{ t('v2.sharedChainPanel.openChain') }}</span>
-      </FcButton>
     </div>
     <p class="scp-sub" role="note">{{ t('v2.sharedChainPanel.subtitle') }}</p>
 

@@ -2,12 +2,8 @@ package fun.commons.gateway4j.admin.controller;
 
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.ImportSnapshotService;
-import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
-import fun.commons.gateway4j.admin.service.RouteCanvasService;
-import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,10 +38,8 @@ class RouteControllerParamBindingTest {
         // S20-B4 CP3：/export 拆入 RouteTransferController（URL 不变）；两控制器
         // 同挂 /v1/routes 前缀，standalone 下各自装配对应实例
         RouteController controller = new RouteController(routeService,
-                mock(RouteCanvasService.class), mock(RouteCanvasApplyService.class),
                 mock(RouteBindingService.class),
-                mock(RouteEnvironmentDiffService.class),
-                mock(RouteVersionService.class), mock(ConfigSyncStatusService.class), null);
+                mock(ConfigSyncStatusService.class), null);
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
         RouteTransferController transferController = new RouteTransferController(routeTransferService,
                 mock(ImportSnapshotService.class));

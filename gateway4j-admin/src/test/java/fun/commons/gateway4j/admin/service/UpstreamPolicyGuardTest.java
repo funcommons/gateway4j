@@ -55,7 +55,7 @@ class UpstreamPolicyGuardTest {
         UpstreamPolicyGuard policy = new UpstreamPolicyGuard(
                 new fun.commons.gateway4j.common.security.OutboundAddressGuard());
         RouteService real = new RouteService(conditionMapper, bindingMapper, new RouteValidator(),
-                null, eventPublisher, null, null, null, policy);
+                null, eventPublisher, null, policy);
         routeService = spy(real);
         batchService = spy(new RouteBatchService(routeMapper, predicateMapper, filterMapper,
                 eventPublisher, policy));

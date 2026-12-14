@@ -110,8 +110,6 @@
 | 10106 | `BUSINESS_RULE_ERROR` | 业务规则校验失败 | framework4j `ApiCode` |
 | 10200 | `UNAUTHORIZED` | 用户未登录 | framework4j `ApiCode` |
 | 10203 | `CREDENTIAL_ERROR` | 账号密码错误 | framework4j `ApiCode` |
-| 10400 | `NOT_FOUND` | 请求资源不存在 | framework4j `ApiCode` |
-| 10401 | `UNIQUE_CONFLICT` | 数据已存在 | framework4j `ApiCode` |
 | 10402 | `ROUTE_VERSION_CONFLICT` | 路由已被他人修改，请刷新后重试 | 项目 `ErrorCode` |
 | 10601 | `ROUTE_NOT_FOUND` | 路由未找到 | 项目 `ErrorCode` |
 | 10602 | `PLUGIN_EXECUTION_FAILED` | 插件执行失败 | 项目 `ErrorCode` |

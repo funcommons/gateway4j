@@ -8,11 +8,7 @@ import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
-import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
-import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
-import fun.commons.gateway4j.admin.service.RouteCanvasService;
 import fun.commons.gateway4j.admin.service.RouteService;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
 import fun.commons.gateway4j.common.constant.ErrorCode;
@@ -20,10 +16,8 @@ import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.exception.CyclicReferenceException;
 import fun.commons.gateway4j.common.exception.DepthExceededException;
 import fun.commons.gateway4j.common.model.Route;
-import fun.commons.gateway4j.common.model.RouteCanvas;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
-import fun.commons.gateway4j.common.model.RouteVersion;
 import fun.commons.gateway4j.admin.validation.ValidBackendRouteCreate;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -53,35 +47,20 @@ import java.util.Map;
 public class RouteController {
 
     private final RouteService routeService;
-    private final RouteCanvasService routeCanvasService;
-    private final RouteCanvasApplyService routeCanvasApplyService;
     private final RouteBindingService routeBindingService;
-    private final RouteEnvironmentDiffService routeEnvironmentDiffService;
-    private final RouteVersionService routeVersionService;
     private final ConfigSyncStatusService configSyncStatusService;
     /** S13-B3：列表树/详情的 shadow_warnings（逻辑单源；null 容忍——旧测试桩可不带）。 */
     private final ShadowCheckService shadowCheckService;
 
-    /**
-     * S13-B1：SCG 定义串共享结构校验器（无状态；与 RouteBatchService 同一实例化方式，
-     * batch 与 PATCH 两条写路径共用同一套口径，不给存量构造器添参数）。
-     */
     private final ScgRouteDefinitionSupport scgSupport = new ScgRouteDefinitionSupport();
 
     @Autowired
-    public RouteController(RouteService routeService, RouteCanvasService routeCanvasService,
-                           RouteCanvasApplyService routeCanvasApplyService,
+    public RouteController(RouteService routeService,
                            RouteBindingService routeBindingService,
-                           RouteEnvironmentDiffService routeEnvironmentDiffService,
-                           RouteVersionService routeVersionService,
                            ConfigSyncStatusService configSyncStatusService,
                            ShadowCheckService shadowCheckService) {
         this.routeService = routeService;
-        this.routeCanvasService = routeCanvasService;
-        this.routeCanvasApplyService = routeCanvasApplyService;
         this.routeBindingService = routeBindingService;
-        this.routeEnvironmentDiffService = routeEnvironmentDiffService;
-        this.routeVersionService = routeVersionService;
         this.configSyncStatusService = configSyncStatusService;
         this.shadowCheckService = shadowCheckService;
     }
@@ -310,35 +289,12 @@ public class RouteController {
         return routeService.getById(id);
     }
 
-    /** P2-5 环境间 diff：route_name 对齐，逐字段比对（见 RouteEnvironmentDiffService）。 */
-    @GetMapping("/environment-diff")
-    public Map<String, Object> environmentDiff(@RequestParam String from, @RequestParam String to) {
-        return routeEnvironmentDiffService.diff(from, to);
-    }
-
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/{id}/offline")
     @Auditable(action = "OFFLINE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route offlineRoute(@PathVariable Long id) {
-        // 契约 §4 S5a：actor 透传进下线事务，落版本快照
         routeService.offlineRoute(id, resolveActor());
         return routeService.getById(id);
-    }
-
-    // ==================== 契约 §4 S5a：路由版本快照 ====================
-
-    /** 版本时间线：某路由全部快照，config_version 倒序。 */
-    @GetMapping("/{id}/versions")
-    public ApiResponse<List<RouteVersion>> listVersions(@PathVariable Long id) {
-        return ApiResponse.success(routeVersionService.listVersions(id));
-    }
-
-    /** 两版本逐字段 diff：平铺 {field, from, to}，未变字段不输出（字段集同 EnvDiff）。 */
-    @GetMapping("/{id}/versions/diff")
-    public ApiResponse<List<Map<String, Object>>> diffVersions(@PathVariable Long id,
-                                                               @RequestParam Long from,
-                                                               @RequestParam Long to) {
-        return ApiResponse.success(routeVersionService.diff(id, from, to));
     }
 
     /** 从现有身份设施取登录名；开放 API/系统内部调用等无登录态时归 system。 */
@@ -372,35 +328,7 @@ public class RouteController {
         }
     }
 
-    @GetMapping("/{id}/canvas")
-    public RouteCanvas getCanvas(@PathVariable Long id) {
-        return routeCanvasService.getCanvas(id);
-    }
-
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    @PutMapping("/{id}/canvas")
-    @Auditable(action = "SAVE_CANVAS", targetType = "ROUTE", targetIdSpel = "#id")
-    public void saveCanvas(@PathVariable Long id, @RequestBody CanvasRequest request) {
-        // 修复 D19：前端发送 {canvas_data: {nodes, edges}} 对象而非字符串
-        routeCanvasService.saveCanvas(id,
-                request.canvasData() != null ? request.canvasData().toString() : null);
-    }
-
-    // ==================== 阶段二 T1：画布「应用到路由树」 ====================
-
-    /**
-     * 从画布 nodes/edges 反推子路由与分发条件并落库。
-     * dry_run=true 只返回 diff 报告；dry_run=false 事务执行并附执行结果。
-     */
-    @RateLimit(limit = 30, window = "1m", scope = "ip")
-    @PostMapping("/{id}/canvas/apply")
-    @Auditable(action = "APPLY_CANVAS", targetType = "ROUTE", targetIdSpel = "#id")
-    public Map<String, Object> applyCanvas(@PathVariable Long id,
-                                           @RequestBody RouteCanvasApplyService.CanvasApplyRequest request) {
-        return routeCanvasApplyService.applyCanvas(id, request);
-    }
-
-    // ==================== 阶段二 T3：路由复制 ====================
+    // ==================== 路由复制 ====================
 
     /** 深复制（含 conditions/bindings/tags，不含画布）为新 DRAFT 路由，返回新实体。 */
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -581,9 +509,6 @@ public class RouteController {
             Long routeId,
             List<RouteCondition> conditions
     ) {}
-
-    /** 修复 D19：前端发送对象（{nodes, edges}），Jackson 直接绑定为 JsonNode。 */
-    public record CanvasRequest(JsonNode canvasData) {}
 
     public record SortRoutesRequest(List<Long> routeIds) {}
 

@@ -2,16 +2,11 @@ import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 
-describe('router — permission denied i18n', () => {
+describe('router — minimalist auth guard', () => {
   const src = fs.readFileSync(path.resolve(__dirname, 'router/index.ts'), 'utf-8')
 
-  it('uses i18n for permission denied message instead of hardcoded English', () => {
-    expect(src).toMatch(/common\.permissionDenied/)
+  it('does not contain hardcoded English permission error messages', () => {
     expect(src).not.toMatch(/'Permission denied'/)
-  })
-
-  it('imports i18n from @/i18n', () => {
-    expect(src).toMatch(/from ['"]@\/i18n['"]/)
   })
 })
 

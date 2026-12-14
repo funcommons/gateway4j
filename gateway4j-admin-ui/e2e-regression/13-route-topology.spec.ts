@@ -26,7 +26,8 @@ import type { Locator, Page, Route } from '@playwright/test'
  *   13-05 「＋」→ 新建分发路由窗体：首分支目标下拉可选 → 真实创建 → 新分发节点挂在父下。
  *   13-06 挂载失败可重试且幂等：page.route abort 第一次 POST conditions → 「已创建未挂载」
  *        态 → 重试挂载成功 → 父分发指向该子路由的条件恰 1 条、createRoute 恰 1 次。
- *   13-07a/b 工具条「新建路由」「新建分发路由」仍跳页（S28 未改行为，只读各一条）。
+ *   13-07a/b 工具条「新建路由」「新建分发路由」→ 页内窗体（S30-U1 起，同「＋」通道的
+ *        RouteCreateDialog；URL 路径不变、取消关窗、零 POST /v1/routes，只读各一条）。
  *   13-08 自动排版 + 撤销（S29-U1）：无确认框直接执行；节点回自动布局（网关中心 ≈ 根路由组
  *        中心、api_gateway(-100) 中心 ≈ 其子节点首尾中心，包围盒容差 1px）；撤销条（已自动
  *        排版 + 倒计时 + 撤销钮）出现、按钮转置灰并提示「当前已是自动排版」；10s 内撤销 →
@@ -747,19 +748,39 @@ test.describe('BL-13 路由拓扑钉（S28/S29）', () => {
     }
   })
 
-  // 工具条两个新建入口仍跳页（S28-U4b 页内窗体只接管「＋」通道，工具条行为未改）——各一条只读钉。
-  test('13-07a (S28钉) 工具条「新建路由」仍跳 /v2/routes/new（S28 未改行为，只读）', async ({ page, diag }) => {
+  // S30-U1：工具条两个新建入口改为页内窗体（与「＋」通道同一个 RouteCreateDialog）——只读钉：
+  // 开窗 → 表单形态正确（BACKEND 有 upstream / DISPATCH 有首分支区）→ 取消关窗；URL 路径全程
+  // 不变；零 POST /v1/routes（DISPATCH 开窗只拉目标候选 GET，不算创建请求）。不建任何数据。
+  test('13-07a (S30钉) 工具条「新建路由」→ 页内窗体 BACKEND（URL 不变、取消关窗、零创建请求，只读）', async ({ page, diag }) => {
     await expect(page.getByTestId('rt-toolbar')).toBeVisible({ timeout: 20_000 })
+    const apiMark = diag.apiCalls.length
     await page.getByTestId('rt-create').click()
-    await expect(page).toHaveURL(/\/v2\/routes\/new$/, { timeout: 15_000 })
-    writeEvidence('topo', '13-07a-toolbar-create-jump', diag)
+    const dlg = page.getByTestId('rcd-dialog')
+    await expect(dlg).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('rcd-upstream'), 'BACKEND 表单应有 upstream 字段').toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(/\/v2\/routes\/topology$/)
+    await page.getByTestId('rcd-cancel').click()
+    await expect(dlg).toBeHidden({ timeout: 10_000 })
+    await expect(page).toHaveURL(/\/v2\/routes\/topology$/)
+    const creates = diag.apiCalls.slice(apiMark).filter((c) => c.includes(' POST /v1/routes'))
+    expect(creates, `工具条新建不得发创建请求（实际 ${creates.join(' | ')}）`).toEqual([])
+    writeEvidence('topo', '13-07a-toolbar-create-dialog', diag)
   })
 
-  test('13-07b (S28钉) 工具条「新建分发路由」仍跳 /v2/routes/wizard（S28 未改行为，只读）', async ({ page, diag }) => {
+  test('13-07b (S30钉) 工具条「新建分发路由」→ 页内窗体 DISPATCH（URL 不变、取消关窗、零创建请求，只读）', async ({ page, diag }) => {
     await expect(page.getByTestId('rt-toolbar')).toBeVisible({ timeout: 20_000 })
+    const apiMark = diag.apiCalls.length
     await page.getByTestId('rt-create-dispatch').click()
-    await expect(page).toHaveURL(/\/v2\/routes\/wizard$/, { timeout: 15_000 })
-    writeEvidence('topo', '13-07b-toolbar-create-dispatch-jump', diag)
+    const dlg = page.getByTestId('rcd-dialog')
+    await expect(dlg).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('rcd-branch-type'), 'DISPATCH 表单应有首分支区').toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(/\/v2\/routes\/topology$/)
+    await page.getByTestId('rcd-cancel').click()
+    await expect(dlg).toBeHidden({ timeout: 10_000 })
+    await expect(page).toHaveURL(/\/v2\/routes\/topology$/)
+    const creates = diag.apiCalls.slice(apiMark).filter((c) => c.includes(' POST /v1/routes'))
+    expect(creates, `工具条新建分发不得发创建请求（实际 ${creates.join(' | ')}）`).toEqual([])
+    writeEvidence('topo', '13-07b-toolbar-create-dispatch-dialog', diag)
   })
 
   // S29-U1 主链路（S29-P 钉）。自动排版 = 清手动位置回树布局 + 10s 撤销窗口；实现是 DELETE

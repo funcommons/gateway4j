@@ -18,6 +18,10 @@
           <FcButton variant="text" size="sm" data-testid="plg-view-toggle" @click="toggleView">
             {{ viewMode === 'table' ? t('v2.plugins.groupedView') : t('v2.plugins.tableView') }}
           </FcButton>
+          <FcButton variant="secondary" data-testid="plg-open-shared" @click="sharedChainOpen = true">
+            <FcIcon name="ri-stack-line" :size="14" />
+            <span>{{ t('v2.routeTopology.openShared') }}</span>
+          </FcButton>
           <FcButton
             v-if="canEdit('plugin')"
             variant="primary"
@@ -179,6 +183,15 @@
         <span>{{ actionError }}</span>
       </div>
     </FcSection>
+
+    <FcDialog
+      v-model="sharedChainOpen"
+      :title="t('v2.sharedChainPanel.title')"
+      width="560px"
+      destroy-on-close
+    >
+      <SharedChainPanel @changed="reload()" />
+    </FcDialog>
   </div>
 </template>
 
@@ -191,8 +204,9 @@ import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
   FcSection, FcFilterBar, FcFilterBarDivider, FcInput, FcSegmented, FcTag, FcStatusBadge,
-  FcButton, FcIcon, FcPagination, FcEmpty, FcSkeleton, toast
+  FcButton, FcDialog, FcIcon, FcPagination, FcEmpty, FcSkeleton, toast
 } from '@/components'
+import SharedChainPanel from '@/views-v2/plugins/components/SharedChainPanel.vue'
 import { listPlugins, listBuiltinTypes, enablePlugin, disablePlugin, deletePlugin, type PluginItem, type BuiltinTypeMeta } from '@/api/plugins'
 import { stageBadgeText } from '@/utils/pluginStages'
 import { placementSummaryText } from '@/utils/pluginPlacement'
@@ -224,6 +238,7 @@ const placementFilter = ref<'ALL' | 'SHARED' | 'ROUTE' | 'NONE'>('ALL')
 const viewMode = ref<'table' | 'grouped'>('table')
 const loadError = ref('')
 const actionError = ref('')
+const sharedChainOpen = ref(false)
 
 function toggleView() {
   viewMode.value = viewMode.value === 'table' ? 'grouped' : 'table'

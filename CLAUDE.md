@@ -8,7 +8,7 @@
 
 - **后端**：Java 17、Spring Boot 3.5.16、Spring Cloud Gateway 4.3.2、framework4j v1.10.1、MyBatis-Plus、PostgreSQL 16+、Groovy 4.0
 - **基础框架**：framework4j v1.10.1（鉴权/签名/限流/缓存/审计/脱敏/幂等/ID/多Redis/多DataSource/ApiResponse）
-- **前端**：Vue 3、TypeScript、Element Plus、Vue Flow、Pinia、CodeMirror 6
+- **前端**：Vue 3、TypeScript、Element Plus、Pinia、CodeMirror 6（极简 4 页导航：路由拓扑 / 路由列表 / 插件管理 / 监控大盘）
 - **监控**：Micrometer + Prometheus
 - **构建**：Maven（后端）、Vite（前端）
 
@@ -65,7 +65,7 @@ cd gateway4j-admin-ui && npm run build
 - 插件间通过 `PluginContext`（ServerWebExchange attributes 封装）传递数据，禁止直接引用
 - JAR 插件使用独立 ClassLoader，Groovy 插件运行于沙箱
 - 写操作必须支持幂等（framework4j-idempotency: Idempotency-Key Header）
-- 管理后台接口使用 `@RequiresToken` 保护（framework4j-accesstoken）
+- 管理后台接口使用 `@RequiresToken` 保护（framework4j-accesstoken），管理员账号密码通过 `application.yml` 中 `gateway4j.admin.username` / `gateway4j.admin.password`（环境变量 `GATEWAY4J_ADMIN_USERNAME` / `GATEWAY4J_ADMIN_PASSWORD`，支持明文或 BCrypt）配置，无数据库用户/角色管理表
 - 统一响应格式使用 `ApiResponse`（framework4j-web + framework4j-api）
 - 错误码使用 `ApiCode`（framework4j-api）
 - 路由/插件配置缓存使用 `CacheService`（framework4j-cache）

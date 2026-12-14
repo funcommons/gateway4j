@@ -163,15 +163,30 @@ export const http: AxiosInstance = axios.create({
 
 const WRITE_METHODS = new Set(['post', 'put', 'patch', 'delete'])
 
-let _onTokenRefresh: (() => Promise<string | null>) | null = null
+/**
+ * S30-U2：刷新回调返回值放开为 unknown 载荷 —— store/auth.ts 的真回调返回完整刷新响应
+ * （access_token / refresh_token / 用户信息，boot 恢复 init() 需要整包），拦截器经
+ * extractAccessToken 取 token；测试桩返回裸 string 的旧形态同样兼容（见 extractAccessToken）。
+ */
+let _onTokenRefresh: (() => Promise<unknown>) | null = null
 
 /** Register a token refresh callback (called by auth store to avoid circular deps). */
-export function setOnTokenRefresh(fn: (() => Promise<string | null>) | null) {
+export function setOnTokenRefresh(fn: (() => Promise<unknown>) | null) {
   _onTokenRefresh = fn
 }
 
+/** 从刷新回调返回值里取 access token：兼容裸 string（测试桩/旧契约）与完整载荷两种形态 */
+function extractAccessToken(v: unknown): string | null {
+  if (typeof v === 'string' && v) return v
+  if (v && typeof v === 'object') {
+    const t = (v as { access_token?: unknown }).access_token
+    if (typeof t === 'string' && t) return t
+  }
+  return null
+}
+
 let _isRefreshing = false
-let _refreshPromise: Promise<string | null> | null = null
+let _refreshPromise: Promise<unknown> | null = null
 
 /** refresh 端点路径：其自身的 401 不得再进刷新流程（见下方拦截器内注释） */
 const REFRESH_PATH = '/v1/auth/refresh'
@@ -186,8 +201,11 @@ const REFRESH_PATH = '/v1/auth/refresh'
 //  - 重试耗尽才登出；登出前不在登录页 → 置 KICKED_KEY（Login 页消费成可见提示）。
 /** 确定性鉴权失败的业务码集合（命中即不重试）：10200 未登录 / 10201 已过期 / 10205 他处登录 /
  *  10207 令牌格式错误（framework4j accesstoken 运行时码；admin 2026-11-30 日志实拍
- *  `[认证异常] code=10207, message=令牌格式错误`，framework4j 源码表未列到 —— S14-U3 追补） */
-export const AUTH_REFRESH_FAILURE_CODES = [10200, 10201, 10205, 10207]
+ *  `[认证异常] code=10207, message=令牌格式错误`，framework4j 源码表未列到 —— S14-U3 追补）；
+ *  S30-U2 追补三个 refresh 轮转终态码（framework4j RefreshTokenService）：10210 refresh 过期
+ *  或 family 不存在 / 10211 refresh 已被使用（重放）→ 全族撤销+毒丸 / 10212 轮转次数超限
+ *  ——三者重试都无益（token/family 已死，重试只会再吃一发毒丸），恰 1 次即登出。 */
+export const AUTH_REFRESH_FAILURE_CODES = [10200, 10201, 10205, 10207, 10210, 10211, 10212]
 /** 瞬时失败重试退避（ms）：第 1 次失败后 ~800ms 重试，再 ~1600ms 重试最后一次 */
 export const REFRESH_RETRY_DELAYS_MS = [800, 1600]
 /** 被登出原因旗标（sessionStorage）：Login 页挂载时消费成可见提示，用后即清 */
@@ -294,17 +312,24 @@ export async function withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
 /**
  * 一次完整刷新周期：首发 + 至多 2 次退避重试。任何时刻只有一个周期在飞
  * （tryRefreshToken 的 _refreshPromise 单飞去重），并发 401 全部等待同一个周期，
- * 周期内部的重试不会放大成 N 份。回调契约（store/auth.ts）：成功返回新 token，
- * 失败抛错（原「吞错返 null」契约随本票改为上抛以便分类）；返回 null = 无存量
- * refresh token，按确定性失败处理。耗尽 / 确定性失败 → resolve null（调用方登出）。
+ * 周期内部的重试不会放大成 N 份。回调契约（store/auth.ts）：成功返回新 access token
+ * （string）或完整刷新响应载荷（S30-U2，init() 会话恢复需要整包），失败抛错（原
+ * 「吞错返 null」契约随 S13-U1 改为上抛以便分类）；返回 null = 无存量 refresh token
+ * 或【本次页面生命周期内已发出过的旧 token 不许重发】（S30-U2 生命周期 guard，在
+ * store 回调里裁决），均按确定性失败处理。耗尽 / 确定性失败 → resolve null（调用方登出）。
+ *
+ * S30-U2：tryRefreshToken 同时是【boot 会话恢复（store init）】与【拦截器 401 刷新】
+ * 的唯一刷新入口 —— 两条路径共用同一个在飞周期，boot 刷新不再绕过单飞直调 doRefresh
+ * （否则两条通道各自发同一个一次性 refresh token，服务端按重放撤销整族：s28 trace
+ * 「refresh ×2 一次过一次被踢」的直接根因）。
  */
-async function runRefreshCycle(): Promise<string | null> {
+async function runRefreshCycle(): Promise<unknown> {
   if (!_onTokenRefresh) return null
   const fn = _onTokenRefresh
   return withRefreshRetry(() => fn())
 }
 
-async function tryRefreshToken(): Promise<string | null> {
+export async function tryRefreshToken(): Promise<unknown> {
   if (_isRefreshing && _refreshPromise) return _refreshPromise
   _isRefreshing = true
   _refreshPromise = runRefreshCycle().finally(() => {
@@ -361,7 +386,8 @@ http.interceptors.response.use(
     // 页面空白、token 不清、无跳转、无任何报错）。失败走下方统一 401 兜底即可。
     const isRefreshCall = originalConfig?.url === REFRESH_PATH
     if (err?.response?.status === 401 && originalConfig && !originalConfig._retried && !isRefreshCall) {
-      const newToken = await tryRefreshToken()
+      const refreshed = await tryRefreshToken()
+      const newToken = extractAccessToken(refreshed)
       if (newToken) {
         originalConfig._retried = true
         originalConfig.headers.set('Authorization', `Bearer ${newToken}`)

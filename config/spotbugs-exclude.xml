@@ -27,8 +27,6 @@
     <Match><Class name="fun.commons.gateway4j.admin.controller.MonitorController$RouteSimulateRequest$CandidateDto"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.PluginController$GlobalSortRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.PluginController$PluginCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-    <Match><Class name="fun.commons.gateway4j.admin.controller.RbacController$RolePermissionsRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-    <Match><Class name="fun.commons.gateway4j.admin.controller.RbacController$RoleUsersRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <!-- S20-B4 CP3：batch/bulk 端点拆入 RouteBulkController（record 随迁，条目改名） -->
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteBulkController$BatchCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteBulkController$BatchCreateResult"/><Bug pattern="EI_EXPOSE_REP"/></Match>
@@ -37,18 +35,13 @@
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$RouteCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$RouteUpdateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$RouteValidateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-    <!-- S20-B4 R5-3：用户列表 VO（roleCodes 只读 wire 字段，同 DTO 豁免族） -->
-    <Match><Class name="fun.commons.gateway4j.admin.model.UserWithRoles"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <!-- S20-B4 CP3：诊断端点拆入 RouteDiagnosisController -->
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteDiagnosisController$ScgValidateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$SortBindingsRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.controller.RouteController$SortRoutesRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-    <Match><Class name="fun.commons.gateway4j.admin.controller.UserController$UserCreateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-    <Match><Class name="fun.commons.gateway4j.admin.controller.UserController$UserUpdateRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.model.V2DebugReplayRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.service.ImportSnapshotService$SnapshotPackage"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.service.ImportSnapshotService$SnapshotRoute"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-    <Match><Class name="fun.commons.gateway4j.admin.service.RouteCanvasApplyService$CanvasApplyRequest"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.service.RoutePackage"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.service.RoutePackage$RouteNode"/><Bug pattern="EI_EXPOSE_REP"/></Match>
     <Match><Class name="fun.commons.gateway4j.admin.service.RouteScgService$ScgDefinitions"/><Bug pattern="EI_EXPOSE_REP"/></Match>

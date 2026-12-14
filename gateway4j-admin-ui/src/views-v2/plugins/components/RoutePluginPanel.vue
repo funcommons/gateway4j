@@ -423,10 +423,6 @@ async function savePlaceCfg(value: string) {
           @update:model-value="onRouteSwitch"
         />
       </span>
-      <FcButton variant="secondary" size="sm" data-testid="rpp-open-chain" @click="emit('openChain', routeId)">
-        <FcIcon name="ri-external-link-line" :size="13" />
-        <span>{{ t('v2.routePanel.openChain') }}</span>
-      </FcButton>
     </div>
 
     <!-- load failure: in-panel error bar + retry (never a blank panel) -->

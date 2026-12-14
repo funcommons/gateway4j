@@ -460,11 +460,8 @@ describe('S25-F2b — 头部交互（切换 / 深链 / 关闭）', () => {
     w.unmount()
   })
 
-  it('「在插件链页打开」→ emit openChain(routeId)；关闭钮 / Esc → emit close', async () => {
+  it('关闭钮 / Esc → emit close', async () => {
     const w = await factory()
-    await one(w, 'rpp-open-chain').trigger('click')
-    expect(w.emitted('openChain'), 'openChain 应带 routeId').toBeDefined()
-    expect(w.emitted('openChain')![0]).toEqual(['5001'])
     await one(w, 'rpp-close').trigger('click')
     expect(w.emitted('close')).toBeDefined()
     await one(w, 'rpp-panel').trigger('keydown.esc')
@@ -766,7 +763,6 @@ describe('S25-F2b — 失败态、竞态与权限', () => {
     expect(w.find('[data-testid^="rpp-enable-"]').exists()).toBe(false)
     expect(w.find('[data-testid^="rpp-up-"]').exists()).toBe(false)
     expect(w.find('[data-testid^="rpp-down-"]').exists()).toBe(false)
-    expect(one(w, 'rpp-open-chain').exists(), '只读导航不收（深链非写操作）').toBe(true)
     expect(cardIds(w)).toEqual(['901', '903', '902'])
     w.unmount()
   })

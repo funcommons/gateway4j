@@ -39,10 +39,8 @@ class RouteServiceTest {
     @Mock private RouteValidator routeValidator;
     @Mock private PluginService pluginService;
     @Mock private ApplicationEventPublisher eventPublisher;
-    @Mock private RouteVersionService routeVersionService;
     @Mock private RoutePredicateMapper predicateMapper;
     @Mock private RouteFilterMapper filterMapper;
-    @Mock private fun.commons.gateway4j.admin.mapper.RouteCanvasMapper canvasMapper;
 
     private RouteService routeService;
 
@@ -51,11 +49,9 @@ class RouteServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         MockitoAnnotations.openMocks(this);
-        // S13-B1：装载服务用真实实例（mock 仅是其依赖的两个 mapper）——
-        // 列表树/详情的 N+1 钉（mapper 调用次数）只有在真装载服务下才可验证
         RouteScgService routeScgService = new RouteScgService(predicateMapper, filterMapper);
         routeService = new RouteService(conditionMapper, bindingMapper, routeValidator, pluginService,
-                eventPublisher, routeVersionService, routeScgService, canvasMapper);
+                eventPublisher, routeScgService);
         setBaseMapper(routeService, routeMapper);
 
         // 纯单测无 MyBatis-Plus 启动流程：手动注册 Route 的 TableInfo，
@@ -69,7 +65,6 @@ class RouteServiceTest {
         }
         initTableInfo(RoutePredicate.class);
         initTableInfo(RouteFilter.class);
-        initTableInfo(fun.commons.gateway4j.common.model.RouteCanvas.class);
 
         testRoute = Route.builder()
                 .id(1L).routeName("test-route").routeType("BACKEND")
@@ -228,8 +223,6 @@ class RouteServiceTest {
         assertEquals(10402, ex.getCode());
         assertEquals("该插件已绑定该路由", ex.getMessage());
         assertNotNull(ex.getCause());
-        // 异常在 insert 循环抛出：版本快照与事件都不发生（真库由事务回滚兜底）
-        verify(routeVersionService, never()).recordSnapshot(any(Route.class), any(), any(), any());
         verify(eventPublisher, never())
                 .publishEvent(any(fun.commons.gateway4j.engine.config.event.ConfigChangeEvent.class));
     }
@@ -474,12 +467,6 @@ class RouteServiceTest {
         assertTrue(filterCap.getValue().getSqlSegment().contains("route_id"),
                 "过滤器行删除须钉在 route_id 上，实际: " + filterCap.getValue().getSqlSegment());
 
-        org.mockito.ArgumentCaptor<LambdaQueryWrapper<fun.commons.gateway4j.common.model.RouteCanvas>> canvasCap =
-                org.mockito.ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(canvasMapper, times(1)).delete(canvasCap.capture());
-        assertTrue(canvasCap.getValue().getSqlSegment().contains("route_id"),
-                "画布行删除须钉在 route_id 上，实际: " + canvasCap.getValue().getSqlSegment());
-
         // 既有处理不回归：conditions 与 bindings 照删
         verify(conditionMapper).delete(any(LambdaQueryWrapper.class));
         verify(bindingMapper).delete(any(LambdaQueryWrapper.class));
@@ -496,7 +483,6 @@ class RouteServiceTest {
         verify(routeMapper, never()).deleteById(anyLong());
         verify(predicateMapper, never()).delete(any(LambdaQueryWrapper.class));
         verify(filterMapper, never()).delete(any(LambdaQueryWrapper.class));
-        verify(canvasMapper, never()).delete(any(LambdaQueryWrapper.class));
     }
 
     /** S20-B4 错误码卫生：被引用不可删 → ROUTE_REFERENCED(10619)，不再借 CONFIG_SYNC_FAILED(10605)。 */

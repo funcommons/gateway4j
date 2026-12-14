@@ -124,18 +124,6 @@
                 </p>
               </div>
 
-              <div v-if="envReady" class="ref-field">
-                <span class="ref-label">{{ t('v2.edit.fieldEnvironment') }}</span>
-                <FcSelect
-                  v-model="formEnvironment"
-                  :options="envOptions"
-                  data-testid="ref-input-environment"
-                />
-                <p v-if="fieldErrors.environment" class="ref-err" data-testid="ref-field-error-environment" role="alert">
-                  {{ fieldErrors.environment }}
-                </p>
-              </div>
-
               <div class="ref-field ref-field--wide">
                 <label class="ref-label" for="ref-f-tags">{{ t('v2.edit.fieldTags') }}</label>
                 <FcInput
@@ -611,8 +599,6 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
-import { useEnvironments } from '@/store/environment'
-import { DEFAULT_ENV } from '@/utils/environment'
 import {
   FcButton, FcDialog, FcFormDraftBanner, FcIcon, FcInput, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, toast
 } from '@/components'
@@ -640,7 +626,6 @@ const emit = defineEmits<{ saved: []; close: []; 'dirty-change': [isDirty: boole
 const { t } = useI18n()
 const { confirm } = useFcConfirm()
 const { canEdit } = usePermission()
-const env = useEnvironments()
 
 /** bindings 上限（旧 RouteBindingsTable 同款） */
 const MAX_BINDINGS = 20
@@ -718,8 +703,6 @@ function stageBadgeOf(p: PluginChainEntry): string | null {
   return stageBadgeText(p.stages ?? [], t)
 }
 const expectedVersion = ref('')
-const formEnvironment = ref(DEFAULT_ENV)
-const initialEnvironment = ref(DEFAULT_ENV)
 const activeTab = ref('basic')
 const loading = ref(false)
 const loadError = ref('')
@@ -826,8 +809,6 @@ const canEditRoute = computed(() => canEdit('route'))
 /** 路由状态（applyRoute 回显）；PUBLISHED → 保存禁用 + 防御守卫（后端 10616 前置显式化，V 实播必修） */
 const routeStatus = ref('')
 const isPublished = computed(() => routeStatus.value === 'PUBLISHED')
-const envReady = computed(() => env.available)
-const envOptions = computed<SelectOpt[]>(() => (env.options ?? []) as SelectOpt[])
 
 /** 三区导航（契约「三区」：chain 不是 Tab，常驻只读段在面板外） */
 const tabs = ['basic', 'conditions', 'bindings']
@@ -1035,8 +1016,6 @@ function applyRoute(row: Record<string, unknown>) {
   conditions.value = (Array.isArray(row.conditions) ? row.conditions : []) as EditCondition[]
   expectedVersion.value = row.config_version != null ? String(row.config_version) : ''
   routeStatus.value = String(row.status ?? '')
-  initialEnvironment.value = String(row.environment ?? '') || (envReady.value ? env.current : DEFAULT_ENV)
-  formEnvironment.value = initialEnvironment.value
   // S13-U7-C：SCG 三区回显 + 基线定桩（S13-B1 起详情下发；旧后端缺 → 空数组/空串）
   scgPredicates.value = Array.isArray(row.predicates) ? (row.predicates as unknown[]).map((d) => String(d ?? '')) : []
   scgFilters.value = Array.isArray(row.filters) ? (row.filters as unknown[]).map((d) => String(d ?? '')) : []
@@ -1320,7 +1299,6 @@ async function save() {
     }
     // 乐观锁（Long→String 契约）+ 环境仅在显式改动时携带（缺省保持）
     if (expectedVersion.value) payload.expected_version = expectedVersion.value
-    if (envReady.value && formEnvironment.value !== initialEnvironment.value) payload.environment = formEnvironment.value
     // ② 父路由收尾（翻译行随父保存落库；后端 deleteRoute 引用守卫由此先行解除）
     await updateRoute(props.routeId, payload)
     // ③ 删行收尾（恒在父保存之后；此时被删行的正则翻译条件已随父保存移除）

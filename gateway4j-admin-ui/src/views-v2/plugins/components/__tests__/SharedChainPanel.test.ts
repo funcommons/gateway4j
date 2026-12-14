@@ -285,7 +285,6 @@ describe('S26-F4a — 取数与渲染', () => {
     expect(mocks.listBuiltinTypes).toHaveBeenCalledTimes(1)
     expect(one(w, 'scp-panel').text()).toContain(t('v2.sharedChainPanel.title'))
     expect(one(w, 'scp-panel').text()).toContain(t('v2.sharedChainPanel.subtitle'))
-    expect(one(w, 'scp-open-chain').exists(), '「在插件链页打开」入口').toBe(true)
     w.unmount()
   })
 
@@ -313,17 +312,6 @@ describe('S26-F4a — 取数与渲染', () => {
     const w = await factory()
     expect(one(w, 'scp-forward').exists()).toBe(true)
     expect(one(w, 'scp-forward').text()).toContain(t('v2.sharedChainPanel.tailNote'))
-    w.unmount()
-  })
-})
-
-// ── 头部交互：去链页 ─────────────────────────────────────────────────────
-describe('S26-F4a — 头部「在插件链页打开」', () => {
-  it('点 scp-open-chain → emit openChain（无参，去链页由父页面接管）', async () => {
-    const w = await factory()
-    await one(w, 'scp-open-chain').trigger('click')
-    expect(w.emitted('openChain'), 'openChain 应发出').toBeDefined()
-    expect(w.emitted('openChain')![0]).toEqual([])
     w.unmount()
   })
 })
@@ -654,7 +642,6 @@ describe('S26-F4a — 失败态、软降级、竞态与权限', () => {
     expect(w.find('[data-testid^="scp-placecfg-"]').exists()).toBe(false)
     expect(w.find('[data-testid^="scp-remove-"]').exists()).toBe(false)
     expect(one(w, 'scp-add').exists()).toBe(false)
-    expect(one(w, 'scp-open-chain').exists(), '只读导航不收（深链非写操作）').toBe(true)
     expect(cardIds(w)).toEqual(['b-sign', 'b-logging', 'b-tracing'])
     w.unmount()
   })

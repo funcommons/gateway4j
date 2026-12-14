@@ -373,7 +373,7 @@ const slowRows = computed<SlowRow[]>(() => {
 /** 行 id 即 route_id（List.vue act-detail 同款落点）；id 空/undefined 兜底不导航不 throw */
 function openRouteDetail(id: string | null | undefined): void {
   if (!id) return
-  void router.push(`/v2/routes/${id}/detail`)
+  void router.push({ path: '/v2/routes/topology', query: { select: id } })
 }
 
 // ── 状态码 donut（Σstatus_codes 三桶；Detail.vue dtl-ring 先例）──────────────

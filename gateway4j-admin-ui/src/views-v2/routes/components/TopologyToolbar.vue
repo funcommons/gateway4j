@@ -51,9 +51,6 @@
         <span v-else-if="result.noTarget" class="rt-who-via" data-testid="rt-who-no-target">{{ t('v2.routeToolbar.whoDispatchNoTarget') }}</span>
       </template>
       <span v-else class="rt-who-none" data-testid="rt-who-none">{{ t('v2.routeToolbar.whoNone') }}</span>
-      <RouterLink v-if="result.debugTo" class="rt-who-debug" data-testid="rt-who-debug" :to="result.debugTo">
-        {{ t('v2.routeToolbar.whoDebug') }}
-      </RouterLink>
     </div>
   </div>
 </template>

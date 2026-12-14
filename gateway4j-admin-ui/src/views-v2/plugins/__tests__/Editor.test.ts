@@ -229,6 +229,7 @@ async function factory(opts: { id?: string; type?: string } = {}): Promise<{ wra
     history: createMemoryHistory(),
     routes: [
       { path: '/v2/plugins/editor/:id?', name: 'V2PluginEditor', component: Editor as any },
+      { path: '/v2/routes/topology', component: stub },
       { path: '/v2/plugins/chain', component: stub },
       { path: '/v2/plugins', component: stub }
     ]
@@ -453,11 +454,11 @@ describe('S24-U1 — ped-placement 位置摘要（编辑态四态）', () => {
     expect(one(wrapper, 'ped-placement-link').exists()).toBe(false)
   })
 
-  it('创建态位置链接点击 → 跳 /v2/plugins/chain（链路页放置入口）', async () => {
+  it('创建态位置链接点击 → 跳 /v2/routes/topology（拓扑页放置入口）', async () => {
     const { wrapper, router } = await factory()
     await need(wrapper, 'ped-placement-link', '创建态链路页链接').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
   })
 })
 
@@ -716,7 +717,7 @@ describe('P4a-1 — 保存：create → createPlugin + 跳转；edit → updateP
     expect(payload).not.toHaveProperty('scope')
     expect(payload).not.toHaveProperty('sort_order')
     expect(mocks.toast.success).toHaveBeenCalledWith(t('v2.plugins.saveSuccess'))
-    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
+    expect(router.currentRoute.value.path).toBe('/v2/plugins')
   })
 
   it('edit GROOVY JSON PATCH：keys 恰为可变集（无 plugin_name/plugin_id/plugin_type/scope/sort_order）+ 成功后 getPlugin 重拉 + toast', async () => {

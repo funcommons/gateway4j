@@ -19,6 +19,9 @@ import { BusinessError } from '@/api/http'
  *  - listPermissions() 维持原样（已有静默容忍）。
  *  - 无存量 refresh token：维持现状直接登出且【不置旗标】——它是「未记住登录」的正常
  *    会话终点（浏览器关闭即失效的会话），不是故障或异常踢出，提示反而是噪音。
+ * S30-U2 追记：init 改走 tryRefreshToken 单飞（与拦截器同通道）；网络层无信封失败
+ * 因 refresh token 一次性轮转（重用 = 全族撤销）不再重发旧 token，只发一次即放弃——
+ * 瞬时重试语义保留给信封类失败（服务端已明确应答 = 轮转未完成）。
  */
 
 const storageMock = () => {
@@ -70,11 +73,12 @@ afterEach(() => {
 })
 
 describe('auth.init — 刷新重试复用契约（S13-U1，判定与退避不复制第二份）', () => {
-  it('init 的恢复调用走 api/http.ts 的 withRefreshRetry（源码复用，不自带退避常量/鉴权码表）', () => {
+  it('init 的恢复调用走 api/http.ts 的 tryRefreshToken 单飞（S30-U2 起与拦截器同一通道；不自带退避常量/鉴权码表）', () => {
     const raw = fs.readFileSync(path.resolve(__dirname, 'auth.ts'), 'utf-8')
     // 剥掉注释（块 + 行）再断言：文档注释里提及码表不算复制实现
     const src = raw.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
-    expect(src).toMatch(/withRefreshRetry\(/)
+    expect(src).toMatch(/tryRefreshToken\(/)
+    expect(src).not.toMatch(/withRefreshRetry\(/) // S30-U2：重试引擎只在 http.ts 通道内，init 不再自包一层
     expect(src).not.toMatch(/1600/) // 退避常量不得复制第二份
     expect(src).not.toMatch(/10200|10205/) // 鉴权分类码表不得复制第二份
     expect(src).not.toMatch(/isDeterministicAuthFailure/) // 分类函数不得复制第二份
@@ -82,20 +86,22 @@ describe('auth.init — 刷新重试复用契约（S13-U1，判定与退避不�
 })
 
 describe('auth.init — 瞬时故障重试后恢复成功（不登出）', () => {
-  it('无状态普通 Error（网络/5xx 类）失败 1 次 → 重试成功：会话恢复、无 kicked 旗标', async () => {
-    let first = true
-    mocks.refreshToken.mockImplementation(async () => {
-      if (first) { first = false; throw new Error('HTTP 500') }
-      return LOGIN_RESPONSE
-    })
+  it('无信封网络层失败（响应丢失，是否已消费不可知）→ S30-U2 生命周期 guard：恰 1 次即登出 + kicked，绝不重发旧 token', async () => {
+    // 旧行为（S13-U1 时点）：普通 Error 也退避重试（重发同一个 refresh token）。
+    // S30-U2 有意改变：refresh token 一次性轮转 + 重用即全族撤销，网络层失败后
+    // 「服务端是否已消费」不可知，重发 = 赌命 —— 改为只发一次、放弃本次恢复；
+    // 信封类失败（服务端已明确应答 = 轮转未完成）仍按瞬时重试（见下一用例）。
+    localStorageMock.setItem('gw4j_refresh', 'RT')
+    mocks.refreshToken
+      .mockRejectedValueOnce(new Error('network error: response lost'))
+      .mockResolvedValueOnce(LOGIN_RESPONSE) // 哪怕重试能成功也不许重发
     const s = useAuthStore()
     s.token = 'OLD_T'
     await s.init()
-    expect(mocks.refreshToken).toHaveBeenCalledTimes(2)
-    expect(s.token).toBe('NEW_T')
-    expect(s.user?.username).toBe('admin')
-    expect(s.isLogin).toBe(true)
-    expect(sessionStorageMock.getItem('gw4j_kicked')).toBeNull()
+    expect(mocks.refreshToken).toHaveBeenCalledTimes(1)
+    expect(mocks.refreshToken.mock.calls[0][0]).toBe('RT')
+    expect(s.isLogin).toBe(false)
+    expect(sessionStorageMock.getItem('gw4j_kicked')).toBe('1')
   })
 
   it('信封 code=10001（系统繁忙）瞬时失败 → 同样重试后恢复', async () => {
@@ -116,7 +122,9 @@ describe('auth.init — 瞬时故障重试后恢复成功（不登出）', () =>
 describe('auth.init — 瞬时耗尽才登出 + 与拦截器同口径置旗标', () => {
   it('连续瞬时失败 3 次 → 登出（token/refresh token 清空）+ kicked 旗标置位', async () => {
     vi.useFakeTimers()
-    mocks.refreshToken.mockRejectedValue(new Error('HTTP 500'))
+    // S30-U2：耗尽型用例改用信封 10001（服务端明确应答 = 轮转未完成，允许原 token 重试）——
+    // 网络层无信封失败在生命周期 guard 下只发一次，进不了耗尽路径
+    mocks.refreshToken.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
     const s = useAuthStore()
     s.token = 'OLD_T'
     localStorageMock.setItem('gw4j_refresh', 'RT')
@@ -142,7 +150,7 @@ describe('auth.init — 瞬时耗尽才登出 + 与拦截器同口径置旗标',
   it('已在 /login 时耗尽登出：清会话但不置旗标（与拦截器口径一致）', async () => {
     vi.useFakeTimers()
     window.history.replaceState({}, '', '/login')
-    mocks.refreshToken.mockRejectedValue(new Error('HTTP 500'))
+    mocks.refreshToken.mockRejectedValue(new BusinessError(10001, '系统繁忙'))
     const s = useAuthStore()
     s.token = 'OLD_T'
     localStorageMock.setItem('gw4j_refresh', 'RT')

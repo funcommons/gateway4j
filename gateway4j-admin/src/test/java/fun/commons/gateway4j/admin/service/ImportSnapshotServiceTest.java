@@ -1,7 +1,6 @@
 package fun.commons.gateway4j.admin.service;
 
 import fun.commons.gateway4j.admin.mapper.ImportSnapshotMapper;
-import fun.commons.gateway4j.admin.mapper.RouteCanvasMapper;
 import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
@@ -35,7 +34,6 @@ class ImportSnapshotServiceTest {
     @Mock private RouteMapper routeMapper;
     @Mock private RouteConditionMapper conditionMapper;
     @Mock private RoutePluginBindingMapper bindingMapper;
-    @Mock private RouteCanvasMapper canvasMapper;
     @Mock private PluginMapper pluginMapper;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private fun.commons.gateway4j.common.mapper.RoutePredicateMapper predicateMapper;
@@ -65,7 +63,7 @@ class ImportSnapshotServiceTest {
                     fun.commons.gateway4j.common.model.RouteFilter.class);
         }
         service = new ImportSnapshotService(snapshotMapper, routeService, routeMapper,
-                conditionMapper, bindingMapper, canvasMapper, pluginMapper, eventPublisher,
+                conditionMapper, bindingMapper, pluginMapper, eventPublisher,
                 routeScgService);
         when(routeService.save(any(Route.class))).thenAnswer(invocation -> {
             Route r = invocation.getArgument(0);
@@ -269,7 +267,6 @@ class ImportSnapshotServiceTest {
         verify(bindingMapper, times(1)).deleteRouteSegmentHard();
         verify(bindingMapper, never()).deleteSharedSegmentHard();
         verify(bindingMapper, never()).deleteAllHard();
-        verify(canvasMapper, times(1)).deleteAllHard();
         verify(predicateMapper, times(1)).deleteAllHard();
         verify(filterMapper, times(1)).deleteAllHard();
     }
@@ -330,7 +327,6 @@ class ImportSnapshotServiceTest {
         verify(conditionMapper, never()).deleteAllHard();
         verify(bindingMapper, never()).deleteRouteSegmentHard();
         verify(bindingMapper, never()).deleteSharedSegmentHard();
-        verify(canvasMapper, never()).deleteAllHard();
         verify(routeService, never()).save(any(Route.class));
     }
 
@@ -351,7 +347,6 @@ class ImportSnapshotServiceTest {
         // S24-B6：共享段计数永远查当前（第 2 次 selectCount(isNull(route_id))），与快照新旧无关
         when(bindingMapper.selectCount(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class)))
                 .thenReturn(3L, 5L);
-        when(canvasMapper.selectCount(isNull())).thenReturn(1L);
         when(predicateMapper.selectCount(isNull())).thenReturn(2L);
         when(filterMapper.selectCount(isNull())).thenReturn(1L);
 
@@ -369,7 +364,6 @@ class ImportSnapshotServiceTest {
         assertEquals(3L, current.get("bindings"), "bindings 只算路由段位置（S24-B3 口径）");
         assertEquals(5L, current.get("shared_chain"),
                 "S24-B6：current_counts 是当前事实——旧快照也照实报当前共享段数");
-        assertEquals(1L, current.get("canvases"));
         assertEquals(3L, current.get("scg_definitions"));
 
         // S24-B6：will_delete 与 current_counts 拆开——旧快照不动共享段 → shared_chain 记 0，

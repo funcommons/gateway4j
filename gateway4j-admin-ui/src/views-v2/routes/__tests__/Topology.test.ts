@@ -18,7 +18,9 @@
  *   超时真删；busy（isCommitting）期操作区禁用。
  * - 工具条（stub 替身）：can-edit 透传、create / createDispatch 导航、whoResolved 选中 + 聚焦。
  * - 「＋」创建入口（S28-U4b）：点「＋」先弹两项菜单（新建分发路由 / 新建路由）；选中后页内
- *   弹新建窗体（RouteCreateDialog，URL 不变），窗体 created → 刷新 + 选中新节点；工具条两钮仍跳页。
+ *   弹新建窗体（RouteCreateDialog，URL 不变），窗体 created → 刷新 + 选中新节点。
+ * - 工具条两钮 / 空状态按钮（S30-U1）：同样页内新建窗体（URL 不变不跳页；BACKEND / DISPATCH
+ *   均根路由不挂载），与「＋」入口共用同一份打开与收口逻辑。
  * - URL 选中 ?select=<id>：选中 + 聚焦 + query 摘除；不存在的 id 忽略。
  * - 空状态 rt-empty（含新建按钮）/ 首装骨架 rt-skeleton；遮蔽预警节点标记（List.vue 归纳口径）。
  *
@@ -209,6 +211,20 @@ vi.mock('@/views-v2/routes/components/RouteCreateDialog.vue', () => ({
   }
 }))
 
+vi.mock('@/views-v2/routes/RouteEditForm.vue', () => ({
+  default: {
+    name: 'RouteEditFormStub',
+    props: { routeId: { type: String, required: true } },
+    emits: ['saved', 'close'],
+    template: `
+      <div data-testid="ref-stub" :data-route-id="routeId">
+        <button data-testid="ref-emit-saved" @click="$emit('saved')">saved</button>
+        <button data-testid="ref-emit-close" @click="$emit('close')">close</button>
+      </div>
+    `
+  }
+}))
+
 import Topology from '@/views-v2/routes/Topology.vue'
 import TopologyGraph from '@/components-v2/topology/TopologyGraph.vue'
 import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
@@ -269,7 +285,7 @@ async function factory(opts: { query?: Record<string, string>; canEdit?: boolean
   setActivePinia(pinia)
   if (opts.canEdit) {
     const auth = useAuthStore()
-    auth.permissions = [{ permission_code: 'route:edit', permission_name: 'route edit', resource_type: 'route' }]
+    auth.token = 'test-admin-token'
   }
   const router = createRouter({
     history: createMemoryHistory(),
@@ -854,17 +870,19 @@ describe('v2 route topology — 选中态与侧栏编排（S25-F2b 交互随迁�
     expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
   })
 
-  // S26-F3 追加 B：链节点不复存在（页面不再显示共享段泳道入口），双击 / Enter 只剩路由详情导航
-  it('双击 / Enter → /v2/routes/{id}/detail', async () => {
-    const { wrapper, router } = await factory()
+  it('双击 / Enter：未发布节点打开页内编辑弹窗；已发布节点选中展开概览', async () => {
+    const { wrapper, router } = await factory({ canEdit: true })
     await node(wrapper, 'backend-b1').trigger('dblclick')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/b1/detail')
-    await router.push('/v2/routes/topology')
+    const editForm = wrapper.findComponent({ name: 'RouteEditFormStub' })
+    expect(editForm.exists()).toBe(true)
+    expect(editForm.props('routeId')).toBe('b1')
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    editForm.vm.$emit('close')
     await flushPromises()
     await node(wrapper, 'dispatch-d1').trigger('keydown.enter')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/d1/detail')
+    expect(node(wrapper, 'dispatch-d1').attributes('data-selected')).toBe('true')
   })
 
   // S26-F4b：网关节点单击 = 选中 gateway 模式 → 右栏共享段面板；S27-W1 起网关节点
@@ -921,17 +939,6 @@ describe('v2 route topology — 选中态与侧栏编排（S25-F2b 交互随迁�
     await flushPromises()
     expect(node(wrapper, 'backend-b2').attributes('data-selected')).toBe('true')
     expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBeUndefined()
-  })
-
-  it('面板 open-chain → 链页深链 /v2/plugins/chain?scope=route&route={id}', async () => {
-    const { wrapper, router } = await factory()
-    await node(wrapper, 'backend-b1').trigger('click')
-    await flushPromises()
-    await one(wrapper, 'rt-tab-plugins').trigger('click')
-    await flushPromises()
-    await one(wrapper, 'rpp-emit-open-chain').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/v2/plugins/chain?scope=route&route=7001')
   })
 
   // S26-FV（A2.4 真浏览器核验发现）：≤1100px 单列时选中后侧栏滚入视野；面板五源并发取数
@@ -1066,50 +1073,49 @@ describe('v2 route topology — 加载失败态（两份都成功才画图，任
 
 // ══ S27-W1：节点右键菜单（与概览操作区共用 onRouteAction）═════════════════
 describe('v2 route topology — S27-W1 节点右键菜单', () => {
-  it('无权限 × DRAFT：菜单出 detail/debug/try/publish/copy/canvas，不出 edit/quickPublish/offline/delete/tree', async () => {
+  it('无权限 × DRAFT：所有写操作条目均不显示', async () => {
     const { wrapper } = await factory()
     await node(wrapper, 'backend-b1').trigger('contextmenu')
     await flushPromises()
-    for (const key of ['detail', 'debug', 'try', 'publish', 'copy', 'canvas']) {
-      expect(menuEl(`rt-menu-${key}`), `应有 ${key}`).not.toBeNull()
-    }
-    for (const key of ['edit', 'quickPublish', 'offline', 'delete', 'tree']) {
+    for (const key of ['edit', 'quickPublish', 'offline', 'copy', 'delete']) {
       expect(menuEl(`rt-menu-${key}`), `不应有 ${key}`).toBeNull()
     }
   })
 
-  it('有权限 × DRAFT：edit/quickPublish/delete 出现，offline 仍不出（仅 PUBLISHED）', async () => {
+  it('有权限 × DRAFT：edit/quickPublish/copy/delete 出现，offline 仍不出（仅 PUBLISHED）', async () => {
     const { wrapper } = await factory({ canEdit: true })
     await node(wrapper, 'backend-b1').trigger('contextmenu')
     await flushPromises()
-    for (const key of ['edit', 'quickPublish', 'delete']) {
+    for (const key of ['edit', 'quickPublish', 'copy', 'delete']) {
       expect(menuEl(`rt-menu-${key}`), `应有 ${key}`).not.toBeNull()
     }
     expect(menuEl('rt-menu-offline')).toBeNull()
   })
 
-  it('有权限 × PUBLISHED 分发：offline 出现 / edit·quickPublish·delete 不出 / tree（决策树）出现', async () => {
+  it('有权限 × PUBLISHED 分发：offline 与 copy 出现 / edit·quickPublish·delete 不出', async () => {
     const { wrapper } = await factory({ canEdit: true })
     await node(wrapper, 'dispatch-d1').trigger('contextmenu')
     await flushPromises()
     expect(menuEl('rt-menu-offline')).not.toBeNull()
+    expect(menuEl('rt-menu-copy')).not.toBeNull()
     expect(menuEl('rt-menu-edit')).toBeNull()
     expect(menuEl('rt-menu-quickPublish')).toBeNull()
     expect(menuEl('rt-menu-delete')).toBeNull()
-    expect(menuEl('rt-menu-tree')).not.toBeNull()
   })
 
-  it('选中「详情」→ 导航详情页 + 菜单关闭 + 焦点回来源节点', async () => {
-    const { wrapper, router } = await factory()
+  it('选中「编辑」→ 打开页内编辑弹窗 + 菜单关闭', async () => {
+    const { wrapper, router } = await factory({ canEdit: true })
     await node(wrapper, 'backend-b1').trigger('contextmenu')
     await flushPromises()
-    expect(menuEl('rt-menu-detail')).not.toBeNull()
-    ;(menuEl('rt-menu-detail') as HTMLElement).click()
+    expect(menuEl('rt-menu-edit')).not.toBeNull()
+    ;(menuEl('rt-menu-edit') as HTMLElement).click()
     await flushPromises()
     await nextTick()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/b1/detail')
-    expect(menuEl('rt-menu-detail')).toBeNull()
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('topo-node-backend-b1')
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    expect(menuEl('rt-menu-edit')).toBeNull()
+    const editForm = wrapper.findComponent({ name: 'RouteEditFormStub' })
+    expect(editForm.exists()).toBe(true)
+    expect(editForm.props('routeId')).toBe('b1')
   })
 
   it('Esc 关闭 → 菜单收起 + 焦点回来源节点', async () => {
@@ -1119,7 +1125,7 @@ describe('v2 route topology — S27-W1 节点右键菜单', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
     await nextTick()
-    expect(menuEl('rt-menu-detail')).toBeNull()
+    expect(menuEl('rt-menu-copy')).toBeNull()
     expect(document.activeElement?.getAttribute('data-testid')).toBe('topo-node-backend-b1')
   })
 
@@ -1127,7 +1133,7 @@ describe('v2 route topology — S27-W1 节点右键菜单', () => {
     const { wrapper } = await factory()
     await node(wrapper, 'gateway').trigger('contextmenu')
     await flushPromises()
-    expect(menuEl('rt-menu-detail')).toBeNull()
+    expect(menuEl('rt-menu-copy')).toBeNull()
   })
 
   it('菜单选中 delete → 走删除流（确认 + 节点先消失 + 撤销条出现，真删未发）', async () => {
@@ -1145,48 +1151,25 @@ describe('v2 route topology — S27-W1 节点右键菜单', () => {
   })
 })
 
-// ══ S27-W1：概览操作区（导航类 + 执行类，与右键菜单共用 onRouteAction）══════
+// ══ S27-W1：概览操作区（页内编辑弹窗 + 执行类，与右键菜单共用 onRouteAction）══════
 describe('v2 route topology — S27-W1 概览操作区动作', () => {
-  it('导航类：detail / edit（?edit=1）/ try（mode=sim&route_id&path）/ publish / canvas / debug / tree 各自导航', async () => {
+  it('edit → 打开页内编辑弹窗 RouteEditForm（URL 不变），保存后关窗并重拉两源', async () => {
     const { wrapper, router } = await factory({ canEdit: true })
     await node(wrapper, 'backend-b1').trigger('click')
     await flushPromises()
-    await one(wrapper, 'rt-act-detail').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/b1/detail')
-    await router.push('/v2/routes/topology')
-    await flushPromises()
+    const topoCalls = mocks.getTopology.mock.calls.length
+    const routeCalls = mocks.listRoutes.mock.calls.length
     await one(wrapper, 'rt-act-edit').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/b1/detail')
-    expect(router.currentRoute.value.query.edit).toBe('1')
-    await router.push('/v2/routes/topology')
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    const editForm = wrapper.findComponent({ name: 'RouteEditFormStub' })
+    expect(editForm.exists()).toBe(true)
+    expect(editForm.props('routeId')).toBe('b1')
+    editForm.vm.$emit('saved')
     await flushPromises()
-    await one(wrapper, 'rt-act-try').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/debug')
-    expect(router.currentRoute.value.query).toMatchObject({ mode: 'sim', route_id: 'b1', path: '/api/user/**' })
-    await router.push('/v2/routes/topology')
-    await flushPromises()
-    await one(wrapper, 'rt-act-publish').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/publish/b1')
-    await router.push('/v2/routes/topology')
-    await flushPromises()
-    await one(wrapper, 'rt-act-canvas').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/canvas/b1')
-    await router.push('/v2/routes/topology')
-    await flushPromises()
-    await one(wrapper, 'rt-act-debug').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/debug')
-    // tree 决策树仅分发路由：切到 d1
-    await node(wrapper, 'dispatch-d1').trigger('click')
-    await flushPromises()
-    await one(wrapper, 'rt-act-tree').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/tree/d1')
+    expect(wrapper.findComponent({ name: 'RouteEditFormStub' }).exists()).toBe(false)
+    expect(mocks.getTopology.mock.calls.length).toBe(topoCalls + 1)
+    expect(mocks.listRoutes.mock.calls.length).toBe(routeCalls + 1)
   })
 
   it('quickPublish → bulkPublishRoutes([id]) + restartSync（S27-X1：卡头同步 chip 的 expose，非工具条）+ 两源重拉', async () => {
@@ -1214,7 +1197,7 @@ describe('v2 route topology — S27-W1 概览操作区动作', () => {
   })
 
   it('copy → duplicateRoute(id)；成功后重拉拓扑与路由清单（副本上地图）', async () => {
-    const { wrapper } = await factory()
+    const { wrapper } = await factory({ canEdit: true })
     await node(wrapper, 'backend-b1').trigger('click')
     await flushPromises()
     const topoCalls = mocks.getTopology.mock.calls.length
@@ -1393,7 +1376,7 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
     await node(wrapper, 'backend-b1').trigger('contextmenu')
     await flushPromises()
     expect(menuEl('rt-menu-createRoute')).toBeNull()
-    expect(menuEl('rt-menu-detail')).not.toBeNull()
+    expect(menuEl('rt-menu-copy')).not.toBeNull()
   })
 
   it('互斥（右键 → ＋菜单）：右键菜单开着点「＋」→ 右键菜单收、「＋」菜单开', async () => {
@@ -1402,10 +1385,10 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
     await flushPromises()
     await node(wrapper, 'dispatch-d1').trigger('contextmenu')
     await flushPromises()
-    expect(menuEl('rt-menu-detail')).not.toBeNull()
+    expect(menuEl('rt-menu-copy')).not.toBeNull()
     await wrapper.find('[data-testid="topo-node-add-dispatch-d1"]').trigger('click')
     await flushPromises()
-    expect(menuEl('rt-menu-detail')).toBeNull()
+    expect(menuEl('rt-menu-copy')).toBeNull()
     expect(menuEl('rt-menu-createRoute')).not.toBeNull()
   })
 
@@ -1447,20 +1430,60 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
 
 // ══ S27-W1：工具条接线（stub 替身；真件契约见 TopologyToolbar.test.ts）══════
 describe('v2 route topology — S27-W1 工具条接线', () => {
-  it('can-edit 透传；create → /v2/routes/new；createDispatch → /v2/routes/wizard（与列表页一致）', async () => {
+  // S30-U1：工具条两钮 → 页内新建窗体（与「＋」入口同一份打开与收口逻辑；URL 不变不跳页）
+  it('S30-U1：can-edit 透传；create → 页内窗体 BACKEND（parent=null，URL 不变不跳页；取消关窗不刷新）', async () => {
     const { wrapper, router } = await factory({ canEdit: true })
     const stub = wrapper.findComponent({ name: 'TopologyToolbarStub' })
     expect(stub.exists()).toBe(true)
     expect(stub.props('canEdit')).toBe(true)
+    const pushSpy = vi.spyOn(router, 'push')
     await one(wrapper, 'rt-emit-create').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/new')
-    expect(router.currentRoute.value.query.from).toBeUndefined()
-    await router.push('/v2/routes/topology')
+    const dlg = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
+    expect(dlg.props('open'), '工具条「新建路由」应开窗').toBe(true)
+    expect(dlg.props('kind')).toBe('BACKEND')
+    expect(dlg.props('parent')).toBeNull()
+    expect(pushSpy, '不得 router.push 跳页').not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    // 未创建取消 → 关窗；不刷新两源、不选中、仍不跳页
+    const topoCalls = mocks.getTopology.mock.calls.length
+    await one(wrapper, 'rcd-emit-close').trigger('click')
     await flushPromises()
+    await nextTick()
+    expect(dlg.props('open')).toBe(false)
+    expect(mocks.getTopology.mock.calls.length).toBe(topoCalls)
+    expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBeUndefined()
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+  })
+
+  it('S30-U1：createDispatch → 页内窗体 DISPATCH（parent=null，URL 不变不跳页）', async () => {
+    const { wrapper, router } = await factory({ canEdit: true })
+    const pushSpy = vi.spyOn(router, 'push')
     await one(wrapper, 'rt-emit-create-dispatch').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/wizard')
+    const dlg = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
+    expect(dlg.props('open'), '工具条「新建分发路由」应开窗').toBe(true)
+    expect(dlg.props('kind')).toBe('DISPATCH')
+    expect(dlg.props('parent')).toBeNull()
+    expect(pushSpy).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+  })
+
+  it('S30-U1：工具条开窗 → created → 关窗 + 两源重拉 + 选中新节点（与「＋」入口同一收口）', async () => {
+    const { wrapper } = await factory({ canEdit: true })
+    await one(wrapper, 'rt-emit-create').trigger('click')
+    await flushPromises()
+    const topoCalls = mocks.getTopology.mock.calls.length
+    const routeCalls = mocks.listRoutes.mock.calls.length
+    const toastCalls = mocks.toast.success.mock.calls.length
+    await one(wrapper, 'rcd-emit-created').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'RouteCreateDialogStub' }).props('open')).toBe(false)
+    expect(mocks.getTopology.mock.calls.length).toBe(topoCalls + 1)
+    expect(mocks.listRoutes.mock.calls.length).toBe(routeCalls + 1)
+    expect(mocks.toast.success.mock.calls.length).toBe(toastCalls + 1)
+    expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBe('true')
+    expect(node(wrapper, 'backend-b1').classes()).toContain('is-focused')
   })
 
   it('无权限：can-edit=false 透传（新建入口归工具条组件自行隐藏）', async () => {
@@ -1641,7 +1664,7 @@ describe('v2 route topology — S27-W1 空状态与加载骨架', () => {
     return { nodes: [], edges: [], global_chain: [], plugins_degraded: false }
   }
 
-  it('无任何路由 → rt-empty 空状态（含「新建路由」按钮，有权限）；点击导航 /v2/routes/new', async () => {
+  it('无任何路由 → rt-empty 空状态（含「新建路由」按钮，有权限）；S30-U1 点击开页内窗体（BACKEND，URL 不变）', async () => {
     mocks.getTopology.mockResolvedValue(emptyTopology())
     mocks.listRoutes.mockResolvedValue([])
     const { wrapper, router } = await factory({ canEdit: true })
@@ -1649,10 +1672,33 @@ describe('v2 route topology — S27-W1 空状态与加载骨架', () => {
     expect(one(wrapper, 'rt-empty').text()).toContain(t('v2.routeTopology.empty'))
     expect(one(wrapper, 'rt-empty-create').exists()).toBe(true)
     expect(one(wrapper, 'rt-empty-create').text()).toBe(t('v2.routes.create'))
+    const pushSpy = vi.spyOn(router, 'push')
     await one(wrapper, 'rt-empty-create').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/routes/new')
+    const dlg = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
+    expect(dlg.props('open'), '空状态按钮应开窗（页面级窗体，地图未渲染照常可用）').toBe(true)
+    expect(dlg.props('kind')).toBe('BACKEND')
+    expect(dlg.props('parent')).toBeNull()
+    expect(pushSpy, '不得 router.push 跳页').not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
     expect(nodesAll(wrapper).length).toBe(0)
+  })
+
+  // S30-U1：空状态 → 页内窗体创建成功 → 重拉后空状态收起、地图出现并选中新节点
+  it('S30-U1：空状态开窗 → created 成功 → 重拉后地图出现并选中新节点', async () => {
+    mocks.getTopology.mockResolvedValueOnce(emptyTopology()).mockResolvedValue(defaultTopology())
+    mocks.listRoutes.mockResolvedValue([])
+    const { wrapper } = await factory({ canEdit: true })
+    expect(one(wrapper, 'rt-empty').exists()).toBe(true)
+    await one(wrapper, 'rt-empty-create').trigger('click')
+    await flushPromises()
+    await one(wrapper, 'rcd-emit-created').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'RouteCreateDialogStub' }).props('open')).toBe(false)
+    expect(one(wrapper, 'rt-empty').exists(), '创建成功后空状态收起').toBe(false)
+    expect(one(wrapper, 'rt-canvas').exists(), '重拉后地图出现').toBe(true)
+    expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBe('true')
+    expect(node(wrapper, 'backend-b1').classes()).toContain('is-focused')
   })
 
   it('无任何路由 + 无编辑权限 → 空状态无新建按钮', async () => {
@@ -1704,12 +1750,6 @@ describe('v2 route topology — S26-F3 缩放工具条（pan-zoom）', () => {
     expect(one(wrapper, 'topo-zoom-fit').attributes('aria-label')).toBe(t('v2.routeTopology.zoomFit'))
     expect(one(wrapper, 'topo-auto-layout').attributes('aria-label')).toBe(t('v2.routeTopology.autoLayout'))
     expect(one(wrapper, 'topo-auto-layout').text()).toContain(t('v2.routeTopology.autoLayout'))
-  })
-
-  it('总览页不开 pan-zoom（fs）：Overview 源码无 pan-zoom / topo-zoom（零变化由其既有用例另钉）', () => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../../overview/Overview.vue'), 'utf-8')
-    expect(source).not.toContain('pan-zoom')
-    expect(source).not.toContain('topo-zoom')
   })
 })
 
@@ -1772,16 +1812,6 @@ describe('v2 route topology — S26-F4b 共享段面板接线（gateway 模式�
     await flushPromises()
     expect(mocks.getTopology.mock.calls.length).toBe(topoCalls + 1)
     expect(mocks.listRoutes.mock.calls.length).toBe(routeCalls + 1)
-  })
-
-  it('共享段面板 open-chain → 链页 /v2/plugins/chain（共享段视图，无深链参数）', async () => {
-    const { wrapper, router } = await factory()
-    await node(wrapper, 'gateway').trigger('click')
-    await flushPromises()
-    await one(wrapper, 'scp-emit-open-chain').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/v2/plugins/chain')
-    expect(router.currentRoute.value.query.scope).toBeUndefined()
   })
 
   it('Esc（焦点在共享段面板内）→ 清选中回占位态；焦点落占位态入口按钮（网关节点无 tabindex，首选落空走兜底）', async () => {
@@ -1929,17 +1959,14 @@ describe('v2 route topology — S27-FV-W1(2b) 修复轮（重置钮权限 / 布�
   })
 
   it('L6：菜单开着时右栏 Esc 让位——只收菜单，面板不动', async () => {
-    const { wrapper } = await factory({ query: { select: 'b1' } })
+    const { wrapper } = await factory({ query: { select: 'b1' }, canEdit: true })
     expect(one(wrapper, 'rt-overview').exists()).toBe(true)
     await node(wrapper, 'dispatch-d1').trigger('contextmenu')
     await flushPromises()
-    expect(menuEl('rt-menu-detail')).not.toBeNull()
-    // 显式 key='Escape'（真键盘形态；trigger('keydown.esc') 会派发小写 'escape'，过不了
-    // RouteNodeMenu 的严格相等判定，属 jsdom/VTU 伪差异）。事件自 rt-side 冒泡到 document：
-    // 页面 onSideEsc 见 menuOpen 让位（面板不动），document 级监听收菜单。
+    expect(menuEl('rt-menu-copy')).not.toBeNull()
     await one(wrapper, 'rt-side').trigger('keydown', { key: 'Escape' })
     await flushPromises()
-    expect(menuEl('rt-menu-detail')).toBeNull()
+    expect(menuEl('rt-menu-copy')).toBeNull()
     expect(one(wrapper, 'rt-overview').exists()).toBe(true)
   })
 

@@ -27,10 +27,10 @@
  * 组件与行 DOM 均已存在（P4b-1 已建），失败点只能是「行为未接」：click/Enter 后 push
  * 零调用 + currentRoute 原地、或行无 tabindex —— 不得出现 import/语法级失败。
  */
-import { describe, it, expect, beforeEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { createI18n, type I18n } from 'vue-i18n'
-import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
@@ -113,8 +113,7 @@ async function factory() {
     history: createMemoryHistory(),
     routes: [
       { path: '/v2/monitor', component: Monitor as any },
-      // 下钻落地路由（stub）：注册真实 path 形状，push 落地后可断言 currentRoute
-      { path: '/v2/routes/:id/detail', name: 'V2RouteDetail', component: stub }
+      { path: '/v2/routes/topology', name: 'V2RouteTopology', component: stub }
     ]
   })
   await router.push('/v2/monitor')
@@ -129,15 +128,6 @@ async function factory() {
 
 const one = (w: ReturnType<typeof mount>, tid: string) => w.find(`[data-testid="${tid}"]`)
 
-/** push 参数归一为 path：字符串取原值；location 对象经 router.resolve 归一
- * （契约钉「落到哪个 path」，不钉写法）。前置：调用方已先断言 push 恰调用一次。 */
-function pushedPath(router: Router, pushSpy: MockInstance): string {
-  const arg = pushSpy.mock.calls[0]?.[0]
-  if (typeof arg === 'string') return arg
-  expect(arg, 'router.push 未被调用，无参数可断言').toBeDefined()
-  return router.resolve(arg).path
-}
-
 beforeEach(() => {
   setActivePinia(createPinia())
   mocks.fetchTrafficSummary.mockReset().mockResolvedValue(defaultTraffic())
@@ -145,22 +135,21 @@ beforeEach(() => {
   mocks.listRouteStatus.mockReset().mockResolvedValue([])
 })
 
-describe('OPT-1 monitor — 慢路由 Top5 行单击下钻 → /v2/routes/{id}/detail', () => {
-  it('榜首行 mon-slow-row-s1 点击 → push 落地 /v2/routes/s1/detail（params.id=s1）', async () => {
+describe('OPT-1 monitor — 慢路由 Top5 行单击下钻 → /v2/routes/topology?select={id}', () => {
+  it('榜首行 mon-slow-row-s1 点击 → push 落地 /v2/routes/topology?select=s1', async () => {
     const { wrapper, router, pushSpy } = await factory()
     const row = one(wrapper, 'mon-slow-row-s1')
     expect(row.exists(), '缺 mon-slow-row-s1 行（P4b-1 既有 testid，本票复用）').toBe(true)
     expect(row.text()).toContain('checkout_service')
     await row.trigger('click')
     await flushPromises()
-    expect(pushSpy, '行点击应触发 router.push 下钻（未接 onClick → 先红）').toHaveBeenCalledTimes(1)
-    expect(pushedPath(router, pushSpy), 'push 参数应指向该行路由的详情页').toBe('/v2/routes/s1/detail')
-    expect(router.currentRoute.value.path, '点击后应落地 /v2/routes/s1/detail').toBe('/v2/routes/s1/detail')
-    expect(router.currentRoute.value.params.id).toBe('s1')
+    expect(pushSpy, '行点击应触发 router.push 下钻').toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    expect(router.currentRoute.value.query.select).toBe('s1')
     wrapper.unmount()
   })
 
-  it('第二行 s2 点击 → /v2/routes/s2/detail（id 取自行数据，非硬编码单一路径）', async () => {
+  it('第二行 s2 点击 → /v2/routes/topology?select=s2（id 取自行数据，非硬编码单一路径）', async () => {
     const { wrapper, router, pushSpy } = await factory()
     const row = one(wrapper, 'mon-slow-row-s2')
     expect(row.exists()).toBe(true)
@@ -168,22 +157,20 @@ describe('OPT-1 monitor — 慢路由 Top5 行单击下钻 → /v2/routes/{id}/d
     await row.trigger('click')
     await flushPromises()
     expect(pushSpy).toHaveBeenCalledTimes(1)
-    expect(pushedPath(router, pushSpy)).toBe('/v2/routes/s2/detail')
-    expect(router.currentRoute.value.path).toBe('/v2/routes/s2/detail')
-    expect(router.currentRoute.value.params.id).toBe('s2')
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    expect(router.currentRoute.value.query.select).toBe('s2')
     wrapper.unmount()
   })
 
-  it('p95=null 行 d1 点击 → /v2/routes/d1/detail（榜内行皆可下钻，与有无耗时值无关）', async () => {
+  it('p95=null 行 d1 点击 → /v2/routes/topology?select=d1（榜内行皆可下钻，与有无耗时值无关）', async () => {
     const { wrapper, router, pushSpy } = await factory()
     const row = one(wrapper, 'mon-slow-row-d1')
     expect(row.exists(), 'p95=null 的路由仍入榜（值 — 无 pbar），行应存在').toBe(true)
     await row.trigger('click')
     await flushPromises()
     expect(pushSpy).toHaveBeenCalledTimes(1)
-    expect(pushedPath(router, pushSpy)).toBe('/v2/routes/d1/detail')
-    expect(router.currentRoute.value.path).toBe('/v2/routes/d1/detail')
-    expect(router.currentRoute.value.params.id).toBe('d1')
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    expect(router.currentRoute.value.query.select).toBe('d1')
     wrapper.unmount()
   })
 })
@@ -199,15 +186,15 @@ describe('OPT-1 monitor — 行键盘可达（Hallmark 惯例：Tab 可聚焦 + 
     wrapper.unmount()
   })
 
-  it('Enter 触发下钻 → /v2/routes/s1/detail（@keydown.enter 复用 click handler）', async () => {
+  it('Enter 触发下钻 → /v2/routes/topology?select=s1（@keydown.enter 复用 click handler）', async () => {
     const { wrapper, router, pushSpy } = await factory()
     const row = one(wrapper, 'mon-slow-row-s1')
     expect(row.exists()).toBe(true)
     await row.trigger('keydown.enter')
     await flushPromises()
-    expect(pushSpy, 'Enter 应触发下钻（未接 keydown → 先红）').toHaveBeenCalledTimes(1)
-    expect(pushedPath(router, pushSpy)).toBe('/v2/routes/s1/detail')
-    expect(router.currentRoute.value.path).toBe('/v2/routes/s1/detail')
+    expect(pushSpy, 'Enter 应触发下钻').toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+    expect(router.currentRoute.value.query.select).toBe('s1')
     wrapper.unmount()
   })
 })

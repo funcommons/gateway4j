@@ -375,7 +375,7 @@ interface EditorForm {
 const placementShared = ref(false)
 const placementRouteCount = ref(0)
 function goChainPage() {
-  void router.push('/v2/plugins/chain')
+  void router.push('/v2/routes/topology')
 }
 
 // ── 模式判定（:id 缺省 / 'new' = create；query.type 预选）──────────────────
@@ -883,7 +883,7 @@ async function save() {
       dirty.value = false
       // create 成功后的跳转是保存的一部分，不算脏离开（清基线，守卫直接放行）
       domBaseline = null
-      await router.push('/v2/plugins/chain')
+      await router.push('/v2/plugins')
     }
   } catch (e: any) {
     const fieldErrs = mapFieldErrors(e)

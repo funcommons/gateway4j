@@ -31,7 +31,6 @@ class RouteTransferServiceTest {
     @Mock private PluginMapper pluginMapper;
     @Mock private fun.commons.gateway4j.common.mapper.RoutePredicateMapper predicateMapper;
     @Mock private fun.commons.gateway4j.common.mapper.RouteFilterMapper filterMapper;
-    @Mock private fun.commons.gateway4j.admin.mapper.RouteCanvasMapper canvasMapper;
 
     private RouteTransferService transferService;
     private RouteScgService routeScgService;

@@ -4,12 +4,8 @@ import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.ImportSnapshotService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
-import fun.commons.gateway4j.admin.service.RouteCanvasApplyService;
-import fun.commons.gateway4j.admin.service.RouteCanvasService;
-import fun.commons.gateway4j.admin.service.RouteEnvironmentDiffService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
-import fun.commons.gateway4j.admin.service.RouteVersionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,13 +56,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RouteControllerKeywordSearchTest {
 
     @Mock private RouteService routeService;
-    @Mock private RouteCanvasService routeCanvasService;
-    @Mock private RouteCanvasApplyService routeCanvasApplyService;
     @Mock private RouteBindingService routeBindingService;
     @Mock private RouteTransferService routeTransferService;
     @Mock private ImportSnapshotService importSnapshotService;
-    @Mock private RouteEnvironmentDiffService routeEnvironmentDiffService;
-    @Mock private RouteVersionService routeVersionService;
     @Mock private ConfigSyncStatusService configSyncStatusService;
     @InjectMocks private RouteController controller;
 

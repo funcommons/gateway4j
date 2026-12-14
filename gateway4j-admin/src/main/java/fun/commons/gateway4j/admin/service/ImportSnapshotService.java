@@ -3,7 +3,6 @@ package fun.commons.gateway4j.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import fun.commons.gateway4j.admin.mapper.ImportSnapshotMapper;
 import fun.commons.gateway4j.common.mapper.PluginMapper;
-import fun.commons.gateway4j.admin.mapper.RouteCanvasMapper;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RouteMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
@@ -52,7 +51,6 @@ public class ImportSnapshotService {
     private final RouteMapper routeMapper;
     private final RouteConditionMapper conditionMapper;
     private final RoutePluginBindingMapper bindingMapper;
-    private final RouteCanvasMapper canvasMapper;
     private final PluginMapper pluginMapper;
     private final ApplicationEventPublisher eventPublisher;
     /** S13-B2：SCG 谓词/过滤器批量装载（建快照）与删旧插新还原（回滚）。 */
@@ -63,7 +61,6 @@ public class ImportSnapshotService {
                                  RouteMapper routeMapper,
                                  RouteConditionMapper conditionMapper,
                                  RoutePluginBindingMapper bindingMapper,
-                                 RouteCanvasMapper canvasMapper,
                                  PluginMapper pluginMapper,
                                  ApplicationEventPublisher eventPublisher,
                                  RouteScgService routeScgService) {
@@ -72,7 +69,6 @@ public class ImportSnapshotService {
         this.routeMapper = routeMapper;
         this.conditionMapper = conditionMapper;
         this.bindingMapper = bindingMapper;
-        this.canvasMapper = canvasMapper;
         this.pluginMapper = pluginMapper;
         this.eventPublisher = eventPublisher;
         this.routeScgService = routeScgService;
@@ -256,7 +252,6 @@ public class ImportSnapshotService {
         long currentShared = nz(bindingMapper.selectCount(
                 new LambdaQueryWrapper<RoutePluginBinding>()
                         .isNull(RoutePluginBinding::getRouteId)));
-        long currentCanvases = nz(canvasMapper.selectCount(null));
         long currentScg = routeScgService.countDefinitions();
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -271,7 +266,6 @@ public class ImportSnapshotService {
         currentCounts.put("conditions", currentConditions);
         currentCounts.put("bindings", currentBindings);
         currentCounts.put("shared_chain", currentShared);
-        currentCounts.put("canvases", currentCanvases);
         currentCounts.put("scg_definitions", currentScg);
         result.put("current_counts", currentCounts);
 
@@ -333,7 +327,6 @@ public class ImportSnapshotService {
             bindingMapper.deleteSharedSegmentHard();
         }
         conditionMapper.deleteAllHard();
-        canvasMapper.deleteAllHard();
         routeMapper.deleteAllHard();
         routeScgService.deleteAllHard();
 

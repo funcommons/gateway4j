@@ -24,7 +24,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcButton, FcDialog, FcIcon, FcInput, FcSelect } from '@/components'
 import { createRoute, listRoutes, type RouteNode } from '@/api/routes'
-import { MAX_DISPATCH_DEPTH } from '@/views-v2/canvas/composables/useCanvasValidation'
+const MAX_DISPATCH_DEPTH = 5
 import { deriveAttachPrefix, attachRouteToParent } from '../composables/routeAttach'
 
 // 校验口径同向导（Wizard.vue 头注 / NAME_RE·PATH_RE·UPSTREAM_RE 同源字面量）

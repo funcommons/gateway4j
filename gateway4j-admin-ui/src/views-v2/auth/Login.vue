@@ -82,8 +82,8 @@ async function submit() {
   loading.value = true
   try {
     await auth.doLogin(username, password, remember.value)
-    const redirect = (route.query.redirect as string) || '/v2/overview'
-    await router.push(redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/v2/overview')
+    const redirect = (route.query.redirect as string) || '/v2/routes/topology'
+    await router.push(redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/v2/routes/topology')
   } catch (e: any) {
     error.value = e?.message || t('common.loginFailed')
   } finally {

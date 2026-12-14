@@ -45,7 +45,7 @@ function makeRouter() {
     routes: [
       { path: '/', component: { template: '<div />' } },
       { path: '/login', name: 'Login', component: { template: '<div />' } },
-      { path: '/v2/overview', name: 'V2Overview', component: { template: '<div />' } },
+      { path: '/v2/routes/topology', name: 'V2RouteTopology', component: { template: '<div />' } },
       { path: '/dashboard', name: 'Dashboard', component: { template: '<div />' } }
     ]
   })
@@ -136,7 +136,7 @@ describe('Login.vue', () => {
     expect(mocks.doLogin).toHaveBeenCalledWith('alice', 'pw', true)
   })
 
-  it('submit() redirects to /v2/overview by default', async () => {
+  it('submit() redirects to /v2/routes/topology by default', async () => {
     mocks.doLogin.mockResolvedValue(undefined)
     const wrapper = await factory({ initialRoute: { path: '/login' } })
     const vm = wrapper.vm as any
@@ -144,7 +144,7 @@ describe('Login.vue', () => {
     vm.form.password = 'admin123'
     await vm.submit()
     await flushPromises()
-    expect(wrapper.vm.$route.path).toBe('/v2/overview')
+    expect(wrapper.vm.$route.path).toBe('/v2/routes/topology')
   })
 
   it('submit() honors redirect query param', async () => {

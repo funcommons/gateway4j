@@ -10,42 +10,11 @@ vi.mock('@/api/http', () => ({
   envelope: <T>(p: Promise<T>) => p
 }))
 
-import * as api from '@/api/misc'
 import * as pluginsApi from '@/api/plugins'
 
 beforeEach(() => {
   mocks.get.mockReset().mockResolvedValue('GET_RESULT')
   mocks.post.mockReset().mockResolvedValue('POST_RESULT')
-})
-
-describe('api/misc.listUsers — query params must be snake_case (API contract)', () => {
-  it('sends page_size (not pageSize) per API contract', async () => {
-    await api.listUsers({ page: 1, pageSize: 20 })
-    expect(mocks.get).toHaveBeenCalledTimes(1)
-    const [url, opts] = mocks.get.mock.calls[0]
-    expect(url).toBe('/v1/users')
-    const params = opts.params
-    expect(params).toEqual({ page: 1, page_size: 20 })
-    expect(params).not.toHaveProperty('pageSize')
-  })
-
-  it('sends status and keyword as-is (already snake_case)', async () => {
-    await api.listUsers({ page: 2, pageSize: 10, status: 'ENABLED', keyword: 'admin' })
-    const [, opts] = mocks.get.mock.calls[0]
-    expect(opts.params).toEqual({
-      page: 2,
-      page_size: 10,
-      status: 'ENABLED',
-      keyword: 'admin'
-    })
-  })
-
-  it('omits optional filters when not provided (no undefined values)', async () => {
-    await api.listUsers({ page: 1, pageSize: 20 })
-    const [, opts] = mocks.get.mock.calls[0]
-    expect(opts.params.status).toBeUndefined()
-    expect(opts.params.keyword).toBeUndefined()
-  })
 })
 
 describe('api/plugins.listPlugins — query params must be snake_case (API contract)', () => {
@@ -56,7 +25,7 @@ describe('api/plugins.listPlugins — query params must be snake_case (API contr
     expect(opts.params).not.toHaveProperty('pageSize')
   })
 
-  it('sends plugin_type as snake_case (not camelCase); S24-U1: placement filter, no scope param at all', async () => {
+  it('sends plugin_type and placement filter properly', async () => {
     await pluginsApi.listPlugins({
       page: 1,
       pageSize: 20,
@@ -73,6 +42,5 @@ describe('api/plugins.listPlugins — query params must be snake_case (API contr
       status: 'ENABLED'
     })
     expect(opts.params).not.toHaveProperty('pluginType')
-    // S24-U1：scope 参数废弃退场（placement 上位）—— 上方 toEqual 全键集等值已钉死无多余键
   })
 })
