@@ -1,0 +1,189 @@
+{
+  "before": {
+    "kpi": {
+      "mon-kpi-hits": {
+        "label": "近 24h 请求",
+        "value": "0"
+      },
+      "mon-kpi-qps": {
+        "label": "当前 QPS",
+        "value": "0"
+      },
+      "mon-kpi-p95": {
+        "label": "平均 P95",
+        "value": "—"
+      },
+      "mon-kpi-error": {
+        "label": "错误率",
+        "value": "—"
+      },
+      "mon-kpi-connections": {
+        "label": "活跃连接",
+        "value": "0"
+      }
+    },
+    "lastRefresh": "最近刷新 13:00:29",
+    "streamState": "live",
+    "badgeRoutes": "路由数10",
+    "badgeErrors": "异常路由0",
+    "badgeRequests": "请求总量0",
+    "ringTotal": null,
+    "buckets": {
+      "c2xx": null,
+      "c4xx": null,
+      "c5xx": null
+    },
+    "srcHint": "指标源：未接入",
+    "srcHintVisible": true,
+    "degraded": null,
+    "tsSource": "快照兜底",
+    "peak": "峰值 QPS0 @ 12-14 14:00",
+    "url": "http://localhost:9302/v2/monitor"
+  },
+  "after": {
+    "kpi": {
+      "mon-kpi-hits": {
+        "label": "近 24h 请求",
+        "value": "0"
+      },
+      "mon-kpi-qps": {
+        "label": "当前 QPS",
+        "value": "0"
+      },
+      "mon-kpi-p95": {
+        "label": "平均 P95",
+        "value": "—"
+      },
+      "mon-kpi-error": {
+        "label": "错误率",
+        "value": "—"
+      },
+      "mon-kpi-connections": {
+        "label": "活跃连接",
+        "value": "0"
+      }
+    },
+    "lastRefresh": "最近刷新 13:01:59",
+    "streamState": "live",
+    "badgeRoutes": "路由数10",
+    "badgeErrors": "异常路由0",
+    "badgeRequests": "请求总量0",
+    "ringTotal": null,
+    "buckets": {
+      "c2xx": null,
+      "c4xx": null,
+      "c5xx": null
+    },
+    "srcHint": "指标源：未接入",
+    "srcHintVisible": true,
+    "degraded": null,
+    "tsSource": "快照兜底",
+    "peak": "峰值 QPS0 @ 12-14 14:01",
+    "url": "http://localhost:9302/v2/monitor"
+  },
+  "changedAtSec": null,
+  "refreshTicks": [
+    {
+      "at": "3s",
+      "from": "最近刷新 13:00:29",
+      "to": "最近刷新 13:00:34"
+    },
+    {
+      "at": "8s",
+      "from": "最近刷新 13:00:34",
+      "to": "最近刷新 13:00:39"
+    },
+    {
+      "at": "13s",
+      "from": "最近刷新 13:00:39",
+      "to": "最近刷新 13:00:44"
+    },
+    {
+      "at": "18s",
+      "from": "最近刷新 13:00:44",
+      "to": "最近刷新 13:00:49"
+    },
+    {
+      "at": "23s",
+      "from": "最近刷新 13:00:49",
+      "to": "最近刷新 13:00:54"
+    },
+    {
+      "at": "28s",
+      "from": "最近刷新 13:00:54",
+      "to": "最近刷新 13:00:59"
+    },
+    {
+      "at": "33s",
+      "from": "最近刷新 13:00:59",
+      "to": "最近刷新 13:01:04"
+    },
+    {
+      "at": "38s",
+      "from": "最近刷新 13:01:04",
+      "to": "最近刷新 13:01:09"
+    },
+    {
+      "at": "43s",
+      "from": "最近刷新 13:01:09",
+      "to": "最近刷新 13:01:14"
+    },
+    {
+      "at": "48s",
+      "from": "最近刷新 13:01:14",
+      "to": "最近刷新 13:01:19"
+    },
+    {
+      "at": "53s",
+      "from": "最近刷新 13:01:19",
+      "to": "最近刷新 13:01:24"
+    },
+    {
+      "at": "58s",
+      "from": "最近刷新 13:01:24",
+      "to": "最近刷新 13:01:29"
+    },
+    {
+      "at": "63s",
+      "from": "最近刷新 13:01:29",
+      "to": "最近刷新 13:01:34"
+    },
+    {
+      "at": "68s",
+      "from": "最近刷新 13:01:34",
+      "to": "最近刷新 13:01:39"
+    },
+    {
+      "at": "73s",
+      "from": "最近刷新 13:01:39",
+      "to": "最近刷新 13:01:44"
+    },
+    {
+      "at": "78s",
+      "from": "最近刷新 13:01:44",
+      "to": "最近刷新 13:01:49"
+    },
+    {
+      "at": "83s",
+      "from": "最近刷新 13:01:49",
+      "to": "最近刷新 13:01:54"
+    },
+    {
+      "at": "88s",
+      "from": "最近刷新 13:01:54",
+      "to": "最近刷新 13:01:59"
+    }
+  ],
+  "traffic": {
+    "t502": {
+      "502": 10
+    },
+    "t404": {
+      "404": 5
+    },
+    "tUser": {
+      "404": 3
+    },
+    "total": 18
+  }
+}

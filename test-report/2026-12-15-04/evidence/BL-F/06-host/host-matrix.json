@@ -1,0 +1,90 @@
+{
+  "nohost": {
+    "host": null,
+    "path": "/api/order/list",
+    "status": 502,
+    "envelope": {
+      "code": 50200,
+      "message": "上游不可达",
+      "route_id": "-202",
+      "trace_id": "3d1efc682f6a20241ac24b82b677ef12"
+    }
+  },
+  "api.example.com": {
+    "host": "api.example.com",
+    "path": "/api/order/list",
+    "status": 502,
+    "envelope": {
+      "code": 50200,
+      "message": "上游不可达",
+      "route_id": "-100",
+      "trace_id": "3991cea9891ecb091c0c091ac87024fe"
+    }
+  },
+  "evil.com": {
+    "host": "evil.com",
+    "path": "/api/order/list",
+    "status": 502,
+    "envelope": {
+      "code": 50200,
+      "message": "上游不可达",
+      "route_id": "-202",
+      "trace_id": "e2e627e63969562f232cb5ed0def4801"
+    }
+  },
+  "demo.example.com": {
+    "host": "foo.demo.example.com",
+    "path": "/demo/x",
+    "status": 404,
+    "envelope": {
+      "code": 40401,
+      "message": "分发路由无匹配分支",
+      "route_id": "-101",
+      "trace_id": "a4b2fcfd-6e04-42d5-aadf-5767668f9ff0"
+    }
+  },
+  "nohost-demo": {
+    "host": null,
+    "path": "/demo/x",
+    "status": 404,
+    "envelope": {
+      "code": 40401,
+      "message": "分发路由无匹配分支",
+      "route_id": "-204",
+      "trace_id": "35028efc-67eb-4634-95f8-0c9832f83f7c"
+    }
+  },
+  "evil-static": {
+    "host": "evil.com",
+    "path": "/static/app.css",
+    "status": 404,
+    "envelope": {
+      "code": 40400,
+      "message": "无匹配路由",
+      "route_id": null,
+      "trace_id": "754744b7-cea5-4fc7-b8b7-43def26fb5eb"
+    }
+  },
+  "api-static": {
+    "host": "api.example.com",
+    "path": "/static/app.css",
+    "status": 404,
+    "envelope": {
+      "code": 40401,
+      "message": "分发路由无匹配分支",
+      "route_id": "-100",
+      "trace_id": "1501a212-f16f-45e4-9d37-f6979d970002"
+    }
+  },
+  "api-user": {
+    "host": "api.example.com",
+    "path": "/api/user/list",
+    "status": 404,
+    "envelope": {
+      "code": 40401,
+      "message": "分发路由无匹配分支",
+      "route_id": "-201",
+      "trace_id": "d80ea24e-cddc-4b83-9c29-2f5ba4c27069"
+    }
+  }
+}

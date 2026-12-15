@@ -1,0 +1,19 @@
+{
+  "path": "/e2e/blf/n1/deep",
+  "status": 502,
+  "trace_hdr": "958974aee113c884c769cc23ace1f6e6",
+  "body": {
+    "code": 50200,
+    "message": "上游不可达",
+    "data": null,
+    "success": false,
+    "fail": true,
+    "route_id": "2132716130492444674",
+    "trace_id": "958974aee113c884c769cc23ace1f6e6"
+  },
+  "route_ids": {
+    "l1": "2132716130492444674",
+    "l2": "2132716130446307330",
+    "leaf": "2132716130404364289"
+  }
+}

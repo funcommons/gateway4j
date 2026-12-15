@@ -1,0 +1,34 @@
+{
+  "loginCount": 0,
+  "reloadCount": 0,
+  "kickedCount": 0,
+  "kicks": [],
+  "steps": {
+    "16-narrow-topology": "ok",
+    "17-narrow-plugins": "ok",
+    "18-narrow-monitor": "ok",
+    "12-login-dark": "ok"
+  },
+  "diags": {
+    "16-narrow-topology": {
+      "consoleErrors": [],
+      "badReqs": []
+    },
+    "17-narrow-plugins": {
+      "consoleErrors": [],
+      "badReqs": []
+    },
+    "18-narrow-monitor": {
+      "consoleErrors": [],
+      "badReqs": []
+    }
+  },
+  "narrowTheme": "light",
+  "loginDarkState": {
+    "dataTheme": "dark",
+    "className": "js",
+    "pageBg": "rgba(0, 0, 0, 0)",
+    "inputBg": "rgb(36, 36, 36)",
+    "inputColor": "rgb(0, 0, 0)"
+  }
+}

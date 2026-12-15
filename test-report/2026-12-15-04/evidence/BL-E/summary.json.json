@@ -1,0 +1,519 @@
+{
+  "steps": {
+    "s1": {
+      "ok": true,
+      "vis": {
+        "mon-stream-badge": true,
+        "mon-upstream-card": true,
+        "mon-slow-card": true,
+        "mon-donut": true,
+        "mon-chart-qps": true,
+        "mon-chart-latency": true,
+        "mon-kpi-peak": true
+      },
+      "stream": {
+        "kpi": {
+          "mon-kpi-hits": {
+            "label": "近 24h 请求",
+            "value": "0"
+          },
+          "mon-kpi-qps": {
+            "label": "当前 QPS",
+            "value": "0"
+          },
+          "mon-kpi-p95": {
+            "label": "平均 P95",
+            "value": "—"
+          },
+          "mon-kpi-error": {
+            "label": "错误率",
+            "value": "—"
+          },
+          "mon-kpi-connections": {
+            "label": "活跃连接",
+            "value": "0"
+          }
+        },
+        "lastRefresh": "最近刷新 13:00:29",
+        "streamState": "live",
+        "badgeRoutes": "路由数10",
+        "badgeErrors": "异常路由0",
+        "badgeRequests": "请求总量0",
+        "ringTotal": null,
+        "buckets": {
+          "c2xx": null,
+          "c4xx": null,
+          "c5xx": null
+        },
+        "srcHint": "指标源：未接入",
+        "srcHintVisible": true,
+        "degraded": null,
+        "tsSource": "快照兜底",
+        "peak": "峰值 QPS0 @ 12-14 14:00",
+        "url": "http://localhost:9302/v2/monitor"
+      },
+      "srcDetail": "Prometheus 指标源未接入当前展示发布快照兜底数据，实时指标（QPS / P95 / 错误率）暂不可用。接入方式：部署 Prometheus 并配置抓取网关指标端点后，页面将自动切换为实时指标，无需改动本页。",
+      "monitorApiSeen": [
+        "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+        "200 GET /v1/monitor/routes/traffic-summary",
+        "200 GET /v1/monitor/routes/status",
+        "200 GET /v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzE4MDI0MzYwLCJub25jZSI6IjY0NjhlMTkzLWMzYTEtNDUyOC04ZjViLWE5MTY3MTNhY2NhMSIsImlhdCI6MTc5NzMxMDgyNDM2MCwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIzNWY0OWQ4OS0zNWI2LTQ1NWEtODQxYy1hMDcyNThiMWIxNjYifQ.LdTWCYjWYz5DA_3POygQBpC7xmjOJL_f4Ly9MXQ7xk8",
+        "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+        "200 GET /v1/monitor/routes/traffic-summary",
+        "200 GET /v1/monitor/routes/status"
+      ]
+    },
+    "s2": {
+      "ok": true,
+      "base": {
+        "kpi": {
+          "mon-kpi-hits": {
+            "label": "近 24h 请求",
+            "value": "0"
+          },
+          "mon-kpi-qps": {
+            "label": "当前 QPS",
+            "value": "0"
+          },
+          "mon-kpi-p95": {
+            "label": "平均 P95",
+            "value": "—"
+          },
+          "mon-kpi-error": {
+            "label": "错误率",
+            "value": "—"
+          },
+          "mon-kpi-connections": {
+            "label": "活跃连接",
+            "value": "0"
+          }
+        },
+        "lastRefresh": "最近刷新 13:00:29",
+        "streamState": "live",
+        "badgeRoutes": "路由数10",
+        "badgeErrors": "异常路由0",
+        "badgeRequests": "请求总量0",
+        "ringTotal": null,
+        "buckets": {
+          "c2xx": null,
+          "c4xx": null,
+          "c5xx": null
+        },
+        "srcHint": "指标源：未接入",
+        "srcHintVisible": true,
+        "degraded": null,
+        "tsSource": "快照兜底",
+        "peak": "峰值 QPS0 @ 12-14 14:00",
+        "url": "http://localhost:9302/v2/monitor"
+      }
+    },
+    "s3": {
+      "ok": false,
+      "changedAtSec": null,
+      "refreshTicks": [
+        {
+          "at": "3s",
+          "from": "最近刷新 13:00:29",
+          "to": "最近刷新 13:00:34"
+        },
+        {
+          "at": "8s",
+          "from": "最近刷新 13:00:34",
+          "to": "最近刷新 13:00:39"
+        },
+        {
+          "at": "13s",
+          "from": "最近刷新 13:00:39",
+          "to": "最近刷新 13:00:44"
+        },
+        {
+          "at": "18s",
+          "from": "最近刷新 13:00:44",
+          "to": "最近刷新 13:00:49"
+        },
+        {
+          "at": "23s",
+          "from": "最近刷新 13:00:49",
+          "to": "最近刷新 13:00:54"
+        },
+        {
+          "at": "28s",
+          "from": "最近刷新 13:00:54",
+          "to": "最近刷新 13:00:59"
+        },
+        {
+          "at": "33s",
+          "from": "最近刷新 13:00:59",
+          "to": "最近刷新 13:01:04"
+        },
+        {
+          "at": "38s",
+          "from": "最近刷新 13:01:04",
+          "to": "最近刷新 13:01:09"
+        },
+        {
+          "at": "43s",
+          "from": "最近刷新 13:01:09",
+          "to": "最近刷新 13:01:14"
+        },
+        {
+          "at": "48s",
+          "from": "最近刷新 13:01:14",
+          "to": "最近刷新 13:01:19"
+        },
+        {
+          "at": "53s",
+          "from": "最近刷新 13:01:19",
+          "to": "最近刷新 13:01:24"
+        },
+        {
+          "at": "58s",
+          "from": "最近刷新 13:01:24",
+          "to": "最近刷新 13:01:29"
+        },
+        {
+          "at": "63s",
+          "from": "最近刷新 13:01:29",
+          "to": "最近刷新 13:01:34"
+        },
+        {
+          "at": "68s",
+          "from": "最近刷新 13:01:34",
+          "to": "最近刷新 13:01:39"
+        },
+        {
+          "at": "73s",
+          "from": "最近刷新 13:01:39",
+          "to": "最近刷新 13:01:44"
+        },
+        {
+          "at": "78s",
+          "from": "最近刷新 13:01:44",
+          "to": "最近刷新 13:01:49"
+        },
+        {
+          "at": "83s",
+          "from": "最近刷新 13:01:49",
+          "to": "最近刷新 13:01:54"
+        },
+        {
+          "at": "88s",
+          "from": "最近刷新 13:01:54",
+          "to": "最近刷新 13:01:59"
+        }
+      ],
+      "traffic": {
+        "t502": {
+          "502": 10
+        },
+        "t404": {
+          "404": 5
+        },
+        "tUser": {
+          "404": 3
+        },
+        "total": 18
+      },
+      "before": {
+        "mon-kpi-hits": "0",
+        "mon-kpi-qps": "0",
+        "mon-kpi-p95": "—",
+        "mon-kpi-error": "—",
+        "mon-kpi-connections": "0"
+      },
+      "after": {
+        "mon-kpi-hits": "0",
+        "mon-kpi-qps": "0",
+        "mon-kpi-p95": "—",
+        "mon-kpi-error": "—",
+        "mon-kpi-connections": "0"
+      },
+      "ringBefore": null,
+      "ringAfter": null,
+      "bucketsBefore": {
+        "c2xx": null,
+        "c4xx": null,
+        "c5xx": null
+      },
+      "bucketsAfter": {
+        "c2xx": null,
+        "c4xx": null,
+        "c5xx": null
+      },
+      "manualReloadNote": {
+        "kpiAfterManual": {
+          "mon-kpi-hits": "0",
+          "mon-kpi-qps": "0",
+          "mon-kpi-p95": "—",
+          "mon-kpi-error": "—",
+          "mon-kpi-connections": "0"
+        }
+      }
+    },
+    "s4": {
+      "ok": false,
+      "buckets": {
+        "c2xx": null,
+        "c4xx": null,
+        "c5xx": null
+      },
+      "ringTotal": null
+    },
+    "s5": {
+      "ok": true,
+      "rowCount": 5,
+      "empty": null,
+      "rows": [
+        {
+          "rank": "1",
+          "name": "api.example.com",
+          "path": "/**",
+          "val": "暂无样本"
+        },
+        {
+          "rank": "2",
+          "name": "*.demo.example.com",
+          "path": "/**",
+          "val": "暂无样本"
+        },
+        {
+          "rank": "3",
+          "name": "/api/user/**",
+          "path": "/api/user/**",
+          "val": "暂无样本"
+        },
+        {
+          "rank": "4",
+          "name": "/api/order/**",
+          "path": "/api/order/**",
+          "val": "暂无样本"
+        },
+        {
+          "rank": "5",
+          "name": "/api/pay/**",
+          "path": "/api/pay/**",
+          "val": "暂无样本"
+        }
+      ]
+    },
+    "s6": {
+      "ok": true,
+      "rowCount": 2,
+      "bad": "2 个上游不可达",
+      "pbar": "width: 0%;",
+      "empty": null,
+      "rows": [
+        {
+          "tid": "mon-up-row--301",
+          "state": "warn",
+          "name": "user_service",
+          "label": "不可达",
+          "ms": "1 ms"
+        },
+        {
+          "tid": "mon-up-row--302",
+          "state": "warn",
+          "name": "order_service",
+          "label": "不可达",
+          "ms": "1 ms"
+        }
+      ],
+      "apiStatusOk": true,
+      "apiRouteCount": 10,
+      "apiUnreachable": [
+        "user_service",
+        "order_service"
+      ]
+    },
+    "s7": {
+      "ok": true,
+      "urlBefore": "http://localhost:9302/v2/monitor",
+      "urlAfter": "http://localhost:9302/v2/monitor",
+      "urlChanged": false,
+      "per": {
+        "1h": {
+          "activeLabel": "近 1 小时",
+          "url": "http://localhost:9302/v2/monitor",
+          "peak": "峰值 QPS0 @ 12:03",
+          "tsSource": "快照兜底",
+          "qpsChart": true,
+          "latencyChart": true
+        },
+        "24h": {
+          "activeLabel": "近 24 小时",
+          "url": "http://localhost:9302/v2/monitor",
+          "peak": "峰值 QPS0 @ 12-14 14:02",
+          "tsSource": "快照兜底",
+          "qpsChart": true,
+          "latencyChart": true
+        },
+        "7d": {
+          "activeLabel": "近 7 天",
+          "url": "http://localhost:9302/v2/monitor",
+          "peak": "峰值 QPS0 @ 12-08 14:02",
+          "tsSource": "快照兜底",
+          "qpsChart": true,
+          "latencyChart": true
+        }
+      },
+      "tsReq": [
+        "/v1/monitor/gateway/timeseries?time_range=1h&granularity=1m",
+        "/v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+        "/v1/monitor/gateway/timeseries?time_range=7d&granularity=1h",
+        "/v1/monitor/gateway/timeseries?time_range=7d&granularity=1h"
+      ]
+    },
+    "s8": {
+      "ok": true,
+      "default": "true",
+      "afterOff": "false",
+      "offFrozen": true,
+      "offText": "最近刷新 13:02:12",
+      "offText2": "最近刷新 13:02:12",
+      "afterOn": "true",
+      "onResumed": true,
+      "onText": "最近刷新 13:02:12",
+      "onText2": "最近刷新 13:02:31",
+      "baselineAtStep8": "最近刷新 13:02:12"
+    },
+    "s9": {
+      "ok": false,
+      "ringBefore": null,
+      "ringAfter": null,
+      "ringSeq": [
+        {
+          "ring": null,
+          "buckets": {
+            "c2xx": null,
+            "c4xx": null,
+            "c5xx": null
+          }
+        },
+        {
+          "ring": null,
+          "buckets": {
+            "c2xx": null,
+            "c4xx": null,
+            "c5xx": null
+          }
+        }
+      ]
+    },
+    "s10": {
+      "ok": false,
+      "badgeRoutes": "路由数10",
+      "treeCount": 10,
+      "treeNames": [
+        "api.example.com",
+        "/api/user/**",
+        "user_service",
+        "/api/order/**",
+        "order_service",
+        "/api/pay/**",
+        "payment_service",
+        "*.demo.example.com",
+        "/demo/**",
+        "search_service"
+      ],
+      "apiOk": true,
+      "exactMatch": false
+    }
+  },
+  "console": [],
+  "http4xx": [],
+  "monitorApi": [
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzE4MDI0MzYwLCJub25jZSI6IjY0NjhlMTkzLWMzYTEtNDUyOC04ZjViLWE5MTY3MTNhY2NhMSIsImlhdCI6MTc5NzMxMDgyNDM2MCwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIzNWY0OWQ4OS0zNWI2LTQ1NWEtODQxYy1hMDcyNThiMWIxNjYifQ.LdTWCYjWYz5DA_3POygQBpC7xmjOJL_f4Ly9MXQ7xk8",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/stream?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzE4MTIyMjE3LCJub25jZSI6IjEyYzY3NzAwLTFhYTQtNDNkNi1iZTUwLWRkNGRkMDA2YzU4OSIsImlhdCI6MTc5NzMxMDkyMjIxNywiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiJhMzAyM2MyNC03N2FiLTRlMjctYjljMC1hYmMwZTA5M2I3ZjgifQ.uO6ApQlTyPVW55VGUgQKrutGlVUeXCU2CznoBB3HqY8",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=1h&granularity=1m",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=7d&granularity=1h",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=7d&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=7d&granularity=1h",
+    "200 GET /v1/monitor/routes/status",
+    "200 GET /v1/monitor/routes/traffic-summary",
+    "200 GET /v1/monitor/gateway/timeseries?time_range=7d&granularity=1h",
+    "200 GET /v1/monitor/routes/traffic-summary"
+  ],
+  "loginAttempts": 1,
+  "traffic": {
+    "t502": {
+      "502": 10
+    },
+    "t404": {
+      "404": 5
+    },
+    "tUser": {
+      "404": 3
+    },
+    "total": 18
+  }
+}

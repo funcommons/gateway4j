@@ -1,0 +1,51 @@
+用例: 13-03_S28钉_拖动随动_U3_夹具子节点拖动中连线_标签随动_无关边逐字不动_归位还原_布局写零透传_服务端_version_前后一致__FAIL
+时间: 2026-12-15T03:27:57.137Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/node_modules/.vite/deps/chunk-R5FSI537.js?v=5d5c8992 :: net::ERR_ABORTED
+GET http://localhost:9302/node_modules/.vite/deps/chunk-D4CHWSYC.js?v=5d5c8992 :: net::ERR_ABORTED
+GET http://localhost:9302/node_modules/.vite/deps/chunk-Z2ZSFPSP.js?v=5d5c8992 :: net::ERR_ABORTED
+GET http://localhost:9302/node_modules/.vite/deps/chunk-X3XNI7P6.js?v=5d5c8992 :: net::ERR_ABORTED
+GET http://localhost:9302/node_modules/.vite/deps/@lezer_highlight.js?v=5d5c8992 :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/topology
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/routes
+200 POST /v1/routes
+200 POST /v1/auth/refresh
+200 GET /v1/config/sync-status
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/routes
+200 GET /v1/monitor/topology
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/auth/refresh
+200 POST /v1/auth/login
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/topology
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 DELETE /v1/routes/2132679020951597057
+200 DELETE /v1/routes/2132679020674772993
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json

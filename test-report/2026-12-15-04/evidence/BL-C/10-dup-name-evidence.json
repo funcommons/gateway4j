@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "rejected": true,
+  "submitClosed": false,
+  "uiError": "数据已存在，请勿重复提交",
+  "dupCount": 1,
+  "postResp": {
+    "url": "http://localhost:9302/v1/routes",
+    "status": 200,
+    "body": "{\"code\":10106,\"message\":\"数据已存在，请勿重复提交\",\"data\":null,\"trace_id\":\"32e1538d-0d5b-423d-94a5-ae2952201b6b\",\"timestamp\":\"1797308580302\",\"success\":false,\"fail\":true}"
+  },
+  "baseRecreated": true
+}

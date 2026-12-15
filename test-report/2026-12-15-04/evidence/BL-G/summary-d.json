@@ -1,0 +1,20 @@
+{
+  "loginCount": 1,
+  "reloadCount": 2,
+  "kickedCount": 0,
+  "kicks": [],
+  "steps": {
+    "07-theme-persist": "ok"
+  },
+  "diags": {
+    "06-dark-monitor-full": {
+      "consoleErrors": [],
+      "badReqs": []
+    }
+  },
+  "reloadTheme3": {
+    "dataTheme": "dark",
+    "className": "js",
+    "ls": "{\"v\":1,\"brand\":\"ldx2\",\"theme\":\"dark\"}"
+  }
+}

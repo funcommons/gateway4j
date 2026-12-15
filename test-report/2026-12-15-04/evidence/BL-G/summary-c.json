@@ -1,0 +1,35 @@
+{
+  "loginCount": 0,
+  "reloadCount": 0,
+  "kickedCount": 2,
+  "kicks": [
+    "07-retake:http://localhost:9302/login?redirect=/v2/routes/topology",
+    "06-dark-monitor-full:http://localhost:9302/login?redirect=/v2/monitor"
+  ],
+  "steps": {
+    "07-theme-persist": "ok"
+  },
+  "diags": {
+    "07-retake": {
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+      ],
+      "badReqs": [
+        "401 /v1/auth/refresh"
+      ]
+    },
+    "06-dark-monitor-full": {
+      "consoleErrors": [],
+      "badReqs": []
+    }
+  },
+  "reloadTheme2": {
+    "dataTheme": "dark",
+    "className": "js"
+  },
+  "loginDarkTyped": {
+    "inputColor": "rgb(243, 244, 246)",
+    "inputBg": "rgba(0, 0, 0, 0)",
+    "caret": "rgb(243, 244, 246)"
+  }
+}

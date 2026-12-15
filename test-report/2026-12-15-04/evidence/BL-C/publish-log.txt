@@ -1,0 +1,16 @@
+2026-12-15 12:21:46.793 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=13 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1
+2026-12-15 12:21:46.815 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:21:49.588 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1
+2026-12-15 12:21:49.597 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:21:53.099 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1
+2026-12-15 12:21:53.107 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:21:55.529 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1
+2026-12-15 12:21:55.538 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:21:57.027 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1
+2026-12-15 12:21:57.036 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:22:01.332 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=1
+2026-12-15 12:22:01.341 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:22:03.651 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=2
+2026-12-15 12:22:03.663 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded
+2026-12-15 12:22:07.851 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=8), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=2
+2026-12-15 12:22:07.860 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded

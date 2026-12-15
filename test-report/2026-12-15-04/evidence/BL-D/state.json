@@ -1,0 +1,18 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://localhost:9302",
+      "localStorage": [
+        {
+          "name": "gw4j_token",
+          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzE2ODY5NDQxLCJub25jZSI6ImM4YTQwZDg2LWViYWItNDE4ZS04OWE1LWZiNWY4YmZmZjI1YiIsImlhdCI6MTc5NzMwOTY2OTQ0MSwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIxN2E1Yjc0MS0zNWYyLTQzYWUtOTA5Zi1hYTc3NmY4NWFlZmUifQ.UMtHFF5qDtzoBSC3gHjRObt5HCZunVemfzfcIgFmOBg"
+        },
+        {
+          "name": "gw4j_refresh",
+          "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJyZWZyZXNoIiwiaXNzIjoiZ2F0ZXdheTRqLWFkbWluIiwidHlwZSI6InJlZnJlc2giLCJleHAiOjE3OTk5MDE2Njk0NDIsImZhbWlseSI6IjU2MDg5MDgyLTQxZDMtNGI1NC1iMDRjLTI5ZDE0ZjllY2M4OSIsIm5vbmNlIjpudWxsLCJpYXQiOjE3OTczMDk2Njk0NDIsImhhc2giOm51bGwsImp0aSI6IjY5MDg4OGQ3LTY1ODMtNGUyYi05ZTNiLTJlODcxMzhkMDIzNSJ9.pcOIIQrWXwuxXAvYpsGcdCHCxyITr1xHQuAcOw87tYA"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+2026-12-15 13:55:24.412 WARN  [reactor-http-nio-5] [] f.c.g.e.f.UpstreamErrorMappingFilter - Upstream unreachable for route 2132716130492444674 uri http://localhost:9300/e2e/blf/n1/deep — responding 502 (50200): io.netty.channel.AbstractChannel$AnnotatedConnectException: Connection refused: localhost/127.0.0.1:9391

@@ -1,0 +1,35 @@
+{
+  "urlBefore": "http://localhost:9302/v2/monitor",
+  "per": {
+    "1h": {
+      "activeLabel": "近 1 小时",
+      "url": "http://localhost:9302/v2/monitor",
+      "peak": "峰值 QPS0 @ 12:03",
+      "tsSource": "快照兜底",
+      "qpsChart": true,
+      "latencyChart": true
+    },
+    "24h": {
+      "activeLabel": "近 24 小时",
+      "url": "http://localhost:9302/v2/monitor",
+      "peak": "峰值 QPS0 @ 12-14 14:02",
+      "tsSource": "快照兜底",
+      "qpsChart": true,
+      "latencyChart": true
+    },
+    "7d": {
+      "activeLabel": "近 7 天",
+      "url": "http://localhost:9302/v2/monitor",
+      "peak": "峰值 QPS0 @ 12-08 14:02",
+      "tsSource": "快照兜底",
+      "qpsChart": true,
+      "latencyChart": true
+    }
+  },
+  "tsReq": [
+    "/v1/monitor/gateway/timeseries?time_range=1h&granularity=1m",
+    "/v1/monitor/gateway/timeseries?time_range=24h&granularity=1h",
+    "/v1/monitor/gateway/timeseries?time_range=7d&granularity=1h",
+    "/v1/monitor/gateway/timeseries?time_range=7d&granularity=1h"
+  ]
+}

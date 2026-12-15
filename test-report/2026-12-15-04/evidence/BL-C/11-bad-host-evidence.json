@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "rejected": false,
+  "submitClosed": true,
+  "uiError": "",
+  "created": true,
+  "newId": "2132692959026442242",
+  "postResp": {
+    "url": "http://localhost:9302/v1/routes",
+    "status": 200,
+    "body": "{\"id\":\"2132692959026442242\",\"route_name\":\"e2e blc 中文.test\",\"route_type\":\"DISPATCH\",\"host\":\"e2e blc 中文.test\",\"path\":\"/**\",\"upstream_url\":null,\"status\":\"DRAFT\",\"parent_route_id\":null,\"sort_order\":1,\"remark\":null,\"tags\":\"\",\"metadata\":\"{\\\"node_role\\\":\\\"DOMAIN\\\"}\",\"environment\":\"default\",\"config_version\":\"0\",\"created_at\":null,\"updated_at\":null,\"is_deleted\":null}"
+  }
+}

@@ -1,0 +1,141 @@
+{
+    "code": 0,
+    "message": "\u64cd\u4f5c\u6210\u529f",
+    "data": {
+        "chain": [
+            {
+                "binding_id": "1",
+                "route_id": null,
+                "plugin_id": "-1",
+                "plugin_name": "\u5b89\u5168\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "DISABLED",
+                "sort_order": 1,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE"
+                ]
+            },
+            {
+                "binding_id": "2",
+                "route_id": null,
+                "plugin_id": "-2",
+                "plugin_name": "\u7f13\u5b58\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "DISABLED",
+                "sort_order": 2,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE",
+                    "POST"
+                ]
+            },
+            {
+                "binding_id": "3",
+                "route_id": null,
+                "plugin_id": "-3",
+                "plugin_name": "\u9650\u6d41\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "DISABLED",
+                "sort_order": 3,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE"
+                ]
+            },
+            {
+                "binding_id": "4",
+                "route_id": null,
+                "plugin_id": "-4",
+                "plugin_name": "\u5171\u4eab\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "DISABLED",
+                "sort_order": 4,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE"
+                ]
+            },
+            {
+                "binding_id": "5",
+                "route_id": null,
+                "plugin_id": "-5",
+                "plugin_name": "\u65e5\u5fd7\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "ENABLED",
+                "sort_order": 5,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE",
+                    "POST"
+                ]
+            },
+            {
+                "binding_id": "6",
+                "route_id": null,
+                "plugin_id": "-6",
+                "plugin_name": "\u8ddf\u8e2a\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "ENABLED",
+                "sort_order": 6,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE"
+                ]
+            },
+            {
+                "binding_id": "7",
+                "route_id": null,
+                "plugin_id": "-20",
+                "plugin_name": "\u9489\u9489\u8ba4\u8bc1\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "DISABLED",
+                "sort_order": 900,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "PRE"
+                ]
+            },
+            {
+                "binding_id": "8",
+                "route_id": null,
+                "plugin_id": "-21",
+                "plugin_name": "\u5b89\u5168\u6c34\u5370\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "DISABLED",
+                "sort_order": 901,
+                "binding_config": "{}",
+                "effective_config": "{}",
+                "stages": [
+                    "POST"
+                ]
+            },
+            {
+                "binding_id": "9",
+                "route_id": null,
+                "plugin_id": "202610280001",
+                "plugin_name": "\u6307\u6807\u91c7\u96c6\u63d2\u4ef6",
+                "plugin_type": "BUILTIN",
+                "plugin_status": "ENABLED",
+                "sort_order": 990,
+                "binding_config": "{}",
+                "effective_config": "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}",
+                "stages": [
+                    "PRE",
+                    "POST"
+                ]
+            }
+        ]
+    },
+    "trace_id": "b2152e15-d3c3-4ff8-9316-47c59ea5929e",
+    "timestamp": "1797309103498",
+    "success": true,
+    "fail": false
+}

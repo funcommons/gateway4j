@@ -1,0 +1,12 @@
+{
+  "nohost": {
+    "status": 200,
+    "body": "{\"echo\": true, \"tag\": \"blf-echo-9399\", \"path\": \"/e2e/blf/live/ping\", \"host\": \"127.0.0.1:9399\"}",
+    "trace_hdr": null
+  },
+  "apihost": {
+    "status": 404,
+    "body": "{\"code\":40401,\"message\":\"分发路由无匹配分支\",\"data\":null,\"success\":false,\"fail\":true,\"route_id\":\"-100\",\"trace_id\":\"fd26c4ea-cee9-4ed0-b5b2-845dc2cebb1d\"}",
+    "trace_hdr": "fd26c4ea-cee9-4ed0-b5b2-845dc2cebb1d"
+  }
+}

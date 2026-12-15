@@ -1,0 +1,34 @@
+用例: 01-14-unknown-route
+时间: 2026-12-15T03:09:13.121Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/node_modules/remixicon/fonts/remixicon.woff2?t=1769685282643 :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/login
+200 POST /v1/auth/refresh
+
+--- Extra ---
+落地 URL: http://localhost:9302/v2/this-path-does-not-exist-zzz; 页面文本: Gateway4j
+路由拓扑
+插件管理
+监控大盘
+外观
+退出登录
+
+404
+
+页面不存在
+
+你访问的页面已被移动或删除
+
+返回首页

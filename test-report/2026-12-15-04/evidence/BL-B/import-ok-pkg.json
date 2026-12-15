@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "exported_at": "1797306285652",
+  "environment": "default",
+  "routes": [
+    {
+      "route_name": "e2e_blb_imp",
+      "route_type": "BACKEND",
+      "path": null,
+      "upstream_url": "http://localhost:8899",
+      "sort_order": 0,
+      "remark": "BL-B import case",
+      "conditions": [],
+      "plugins": [],
+      "children": [],
+      "predicates": [],
+      "filters": [],
+      "metadata": "{\"node_role\": \"SERVICE\"}"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "console": [
+    {
+      "tag": "B",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "tag": "B",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    }
+  ],
+  "api": [
+    {
+      "tag": "B",
+      "url": "/v1/auth/login",
+      "status": 200,
+      "body": "{\"user_id\":\"1\",\"username\":\"admin\",\"real_name\":\"admin\",\"roles\":[\"ROLE_ADMIN\"],\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzEyMDYzNzI1LCJub25jZSI6ImY3YjJmNDdlLTZjZTQtNDRjNy04MDQ0LTY4MTFjNmFjMzI0ZCIsImlhdC"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/config/sync-status",
+      "status": 200,
+      "body": "{\"available\":true,\"gateway\":{\"version\":0,\"fingerprint\":\"6287422330653122284\",\"updated_at\":\"1797304835047\",\"instance\":\"zhujiatiandemacbook-pro.local:9300\",\"in_sync\":true},\"db_version\":\"0\",\"in_sync\":true,\"instance_count\":1,\"instances\":[{\"version\":0,\"fingerprint\":\"6287422330653122284\",\"updated_at\":\"179"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/ui/layouts/route-topology",
+      "status": 200,
+      "body": "{\"code\":0,\"message\":\"操作成功\",\"data\":{\"layout_key\":\"route-topology\",\"layout\":{\"v\":1,\"positions\":{}},\"version\":\"0\",\"updated_by\":null,\"updated_at\":null},\"trace_id\":\"05488afd-9eb5-4fb1-9dbf-44dfc83dbac1\",\"timestamp\":\"1797304863779\",\"success\":true,\"fail\":false}"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/routes",
+      "status": 200,
+      "body": "[{\"id\":\"-100\",\"route_name\":\"api.example.com\",\"route_type\":\"DISPATCH\",\"host\":\"api.example.com\",\"path\":\"/**\",\"upstream_url\":null,\"predicates\":[],\"filters\":[],\"status\":\"PUBLISHED\",\"sort_order\":0,\"remark\":\"业务 API 主域名入口\",\"tags\":\"\",\"environment\":\"default\",\"config_version\":\"0\",\"created_at\":\"1797303344775\","
+    },
+    {
+      "tag": "B",
+      "url": "/v1/monitor/topology",
+      "status": 200,
+      "body": "{\"nodes\":[{\"id\":\"-100\",\"name\":\"api.example.com\",\"type\":\"DISPATCH\",\"route_status\":\"PUBLISHED\",\"status\":\"HEALTHY\",\"host\":\"api.example.com\",\"node_role\":\"DOMAIN\",\"route_plugins\":[]},{\"id\":\"-201\",\"name\":\"/api/user/**\",\"type\":\"DISPATCH\",\"route_status\":\"PUBLISHED\",\"status\":\"HEALTHY\",\"node_role\":\"RULE\",\"rou"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins/builtin-types",
+      "status": 200,
+      "body": "[{\"plugin_id\":\"security\",\"plugin_name\":\"安全插件\",\"stages\":[\"PRE\"],\"description\":\"IP 黑白名单 + Header 验证\",\"config_schema\":{\"type\":\"object\",\"properties\":{\"ipWhitelist\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"title\":\"IP 白名单\"},\"ipBlacklist\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"title\":\"IP 黑名单\"},\"requi"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins/global-chain",
+      "status": 200,
+      "body": "{\"code\":0,\"message\":\"操作成功\",\"data\":{\"chain\":[{\"binding_id\":\"1\",\"route_id\":null,\"plugin_id\":\"-1\",\"plugin_name\":\"安全插件\",\"plugin_type\":\"BUILTIN\",\"plugin_status\":\"DISABLED\",\"sort_order\":1,\"binding_config\":\"{}\",\"effective_config\":\"{}\",\"stages\":[\"PRE\"]},{\"binding_id\":\"2\",\"route_id\":null,\"plugin_id\":\"-2\",\"pl"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins?page=1&page_size=200",
+      "status": 200,
+      "body": "{\"code\":0,\"message\":\"操作成功\",\"data\":{\"records\":[{\"id\":\"-21\",\"plugin_name\":\"安全水印插件\",\"plugin_id\":\"watermark\",\"plugin_type\":\"BUILTIN\",\"status\":\"DISABLED\",\"config\":\"{}\",\"remark\":\"HTML 安全水印注入\",\"config_version\":\"0\",\"created_at\":\"2026-12-15T02:55:44.67405Z\",\"updated_at\":\"2026-12-15T02:55:44.67405Z\",\"is_delet"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins?page=1&page_size=20",
+      "status": 401,
+      "body": "{\"code\":10205,\"message\":\"账号已在别处登录\",\"data\":null,\"trace_id\":\"ccf92091-f45f-4447-96ba-7e9d3970d8a5\",\"timestamp\":\"1797304866865\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins/builtin-types",
+      "status": 401,
+      "body": "{\"code\":10205,\"message\":\"账号已在别处登录\",\"data\":null,\"trace_id\":\"08405fae-48b7-4b3c-898e-eb9016dd639a\",\"timestamp\":\"1797304866865\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/auth/refresh",
+      "status": 200,
+      "body": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzEyMDY2ODcyLCJub25jZSI6ImNlOTk1ZDM3LTgwNTMtNGFhMy04YTY2LThiZWMxMTNkYTk0MiIsImlhdCI6MTc5NzMwNDg2Njg3MiwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZW"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins/builtin-types",
+      "status": 200,
+      "body": "[{\"plugin_id\":\"security\",\"plugin_name\":\"安全插件\",\"stages\":[\"PRE\"],\"description\":\"IP 黑白名单 + Header 验证\",\"config_schema\":{\"type\":\"object\",\"properties\":{\"ipWhitelist\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"title\":\"IP 白名单\"},\"ipBlacklist\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"title\":\"IP 黑名单\"},\"requi"
+    },
+    {
+      "tag": "B",
+      "url": "/v1/plugins?page=1&page_size=20",
+      "status": 200,
+      "body": "{\"code\":0,\"message\":\"操作成功\",\"data\":{\"records\":[{\"id\":\"-21\",\"plugin_name\":\"安全水印插件\",\"plugin_id\":\"watermark\",\"plugin_type\":\"BUILTIN\",\"status\":\"DISABLED\",\"config\":\"{}\",\"remark\":\"HTML 安全水印注入\",\"config_version\":\"0\",\"created_at\":\"2026-12-15T02:55:44.67405Z\",\"updated_at\":\"2026-12-15T02:55:44.67405Z\",\"is_delet"
+    }
+  ],
+  "logins": 1
+}

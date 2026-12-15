@@ -1,0 +1,11 @@
+{
+  "loginAttempts": 1,
+  "importOk": {
+    "ok": false,
+    "error": "",
+    "dialogClosed": false,
+    "nodeAppeared": true
+  },
+  "console": [],
+  "http4xx": []
+}

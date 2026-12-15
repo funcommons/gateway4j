@@ -1,0 +1,144 @@
+{
+  "loginCount": 1,
+  "coldLoads": [
+    {
+      "i": 1,
+      "ok": true,
+      "nodes": 11,
+      "edges": 10,
+      "zoom": "100%",
+      "ms": 371,
+      "error": false,
+      "empty": false,
+      "url": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "i": 2,
+      "ok": true,
+      "nodes": 11,
+      "edges": 10,
+      "zoom": "100%",
+      "ms": 386,
+      "error": false,
+      "empty": false,
+      "url": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "i": 3,
+      "ok": true,
+      "nodes": 11,
+      "edges": 10,
+      "zoom": "100%",
+      "ms": 349,
+      "error": false,
+      "empty": false,
+      "url": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "i": 4,
+      "ok": true,
+      "nodes": 11,
+      "edges": 10,
+      "zoom": "100%",
+      "ms": 341,
+      "error": false,
+      "empty": false,
+      "url": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "i": 5,
+      "ok": true,
+      "nodes": 11,
+      "edges": 10,
+      "zoom": "100%",
+      "ms": 410,
+      "error": false,
+      "empty": false,
+      "url": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "i": 6,
+      "ok": true,
+      "nodes": 11,
+      "edges": 10,
+      "zoom": "100%",
+      "ms": 352,
+      "error": false,
+      "empty": false,
+      "url": "http://localhost:9302/v2/routes/topology"
+    }
+  ],
+  "coldOkRatio": "6/6",
+  "who": {
+    "name": "user_service",
+    "via": "（经分发路由 /api/user/**）",
+    "none": false,
+    "err": false,
+    "pulse": null
+  },
+  "createSvc": {
+    "ok": true,
+    "tid": "topo-node-backend-2132681224609558530"
+  },
+  "connect": {
+    "ok": true,
+    "edges": [
+      "topo-edge--201-2132681224609558530",
+      "topo-edge-del--201-2132681224609558530"
+    ]
+  },
+  "drag": {
+    "posBefore": {
+      "x": 984,
+      "y": 123
+    },
+    "posAfter": {
+      "x": 1057,
+      "y": 171
+    },
+    "moved": true
+  },
+  "dragPersist": {
+    "posPersist": {
+      "x": 1057,
+      "y": 171
+    },
+    "same": true
+  },
+  "inspOverview": {
+    "text": "概览e2e_blb_svc草稿服务服务名称上游地址排序标签描述发布复制配置删除插件这条路由还没有路由段插件添加插件过滤器过滤器0暂未配置过滤器添加过滤器"
+  },
+  "inspector": [
+    {
+      "head": "概览",
+      "open": false
+    },
+    {
+      "head": "插件",
+      "open": false
+    },
+    {
+      "head": "过滤器",
+      "open": false
+    }
+  ],
+  "export": {
+    "ok": true,
+    "bytes": 7246,
+    "file": "gateway4j-topology-2026-12-15T03-36-49.json",
+    "head": "{\n  \"version\": \"1.0\",\n  \"exported_at\": \"1797305809758\",\n  \"routes\": [\n    {\n      \"route_name\": \"e2e_blb_svc\",\n      \"route_type\": \"BACKEND\",\n      \"path\": null"
+  },
+  "import": {
+    "ok": false,
+    "error": "导入包路由名称不合法（须为 2-50 位字母、数字或下划线）: e2e_blb_api.example.com",
+    "dialogClosed": false
+  },
+  "autoLayout": {
+    "ok": false,
+    "err": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-testid=\"topo-auto-layout\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button title=\"自动排版\" type=\"button\" aria-label=\"自动排版\" data-v-e74e4977=\"\" class=\"pz-btn pz-auto\" data-testid=\"topo-auto-layout\">…</button>"
+  },
+  "zoom": {
+    "ok": false,
+    "err": "TimeoutError: page.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-testid=\"topo-zoom-out\"]')\u001b[22m\n\u001b[2m    - locator resolved to <button title=\"缩小\" type=\"button\" class=\"pz-btn\" aria-label=\"缩小\" data-v-e74e4977=\"\" data-testid=\"topo-zoom-out\">…</button>\u001b[22m\n\u001b[2m  - attempt"
+  }
+}

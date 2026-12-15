@@ -1,0 +1,43 @@
+{
+  "consoleErrors": [],
+  "pageErrors": [],
+  "badResponses": [],
+  "steps": [
+    {
+      "name": "login",
+      "ok": true,
+      "extra": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "name": "01 list rendered",
+      "ok": true,
+      "extra": "rows=9 footer=\"共 20 条20条/页 1 前往页\""
+    },
+    {
+      "name": "02 filter type=BUILTIN",
+      "ok": true,
+      "extra": "rows=9 (expect 9 builtin)"
+    },
+    {
+      "name": "03 filter status=ENABLED",
+      "ok": true,
+      "extra": "rows=3 names=跟踪插件,日志插件,指标采集插件"
+    },
+    {
+      "name": "04 filter placement=SHARED",
+      "ok": true,
+      "extra": "rows=9 (expect 9 all in shared chain)"
+    },
+    {
+      "name": "05 create groovy + listed",
+      "ok": true,
+      "extra": "rowId=2132696767773241346"
+    },
+    {
+      "name": "06 edit remark saved",
+      "ok": true,
+      "extra": "remark=\"BL-D 回归临时插件\" url=http://localhost:9302/v2/plugins/editor/2132696767773241346"
+    }
+  ],
+  "logins": 1
+}

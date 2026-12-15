@@ -1,0 +1,185 @@
+{
+  "steps": {
+    "login": {
+      "ok": true,
+      "attempts": 1
+    },
+    "s1": {
+      "ok": true,
+      "hostField": true,
+      "pathField": true,
+      "titleDomain": "新建域名",
+      "titleRule": "新建路径"
+    },
+    "s2": {
+      "ok": true,
+      "id": "2132692569652424705",
+      "submitClosed": true,
+      "submitErr": "",
+      "onCanvas": true,
+      "node": {
+        "name": "e2e_blc_backend",
+        "path": null,
+        "host": null,
+        "status": "DRAFT",
+        "upstream": "http://127.0.0.1:19099"
+      }
+    },
+    "s3": {
+      "ok": true,
+      "dispatchId": "2132692581392281601",
+      "addBtnVisible": true,
+      "dragConnect": {
+        "attempted": true
+      },
+      "uiDisconnect": {
+        "attempted": true
+      },
+      "edgeAfterDrag": true,
+      "addCondErr": null,
+      "edgeOnCanvas": true,
+      "conditions": [
+        {
+          "target": "2132692569652424705",
+          "pri": 2,
+          "type": "PATH",
+          "op": "CONTAINS",
+          "v": "/e2e/blc/"
+        }
+      ]
+    },
+    "s4": {
+      "ok": true,
+      "predSel": "",
+      "filtSel": "",
+      "predRow": true,
+      "predTxt": "HTTP 方法Method=GET",
+      "filtRow": true,
+      "filtTxt": "剥离路径前缀StripPrefix=1",
+      "apiPredicates": [
+        "Method=GET"
+      ],
+      "apiFilters": [
+        "StripPrefix=1"
+      ]
+    },
+    "s5": {
+      "ok": true,
+      "badge": "已发布",
+      "toast": "已发布「/e2e/blc/**」",
+      "apiStatus": "PUBLISHED",
+      "gwConfigLoaded": [
+        "2026-12-15 12:21:46.793 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=13 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1",
+        "2026-12-15 12:21:46.815 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:21:49.588 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1",
+        "2026-12-15 12:21:49.597 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:21:53.099 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1",
+        "2026-12-15 12:21:53.107 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:21:55.529 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1",
+        "2026-12-15 12:21:55.538 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:21:57.027 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1",
+        "2026-12-15 12:21:57.036 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:22:01.332 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=1",
+        "2026-12-15 12:22:01.341 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:22:03.651 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=7), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=2",
+        "2026-12-15 12:22:03.663 INFO  [gw4j-config-push-1] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded",
+        "2026-12-15 12:22:07.851 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=8), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=2",
+        "2026-12-15 12:22:07.860 INFO  [gw4j-config-push-2] [] f.c.g.e.c.sync.ConfigPushHandler - Config change push applied, config reloaded"
+      ]
+    },
+    "s6": {
+      "ok": true,
+      "countNew": 3,
+      "routes": [
+        {
+          "id": "2132692581392281601",
+          "name": "/e2e/blc/**",
+          "type": "DISPATCH",
+          "path": "/e2e/blc/**",
+          "host": null,
+          "status": "PUBLISHED",
+          "upstream": null,
+          "predicates": [
+            "Method=GET"
+          ],
+          "filters": [
+            "StripPrefix=1"
+          ],
+          "children": []
+        },
+        {
+          "id": "2132691965534236674",
+          "name": "/e2e/blc/probe/**",
+          "type": "DISPATCH",
+          "path": "/e2e/blc/probe/**",
+          "host": null,
+          "status": "DRAFT",
+          "upstream": null,
+          "predicates": [],
+          "filters": [],
+          "children": []
+        },
+        {
+          "id": "2132692569652424705",
+          "name": "e2e_blc_backend",
+          "type": "BACKEND",
+          "path": null,
+          "host": null,
+          "status": "DRAFT",
+          "upstream": "http://127.0.0.1:19099",
+          "predicates": [],
+          "filters": [],
+          "children": []
+        }
+      ],
+      "apiTotal": 14
+    },
+    "s7": {
+      "ok": true,
+      "toast": "已复制路由配置",
+      "copyId": "2132692686757392385",
+      "onCanvas": true,
+      "node": {
+        "name": "/e2e/blc/**_copy",
+        "status": "DRAFT",
+        "path": "/e2e/blc/**",
+        "predicates": [
+          "Method=GET"
+        ],
+        "filters": [
+          "StripPrefix=1"
+        ]
+      }
+    },
+    "s8": {
+      "ok": true,
+      "offlineBtnVisibleOnDraft": false,
+      "badgeAfterPub": "已发布",
+      "badge": "已下线",
+      "apiStatus": "OFFLINE"
+    },
+    "s9": {
+      "ok": true,
+      "copyGone": true,
+      "dispatchGone": true,
+      "backendGone": true,
+      "why": []
+    }
+  },
+  "console": [],
+  "http4xx": [],
+  "loginAttempts": 1,
+  "notes": [],
+  "routesBefore": 5,
+  "preClean": [
+    {
+      "name": "e2e_blc_probe_t",
+      "id": "2132691965446156290",
+      "deleted": false,
+      "err": "10619:路由被其他分发路由引用，不可删除"
+    }
+  ],
+  "backendId": "2132692569652424705",
+  "dispatchId": "2132692581392281601",
+  "copyId": "2132692686757392385"
+}

@@ -1,0 +1,5 @@
+# gateway-9300.log new "Config loaded" lines during BL-D shared-chain ops
+# enable cache:
+ENABLE  Config loaded: environment=default, routes=10 (published=7), conditions=8, plugins=9, bindings=10, sharedChain=4, routePredicates=1, routeFilters=1
+# disable cache:
+DISABLE Config loaded: environment=default, routes=10 (published=7), conditions=8, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1

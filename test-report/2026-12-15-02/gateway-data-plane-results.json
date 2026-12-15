@@ -1,0 +1,468 @@
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/26.13.1_2/bin/node",
+      "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/node_modules/.bin/playwright",
+      "test",
+      "e2e-gateway/data-plane.spec.ts",
+      "--config=playwright.gateway.config.ts"
+    ],
+    "configFile": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/playwright.gateway.config.ts",
+    "rootDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-gateway",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 180000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/Users/justin/codes/funcommons/gateway4j/test-report/2026-12-15-02/gateway-data-plane-results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "data-plane.spec.ts",
+      "file": "data-plane.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "场景1 基础转发：建路由→发布→网关转发到 echo",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 171,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[env] worker pid=59500 RUN=mxo9vamn\n"
+                    },
+                    {
+                      "text": "[场景1] route=gwtest_base_mxo9vamn_6dck id=2132712224114831361 已发布，等待网关生效\n"
+                    },
+                    {
+                      "text": "[场景1] OK http=200 body={\"echo\":true,\"tag\":\"gw-echo-19001\",\"mode\":\"echo\",\"path\":\"/e2e/gw/mxo9vamnb1/ping\",\"method\":\"GET\",\"header_x_echo\":\"scenario1\",\"header_x_ver\":null,\"header_x_user\":null,\"header_x_username\":null,\"header_x\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:52.086Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-1c9621f2ef8990a4168a",
+          "file": "data-plane.spec.ts",
+          "line": 247,
+          "column": 1
+        },
+        {
+          "title": "场景2 分发路由：HEADER x-ver 条件分流到不同子路由",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 163,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景2] routes a=2132712224827863041 b=2132712224874000386 dispatch=2132712224907554818 全部已发布，等待网关生效\n"
+                    },
+                    {
+                      "text": "[场景2] 实测 x-ver=v1 → http=200 tag=gw-echo-19002；x-ver=v2 → http=200 tag=gw-echo-19003\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:52.925Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-015c106901b7ae31149a",
+          "file": "data-plane.spec.ts",
+          "line": 288,
+          "column": 1
+        },
+        {
+          "title": "场景3 热更新：路由下线后网关在 45s 内摘除",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2076,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景3] route=gwtest_s3_mxo9vamn_i3au id=2132712225528311809 已发布\n"
+                    },
+                    {
+                      "text": "[场景3] 下线前已生效 http=200\n"
+                    },
+                    {
+                      "text": "[场景3] 已下线 status=OFFLINE，等待网关摘除\n"
+                    },
+                    {
+                      "text": "[场景3] 摘除后实际响应 http=404 tag=null（下线前 http=200）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:53.092Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-687207746fc8ba99d722",
+          "file": "data-plane.spec.ts",
+          "line": 380,
+          "column": 1
+        },
+        {
+          "title": "场景4 404兜底：未匹配任何路径应得到网关明确的非转发响应",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景4] 实际响应 http=404 body={\"code\":40400,\"message\":\"无匹配路由\",\"data\":null,\"success\":false,\"fail\":true,\"trace_id\":\"bb89f897-2ad2-4fae-83bb-11bd8cdfe50f\"}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:55.173Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-4dd1d92cfc0671b8af9d",
+          "file": "data-plane.spec.ts",
+          "line": 441,
+          "column": 1
+        },
+        {
+          "title": "场景5 插件链冒烟：绑定 Mock 插件（可短路）观察是否生效",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 97,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景5] ENABLED 插件: tracing, logging, metrics\n"
+                    },
+                    {
+                      "text": "[场景5] route=gwtest_plugin_mxo9vamn_5up 插件=gwtest_mock_mxo9vamn_fotp 已发布，等待网关生效\n"
+                    },
+                    {
+                      "text": "[场景5] Mock 未短路（实际响应 http=200 body={\"echo\":true,\"tag\":\"gw-echo-19001\",\"mode\":\"echo\",\"path\":\"/e2e/gw/mxo9vamnp5/ping\",\"method\":\"GET\",\"header_x_echo\":null,\"header_x_ver\":null,\"header_x_user\":null,\"header_x_username\":null,\"header_x_oauth2），降级判据：绑定成功(true) + 转发仍通(tag=gw-echo-19001)；插件链行为无法黑盒断言\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:55.184Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-329dced5446f7f7744f7",
+          "file": "data-plane.spec.ts",
+          "line": 456,
+          "column": 1
+        },
+        {
+          "title": "场景6 (S23钉) 绑定 mock 插件后零管理操作，15s 内数据面生效；解绑同样直接生效",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2165,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景6] 基线转发已通 route=gwtest_s23b1_mxo9vamn_1uba，开始唯一一次管理操作：bind\n"
+                    },
+                    {
+                      "text": "[场景6] bind 后 1.0s 观测到 mock 短路（S23-B1 绑定即推送生效）\n"
+                    },
+                    {
+                      "text": "[场景6] unbind 后 mock 效果已消失、转发恢复（解绑推送路径同样生效）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:55.285Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-40b6bec63936dfc73b55",
+          "file": "data-plane.spec.ts",
+          "line": 591,
+          "column": 1
+        },
+        {
+          "title": "场景7 (S24钉) 同一定义共享段位置与路由段位置各拿各的生效配置：A=X-Mod:shared、B=X-Mod:route 且头只出现一次",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 179,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景7] A http=200 X-Mod=\"shared\"；B http=200 X-Mod=\"route\"\n"
+                    },
+                    {
+                      "text": "[场景7] 清理完成（共享段位置 15 已移出、路由 A/B 已删）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:57.453Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-96e8b5c5e226057d9759",
+          "file": "data-plane.spec.ts",
+          "line": 781,
+          "column": 1
+        },
+        {
+          "title": "场景8 (S24钉) rewrite 路由段 binding_config 覆盖定义配置：A 重写为 /shared/ping、B 重写为 /route/ping",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 166,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景8] A path=/shared/ping；B path=/route/ping\n"
+                    },
+                    {
+                      "text": "[场景8] 清理完成（共享段位置 17 已移出、路由 A/B 已删）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:57.636Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-48aac13f87445fbfb342",
+          "file": "data-plane.spec.ts",
+          "line": 839,
+          "column": 1
+        },
+        {
+          "title": "场景9 (S24钉) 共享段位置对全部路由生效：两条无绑定路由都带 X-Shared:1，API 移出后都不带",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 487,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[场景9] 移出共享段位置后 328ms 两条路由都已失去 X-Shared（网关热更新生效）\n"
+                    },
+                    {
+                      "text": "[场景9] 清理完成（路由 C/D 已删、共享段位置已移出）\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-15T05:39:57.806Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dae32a3ae75d7e3f04be-2e1ee7acb959a77cfdb1",
+          "file": "data-plane.spec.ts",
+          "line": 906,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-15T05:39:51.857Z",
+    "duration": 6539.046,
+    "expected": 9,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

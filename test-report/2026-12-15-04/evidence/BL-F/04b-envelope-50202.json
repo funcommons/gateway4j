@@ -1,0 +1,26 @@
+{
+  "path": "/api/pay/charge",
+  "host": "api.example.com",
+  "http_status": 502,
+  "x_trace_id_header": "d728c6be-de7c-4f53-ae4b-90603a1e6c53",
+  "body": {
+    "code": 50202,
+    "message": "分支目标未注册：/api/pay/**",
+    "data": null,
+    "success": false,
+    "fail": true,
+    "route_id": "-100",
+    "target_route": "/api/pay/**",
+    "trace_id": "d728c6be-de7c-4f53-ae4b-90603a1e6c53"
+  },
+  "checks": {
+    "status_matches": true,
+    "code_matches": true,
+    "trace_header_present": true,
+    "trace_header_eq_body": true,
+    "success_false": true,
+    "fail_true": true,
+    "route_id": "-100",
+    "target_route": "/api/pay/**"
+  }
+}

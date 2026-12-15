@@ -1,0 +1,67 @@
+{
+  "loginAttempts": 1,
+  "inspectorDefault": [
+    {
+      "head": "概览",
+      "open": true,
+      "expanded": "true"
+    },
+    {
+      "head": "插件",
+      "open": true,
+      "expanded": "true"
+    },
+    {
+      "head": "过滤器",
+      "open": true,
+      "expanded": "true"
+    }
+  ],
+  "inspOverviewText": "概览e2e_blb_svc草稿服务服务名称上游地址排序标签描述发布复制配置删除",
+  "inspPluginsText": "插件这条路由还没有路由段插件添加插件",
+  "inspFiltersText": "过滤器过滤器0暂未配置过滤器添加过滤器",
+  "autoLayout": {
+    "ok": true,
+    "posPre": {
+      "x": 1057,
+      "y": 171
+    },
+    "posAuto": {
+      "x": 984,
+      "y": 123
+    },
+    "moved": true,
+    "countdown": "9s"
+  },
+  "autoUndo": {
+    "posUndo": {
+      "x": 1057,
+      "y": 171
+    },
+    "restored": true,
+    "undoGone": true
+  },
+  "zoom": {
+    "initial": "91%",
+    "afterOut2": "58%",
+    "afterIn1": "72%",
+    "afterFit": "91%"
+  },
+  "edgeDisconnect": {
+    "ok": true,
+    "delVisible": true,
+    "hoverPoint": {
+      "mx": 923.8009033203125,
+      "my": 457.93235778808594
+    }
+  },
+  "importOk": {
+    "ok": false,
+    "error": "导入包解析失败（未知字段或格式非法）: Cannot deserialize value of type `java.lang.String` from Object value (token `JsonToken.START_OBJECT`)",
+    "dialogClosed": false,
+    "nodeAppeared": false
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "http4xx": []
+}

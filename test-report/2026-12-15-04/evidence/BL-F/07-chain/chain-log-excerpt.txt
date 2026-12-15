@@ -1,0 +1,2 @@
+2026-12-15 13:54:20.064 INFO  [reactor-http-nio-1] [] f.c.g.p.b.logging.LoggingPlugin - [PRE] method=GET path=/e2e/blf/live/ping headers=4
+2026-12-15 13:54:20.067 INFO  [reactor-http-nio-1] [] f.c.g.p.b.logging.LoggingPlugin - [POST] status=200 OK duration=3ms path=/e2e/blf/live/ping body=

@@ -1,0 +1,46 @@
+用例: 13-06_S28钉_挂载失败可重试且幂等_首条_conditions_请求_abort_已创建未挂载_重试恰补_1_条_createRoute_仅_1_次__FAIL
+时间: 2026-12-15T03:28:40.639Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+GET http://localhost:9302/v1/config/sync-status :: net::ERR_ABORTED
+GET http://localhost:9302/v1/routes :: net::ERR_ABORTED
+GET http://localhost:9302/v1/ui/layouts/route-topology :: net::ERR_ABORTED
+GET http://localhost:9302/v1/monitor/topology :: net::ERR_ABORTED
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 GET /v1/config/sync-status
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/routes
+200 POST /v1/routes
+200 GET /v1/monitor/topology
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 POST /v1/routes
+200 POST /v1/auth/refresh
+200 POST /v1/auth/refresh
+200 POST /v1/auth/login
+200 GET /v1/ui/layouts/route-topology
+200 GET /v1/config/sync-status
+200 GET /v1/routes
+200 GET /v1/monitor/topology
+200 GET /v1/plugins/builtin-types
+200 GET /v1/plugins/global-chain
+200 GET /v1/plugins?page=1&page_size=200
+200 GET /v1/plugins/builtin-types
+200 GET /v1/routes/2132679141181321217/plugins
+200 GET /v1/plugins?page=1&page_size=200
+200 DELETE /v1/routes/2132679141181321217
+200 DELETE /v1/routes/2132679140996771841
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json
