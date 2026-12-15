@@ -73,6 +73,25 @@ body {
   cursor: not-allowed;
 }
 
+/* R2-N1：深色模式下补齐 EP default/secondary 按钮 hover/focus 暗色 token，杜绝浅蓝底 #ecf5ff */
+html.dark,
+[data-theme='dark'] {
+  --el-color-primary-light-9: color-mix(in srgb, var(--app-primary) 16%, var(--app-bg-card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--app-primary) 34%, var(--app-bg-card));
+  --el-button-hover-bg-color: var(--app-bg-muted);
+  --el-button-hover-border-color: var(--app-border-light);
+  --el-button-hover-text-color: var(--app-text);
+  --el-button-active-bg-color: var(--app-bg-subtle);
+  --el-button-active-border-color: var(--app-primary);
+  --el-button-active-text-color: var(--app-text);
+
+  .el-button:not(.el-button--primary):not(.el-button--danger):not(.el-button--success):not(.el-button--warning):not(.is-link):not(.is-text) {
+    --el-button-hover-bg-color: var(--app-bg-muted);
+    --el-button-hover-border-color: var(--app-border-light);
+    --el-button-hover-text-color: var(--app-text);
+  }
+}
+
 @media (min-width: 1024px) {
   :root {
     --app-block-pad: 16px;

@@ -203,7 +203,9 @@ public class RouteTrafficSummaryService {
                 childrenByParent.computeIfAbsent(route.getParentRouteId(), k -> new ArrayList<>()).add(route.getId());
             }
         }
-        boolean changed = false;
+        // R2-N2：真两阶段聚合 —— 第一阶段只读原始 row 值算完所有 DISPATCH 节点的后代合计，
+        // 第二阶段统一写回，彻底消除循环内边读边写导致的顺序依赖与吞没/双算。
+        Map<Long, long[]> computed = new HashMap<>();
         for (Route route : routes) {
             if (!"DISPATCH".equals(route.getRouteType()) || route.getId() == null) {
                 continue;
@@ -214,21 +216,45 @@ public class RouteTrafficSummaryService {
             }
             long[] totals = new long[5];
             if (sumDescendants(route.getId(), childrenByParent, rowById, new java.util.HashSet<>(), totals)) {
-                row.put("hits_24h", totals[0]);
-                row.put("errors", totals[1]);
-                if (row.get("status_codes") instanceof Map<?, ?> distribution) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> codes = (Map<String, Object>) distribution;
-                    codes.put("c2xx", totals[2]);
-                    codes.put("c4xx", totals[3]);
-                    codes.put("c5xx", totals[4]);
-                }
-                row.put("aggregated", Boolean.TRUE);
-                changed = true;
-            } else {
+                computed.put(route.getId(), totals);
+            }
+        }
+        boolean changed = false;
+        for (Route route : routes) {
+            if (!"DISPATCH".equals(route.getRouteType()) || route.getId() == null) {
+                continue;
+            }
+            Map<String, Object> row = rowById.get(String.valueOf(route.getId()));
+            if (row == null) {
+                continue;
+            }
+            long[] totals = computed.get(route.getId());
+            if (totals == null) {
                 // 无子路由的分发：无可归因后代 → 恒 aggregated:false
                 row.put("aggregated", Boolean.FALSE);
+                continue;
             }
+            long ownHits = longValue(row.get("hits_24h"));
+            long ownErrors = longValue(row.get("errors"));
+            // 四层模型下 RULE（DISPATCH）节点自身持有流量，其下 SERVICE 节点 path=NULL 命中为 0：
+            // 绝不可用后代 0 覆盖 RULE 自身命中，保留自身值且标 aggregated:false（由其计入 KPI）。
+            if (totals[0] == 0 && totals[1] == 0 && (ownHits > 0 || ownErrors > 0)) {
+                row.put("aggregated", Boolean.FALSE);
+                continue;
+            }
+            long mergedHits = ownHits + totals[0];
+            long mergedErrors = ownErrors + totals[1];
+            row.put("hits_24h", mergedHits);
+            row.put("errors", mergedErrors);
+            if (row.get("status_codes") instanceof Map<?, ?> distribution) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> codes = (Map<String, Object>) distribution;
+                codes.put("c2xx", longValue(codes.get("c2xx")) + totals[2]);
+                codes.put("c4xx", longValue(codes.get("c4xx")) + totals[3]);
+                codes.put("c5xx", longValue(codes.get("c5xx")) + totals[4]);
+            }
+            row.put("aggregated", Boolean.TRUE);
+            changed = true;
         }
         for (Map<String, Object> row : rows) {
             row.putIfAbsent("aggregated", Boolean.FALSE);

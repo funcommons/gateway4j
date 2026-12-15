@@ -366,29 +366,6 @@ export default {
       logout: 'Sign out',
       lang: 'Language'
     },
-    // OPT-2 ⌘K command palette (12 keys, kept in strict sync with zh-CN; page entries reuse v2.nav.*, trigger reuses v2.topbar.*)
-    cmd: {
-      placeholder: 'Search pages, actions, routes, plugins…',
-      empty: 'No matching results',
-      loading: 'Searching…',
-      footer: '↑↓ Navigate · Enter Open · Esc Close',
-      group: {
-        pages: 'Pages',
-        actions: 'Actions',
-        routes: 'Routes',
-        plugins: 'Plugins'
-      },
-      action: {
-        createRoute: 'New Route',
-        // S13-U10: dispatch route secondary entry (targets /v2/routes/wizard)
-        createDispatchRoute: 'New Dispatch Route',
-        importExport: 'Import & Export',
-        themeToggle: 'Toggle Theme',
-        logout: 'Sign Out'
-      },
-      searchError: 'Search failed. Please try again.',
-      execError: 'Action failed. Please try again.'
-    },
     // LOW-2 global shortcut cheat sheet (10 keys, kept in strict sync with zh-CN; key glyphs stay out of i18n, same as v2.topbar.kbd)
     sc: {
       title: 'Keyboard Shortcuts',
@@ -759,6 +736,8 @@ export default {
       whoDispatchNoTarget: '(dispatch route resolved no target)',
       shadowAria: 'Route shadowing warnings, open details',
       qaPublishConfirm: 'Publish route "{name}"?',
+      publishDescLabel: 'Change description (optional)',
+      publishDescPlaceholder: 'Summarize this release for the audit log (max 200 chars)',
       qaPublishSuccess: 'Published "{name}"',
       qaPublishFailed: 'Failed to publish route'
     },

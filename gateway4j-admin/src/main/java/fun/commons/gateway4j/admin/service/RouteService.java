@@ -101,7 +101,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
      */
     public List<Route> listRoutes(String routeType, String status, String keyword, String tag, String environment) {
         LambdaQueryWrapper<Route> wrapper = new LambdaQueryWrapper<Route>()
-                .orderByAsc(Route::getSortOrder);
+                .orderByAsc(Route::getSortOrder)
+                .orderByAsc(Route::getId);
         if (routeType != null) {
             wrapper.eq(Route::getRouteType, routeType);
         }

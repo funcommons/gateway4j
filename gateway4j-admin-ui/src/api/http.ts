@@ -348,9 +348,13 @@ export function markKickedIfNotOnLogin() {
   } catch { /* 隐私模式等场景静默 */ }
 }
 
-/** 登出兜底：清 token；不在登录页时置可见提示旗标并跳登录页 */
+/** 登出兜底：清 token 与 refresh token；不在登录页时置可见提示旗标并跳登录页 */
 function logoutToLogin() {
   setToken(null)
+  try {
+    localStorage.removeItem('gw4j_refresh')
+    sessionStorage.removeItem('gw4j_refresh')
+  } catch { /* 隐私模式等场景静默 */ }
   markKickedIfNotOnLogin()
   if (!location.pathname.startsWith('/login')) {
     location.href = '/login'

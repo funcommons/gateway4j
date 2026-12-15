@@ -313,6 +313,36 @@
       :parent-at-max-depth="createParentAtMaxDepth"
       @created="onRouteCreated"
     />
+    <!-- 缺口①：发布确认弹窗（支持可选变更说明，落审计日志 change_description） -->
+    <FcDialog
+      :open="publishDialog.open"
+      :title="t('v2.routes.qaPublishConfirm', { name: publishDialog.name })"
+      width="440px"
+      @update:open="(v) => { if (!publishDialog.submitting) publishDialog.open = v }"
+    >
+      <div class="rt-pub-body">
+        <label class="rt-pub-label" for="rt-pub-desc">{{ t('v2.routes.publishDescLabel') }}</label>
+        <el-input
+          id="rt-pub-desc"
+          v-model="publishDialog.desc"
+          class="fc-input"
+          type="textarea"
+          :rows="3"
+          maxlength="200"
+          show-word-limit
+          :placeholder="t('v2.routes.publishDescPlaceholder')"
+          data-testid="rt-publish-desc"
+        />
+      </div>
+      <template #footer>
+        <FcButton variant="secondary" :disabled="publishDialog.submitting" @click="publishDialog.open = false">
+          {{ t('common.cancel') }}
+        </FcButton>
+        <FcButton variant="primary" :loading="publishDialog.submitting" data-testid="rt-publish-confirm" @click="confirmPublishDialog">
+          {{ t('v2.routes.actPublish') }}
+        </FcButton>
+      </template>
+    </FcDialog>
     <RouteImportDialog
       v-model:open="importDialogOpen"
       @imported="reloadAll"
@@ -345,7 +375,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
+import { FcButton, FcDialog, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
 import { addCondition, deleteCondition, exportRoutes, listRoutes, sortRoutes, type RouteNode } from '@/api/routes'
@@ -1348,7 +1378,7 @@ function onRouteAction(key: string, row: RouteNode): void {
       secOpen.overview = true
       break
     case 'quickPublish':
-      void routeActions.quickPublish(id, row.route_name)
+      openPublishDialog(id, row.route_name)
       break
     case 'offline':
       void routeActions.offline(id)
@@ -1363,6 +1393,32 @@ function onRouteAction(key: string, row: RouteNode): void {
       break
     default:
       break
+  }
+}
+
+const publishDialog = reactive({
+  open: false,
+  id: '',
+  name: '',
+  desc: '',
+  submitting: false
+})
+
+function openPublishDialog(id: string, name: string): void {
+  publishDialog.id = id
+  publishDialog.name = name || id
+  publishDialog.desc = ''
+  publishDialog.open = true
+}
+
+async function confirmPublishDialog(): Promise<void> {
+  if (publishDialog.submitting || !publishDialog.id) return
+  publishDialog.submitting = true
+  try {
+    const ok = await routeActions.quickPublish(publishDialog.id, publishDialog.name, publishDialog.desc, true)
+    if (ok) publishDialog.open = false
+  } finally {
+    publishDialog.submitting = false
   }
 }
 

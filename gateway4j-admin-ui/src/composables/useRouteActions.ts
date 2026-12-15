@@ -52,7 +52,7 @@ export interface UseRouteActionsOptions {
 
 export interface RouteActions {
   /** 悬停发布：confirm(danger) → bulkPublishRoutes([id]) → 成功 toast + restartSync + reload */
-  quickPublish(id: string, name?: string): Promise<boolean>
+  quickPublish(id: string, name?: string, changeDescription?: string, skipConfirm?: boolean): Promise<boolean>
   /** 下线：confirm(danger) → offlineRoute(id) → toast + reload；失败不 reload */
   offline(id: string): Promise<boolean>
   /** 复制：duplicateRoute(id) → toast（无确认、不 reload、无 canEdit 门） */
@@ -111,15 +111,18 @@ export function useRouteActions(opts: UseRouteActionsOptions): RouteActions {
    *  → bulkPublishRoutes([id]) → failed 非空=服务端拒绝（error toast，不重拉不重启同步）；
    *  全成=toast.success → restartSync → reload（reload 抛错恰一枚 batReloadFailed 固定文案=
    *  S7-3 守卫二）。batchRunning 互斥不移植（页面批量线语义，本层无批量概念）。 */
-  async function quickPublish(id: string, name?: string): Promise<boolean> {
+  async function quickPublish(id: string, name?: string, changeDescription?: string, skipConfirm = false): Promise<boolean> {
     const display = name ?? id
-    const agreed = await fcConfirm({
-      variant: 'danger',
-      title: t('v2.routes.qaPublishConfirm', { name: display })
-    })
-    if (!agreed) return false
+    if (!skipConfirm) {
+      const agreed = await fcConfirm({
+        variant: 'danger',
+        title: t('v2.routes.qaPublishConfirm', { name: display })
+      })
+      if (!agreed) return false
+    }
     try {
-      const res = await bulkPublishRoutes([id])
+      const desc = changeDescription?.trim() || undefined
+      const res = await bulkPublishRoutes([id], desc)
       if (res.failed.length) {
         toast.error(res.failed[0]?.reason || t('v2.routes.qaPublishFailed'))
         return false

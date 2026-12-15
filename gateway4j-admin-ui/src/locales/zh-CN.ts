@@ -363,29 +363,6 @@ export default {
       logout: '退出登录',
       lang: '语言'
     },
-    // OPT-2 ⌘K 命令面板（12 key 全表，与 en-US 严格同步；页面条目复用 v2.nav.*，触发器复用 v2.topbar.*）
-    cmd: {
-      placeholder: '搜索页面、动作、路由、插件…',
-      empty: '未找到匹配结果',
-      loading: '搜索中…',
-      footer: '↑↓ 选择 · Enter 打开 · Esc 关闭',
-      group: {
-        pages: '页面',
-        actions: '快捷操作',
-        routes: '路由',
-        plugins: '插件'
-      },
-      action: {
-        createRoute: '新建路由',
-        // S13-U10：分发路由次级入口（指向 /v2/routes/wizard 旧向导）
-        createDispatchRoute: '新建分发路由',
-        importExport: '导入导出',
-        themeToggle: '切换主题',
-        logout: '退出登录'
-      },
-      searchError: '搜索失败，请重试',
-      execError: '执行失败，请重试'
-    },
     // LOW-2 全局快捷键速查表（10 key 全表，与 en-US 严格同位；键位字形 keys 不入 i18n，v2.topbar.kbd 同口径）
     sc: {
       title: '快捷键速查',
@@ -752,6 +729,8 @@ export default {
       whoDispatchNoTarget: '（分发路由未解析到后置路由）',
       shadowAria: '存在路由遮蔽告警，点击到详情查看',
       qaPublishConfirm: '确定发布路由「{name}」？',
+      publishDescLabel: '变更说明（可选）',
+      publishDescPlaceholder: '简述本次发布改动，将记入审计日志（≤200 字）',
       qaPublishSuccess: '已发布「{name}」',
       qaPublishFailed: '发布路由失败'
     },
