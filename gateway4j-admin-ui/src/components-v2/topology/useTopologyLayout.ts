@@ -16,6 +16,18 @@ export type TopologyText = (key: string, named?: Record<string, unknown>) => str
 export interface TopologyRouteInfo {
   name?: string
   path?: string
+  /** 匹配域名（Host 谓词或分发路由 HEADER Host EQ 条件） */
+  host?: string
+  /** 服务上游地址（游离服务无 path 时在节点副标题展示） */
+  upstreamUrl?: string
+  /** 四层节点角色：domain（域名）/ rule（路径/条件）/ service（服务） */
+  nodeRole?: 'domain' | 'rule' | 'service'
+  /** 过滤器数量与悬停详情 */
+  filterCount?: number
+  filterTitle?: string
+  /** 谓词数量与悬停详情（不含 Host=/Path= 一等公民字段） */
+  predicateCount?: number
+  predicateTitle?: string
   /** S27-F1a：遮蔽预警级别（certain = 确定遮蔽 / possible = 可能遮蔽）；缺省 = 无预警 */
   shadowLevel?: 'certain' | 'possible'
   /** S27-F1a：预警明细（节点标记 title 逐条展示） */
@@ -27,9 +39,13 @@ export interface LaidNode {
   eid: string // 边端点与上游 chip 名：client / gw / chain / <routeId>（gw 与 gateway testid 故意不同名）
   routeId: string | null // 下钻参数（OPT-1）：路由节点 = eid；client/gateway/chain 固定虚拟节点为 null 不走路由下钻
   kind: 'client' | 'gateway' | 'chain' | 'dispatch' | 'backend'
+  /** 四层角色细分：域名 / 路径条件 / 服务 */
+  nodeRole?: 'domain' | 'rule' | 'service'
   name: string
   typeLabel: string
   icon: string
+  /** 路由匹配域名（Host 谓词或分发路由 Host 条件；缺省空串不渲染） */
+  host?: string
   meta: string
   showStats: boolean
   qpsText: string
@@ -37,6 +53,16 @@ export interface LaidNode {
   up: RouteTrafficUpstream | null
   /** S14-U2：路由绑定插件名（S23-U2 单列表 string[]；route_plugins 任一非空才有行）；固定节点与全空路由为 null 不渲染 */
   plugins: string[] | null
+  /** 当前节点插件数（仅 > 0 时在节点展示） */
+  pluginCount?: number
+  /** 当前节点插件名列表提示（悬停展示） */
+  pluginTitle?: string
+  /** 当前节点过滤器数（仅 > 0 时在节点展示） */
+  filterCount?: number
+  filterTitle?: string
+  /** 当前节点谓词数（仅 > 0 时在节点展示） */
+  predicateCount?: number
+  predicateTitle?: string
   /** S17-U3 S-10：草稿路由（topology.route_status==='DRAFT'，可选字段旧后端缺省 → false）
    *  —— 节点降饱和 + 「草稿」角标；草稿未注册到网关，画成同样执行节点会误导 */
   draft: boolean
@@ -75,6 +101,14 @@ export interface LaidEdge {
   lw: number
   /** S28-U2：锚点参数 t ∈ [0.15, 0.85]（0.5 = 端点中点，无遮挡时保持旧几何） */
   t: number
+  /** 分发条件元信息（点击连线弹窗编辑规则时使用；合成网关边为 undefined） */
+  conditionId?: string
+  conditionType?: string
+  operator?: string
+  conditionKey?: string | null
+  conditionValue?: string | null
+  priority?: number
+  editable?: boolean
 }
 
 // ── S28-U2：标签估宽 / 截断 / 放置（纯函数，jsdom 可测，不量 DOM）────────────
@@ -210,8 +244,8 @@ const LEAF_GAP = 12
 const BAND_H_METRIC = 140
 const BAND_H_COMPACT = 74
 /** 列横坐标：client 第 0 列 / gateway 第 1 列 / chain 第 2 列（S14-U2 动态列整体右移一层）/ 动态根从第 3 列起逐层推进 */
-const colX = (depth: number) => (depth === 0 ? 20 : depth === 1 ? 176 : 348 + (depth - 2) * 220)
-const KIND_W: Record<LaidNode['kind'], number> = { client: 112, gateway: 148, chain: 188, dispatch: 168, backend: 188 }
+const colX = (depth: number) => (depth === 0 ? 20 : depth === 1 ? 176 : 348 + (depth - 2) * 276)
+const KIND_W: Record<LaidNode['kind'], number> = { client: 112, gateway: 148, chain: 188, dispatch: 228, backend: 220 }
 
 interface TopologyLayoutOptions {
   topoNodes: Ref<TopologyNode[]>
@@ -236,6 +270,8 @@ interface TopologyLayoutOptions {
    * 节点（如新建路由）保持自动布局位置。可选；缺省（不传）= 现状一字不变。
    */
   positions?: Ref<Record<string, NodePosition>>
+  /** 网关全局插件链（仅 gateway 起点传入时在网关节点展示插件数） */
+  globalChain?: Ref<string[]>
 }
 interface TopologyLayoutResult { nodes: ComputedRef<LaidNode[]>; edges: ComputedRef<LaidEdge[]>; canvasW: ComputedRef<number>; canvasH: ComputedRef<number> }
 
@@ -283,12 +319,16 @@ export function useTopologyLayout(
     const base = (p: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind' | 'name' | 'icon'>): LaidNode =>
       ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, draft: false, routeStatus: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
 
+    const gwChain = options.globalChain?.value
     const laid: LaidNode[] = gwOrigin
-      // S26-F3 追加 B：gateway 起点 —— 唯一固定节点「网关集群」（配置模式无统计，h=40，第 0 列）
+      // S26-F3 追加 B：gateway 起点 —— 唯一固定节点「网关集群」（传入 globalChain 时展示插件数，h=52 紧凑对齐）
       ? [
           base({
             key: 'gateway', eid: 'gw', kind: 'gateway', name: text('v2.overview.nodeGateway'), icon: 'ri-cpu-line',
-            x: colX(0), w: KIND_W.gateway, h: 40
+            x: colX(0), w: KIND_W.gateway, h: gwChain != null ? 52 : 40,
+            ...(gwChain != null
+              ? { compact: true, pluginCount: gwChain.length, pluginTitle: gwChain.join(' → ') }
+              : {})
           })
         ]
       : [
@@ -382,7 +422,10 @@ export function useTopologyLayout(
     const widestByDepth = new Map<number, number>()
     const noteLabel = (targetId: string, fallback: string, sourceDepth: number, targetDepth: number): void => {
       if (targetDepth < 3 || sourceDepth !== targetDepth - 1) return
-      const label = isMetric ? (trafficById.get(targetId)?.path || fallback) : (infoOf(targetId)?.path || fallback)
+      const info = infoOf(targetId)
+      const basePath = isMetric ? (trafficById.get(targetId)?.path || fallback) : (info?.path || fallback)
+      const host = isMetric ? '' : (info?.host || topoNodes.value.find((n) => n.id === targetId)?.host || '')
+      const label = host && basePath ? `${host}${basePath}` : host || basePath
       const w = estimateLabelWidth(capLabel(label))
       if (w > (widestByDepth.get(targetDepth) ?? 0)) widestByDepth.set(targetDepth, w)
     }
@@ -401,7 +444,7 @@ export function useTopologyLayout(
     const maxDepth = dyn.length ? Math.max(...dyn.map((it) => it.depth)) : 2
     for (let d = 3; d <= maxDepth; d++) {
       const need = Math.min(widestByDepth.get(d) ?? 0, LABEL_MAX_W) + GAP_PAD * 2
-      colXs.set(d, Math.ceil(Math.max(348 + (d - 2) * 220, prevRight + need)))
+      colXs.set(d, Math.ceil(Math.max(348 + (d - 2) * 276, prevRight + need)))
       prevRight = colXs.get(d)! + colW(d)
     }
 
@@ -419,20 +462,59 @@ export function useTopologyLayout(
       // S26-F1：生命周期原文随节点透传（S26-F2 角标数据源；总览不消费）
       const rawStatus = (raw as { route_status?: unknown }).route_status
       const routeStatus = typeof rawStatus === 'string' && rawStatus !== '' ? rawStatus : null
-      // S26-F3 追加 C / S29-U1：高度照旧（52/84 基础 + 上游 34 + 插件 22）；y = 树布局中心 − h/2
-      const nodeH = compact ? 52 + (hasPlugins ? 22 : 0) : 84 + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
+      const rawRole = String(raw.node_role ?? '').toUpperCase()
+      const infoRole = infoOf(raw.id)?.nodeRole
+      const nodeRole: 'domain' | 'rule' | 'service' = !isDispatch
+        ? 'service'
+        : rawRole === 'DOMAIN' || infoRole === 'domain'
+          ? 'domain'
+          : rawRole === 'RULE' || infoRole === 'rule'
+            ? 'rule'
+            : parentOf.has(raw.id)
+              ? 'rule'
+              : 'domain'
+      // 域名（配置模式优先 routeInfo.host，回退 topology.node.host）；域名节点标题直接显示域名，不再重复渲染 host 行
+      const host = (isMetric ? '' : (infoOf(raw.id)?.host || raw.host || '')).trim()
+      const showHostRow = host !== '' && nodeRole !== 'domain'
+      // S26-F3 追加 C / S29-U1：高度照旧（52/84 基础 + 域名 18 + 上游 34 + 插件 22）；y = 树布局中心 − h/2
+      const nodeH = compact
+        ? 52 + (showHostRow ? 18 : 0) + (hasPlugins ? 22 : 0)
+        : 84 + (showHostRow ? 18 : 0) + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
       const center = centerBy.get(raw.id)
+      const info = infoOf(raw.id)
+      const nodeIcon =
+        nodeRole === 'domain'
+          ? 'ri-global-line'
+          : nodeRole === 'rule'
+            ? 'ri-git-branch-line'
+            : 'ri-server-line'
+      const rawPath = isMetric ? s?.path : info?.path
+      const displayName =
+        nodeRole === 'domain'
+          ? host || raw.name || info?.name || raw.id
+          : nodeRole === 'rule'
+            ? rawPath || raw.name || info?.name || raw.id
+            : raw.name || (isMetric ? s?.route_name : info?.name) || raw.id
+      const displayMeta =
+        nodeRole === 'domain' || nodeRole === 'rule'
+          ? ''
+          : (isMetric ? s?.path : (info?.upstreamUrl || raw.upstream_url || info?.path)) || text('v2.routes.placeholder')
       laid.push({
-        key: isDispatch ? `dispatch-${raw.id}` : `backend-${raw.id}`, eid: raw.id, kind, routeId: raw.id,
-        name: raw.name || (isMetric ? s?.route_name : infoOf(raw.id)?.name) || raw.id,
-        typeLabel: isDispatch ? text('v2.overview.nodeDispatch') : text('v2.overview.nodeBackend'),
-        icon: isDispatch ? 'ri-git-merge-line' : 'ri-git-branch-line',
-        meta: (isMetric ? s?.path : infoOf(raw.id)?.path) || text('v2.routes.placeholder'),
+        key: isDispatch ? `dispatch-${raw.id}` : `backend-${raw.id}`, eid: raw.id, kind, nodeRole, routeId: raw.id,
+        name: displayName,
+        typeLabel: '',
+        icon: nodeIcon,
+        ...(showHostRow ? { host } : {}),
+        meta: displayMeta,
         showStats: isMetric,
         qpsText: isMetric ? formatQps(s) : '',
         p95Text: isMetric ? formatMs(toNum(s?.p95_latency_ms)) : '',
         up,
         plugins: hasPlugins ? rp : null,
+        pluginCount: rp.length,
+        pluginTitle: hasPlugins ? rp.join(' → ') : '',
+        ...(info?.filterCount ? { filterCount: info.filterCount, filterTitle: info.filterTitle } : {}),
+        ...(info?.predicateCount ? { predicateCount: info.predicateCount, predicateTitle: info.predicateTitle } : {}),
         draft,
         routeStatus,
         // S27-F1a：遮蔽预警透传（配置模式 routeInfo 条目；无预警 / 指标模式 → undefined 不渲染）
@@ -464,7 +546,7 @@ export function useTopologyLayout(
         else if (!gwOrigin && (n.kind === 'client' || n.kind === 'gateway' || n.kind === 'chain')) n.y = mid - n.h / 2
       }
     }
-    // S27-F1a：位置覆盖 —— 按 key 覆盖 x/y（拖动布局）；canvasW/H 按覆盖后的实际位置求包围盒
+    // S27-F1a：位置与尺寸覆盖 —— 按 key 覆盖 x/y/w/h（拖动与缩放）；canvasW/H 与连线锚点随之更新
     const posMap = options.positions?.value
     if (posMap) {
       for (const n of laid) {
@@ -472,6 +554,8 @@ export function useTopologyLayout(
         if (p) {
           n.x = p.x
           n.y = p.y
+          if (typeof p.w === 'number' && Number.isFinite(p.w) && p.w >= 140) n.w = p.w
+          if (typeof p.h === 'number' && Number.isFinite(p.h) && p.h >= 44) n.h = p.h
         }
       }
     }
@@ -486,9 +570,16 @@ export function useTopologyLayout(
     const nodeByEid = new Map(nodes.value.map((n) => [n.eid, n]))
     const trafficById = new Map(traffic.value.map((s) => [s.route_id, s]))
     const infoOf = (id: string) => routeInfo?.value.get(id)
-    // 边标签：指标模式优先流量 path，配置模式优先配置 path；都缺省回退 condition 原文
-    const labelOf = (eid: string, fallback: string) =>
-      isMetric ? (trafficById.get(eid)?.path || fallback) : (infoOf(eid)?.path || fallback)
+    // 边标签：指标模式优先流量 path，配置模式优先「域名+路径」；都缺省回退 condition 原文
+    const labelOf = (eid: string, fallback: string) => {
+      if (isMetric) return trafficById.get(eid)?.path || fallback
+      const info = infoOf(eid)
+      const host = (info?.host || nodeByEid.get(eid)?.host || '').trim()
+      const path = info?.path || ''
+      if (host && path) return `${host}${path}`
+      if (host) return host
+      return path || fallback
+    }
     const parented = new Set(topoEdges.value.map((e) => e.target_id))
     const out: LaidEdge[] = []
 
@@ -497,8 +588,18 @@ export function useTopologyLayout(
     // 旧中点几何（无遮挡时逐字段与旧实现一致）
     const obstacles: LabelBox[] = nodes.value.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }))
     const occupied: LabelBox[] = []
-    const push = (from: LaidNode, to: LaidNode, label: string) => {
-      const e = buildEdgeGeom({ key: `topo-edge-${from.eid}-${to.eid}`, from: from.eid, to: to.eid, s: from, t: to, fullLabel: label, obstacles, occupied })
+    const push = (from: LaidNode, to: LaidNode, label: string, meta?: Partial<LaidEdge>, keyOverride?: string) => {
+      const e = buildEdgeGeom({
+        key: keyOverride || `topo-edge-${from.eid}-${to.eid}`,
+        from: from.eid,
+        to: to.eid,
+        s: from,
+        t: to,
+        fullLabel: label,
+        obstacles,
+        occupied
+      })
+      if (meta) Object.assign(e, meta)
       if (e.lw > 0) occupied.push(edgeLabelBox(e))
       out.push(e)
     }
@@ -508,10 +609,13 @@ export function useTopologyLayout(
     const chain = nodeByEid.get('chain')
 
     if (gwOrigin) {
-      // S26-F3 追加 B：gateway → 每个根路由各一条合成边，标签 = 根路由配置 path（缺省不显示）
+      // S26-F3 追加 B：gateway → 域名根节点画合成边；游离路径节点（nodeRole=rule 且未挂载）
+      // 和游离服务节点（nodeRole=service 无 path 且未挂载）不画 gateway 边，等待用户拖线连接
       if (gw) {
         for (const n of nodes.value) {
           if (n.kind === 'gateway' || parented.has(n.eid)) continue
+          if (n.nodeRole === 'rule') continue
+          if (n.kind === 'backend' && !infoOf(n.eid)?.path) continue
           push(gw, n, labelOf(n.eid, ''))
         }
       }
@@ -527,12 +631,29 @@ export function useTopologyLayout(
       }
     }
 
-    // 分发→后置条件边（嵌套分发同样按 edges 走），标签优先 path，回退 condition 原文
+    // 分发→后置条件边（嵌套分发同样按 edges 走），优先展示真实规则条件，附带 condition 元信息支持点击编辑
+    const pairCount = new Map<string, number>()
+    for (const e of topoEdges.value) {
+      const pair = `${e.source_id}-${e.target_id}`
+      pairCount.set(pair, (pairCount.get(pair) ?? 0) + 1)
+    }
     for (const e of topoEdges.value) {
       const from = nodeByEid.get(e.source_id)
       const to = nodeByEid.get(e.target_id)
       if (!from || !to) continue
-      push(from, to, labelOf(e.target_id, e.condition || ''))
+      const pair = `${e.source_id}-${e.target_id}`
+      const multi = (pairCount.get(pair) ?? 0) > 1
+      const keyOverride = multi && e.id ? `topo-edge-${from.eid}-${to.eid}-${e.id}` : undefined
+      const edgeLabel = labelOf(e.target_id, e.condition || '')
+      push(from, to, edgeLabel, {
+        conditionId: e.id,
+        conditionType: e.condition_type,
+        operator: e.operator,
+        conditionKey: e.condition_key,
+        conditionValue: e.condition_value,
+        priority: e.priority,
+        editable: true
+      }, keyOverride)
     }
     return out
   })

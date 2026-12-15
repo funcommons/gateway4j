@@ -45,7 +45,7 @@
             <div class="ref-grid">
               <div class="ref-field">
                 <label class="ref-label" for="ref-f-route-name">{{ t('v2.edit.fieldRouteName') }}</label>
-                <FcInput
+                <el-input class="fc-input"
                   id="ref-f-route-name"
                   v-model="form.route_name"
                   maxlength="50"
@@ -85,7 +85,7 @@
 
               <div class="ref-field">
                 <label class="ref-label" for="ref-f-path">{{ t('v2.edit.fieldPath') }}</label>
-                <FcInput
+                <el-input class="fc-input"
                   id="ref-f-path"
                   v-model="form.path"
                   maxlength="500"
@@ -98,7 +98,7 @@
 
               <div class="ref-field">
                 <label class="ref-label" for="ref-f-upstream">{{ t('v2.edit.fieldUpstream') }}</label>
-                <FcInput
+                <el-input class="fc-input"
                   id="ref-f-upstream"
                   v-model="form.upstream_url"
                   maxlength="500"
@@ -111,7 +111,7 @@
 
               <div class="ref-field">
                 <label class="ref-label" for="ref-f-sort">{{ t('v2.edit.fieldSortOrder') }}</label>
-                <FcInput
+                <el-input class="fc-input"
                   id="ref-f-sort"
                   v-model="form.sort_order"
                   type="number"
@@ -126,7 +126,7 @@
 
               <div class="ref-field ref-field--wide">
                 <label class="ref-label" for="ref-f-tags">{{ t('v2.edit.fieldTags') }}</label>
-                <FcInput
+                <el-input class="fc-input"
                   id="ref-f-tags"
                   v-model="form.tags"
                   maxlength="200"
@@ -139,7 +139,7 @@
 
               <div class="ref-field ref-field--wide">
                 <label class="ref-label" for="ref-f-remark">{{ t('v2.edit.fieldRemark') }}</label>
-                <FcInput
+                <el-input class="fc-input"
                   id="ref-f-remark"
                   v-model="form.remark"
                   type="textarea"
@@ -160,7 +160,7 @@
                  never rendered in the condition row area) -->
             <div v-if="isDispatch" class="ref-field ref-field--wide" data-testid="ref-domain-field">
               <label class="ref-label" for="ref-f-domain">{{ t('v2.edit.domainField') }}</label>
-              <FcInput
+              <el-input class="fc-input"
                 id="ref-f-domain"
                 v-model="domain"
                 maxlength="200"
@@ -184,7 +184,7 @@
               >
                 <div class="ref-cond-cell ref-cond-cell--path">
                   <span class="ref-cond-label">{{ t('v2.edit.pathCol') }}</span>
-                  <FcInput
+                  <el-input class="fc-input"
                     v-model="r.path"
                     :data-testid="`ref-path-path-${i}`"
                   />
@@ -199,14 +199,14 @@
                 </div>
                 <div class="ref-cond-cell">
                   <span class="ref-cond-label">{{ t('v2.edit.serviceCol') }}</span>
-                  <FcInput
+                  <el-input class="fc-input"
                     v-model="r.service"
                     :data-testid="`ref-path-service-${i}`"
                   />
                 </div>
                 <div class="ref-cond-cell ref-cond-cell--narrow">
                   <span class="ref-cond-label">{{ t('v2.edit.portCol') }}</span>
-                  <FcInput
+                  <el-input class="fc-input"
                     v-model="r.port"
                     :data-testid="`ref-path-port-${i}`"
                   />
@@ -258,7 +258,7 @@
               </div>
               <div class="ref-cond-cell">
                 <span class="ref-cond-label">{{ t('v2.edit.condKey') }}</span>
-                <FcInput
+                <el-input class="fc-input"
                   v-model="c.condition_key"
                   :type="c.condition_type === 'WEIGHT' ? 'number' : 'text'"
                   :disabled="condKeyDisabled(c.condition_type)"
@@ -268,7 +268,7 @@
               </div>
               <div class="ref-cond-cell">
                 <span class="ref-cond-label">{{ t('v2.edit.condValue') }}</span>
-                <FcInput
+                <el-input class="fc-input"
                   v-model="c.condition_value"
                   :disabled="c.condition_type === 'WEIGHT'"
                   :placeholder="condValuePlaceholder(c.condition_type)"
@@ -286,7 +286,7 @@
               </div>
               <div class="ref-cond-cell ref-cond-cell--narrow">
                 <span class="ref-cond-label">{{ t('v2.edit.condPriority') }}</span>
-                <FcInput
+                <el-input class="fc-input"
                   v-model="c.priority"
                   type="number"
                   :min="1"
@@ -426,7 +426,7 @@
         />
         <div class="ref-field">
           <label class="ref-label" for="ref-f-scg-metadata">{{ t('v2.scg.fieldMetadata') }}</label>
-          <FcInput
+          <el-input class="fc-input"
             id="ref-f-scg-metadata"
             v-model="scgMetadata"
             type="textarea"
@@ -512,7 +512,7 @@
         </div>
         <div class="ref-field">
           <label class="ref-label" for="ref-f-binding-config">{{ t('v2.edit.bindingConfig') }}</label>
-          <FcInput
+          <el-input class="fc-input"
             id="ref-f-binding-config"
             v-model="bindingForm.binding_config"
             type="textarea"
@@ -600,7 +600,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
-  FcButton, FcDialog, FcFormDraftBanner, FcIcon, FcInput, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, toast
+  FcButton, FcDialog, FcFormDraftBanner, FcIcon, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, toast
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getRoute, listRoutes, updateRoute, validateRoute, listBindings, getPluginChain } from '@/api/routes'
@@ -639,6 +639,7 @@ interface EditForm {
   route_name: string
   route_type: string
   parent_route_id: string
+  host: string
   path: string
   upstream_url: string
   sort_order: number | string
@@ -675,6 +676,7 @@ function blankForm(): EditForm {
     route_name: '',
     route_type: 'BACKEND',
     parent_route_id: '',
+    host: '',
     path: '',
     upstream_url: '',
     sort_order: 1,
@@ -992,7 +994,7 @@ async function load() {
     const hostTake = takeHostCondition(conditions.value as ConditionRow[])
     conditions.value = hostTake.rows as EditCondition[]
     domainCond.value = hostTake.host
-    domain.value = hostTake.host ? String(hostTake.host.condition_value ?? '') : ''
+    domain.value = form.value.host || (hostTake.host ? String(hostTake.host.condition_value ?? '') : '')
     await loadChildren()
   }
 
@@ -1007,6 +1009,7 @@ function applyRoute(row: Record<string, unknown>) {
     route_name: String(row.route_name ?? ''),
     route_type: String(row.route_type ?? 'BACKEND'),
     parent_route_id: String(row.parent_route_id ?? ''),
+    host: String(row.host ?? ''),
     path: String(row.path ?? ''),
     upstream_url: String(row.upstream_url ?? ''),
     sort_order: (row.sort_order as number | string) ?? 1,
@@ -1273,6 +1276,7 @@ async function save() {
       route_name: f.route_name,
       route_type: f.route_type,
       path: f.path,
+      ...(dispatch ? { host: domain.value.trim() } : f.host ? { host: f.host.trim() } : {}),
       upstream_url: f.upstream_url,
       sort_order: Number(f.sort_order),
       remark: f.remark,

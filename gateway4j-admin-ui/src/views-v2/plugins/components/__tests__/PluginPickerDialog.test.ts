@@ -77,13 +77,13 @@ describe('PluginPickerDialog — i18n 复用既有 key（S25-F2a，不新增文�
 })
 
 describe('PluginPickerDialog — 渲染（第 1 / 4 条）', () => {
-  it('open=false 不渲染 chn-add-picker；open=true 渲染弹窗体 + 父组件传入的标题 + 范围说明句', async () => {
+  it('open=false 不渲染 chn-add-picker；open=true 渲染弹窗体 + 父组件传入的标题 + 搜索框', async () => {
     const w = factory()
     expect(one(w, 'chn-add-picker').exists()).toBe(false)
     await open(w, { title: '路由段 · 添加插件' })
     expect(one(w, 'chn-add-picker').exists()).toBe(true)
-    expect(w.find('.fc-dialog__title').text()).toBe('路由段 · 添加插件')
-    expect(one(w, 'chn-add-picker').text()).toContain(t('v2.chain.pickScopeNote'))
+    expect(w.find('.el-dialog__title').text()).toBe('路由段 · 添加插件')
+    expect(one(w, 'chn-picker-search').exists()).toBe(true)
     expect(one(w, 'chn-picker-cancel').exists()).toBe(true)
   })
 
@@ -116,8 +116,8 @@ describe('PluginPickerDialog — 渲染（第 1 / 4 条）', () => {
     expect(one(w, 'chn-pick-added-cache').exists()).toBe(false)
     const noneBtn = one(w, 'chn-pick-cache')
     expect(noneBtn.text()).toContain(t('v2.chain.pickAdd'))
-    // 描述行随 item.description 在场/缺席
-    expect(one(w, 'chn-add-picker').text()).toContain('HMAC 签名防重放')
+    // 描述信息以 hover title / tooltip 展示，保持单行简洁
+    expect(mutedRow?.getAttribute('title')).toBe('HMAC 签名防重放')
   })
 
   it('目录空 → pickerEmpty 空态，无任何 pick 行', async () => {

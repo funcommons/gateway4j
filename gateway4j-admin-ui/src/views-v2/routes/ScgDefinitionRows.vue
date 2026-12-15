@@ -42,7 +42,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FcButton, FcIcon, FcInput } from '@/components'
+import { FcButton, FcIcon } from '@/components/sdk'
 import type { ScgCapabilities, ScgValidateResult } from '@/api/routes'
 import {
   buildDefinition,
@@ -334,9 +334,9 @@ function isMultiEnumArg(arg: ScgArgSpec): boolean {
         <!-- 参数位（typed 行；定义串是唯一真相源，控件只是它的投影） -->
         <template v-if="rowViews[ri].entry">
           <template v-for="(arg, ai) in rowViews[ri].entry!.args" :key="arg.key">
-            <FcInput
+            <el-input
               v-if="isTextArg(arg)"
-              class="scg-arg-input"
+              class="fc-input scg-arg-input"
               :model-value="rowViews[ri].values[ai] ?? ''"
               :placeholder="arg.label"
               :title="`${arg.label}（${arg.key}）`"
@@ -385,9 +385,9 @@ function isMultiEnumArg(arg: ScgArgSpec): boolean {
         </template>
 
         <!-- 定义串输入（既有 testid，恒在、可写；唯一真相源） -->
-        <FcInput
+        <el-input
           v-model="rows[ri]"
-          class="scg-def-input"
+          class="fc-input scg-def-input"
           :placeholder="placeholder"
           :aria-label="ariaLabel"
           :data-testid="`${inputTestidPrefix}-${ri}`"

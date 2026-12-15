@@ -1,9 +1,10 @@
 <template>
   <div class="plg-page" data-testid="plg-page">
     <FcSection>
-      <FcFilterBar>
-        <FcInput
+      <FcFilterBar block>
+        <el-input
           v-model="keywordInput"
+          class="fc-input"
           :placeholder="t('v2.plugins.searchPlaceholder')"
           :aria-label="t('v2.plugins.searchPlaceholder')"
           clearable
@@ -14,7 +15,7 @@
         <FcSegmented v-model="typeFilter" :options="typeOpts" size="sm" data-testid="plg-f-type" />
         <FcSegmented v-model="statusFilter" :options="statusOpts" size="sm" data-testid="plg-f-status" />
         <FcSegmented v-model="placementFilter" :options="placementOpts" size="sm" data-testid="plg-f-placement" />
-        <template #actions>
+        <div class="plg-filter-actions">
           <FcButton variant="text" size="sm" data-testid="plg-view-toggle" @click="toggleView">
             {{ viewMode === 'table' ? t('v2.plugins.groupedView') : t('v2.plugins.tableView') }}
           </FcButton>
@@ -30,7 +31,7 @@
           >
             {{ t('v2.plugins.create') }}
           </FcButton>
-        </template>
+        </div>
       </FcFilterBar>
 
       <p v-if="!canEdit('plugin')" class="plg-readonly" data-testid="plg-readonly-hint" role="status">
@@ -203,7 +204,7 @@ import { useDebounce } from '@/composables'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
-  FcSection, FcFilterBar, FcFilterBarDivider, FcInput, FcSegmented, FcTag, FcStatusBadge,
+  FcSection, FcFilterBar, FcFilterBarDivider, FcSegmented, FcTag, FcStatusBadge,
   FcButton, FcDialog, FcIcon, FcPagination, FcEmpty, FcSkeleton, toast
 } from '@/components'
 import SharedChainPanel from '@/views-v2/plugins/components/SharedChainPanel.vue'
@@ -463,6 +464,12 @@ async function onDelete(row: PluginRow) {
 }
 
 /* —— 语义化表格（token only；窄视口容器内横滚，P1-1b 同款收口）—— */
+.plg-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 .plg-table-scroll {
   min-width: 0;
   overflow-x: auto;

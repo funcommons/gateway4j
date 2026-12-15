@@ -12,10 +12,9 @@ describe('PluginDynamicForm — string input maxlength', () => {
     expect(stringInputLine).toBeTruthy()
   })
 
-  it('fallback FcInput has maxlength', () => {
-    // The else-branch FcInput should also have maxlength
+  it('fallback el-input has maxlength', () => {
     const lines = src.split('\n')
-    const fallbackLine = lines.find(l => l.includes('FcInput v-else') && l.includes('maxlength'))
+    const fallbackLine = lines.find(l => l.includes('el-input v-else') && l.includes('maxlength'))
     expect(fallbackLine).toBeTruthy()
   })
 })

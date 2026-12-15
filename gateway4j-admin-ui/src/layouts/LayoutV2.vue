@@ -60,7 +60,6 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { name: 'V2RouteTopology', path: '/v2/routes/topology', labelKey: 'v2.nav.routeTopology', icon: 'ri-node-tree' },
-  { name: 'V2Routes', path: '/v2/routes', labelKey: 'v2.nav.routes', icon: 'ri-git-branch-line' },
   { name: 'V2PluginList', path: '/v2/plugins', labelKey: 'v2.nav.pluginList', icon: 'ri-list-check' },
   { name: 'V2Monitor', path: '/v2/monitor', labelKey: 'v2.nav.monitor', icon: 'ri-pulse-line' }
 ]

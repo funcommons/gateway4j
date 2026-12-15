@@ -3,18 +3,19 @@
   <FcEmpty v-else-if="!schema?.config_schema?.properties || Object.keys(schema.config_schema.properties).length === 0" :title="t('route.noSchema')" />
   <div v-else>
     <div v-for="(value, key) in schema.config_schema.properties" :key="key">
-      <FcFormItem :label="value.title || key">
+      <el-form-item class="fc-form-item" :label="value.title || key">
         <FcSelect
           v-if="value.type === 'string' && value.enum"
           v-model="model[key]"
           :options="value.enum.map((o: string) => ({ value: o, label: o }))"
         />
-        <FcInput v-else-if="(value.type || 'string') === 'string'" v-model="model[key]" :placeholder="value.title" maxlength="500" />
-        <FcInputNumber v-else-if="value.type === 'integer' || value.type === 'number'" v-model="model[key]" :min="value.minimum" :max="value.maximum" :step="value.type === 'number' ? 0.01 : 1" style="width: 100%" />
+        <el-input v-else-if="(value.type || 'string') === 'string'" v-model="model[key]" class="fc-input" :placeholder="value.title" maxlength="500" />
+        <el-input-number v-else-if="value.type === 'integer' || value.type === 'number'" v-model="model[key]" :min="value.minimum" :max="value.maximum" :step="value.type === 'number' ? 0.01 : 1" style="width: 100%" />
         <FcSwitch v-else-if="value.type === 'boolean'" v-model="model[key]" />
         <!-- 无 enum 的 array 字段：逗号分隔文本录入（可键入可整段粘贴，中英文逗号皆收） -->
-        <FcInput
+        <el-input
           v-else-if="value.type === 'array' && !(value.items?.enum || []).length"
+          class="fc-input"
           :model-value="csvText(model[key])"
           placeholder="1.1.1.1,2.2.2.2"
           @update:model-value="model[key] = csvToList($event)"
@@ -25,15 +26,16 @@
           filterable multiple
           :options="(value.items?.enum || []).map((v: string) => ({ value: v, label: v }))"
         />
-        <FcInput
+        <el-input
           v-else-if="value.type === 'object'"
           v-model="model[key]"
+          class="fc-input"
           type="textarea"
           :rows="3"
           placeholder='{"key":"value"}'
         />
-        <FcInput v-else v-model="model[key]" maxlength="500" />
-      </FcFormItem>
+        <el-input v-else v-model="model[key]" class="fc-input" maxlength="500" />
+      </el-form-item>
     </div>
   </div>
 </template>
@@ -41,7 +43,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FcFormItem, FcInput, FcEmpty, FcSelect, FcSwitch, FcInputNumber } from '@/components'
+import { FcEmpty, FcSelect, FcSwitch } from '@/components/sdk'
 import { getBuiltinSchema } from '@/api/plugins'
 
 const { t } = useI18n()

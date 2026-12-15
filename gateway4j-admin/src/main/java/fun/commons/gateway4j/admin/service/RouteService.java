@@ -205,6 +205,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         node.put("id", String.valueOf(route.getId()));
         node.put("route_name", route.getRouteName());
         node.put("route_type", route.getRouteType());
+        node.put("host", route.getHost());
         node.put("path", route.getPath());
         node.put("upstream_url", route.getUpstreamUrl());
         // S13-B1：SCG 谓词/过滤器定义串随节点带出（批量装载自 scgDefsByRoute，无行为空数组）
@@ -324,6 +325,17 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         validateBindingConfigs(bindings);
         // S24-B6：同一请求重复 plugin_id 保存前拒绝（10402，零写库）
         requireNoDuplicatePluginIds(bindings);
+        if (route.getRouteName() == null || route.getRouteName().isBlank()) {
+            if ("BACKEND".equals(route.getRouteType()) && route.getUpstreamUrl() != null && !route.getUpstreamUrl().isBlank()) {
+                route.setRouteName(route.getUpstreamUrl().trim());
+            } else if ("DISPATCH".equals(route.getRouteType())) {
+                if (route.getHost() != null && !route.getHost().isBlank()) {
+                    route.setRouteName(route.getHost().trim());
+                } else if (route.getPath() != null && !route.getPath().isBlank()) {
+                    route.setRouteName(route.getPath().trim());
+                }
+            }
+        }
         validateRequiredFields(route, conditions);
         // P2-2 多环境：缺省落 default；非法值在入库前拒绝（白名单 ^[a-z0-9_-]{1,20}$）
         route.setEnvironment(normalizeEnvironment(route.getEnvironment()));
@@ -449,6 +461,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private void applyPatchableFields(Route target, Route patch) {
         if (patch.getRouteName() != null) {
             target.setRouteName(patch.getRouteName());
+        }
+        if (patch.getHost() != null) {
+            target.setHost(patch.getHost().trim());
         }
         if (patch.getPath() != null) {
             target.setPath(patch.getPath());
@@ -612,6 +627,7 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         if ("DISPATCH".equals(route.getRouteType())) {
             validateNoCycle(route, List.of(condition));
         }
+        publishRouteChange(routeId, route.getConfigVersion(), "UPDATE");
         return condition;
     }
 
@@ -634,6 +650,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         if (route != null && "DISPATCH".equals(route.getRouteType())) {
             validateNoCycle(route, null);
         }
+        if (route != null) {
+            publishRouteChange(routeId, route.getConfigVersion(), "UPDATE");
+        }
         return existing;
     }
 
@@ -645,6 +664,10 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new BusinessException(ErrorCode.CONDITION_NOT_FOUND);
         }
         conditionMapper.deleteById(condId);
+        Route route = getById(routeId);
+        if (route != null) {
+            publishRouteChange(routeId, route.getConfigVersion(), "UPDATE");
+        }
     }
 
     public List<Route> listChildren(Long routeId) {
@@ -796,15 +819,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
             throw new ApiException(ApiCode.PARAM_MISSING, "路由类型不能为空");
         }
         if ("BACKEND".equals(route.getRouteType())) {
-            if (route.getPath() == null || route.getPath().isEmpty()) {
-                throw new ApiException(ApiCode.PARAM_MISSING, "后端路由路径不能为空");
-            }
             if (route.getUpstreamUrl() == null || route.getUpstreamUrl().isEmpty()) {
                 throw new ApiException(ApiCode.PARAM_MISSING, "后端路由上游地址不能为空");
             }
-        }
-        if ("DISPATCH".equals(route.getRouteType()) && (conditions == null || conditions.isEmpty())) {
-            throw new ApiException(ApiCode.PARAM_ERROR, "分发路由必须包含至少一个条件");
         }
     }
 

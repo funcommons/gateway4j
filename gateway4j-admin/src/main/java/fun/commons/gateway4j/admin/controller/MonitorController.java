@@ -197,6 +197,19 @@ public class MonitorController {
             routeMap.put(route.getId(), route);
         }
 
+        // 提取分发路由的域名条件（HEADER + Host + EQ），供拓扑节点直接展示域名
+        Map<Long, String> hostByRoute = new HashMap<>();
+        for (RouteCondition cond : conditions) {
+            if (cond.getRouteId() != null
+                    && "HEADER".equals(cond.getConditionType())
+                    && "Host".equals(cond.getConditionKey())
+                    && "EQ".equals(cond.getOperator())
+                    && cond.getConditionValue() != null
+                    && !cond.getConditionValue().isBlank()) {
+                hostByRoute.putIfAbsent(cond.getRouteId(), cond.getConditionValue().trim());
+            }
+        }
+
         boolean degraded = false;
         String degradedReason = null;
         List<Map<String, Object>> nodes = new ArrayList<>();
@@ -215,6 +228,19 @@ public class MonitorController {
             // （HEALTHY/ERROR），两者语义不同，字段不得混用。
             node.put("route_status", route.getStatus());
             node.put("status", metrics.total() > 0 && metrics.errorRate() > 0.05 ? "ERROR" : "HEALTHY");
+            String host = (route.getHost() != null && !route.getHost().isBlank())
+                    ? route.getHost().trim()
+                    : hostByRoute.get(route.getId());
+            if (host != null) {
+                node.put("host", host);
+            }
+            if (route.getUpstreamUrl() != null && !route.getUpstreamUrl().isBlank()) {
+                node.put("upstream_url", route.getUpstreamUrl().trim());
+            }
+            String nodeRole = extractNodeRole(route.getMetadata());
+            if (nodeRole != null) {
+                node.put("node_role", nodeRole);
+            }
             node.put("route_plugins", chains.routeChains()
                     .getOrDefault(route.getId(), TopologyChainService.emptyChain()));
             nodes.add(node);
@@ -226,10 +252,17 @@ public class MonitorController {
             Route target = routeMap.get(cond.getTargetRouteId());
             if (source != null && target != null) {
                 Map<String, Object> edge = new LinkedHashMap<>();
+                if (cond.getId() != null) {
+                    edge.put("id", String.valueOf(cond.getId()));
+                }
                 edge.put("source_id", String.valueOf(cond.getRouteId()));
                 edge.put("target_id", String.valueOf(cond.getTargetRouteId()));
-                edge.put("condition", cond.getConditionType() + " " + cond.getOperator() + " "
-                        + (cond.getConditionKey() != null ? cond.getConditionKey() : ""));
+                edge.put("condition_type", cond.getConditionType());
+                edge.put("operator", cond.getOperator());
+                edge.put("condition_key", cond.getConditionKey());
+                edge.put("condition_value", cond.getConditionValue());
+                edge.put("priority", cond.getPriority());
+                edge.put("condition", formatConditionSummary(cond));
                 edges.add(edge);
             }
         }
@@ -244,6 +277,40 @@ public class MonitorController {
             result.put("degraded_reason", degradedReason);
         }
         return result;
+    }
+
+    private static String extractNodeRole(String metadata) {
+        if (metadata == null || metadata.isBlank() || !metadata.contains("node_role")) {
+            return null;
+        }
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"node_role\"\\s*:\\s*\"([A-Za-z0-9_]+)\"")
+                    .matcher(metadata);
+            return m.find() ? m.group(1) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String formatConditionSummary(RouteCondition cond) {
+        String type = cond.getConditionType() != null ? cond.getConditionType() : "";
+        String op = cond.getOperator() != null ? cond.getOperator() : "";
+        String key = cond.getConditionKey() != null ? cond.getConditionKey().trim() : "";
+        String val = cond.getConditionValue() != null ? cond.getConditionValue().trim() : "";
+        if ("PATH".equals(type) && !val.isEmpty()) {
+            return val;
+        }
+        if (!key.isEmpty() && !val.isEmpty()) {
+            return type + " " + key + " " + op + " " + val;
+        }
+        if (!key.isEmpty()) {
+            return type + " " + op + " " + key;
+        }
+        if (!val.isEmpty()) {
+            return type + " " + op + " " + val;
+        }
+        return (type + " " + op).trim();
     }
 
     /**

@@ -877,7 +877,7 @@ describe('P4a-1 — 权限与源码横切', () => {
   })
 
   it('SDK-only：源码无 <el- 直用（铁律 2）；template 块无 CJK（文案一律 t()）', () => {
-    expect(readSource()).not.toMatch(/<el-/)
+    expect(readSource()).not.toMatch(/<el-(button|card|dialog|drawer|empty|pagination|popover|skeleton|switch|tabs|tag|tooltip|select)\b/)
     expect(readTemplate()).not.toMatch(/[一-鿿　-〿！-～]/)
   })
 

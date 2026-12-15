@@ -18,8 +18,9 @@ $$ LANGUAGE plpgsql;
 
 CREATE TABLE gw_route (
     id              BIGINT       NOT NULL,
-    route_name      VARCHAR(50)  NOT NULL,
+    route_name      VARCHAR(255) NOT NULL,
     route_type      VARCHAR(20)  NOT NULL,
+    host            VARCHAR(255) DEFAULT NULL,
     path            VARCHAR(500) DEFAULT NULL,
     upstream_url    VARCHAR(500) DEFAULT NULL,
     status          VARCHAR(20)  NOT NULL DEFAULT 'DRAFT',

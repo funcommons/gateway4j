@@ -1,0 +1,127 @@
+/* —— 桌面: FcSection 默认卡片视觉, 撑满父容器高度 —— */
+.fc-side-panel {
+  position: relative;
+  flex-shrink: 0;
+  align-self: stretch;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fc-side-panel.is-dragging {
+  transition: none;
+}
+.fc-side-panel__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 6;
+  background: transparent;
+  transition: background 0.15s ease;
+
+  &.edge-left { left: 0; }
+  &.edge-right { right: 0; }
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 2px;
+    height: 28px;
+    border-radius: 999px;
+    transform: translate(-50%, -50%);
+    background: var(--app-border, #dcdfe6);
+    opacity: 0;
+    transition: opacity 0.15s ease, background 0.15s ease;
+  }
+
+  &:hover::after,
+  .fc-side-panel.is-dragging &::after {
+    opacity: 1;
+    background: var(--app-primary);
+  }
+  &:hover,
+  .fc-side-panel.is-dragging & {
+    background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  }
+}
+.fc-side-panel :deep(.fc-section__body) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-y: overlay;
+}
+
+/* —— 手机 FAB: 圆角主色按钮 (位置由 direction 决定) —— */
+.fc-side-panel-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 80px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: var(--app-primary);
+  color: var(--app-on-primary, #fff);
+  font-size: 20px;
+  box-shadow: var(--app-shadow-md, 0 4px 16px rgba(0, 0, 0, 0.2));
+  z-index:2000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* —— 抽屉内: fc-section 透明化, 让 el-drawer 当唯一外框 ——
+   FcSection.vue scoped style 直接用 .fc-section 类 + EP token (--el-bg-color
+   / --el-border-color-extra-light), 没走 --app-section-* 变量了, 所以这里
+   直接覆写 .fc-section 自身的 CSS 属性. */
+.fc-side-panel-drawer-body {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fc-side-panel-drawer-body :deep(.fc-section) {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.fc-side-panel-drawer-body :deep(.fc-section__header) {
+  border-bottom: none;
+}
+.fc-side-panel-drawer-body :deep(.fc-section__body) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 抽屉自定义关闭按钮 */
+.fc-side-panel-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--app-text-tertiary);
+  font-size: 18px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.fc-side-panel-close:hover {
+  background: var(--app-bg-muted);
+  color: var(--app-text);
+}

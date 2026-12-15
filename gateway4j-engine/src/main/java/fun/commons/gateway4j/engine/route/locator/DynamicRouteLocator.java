@@ -261,8 +261,15 @@ public class DynamicRouteLocator implements RouteLocator {
      * 其余谓词照常生效。
      */
     private List<AsyncPredicate<ServerWebExchange>> scgPredicates(Route route) {
-        List<String> definitions = predicateLookup.apply(route.getId());
-        if (definitions == null || definitions.isEmpty()) {
+        List<String> rawDefs = predicateLookup.apply(route.getId());
+        List<String> definitions = new ArrayList<>();
+        if (route.getHost() != null && !route.getHost().isBlank() && !"*".equals(route.getHost().trim())) {
+            definitions.add("Host=" + route.getHost().trim());
+        }
+        if (rawDefs != null && !rawDefs.isEmpty()) {
+            definitions.addAll(rawDefs);
+        }
+        if (definitions.isEmpty()) {
             return List.of();
         }
         return scgPredicateSupport.buildPredicates(definitions);

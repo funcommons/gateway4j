@@ -123,15 +123,24 @@ public class RouteController {
     @PostMapping
     @Auditable(action = "CREATE_ROUTE", targetType = "ROUTE")
     public Route createRoute(@Valid @RequestBody RouteCreateRequest request) {
+        String host = request.host() != null && !request.host().isBlank() ? request.host().trim() : null;
+        String resolvedName = request.routeName() != null && !request.routeName().isBlank()
+                ? request.routeName().trim()
+                : defaultRouteName(request.routeType(), host, request.path(), request.upstreamUrl());
+        String metadataJson = request.metadata() != null
+                ? scgSupport.parseMetadataObject(request.metadata())
+                : "{}";
         Route route = Route.builder()
-                .routeName(request.routeName())
+                .routeName(resolvedName)
                 .routeType(request.routeType())
+                .host(host)
                 .path(request.path())
                 .upstreamUrl(request.upstreamUrl())
                 .parentRouteId(request.parentRouteId())
                 .sortOrder(request.sortOrder() != null ? request.sortOrder() : 1)
                 .remark(request.remark())
                 .tags(request.tags() != null ? request.tags() : "")
+                .metadata(metadataJson)
                 // P2-2 多环境：可选 environment，缺省由 RouteService 归一为 default
                 .environment(request.environment())
                 .build();
@@ -171,6 +180,7 @@ public class RouteController {
         // 归一后的值由 applyScgDefinitionPatch 在请求确实携带时写回。
         route.setMetadata(null);
         if (request.routeName() != null) route.setRouteName(request.routeName());
+        if (request.host() != null) route.setHost(request.host().trim());
         if (request.path() != null) route.setPath(request.path());
         if (request.upstreamUrl() != null) route.setUpstreamUrl(request.upstreamUrl());
         if (request.parentRouteId() != null) route.setParentRouteId(request.parentRouteId());
@@ -412,10 +422,26 @@ public class RouteController {
         return routeBindingService.getPluginChain(id);
     }
 
+    private static String defaultRouteName(String routeType, String host, String path, String upstreamUrl) {
+        String candidate = null;
+        if ("BACKEND".equals(routeType)) {
+            candidate = upstreamUrl != null && !upstreamUrl.isBlank() ? upstreamUrl.trim() : null;
+        } else if ("DISPATCH".equals(routeType)) {
+            if (host != null && !host.isBlank()) {
+                candidate = host.trim();
+            } else if (path != null && !path.isBlank()) {
+                candidate = path.trim();
+            }
+        }
+        if (candidate != null && candidate.length() > 255) {
+            return candidate.substring(0, 255);
+        }
+        return candidate;
+    }
+
     @ValidBackendRouteCreate
     public record RouteCreateRequest(
-            @NotBlank(message = "路由名称不能为空")
-            @Pattern(regexp = "^[a-zA-Z0-9_]{2,50}$", message = "路由名称须为 2-50 位字母、数字或下划线")
+            @Size(max = 255, message = "名称最长 255 字符")
             String routeName,
             @NotBlank(message = "路由类型不能为空")
             @Pattern(regexp = "^(DISPATCH|BACKEND)$", message = "路由类型仅支持 DISPATCH/BACKEND")
@@ -439,8 +465,27 @@ public class RouteController {
             String environment,
             List<RouteCondition> conditions,
             List<Long> pluginIds,
-            List<BindingRequest> bindings
-    ) {}
+            List<BindingRequest> bindings,
+            @Size(max = 255, message = "域名最长 255 字符")
+            String host,
+            JsonNode metadata
+    ) {
+        public RouteCreateRequest(String routeName, String routeType, String path, String upstreamUrl,
+                                  Long parentRouteId, Integer sortOrder, String remark, String tags,
+                                  String environment, List<RouteCondition> conditions,
+                                  List<Long> pluginIds, List<BindingRequest> bindings) {
+            this(routeName, routeType, path, upstreamUrl, parentRouteId, sortOrder, remark, tags,
+                    environment, conditions, pluginIds, bindings, null, null);
+        }
+
+        public RouteCreateRequest(String routeName, String routeType, String path, String upstreamUrl,
+                                  Long parentRouteId, Integer sortOrder, String remark, String tags,
+                                  String environment, List<RouteCondition> conditions,
+                                  List<Long> pluginIds, List<BindingRequest> bindings, String host) {
+            this(routeName, routeType, path, upstreamUrl, parentRouteId, sortOrder, remark, tags,
+                    environment, conditions, pluginIds, bindings, host, null);
+        }
+    }
 
     /**
      * PATCH 路由请求体（所有字段可选，null = 未携带不改既有值）。
@@ -452,7 +497,7 @@ public class RouteController {
      * 缺省即 0、种子路由也有 0）。</p>
      */
     public record RouteUpdateRequest(
-            @Pattern(regexp = "^[a-zA-Z0-9_]{2,50}$", message = "路由名称须为 2-50 位字母、数字或下划线")
+            @Size(max = 255, message = "名称最长 255 字符")
             String routeName,
             @Pattern(regexp = "^/\\S+$", message = "路径须以 / 开头且不含空白字符")
             String path,
@@ -488,18 +533,29 @@ public class RouteController {
              * S13-B1：元数据（JSONB gw_route.metadata）。须为 JSON object（接受 JSON 对象
              * 或内容为 JSON 对象的 JSON 字符串），落紧凑 JSON 串；非法 → 10100。未携带 = 不动。
              */
-            JsonNode metadata
+            JsonNode metadata,
+            @Size(max = 255, message = "域名最长 255 字符")
+            String host
     ) {
         /**
          * 旧 12 参构造（存量调用方兼容，同 BulkIdsRequest 旧参构造风格）：
-         * SCG 谓词/过滤器与 metadata 缺省 = 未携带（不改既有值）。
+         * SCG 谓词/过滤器、metadata 与 host 缺省 = 未携带（不改既有值）。
          */
         public RouteUpdateRequest(String routeName, String path, String upstreamUrl, Long parentRouteId,
                                   Integer sortOrder, String remark, String tags, String environment,
                                   List<RouteCondition> conditions, List<Long> pluginIds,
                                   List<BindingRequest> bindings, Long expectedVersion) {
             this(routeName, path, upstreamUrl, parentRouteId, sortOrder, remark, tags, environment,
-                    conditions, pluginIds, bindings, expectedVersion, null, null, null);
+                    conditions, pluginIds, bindings, expectedVersion, null, null, null, null);
+        }
+
+        public RouteUpdateRequest(String routeName, String path, String upstreamUrl, Long parentRouteId,
+                                  Integer sortOrder, String remark, String tags, String environment,
+                                  List<RouteCondition> conditions, List<Long> pluginIds,
+                                  List<BindingRequest> bindings, Long expectedVersion,
+                                  List<String> predicates, List<String> filters, JsonNode metadata) {
+            this(routeName, path, upstreamUrl, parentRouteId, sortOrder, remark, tags, environment,
+                    conditions, pluginIds, bindings, expectedVersion, predicates, filters, metadata, null);
         }
     }
 

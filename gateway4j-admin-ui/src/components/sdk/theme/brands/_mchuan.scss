@@ -1,0 +1,401 @@
+// brands/_mchuan.scss
+// 名传无线 (mchuan) brand style — unifies mchuan.com (2026 AI-native refresh)
+// and mchuan-kefu-admin (Vonnex B-end theme):
+// - Luminous indigo-to-rose brand gradients (#5645e8 -> #9b45e6 -> #eb3661)
+// - Deep indigo B-end primary (#47338e) for crisp light-mode contrast
+// - Frosted-glass header, whisper-soft indigo-tinted shadows, clean cool-gray canvas
+// - Cosmic dark-navy surfaces in dark mode echoing mchuan.com hero/footer
+
+@use '../mixins' as *;
+
+@include define-brand(mchuan, (
+  primary: #47338e,
+  primary-dark: #3a2a78,
+  on-primary: #ffffff,
+
+  text-primary: #101426,
+  text-regular: #3c4154,
+  text-secondary: #545a70,
+  text-tertiary: #767c90,
+  text-quaternary: #b9becd,
+
+  bg-page: #f4f5f9,
+  bg-card: #ffffff,
+  bg-elevated: #ffffff,
+  bg-muted: #f3f4f8,
+  thead: #f6f7fb,
+  table-hover: #f7f5ff,
+  progress-bg: #ebeaf3,
+
+  sidebar-bg: #fafafe,
+  sidebar-text-main: #262a3e,
+  sidebar-text-regular: #545a70,
+  sidebar-text-secondary: #767c90,
+  sidebar-hover-bg: #f1effa,
+  sidebar-active-bg: #ebe7fb,
+  sidebar-active-text: #101426,
+  sidebar-width-default: 232px,
+  sidebar-font-size: 13.5px,
+
+  separator: rgba(24, 31, 61, 0.09),
+  input-border: rgba(24, 31, 61, 0.16),
+  line: rgba(24, 31, 61, 0.06),
+  primary-text: #382580,
+  primary-bg: rgba(86, 69, 232, 0.08),
+  primary-bg2: rgba(86, 69, 232, 0.16),
+
+  // Whisper-soft indigo-tinted elevation (mchuan.com light cards).
+  shadow-sm: (0 1px 2px rgba(24, 31, 61, 0.04), 0 4px 12px rgba(29, 33, 63, 0.03)),
+  shadow-md: (0 2px 6px rgba(24, 31, 61, 0.04), 0 10px 28px rgba(29, 33, 63, 0.05)),
+  shadow-lg: (0 10px 28px rgba(55, 36, 168, 0.16), 0 2px 8px rgba(24, 31, 61, 0.06)),
+  shadow-xl: (0 20px 48px rgba(29, 33, 63, 0.14)),
+
+  radius-xs: 4px,
+  radius-sm: 6px,
+  radius-md: 10px,
+  radius-lg: 12px,
+  radius-xl: 16px,
+  radius-2xl: 20px,
+  radius-card: 16px,
+  radius-button: 10px,
+  radius-input: 10px,
+  radius-chip: 6px,
+
+  font-family: ('Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif,),
+  'font-size-base': 13px,
+  'font-size-large': 15px,
+  'font-size-header': 22px,
+));
+
+// Use :root[data-brand='mchuan'] (0,2,0) so brand tokens & component rules
+// cleanly win over later-loaded html[data-theme='...'] and html[data-brand] (0,1,1).
+:root[data-brand='mchuan'] {
+  --brand-primary-dark: #3a2a78;
+  --brand-primary-lightest: #edebf8;
+  --brand-primary-gradient: var(--brand-primary);
+
+  --brand-accent: #9b45e6;
+  --brand-accent-secondary: #ff315f;
+  --brand-grad: linear-gradient(120deg, #5a47f5 0%, #a347e9 52%, #ff315f 100%);
+  --brand-grad-btn: linear-gradient(120deg, #5240db 0%, #8f3fd9 54%, #e33460 100%);
+  --brand-grad-hero: linear-gradient(135deg, #111638 0%, #372882 46%, #833694 78%, #db345c 100%);
+  --brand-welcome-bg: var(--brand-grad-hero);
+
+  // Frosted-glass navbar (mchuan.com).
+  --app-header-height: 60px;
+  --app-header-bg: rgba(255, 255, 255, 0.86);
+  --app-header-backdrop: blur(16px);
+  --app-header-border-color: rgba(24, 31, 61, 0.08);
+  --app-header-shadow: 0 1px 0 rgba(24, 31, 61, 0.04), 0 6px 20px rgba(29, 33, 63, 0.03);
+
+  // Align --app-* & --el-* neutrals + primary stairs so Element Plus never leaks #409eff blue.
+  --app-section-shadow: var(--brand-shadow-sm);
+  --app-sidebar-item-active-bg: var(--brand-sidebar-active-bg);
+  --app-sidebar-item-active-text: var(--brand-sidebar-active-text);
+  --app-font-family: var(--brand-font-family);
+  --font-sans: var(--brand-font-family);
+  --app-text: var(--brand-text-primary);
+  --app-text-secondary: var(--brand-text-secondary);
+  --app-text-tertiary: var(--brand-text-tertiary);
+  --app-bg-elevated: var(--brand-bg-elevated);
+  --app-bg-muted: var(--brand-bg-muted);
+  --app-border: var(--brand-input-border);
+  --app-border-light: var(--brand-separator);
+  --app-border-lighter: var(--brand-line);
+  --app-border-extra-light: var(--brand-line);
+
+  --el-color-primary: var(--brand-primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--brand-primary) 70%, white);
+  --el-color-primary-light-5: color-mix(in srgb, var(--brand-primary) 50%, white);
+  --el-color-primary-light-7: color-mix(in srgb, var(--brand-primary) 30%, white);
+  --el-color-primary-light-8: color-mix(in srgb, var(--brand-primary) 20%, white);
+  --el-color-primary-light-9: color-mix(in srgb, var(--brand-primary) 10%, white);
+  --el-color-primary-dark-2: var(--brand-primary-dark);
+
+  --el-text-color-regular: var(--brand-text-regular);
+  --el-color-success: #16a34a;
+  --el-color-warning: #d97706;
+  --el-color-danger: #db3832;
+  --el-color-error: #db3832;
+  --el-color-info: #8a8d96;
+
+  --el-radio-button-checked-bg-color: var(--brand-primary);
+  --el-radio-button-checked-border-color: var(--brand-primary);
+  --el-radio-button-checked-text-color: var(--brand-on-primary);
+
+  .welcome {
+    background: var(--brand-welcome-bg);
+    box-shadow: 0 18px 42px rgba(45, 31, 128, 0.22);
+  }
+
+  .my-section__title i,
+  .page-header__title-prefix {
+    color: var(--brand-primary);
+  }
+
+  // Primary buttons: luminous purple-to-rose brand gradient + subtle glow lift.
+  .el-button {
+    border-radius: var(--brand-radius-button);
+    font-weight: 500;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease,
+      box-shadow 0.18s ease, transform 0.15s ease, filter 0.18s ease;
+  }
+
+  .el-button--primary:not(.is-plain):not(.is-text):not(.is-link),
+  button.fc-button-primary:not(.el-button) {
+    background: var(--brand-grad-btn);
+    border: 0;
+    color: #ffffff;
+
+    &:hover:not(:disabled):not(.is-disabled),
+    &:focus:not(:disabled):not(.is-disabled) {
+      background: var(--brand-grad-btn);
+      filter: brightness(1.06);
+      box-shadow: 0 8px 22px rgba(82, 64, 219, 0.28);
+      transform: translateY(-1px);
+    }
+
+    &:active:not(:disabled):not(.is-disabled) {
+      transform: translateY(0);
+    }
+
+    &.is-disabled,
+    &:disabled {
+      filter: grayscale(0.4) opacity(0.55);
+    }
+  }
+
+  // Secondary/default buttons: crisp white surface with lavender hover tint (mchuan.com).
+  .el-button--default:not(.is-text):not(.is-link) {
+    background: var(--brand-bg-card);
+    border-color: var(--brand-input-border);
+    color: var(--brand-text-primary);
+
+    &:hover:not(:disabled):not(.is-disabled) {
+      background: var(--brand-sidebar-hover-bg);
+      border-color: color-mix(in srgb, var(--brand-primary) 35%, transparent);
+      color: var(--brand-primary-text);
+    }
+  }
+
+  // Sidebar: soft tinted active pill + subtle inner border + purple icon.
+  .fc-sidebar .el-menu-item,
+  .fc-sidebar .el-sub-menu__title,
+  .app-sidebar .el-menu-item,
+  .app-sidebar .el-sub-menu__title {
+    border-radius: var(--brand-radius-md);
+    font-size: var(--brand-sidebar-font-size);
+  }
+
+  .fc-sidebar .el-menu-item.is-active,
+  .app-sidebar .el-menu-item.is-active {
+    background: var(--brand-sidebar-active-bg);
+    color: var(--brand-sidebar-active-text);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  }
+
+  .fc-sidebar .el-menu-item.is-active .el-icon,
+  .fc-sidebar .el-menu-item.is-active .ri-icon,
+  .fc-sidebar .el-menu-item.is-active i,
+  .app-sidebar .el-menu-item.is-active .el-icon,
+  .app-sidebar .el-menu-item.is-active .ri-icon,
+  .app-sidebar .el-menu-item.is-active i {
+    color: var(--brand-primary);
+  }
+
+  // Inputs & selects: crisp 1px border + 3px lavender focus halo, no double outline.
+  .el-input__wrapper,
+  .el-textarea__inner,
+  .el-select__wrapper {
+    border: none;
+    border-radius: var(--brand-radius-input);
+    box-shadow: 0 0 0 1px var(--brand-input-border) inset;
+    transition: box-shadow 0.15s ease, background-color 0.15s ease;
+  }
+
+  .el-input__wrapper:hover,
+  .el-textarea__inner:hover,
+  .el-select__wrapper:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand-primary) 45%, transparent) inset;
+  }
+
+  .el-input__wrapper.is-focus,
+  .el-textarea__inner:focus,
+  .el-select__wrapper.is-focused,
+  .el-select__wrapper.is-filtering {
+    box-shadow: 0 0 0 1px var(--brand-primary) inset, 0 0 0 3px var(--brand-primary-bg2);
+    outline: none !important;
+  }
+
+  .el-input__inner:focus-visible,
+  .el-textarea__inner:focus-visible {
+    outline: none !important;
+  }
+
+  // Suppress generic ::before mask border from brand-overrides so the 3px halo renders cleanly.
+  .el-input__wrapper.is-focus::before,
+  .el-select__wrapper.is-focused::before,
+  .el-select__wrapper.is-filtering::before {
+    display: none;
+  }
+
+  // Cards & dialogs: crisp surface, subtle elevation, 16px radius.
+  .el-card {
+    border-radius: var(--brand-radius-card);
+    border: 1px solid var(--brand-separator);
+    background: var(--brand-bg-card);
+    box-shadow: var(--brand-shadow-sm);
+  }
+
+  .el-card__header {
+    border-bottom-color: var(--brand-line);
+  }
+
+  .el-dialog {
+    border-radius: var(--brand-radius-card);
+    box-shadow: var(--brand-shadow-xl);
+  }
+
+  .el-dialog__title {
+    font-weight: 600;
+  }
+
+  // Tables: soft gray header + subtle lavender row hover.
+  .el-table,
+  .fc-table.el-table {
+    --el-table-header-bg-color: var(--brand-thead);
+    --el-table-header-text-color: var(--brand-text-secondary);
+    --el-table-row-hover-bg-color: var(--brand-table-hover);
+    --el-table-border-color: var(--brand-line);
+    --el-table-bg-color: var(--brand-bg-card);
+    --el-table-tr-bg-color: var(--brand-bg-card);
+
+    th.el-table__cell {
+      font-weight: 500;
+      font-size: 12.5px;
+      color: var(--brand-text-secondary);
+    }
+  }
+
+  // Tabs, sliders, radio buttons & progress bars.
+  .el-tabs__item {
+    font-size: 14px;
+
+    &.is-active {
+      font-weight: 600;
+    }
+  }
+
+  .el-tabs__nav-wrap::after {
+    height: 1px;
+    background-color: var(--brand-separator);
+  }
+
+  .el-slider__button {
+    border-color: var(--brand-primary);
+  }
+
+  .el-radio-button__original-radio:checked + .el-radio-button__inner {
+    background-color: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: var(--brand-on-primary);
+    box-shadow: -1px 0 0 0 var(--brand-primary);
+  }
+
+  .el-progress-bar__outer {
+    background-color: var(--brand-progress-bg);
+  }
+
+  .el-progress-bar__inner {
+    background: var(--brand-grad);
+  }
+
+  .el-progress.is-exception .el-progress-bar__inner {
+    background: var(--el-color-danger);
+  }
+
+  // Circular active pagination pills.
+  .el-pagination.is-background .el-pager li {
+    border-radius: 50%;
+    background: transparent;
+
+    &.is-active {
+      background: var(--brand-primary);
+      color: var(--brand-on-primary);
+    }
+  }
+
+  .brand-card.active {
+    background: var(--brand-bg-card);
+    box-shadow: 0 0 0 2px var(--brand-primary),
+                0 0 0 6px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+  }
+}
+
+@media (min-width: 1024px) {
+  :root[data-brand='mchuan'] {
+    --app-main-padding-x: 20px;
+    --app-main-padding-y: 20px;
+  }
+}
+
+// Cosmic dark surfaces echoing mchuan.com (#0f111c / #181b2a) & mchuan-kefu-admin.
+// Solid lavender indicators use dark foreground for high contrast; gradient buttons keep white text.
+:root[data-brand='mchuan'][data-theme='dark'],
+:root[data-brand='mchuan'][data-theme='orange-black'] {
+  @include brand-dark-surface;
+
+  --brand-primary: #a99bdd;
+  --brand-primary-dark: #c2b6ec;
+  --brand-primary-text: #ddd6f6;
+  --brand-primary-bg: rgba(169, 155, 221, 0.14);
+  --brand-primary-bg2: rgba(169, 155, 221, 0.24);
+  --brand-primary-lightest: #1b192c;
+  --brand-primary-gradient: var(--brand-primary);
+  --brand-on-primary: #141522;
+
+  --brand-bg-page: #0f111c;
+  --brand-bg-card: #181b2a;
+  --brand-bg-elevated: #1e2234;
+  --brand-bg-muted: #22263a;
+  --brand-thead: #1e2234;
+  --brand-table-hover: #262942;
+  --brand-progress-bg: #2c3048;
+  --brand-text-primary: #f3f4fa;
+  --brand-text-regular: #cfd2e2;
+  --brand-text-secondary: #a8aec6;
+  --brand-text-tertiary: #7b829d;
+  --brand-text-quaternary: #555b74;
+
+  --brand-sidebar-bg: #141724;
+  --brand-sidebar-text-main: #f3f4fa;
+  --brand-sidebar-text-regular: #b8bdd4;
+  --brand-sidebar-text-secondary: #7b829d;
+  --brand-sidebar-hover-bg: #22263a;
+  --brand-sidebar-active-bg: #2a2744;
+  --brand-sidebar-active-text: #f3f4fa;
+  --brand-separator: rgba(194, 201, 255, 0.11);
+  --brand-input-border: rgba(194, 201, 255, 0.18);
+  --brand-line: rgba(194, 201, 255, 0.08);
+
+  --brand-shadow-sm: 0 1px 2px rgba(3, 5, 16, 0.28);
+  --brand-shadow-md: 0 8px 24px rgba(3, 5, 16, 0.34);
+  --app-section-shadow: var(--brand-shadow-sm);
+
+  --app-header-bg: rgba(20, 23, 36, 0.84);
+  --app-header-border-color: rgba(194, 201, 255, 0.10);
+  --app-header-shadow: 0 1px 0 rgba(194, 201, 255, 0.06);
+
+  --el-color-primary: var(--brand-primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--brand-primary) 70%, black);
+  --el-color-primary-light-5: color-mix(in srgb, var(--brand-primary) 50%, black);
+  --el-color-primary-light-7: color-mix(in srgb, var(--brand-primary) 30%, black);
+  --el-color-primary-light-8: color-mix(in srgb, var(--brand-primary) 20%, black);
+  --el-color-primary-light-9: color-mix(in srgb, var(--brand-primary) 10%, black);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--brand-primary) 80%, white);
+
+  --el-radio-button-checked-bg-color: var(--brand-primary);
+  --el-radio-button-checked-border-color: var(--brand-primary);
+  --el-radio-button-checked-text-color: var(--brand-on-primary);
+}

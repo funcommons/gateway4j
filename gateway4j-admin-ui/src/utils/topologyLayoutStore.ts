@@ -13,8 +13,8 @@
 import { shallowRef } from 'vue'
 import type { ShallowRef } from 'vue'
 
-/** 单个节点的画布坐标 */
-export interface NodePosition { x: number; y: number }
+/** 单个节点的画布坐标（可选自定义宽高 w/h，拖动节点角标缩放后持久化） */
+export interface NodePosition { x: number; y: number; w?: number; h?: number }
 
 /** 布局快照（v = 格式版本，当前写死 1；savedAt = 保存时刻毫秒） */
 export interface TopologyLayout { v: 1; positions: Record<string, NodePosition>; savedAt: number }
@@ -53,7 +53,14 @@ export function sanitizePositions(raw: unknown): Record<string, NodePosition> {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) continue
     const pos = value as Partial<NodePosition>
     if (Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
-      out[key] = { x: pos.x as number, y: pos.y as number }
+      const next: NodePosition = { x: pos.x as number, y: pos.y as number }
+      if (typeof pos.w === 'number' && Number.isFinite(pos.w) && pos.w >= 80 && pos.w <= 2000) {
+        next.w = pos.w
+      }
+      if (typeof pos.h === 'number' && Number.isFinite(pos.h) && pos.h >= 36 && pos.h <= 1200) {
+        next.h = pos.h
+      }
+      out[key] = next
     }
   }
   return out

@@ -71,6 +71,16 @@ const mocks = vi.hoisted(() => ({
   canEdit: vi.fn(() => true)
 }))
 
+vi.mock('@/components-v2/editor/FcCodeEditor.vue', () => ({
+  default: {
+    name: 'FcCodeEditor',
+    inheritAttrs: false,
+    props: { modelValue: { type: String, default: '' }, disabled: Boolean, rows: Number, ariaLabel: String },
+    emits: ['update:modelValue'],
+    template: `<div class="cde-stub"><textarea v-bind="$attrs" :value="modelValue" :disabled="disabled" @input="$emit('update:modelValue', $event.target.value)"></textarea></div>`
+  }
+}))
+
 vi.mock('@/api/plugins', () => ({
   listGlobalChain: mocks.listGlobalChain,
   listPlugins: mocks.listPlugins,
@@ -350,109 +360,51 @@ describe('S25-F2b — 段隔离（契约 §16.7 目标模型 8）：共享段零
   })
 })
 
-// ── 取数与三段渲染 ───────────────────────────────────────────────────────
-describe('S25-F2b — 取数与三段渲染', () => {
-  it('mount 即拉五源（routes 首拉 + global-chain + bindings(routeId) + plugins 全量 + builtin-types）；头部出路由名与根 testid rpp-panel', async () => {
+// ── 取数与极简渲染（只显示和管理当前节点插件）──────────────────────────
+describe('S25-F2b — 取数与当前节点插件渲染', () => {
+  it('mount 拉取当前路由绑定与插件目录；头部出路由名、插件数与根 testid rpp-panel，不渲染共享段与路由切换下拉', async () => {
     const w = await factory()
     expect(one(w, 'rpp-panel').exists(), '根元素应带 rpp-panel').toBe(true)
-    expect(mocks.listRoutes).toHaveBeenCalledTimes(1)
-    expect(mocks.listGlobalChain).toHaveBeenCalledTimes(1)
     expect(mocks.listBindings).toHaveBeenCalledTimes(1)
     expect(mocks.listBindings).toHaveBeenCalledWith('5001')
     expect(mocks.listPlugins).toHaveBeenCalledWith({ page: 1, pageSize: 200 })
     expect(mocks.listBuiltinTypes).toHaveBeenCalledTimes(1)
     expect(one(w, 'rpp-route-name').text()).toContain('用户服务分发')
+    expect(one(w, 'rpp-count').text()).toBe('3')
+    expect(one(w, 'rpp-shared').exists()).toBe(false)
+    expect(one(w, 'rpp-route-select').exists()).toBe(false)
+    expect(one(w, 'rpp-forward').exists()).toBe(false)
     w.unmount()
   })
 
-  it('共享段只读：行序 = ENABLED 按 sort 升序在前、DISABLED 置灰排尾；行内名称 + 阶段徽章；无任何共享段写钮', async () => {
-    const w = await factory()
-    const seg = one(w, 'rpp-shared')
-    expect(seg.exists(), '共享段容器 rpp-shared').toBe(true)
-    expect(seg.text()).toContain(t('v2.routePanel.sharedTitle'))
-    expect(seg.text()).toContain(t('v2.routePanel.sharedNote'))
-    // 状态分桶：b-sign(1) → b-logging(2) → b-tracing(DISABLED, sort 0 也排尾)
-    expect(sharedRowIds(w)).toEqual(['b-sign', 'b-logging', 'b-tracing'])
-    expect(one(w, `rpp-shared-row-b-sign`).text()).toContain('签名校验')
-    expect(one(w, 'rpp-stage-b-sign').text()).toContain(t('v2.chain.stagePre'))
-    expect(one(w, 'rpp-stage-b-logging').text()).toContain(t('v2.chain.stageAround'))
-    // tracing 目录无 stages → 缺口不渲染徽章
-    expect(one(w, 'rpp-stage-b-tracing').exists()).toBe(false)
-    // 停用共享位置带「已停用」标
-    expect(one(w, 'rpp-shared-row-b-tracing').text()).toContain(t('v2.chain.disabledLabel'))
-    // 段隔离：共享段内零操作钮
-    expect(seg.find('button').exists()).toBe(false)
-    w.unmount()
-  })
-
-  it('覆盖标记：本路由绑定了同一定义 → rpp-overridden-{plugin_id}；未绑定的共享位置无标记', async () => {
-    const w = await factory()
-    // defaultBindings 无 sign/logging → 无覆盖标记
-    expect(one(w, 'rpp-overridden-sign').exists()).toBe(false)
-    w.unmount()
-    // 902 绑定 plugin_id '82'？不——覆盖按【定义行主键】比对：让 5001 绑定共享段定义 logging
-    const withOverride = [makeBinding({ binding_id: '905', plugin_id: 'logging', plugin_name: '日志采样', sort_order: 4 }), ...defaultBindings()]
-    mocks.listBindings.mockResolvedValue(withOverride)
-    const w2 = await factory()
-    expect(one(w2, 'rpp-overridden-logging').exists(), '本路由绑定共享段定义 logging → 覆盖标记').toBe(true)
-    expect(one(w2, 'rpp-overridden-logging').text()).toContain(t('v2.chain.overriddenTag'))
-    expect(one(w2, 'rpp-overridden-sign').exists()).toBe(false)
-    w2.unmount()
-  })
-
-  it('路由段：卡序 = binding sort_order 升序且停用不沉尾（903 居中）；卡名 / 阶段徽章查目录 / data-state；段尾「→ 转发」', async () => {
+  it('路由段：卡序 = binding sort_order 升序且停用不沉尾（903 居中）；卡名 / 阶段徽章查目录 / data-state', async () => {
     const w = await factory()
     expect(one(w, 'rpp-route-segment').exists(), '路由段容器 rpp-route-segment').toBe(true)
     expect(cardIds(w)).toEqual(['901', '903', '902'])
     expect(one(w, 'rpp-card-901').text()).toContain('路由JWT校验')
     expect(one(w, 'rpp-card-901').attributes('data-state')).toBe('enabled')
-    // 903 底层定义 83 停用 → data-state=disabled + 「已停用」标；位置不沉尾（sort 权威）
     const c903 = one(w, 'rpp-card-903')
     expect(c903.attributes('data-state')).toBe('disabled')
-    expect(c903.text()).toContain(t('v2.chain.disabledLabel'))
-    // 阶段徽章按底层定义行 plugin_id 查目录（81/82 目录 stages PRE）
+    expect(c903.text()).not.toContain(t('v2.chain.disabledLabel'))
     expect(one(w, 'rpp-stage-901').text()).toContain(t('v2.chain.stagePre'))
-    // 段尾转发收束行
-    expect(one(w, 'rpp-forward').exists()).toBe(true)
-    expect(one(w, 'rpp-forward').text()).toContain(t('v2.chain.laneForward'))
     w.unmount()
   })
 
-  it('空态：绑定集为空 → rpp-route-empty「这条路由还没有路由段插件」；共享段照常渲染', async () => {
+  it('空态：绑定集为空 → rpp-route-empty「这条路由还没有路由段插件」', async () => {
     mocks.listBindings.mockResolvedValue([])
     const w = await factory()
     expect(one(w, 'rpp-route-empty').exists()).toBe(true)
     expect(one(w, 'rpp-route-empty').text()).toContain(t('v2.routePanel.routeEmpty'))
+    expect(one(w, 'rpp-count').text()).toBe('0')
     expect(cardIds(w)).toEqual([])
-    expect(sharedRowIds(w).length).toBe(3)
-    w.unmount()
-  })
-
-  it('路由切换下拉（FcSelect）：选项 = 全部路由展平（父在前子紧随、子带「父 › 子」链名），选中项 = 当前 routeId；testid 挂外包 span（S25-F2-FV 换件）', async () => {
-    mocks.listRoutes.mockResolvedValue(routesWithChildren())
-    const w = await factory()
-    // testid 在外包 span 上（FcSelect 把 attrs 透传进 el-select 内部，外挂才稳定——链页 FcSwitch 先例）
-    expect(one(w, 'rpp-route-select').exists(), '路由切换下拉 rpp-route-select（外包 span）').toBe(true)
-    const fc = w.findComponent({ name: 'FcSelect' })
-    expect(fc.exists(), '切换路由应使用设计体系件 FcSelect（不用原生 <select>）').toBe(true)
-    expect(fc.props('modelValue')).toBe('5001')
-    const opts = fc.props('options') as Array<{ value: string; label: string }>
-    expect(opts.map((o) => o.value)).toEqual(['5001', '6001', '6002', '5002'])
-    expect(opts[1].label).toBe('用户服务分发 › 用户下单')
-    expect(opts[0].label).not.toContain('›')
     w.unmount()
   })
 })
 
-// ── 头部交互：切换路由 / 打开链页 / 关闭 ──────────────────────────────────
-describe('S25-F2b — 头部交互（切换 / 深链 / 关闭）', () => {
-  it('切换路由（FcSelect update:modelValue）→ emit update:routeId；父传入新 routeId → 重拉 listBindings(new)', async () => {
+// ── 头部交互：切换节点 / 关闭 ────────────────────────────────────────────
+describe('S25-F2b — 头部交互（切换节点 / 关闭）', () => {
+  it('父传入新 routeId → 重拉 listBindings(new) 并更新头部路由名', async () => {
     const w = await factory()
-    const fc = w.findComponent({ name: 'FcSelect' })
-    fc.vm.$emit('update:modelValue', '5002')
-    await flushPromises()
-    expect(w.emitted('update:routeId'), '切换路由应 emit update:routeId').toBeDefined()
-    expect(w.emitted('update:routeId')![0]).toEqual(['5002'])
     await w.setProps({ routeId: '5002' })
     await flushPromises()
     expect(mocks.listBindings).toHaveBeenCalledWith('5002')
@@ -471,8 +423,8 @@ describe('S25-F2b — 头部交互（切换 / 深链 / 关闭）', () => {
 })
 
 // ── 写操作：添加 ─────────────────────────────────────────────────────────
-describe('S25-F2b — 添加插件（选择器判态 = 链页路由泳道同款）', () => {
-  it('点 rpp-add → rpp-add-picker；已绑定义置灰（rpp-pick-added-81、无添加钮）；共享段未绑定义出「绑定即覆盖」态（rpp-pick-override-sign + 覆盖钮文案）', async () => {
+describe('S25-F2b — 添加插件（只判断当前节点是否已绑）', () => {
+  it('点 rpp-add → rpp-add-picker；已绑定义置灰（rpp-pick-added-81、无添加钮）；未绑定义可添加', async () => {
     const w = await factory()
     await one(w, 'rpp-add').trigger('click')
     await flushPromises()
@@ -480,12 +432,7 @@ describe('S25-F2b — 添加插件（选择器判态 = 链页路由泳道同款�
     expect(one(w, 'rpp-pick-added-81').exists(), '已绑本路由的目录项应置灰「已添加」').toBe(true)
     expect(one(w, 'rpp-pick-added-81').text()).toContain(t('v2.chain.pickAdded'))
     expect(one(w, 'rpp-pick-81').exists()).toBe(false)
-    const flag = one(w, 'rpp-pick-override-sign')
-    expect(flag.exists(), '共享段定义未绑本路由 → 「绑定即覆盖」标记').toBe(true)
-    expect(flag.text()).toContain(t('v2.chain.pickOverrideTag'))
-    const btn = one(w, 'rpp-pick-sign')
-    expect(btn.exists(), '覆盖态仍可点').toBe(true)
-    expect(btn.text()).toContain(t('v2.chain.pickOverrideAdd'))
+    expect(one(w, 'rpp-pick-sign').exists(), '未绑当前节点的插件可直接添加').toBe(true)
     w.unmount()
   })
 
@@ -600,15 +547,15 @@ describe('S25-F2b — 启用与解绑（路由段）', () => {
   })
 })
 
-// ── 写操作：上下移排序 ───────────────────────────────────────────────────
-describe('S25-F2b — 上下移排序（sortRoutePlugins 全量 binding_ids）', () => {
-  it('down 901（首位）→ sortRoutePlugins(\'5001\', [\'903\',\'901\',\'902\']) 全量提交 → 重拉 + emit changed；首卡 up 禁用、尾卡 down 禁用', async () => {
+// ── 写操作：拖拽排序 ─────────────────────────────────────────────────────
+describe('S25-F2b — 拖拽排序（sortRoutePlugins 全量 binding_ids）', () => {
+  it('拖拽 901 到 903 位置 → sortRoutePlugins(\'5001\', [\'903\',\'901\',\'902\']) 全量提交 → 重拉 + emit changed', async () => {
     const w = await factory()
-    expect(one(w, 'rpp-up-901').attributes('disabled'), '首卡 up 应禁用').toBeDefined()
-    expect(one(w, 'rpp-down-902').attributes('disabled'), '尾卡 down 应禁用').toBeDefined()
-    expect(one(w, 'rpp-down-901').attributes('disabled')).toBeUndefined()
+    expect(one(w, 'rpp-card-901').attributes('draggable')).toBe('true')
     mocks.listBindings.mockClear()
-    await one(w, 'rpp-down-901').trigger('click')
+    await one(w, 'rpp-card-901').trigger('dragstart')
+    await one(w, 'rpp-card-903').trigger('dragover')
+    await one(w, 'rpp-card-903').trigger('drop')
     await flushPromises()
     expect(mocks.sortRoutePlugins).toHaveBeenCalledTimes(1)
     expect(mocks.sortRoutePlugins).toHaveBeenCalledWith('5001', ['903', '901', '902'])
@@ -619,15 +566,20 @@ describe('S25-F2b — 上下移排序（sortRoutePlugins 全量 binding_ids）',
     w.unmount()
   })
 
-  it('up 902（末位）→ 新序 [\'901\',\'902\',\'903\']；排序失败 → 重拉回滚 + rpp-action-error（e.message）', async () => {
+  it('拖拽 902 到 903 位置 → 新序 [\'901\',\'902\',\'903\']；排序失败 → 重拉回滚 + rpp-action-error（e.message）', async () => {
     const w = await factory()
-    await one(w, 'rpp-up-902').trigger('click')
+    await one(w, 'rpp-card-902').trigger('dragstart')
+    await one(w, 'rpp-card-903').trigger('dragover')
+    await one(w, 'rpp-card-903').trigger('drop')
     await flushPromises()
     expect(mocks.sortRoutePlugins).toHaveBeenCalledWith('5001', ['901', '902', '903'])
+    w.unmount()
 
     const w2 = await factory()
     mocks.sortRoutePlugins.mockRejectedValueOnce(new Error('sort rejected'))
-    await one(w2, 'rpp-up-902').trigger('click')
+    await one(w2, 'rpp-card-902').trigger('dragstart')
+    await one(w2, 'rpp-card-903').trigger('dragover')
+    await one(w2, 'rpp-card-903').trigger('drop')
     await flushPromises()
     expect(one(w2, 'rpp-action-error').text()).toContain('sort rejected')
     expect(cardIds(w2), '失败应回滚为重拉后的权威序').toEqual(['901', '903', '902'])
@@ -713,17 +665,16 @@ describe('S25-F2b — 位置配置（PlacementConfigDialog，链页路由卡同�
 
 // ── 加载失败 / 过期响应 / 权限 ────────────────────────────────────────────
 describe('S25-F2b — 失败态、竞态与权限', () => {
-  it('加载失败（listGlobalChain reject）→ rpp-error + rpp-retry，不白屏；重试成功 → 错误条退场、三段渲染', async () => {
-    mocks.listGlobalChain.mockRejectedValueOnce(new Error('chain down'))
+  it('加载失败（listBindings reject）→ rpp-error + rpp-retry，不白屏；重试成功 → 错误条退场、路由插件渲染', async () => {
+    mocks.listBindings.mockRejectedValueOnce(new Error('bindings down'))
     const w = await factory()
     expect(one(w, 'rpp-error').exists(), '失败应出面板内错误条').toBe(true)
     expect(one(w, 'rpp-error').text()).toContain(t('v2.routePanel.loadFailed'))
     expect(one(w, 'rpp-retry').exists()).toBe(true)
-    expect(one(w, 'rpp-shared').exists()).toBe(false)
     await one(w, 'rpp-retry').trigger('click')
     await flushPromises()
     expect(one(w, 'rpp-error').exists()).toBe(false)
-    expect(sharedRowIds(w)).toEqual(['b-sign', 'b-logging', 'b-tracing'])
+    expect(cardIds(w)).toEqual(['901', '903', '902'])
     w.unmount()
   })
 
@@ -768,51 +719,20 @@ describe('S25-F2b — 失败态、竞态与权限', () => {
   })
 })
 
-// ── S25-F2c：路由段卡三行排版（名称行 / 徽章行 / 操作行固定独立一行）────────
-// 现状：操作钮自然折行 → 启用卡「解绑」孤行、停用卡两行排法又不同，卡与卡无规律。
-// 目标：每卡统一三行——①名称 ②徽章行（阶段/已停用徽章靠左 + ↑↓ 靠右）③操作行
-// （位置配置 →(启用)→ 解绑 固定独立一行、靠左）。行为 / testid / 文案一律不变。
-describe('S25-F2c — 路由段卡三行排版（名称 / 徽章行 / 操作行）', () => {
-  it('每张路由段卡都有独立操作行容器 .rpp-card-actions：按序含 位置配置 /(停用卡含启用)/ 解绑；↑ ↓ 留在徽章行 .rpp-card-meta、不进操作行', async () => {
+// ── 极简卡片：单行拖拽手柄 + 名称/阶段 + 图标操作 ───────────────────────
+describe('S25-F2c — 共用组件极简卡片排版', () => {
+  it('每张卡含拖拽手柄、配置/移除图标按钮，不渲染已停用标签与参数小灰字', async () => {
     const w = await factory()
     for (const id of ['901', '903', '902']) {
       const card = one(w, `rpp-card-${id}`)
-      // 操作行：独立容器，按钮序 = 位置配置 →（903 底层停用多一个启用）→ 解绑
-      const actions = card.find('.rpp-card-actions')
-      expect(actions.exists(), `卡 ${id} 应有独立操作行容器 .rpp-card-actions`).toBe(true)
-      const actionTids = actions.findAll('button').map((b) => b.attributes('data-testid'))
-      const expected = id === '903'
-        ? [`rpp-placecfg-${id}`, `rpp-enable-${id}`, `rpp-unbind-${id}`]
-        : [`rpp-placecfg-${id}`, `rpp-unbind-${id}`]
-      expect(actionTids, `卡 ${id} 操作行按钮序`).toEqual(expected)
-      // 徽章行：↑ ↓ 在 .rpp-card-meta 里，绝不下沉进操作行
-      const meta = card.find('.rpp-card-meta')
-      expect(meta.exists(), `卡 ${id} 应有徽章行容器 .rpp-card-meta`).toBe(true)
-      expect(meta.find(`[data-testid="rpp-up-${id}"]`).exists(), `卡 ${id} ↑ 应在徽章行`).toBe(true)
-      expect(meta.find(`[data-testid="rpp-down-${id}"]`).exists(), `卡 ${id} ↓ 应在徽章行`).toBe(true)
-      expect(actions.find(`[data-testid="rpp-up-${id}"]`).exists()).toBe(false)
-      expect(actions.find(`[data-testid="rpp-down-${id}"]`).exists()).toBe(false)
-    }
-    w.unmount()
-  })
-
-  it('行序固定：徽章行内徽章（阶段 / 已停用）排在 ↑ 之前（靠左 vs 靠右）；操作行是徽章行的紧邻兄弟（独立一行不折行）', async () => {
-    const w = await factory()
-    // 901：阶段徽章（rpp-stage-901）在 ↑ 之前；903：已停用徽章在 ↑ 之前（83 无目录 → 无阶段徽章）
-    const meta901 = one(w, 'rpp-card-901').find('.rpp-card-meta')
-    const html901 = meta901.html()
-    expect(html901.indexOf('rpp-stage-901'), '901 徽章行应有阶段徽章').toBeGreaterThan(-1)
-    expect(html901.indexOf('rpp-stage-901')).toBeLessThan(html901.indexOf('rpp-up-901'))
-    const meta903 = one(w, 'rpp-card-903').find('.rpp-card-meta')
-    const html903 = meta903.html()
-    expect(html903.indexOf(t('v2.chain.disabledLabel')), '903 徽章行应有已停用徽章').toBeGreaterThan(-1)
-    expect(html903.indexOf(t('v2.chain.disabledLabel'))).toBeLessThan(html903.indexOf('rpp-up-903'))
-    // 操作行与徽章行是相邻兄弟节点 → 各占一行、不互相折行
-    for (const id of ['901', '903', '902']) {
-      const card = one(w, `rpp-card-${id}`)
-      const metaEl = card.find('.rpp-card-meta').element as HTMLElement
-      const actionsEl = card.find('.rpp-card-actions').element as HTMLElement
-      expect(metaEl.nextElementSibling, `卡 ${id} 操作行应紧随徽章行独立成行`).toBe(actionsEl)
+      expect(card.find(`[data-testid="rpp-drag-${id}"]`).exists()).toBe(true)
+      expect(card.find(`[data-testid="rpp-placecfg-${id}"]`).exists()).toBe(true)
+      expect(card.find(`[data-testid="rpp-unbind-${id}"]`).exists()).toBe(true)
+      expect(card.find(`[data-testid="rpp-summary-${id}"]`).exists()).toBe(false)
+      expect(card.text()).not.toContain(t('v2.chain.disabledLabel'))
+      if (id === '903') {
+        expect(card.find(`[data-testid="rpp-enable-${id}"]`).exists()).toBe(true)
+      }
     }
     w.unmount()
   })

@@ -1,5 +1,5 @@
 import { createVNode, render, getCurrentInstance, type VNode, type AppContext } from 'vue'
-import FcConfirm from '@/components/overlay/FcConfirm.vue'
+import FcConfirm from '@/components/sdk/overlay/FcConfirm.vue'
 
 type ConfirmVariant = 'default' | 'danger' | 'primary'
 
@@ -78,7 +78,11 @@ export function useFcConfirm() {
         closeOnClickModal: false,
         'onUpdate:open': (val: boolean) => {
           if (!val && !settled) {
-            settle(false)
+            // fc-web-sdk v2.0.0 FcConfirm emits update:open(false) BEFORE confirm/cancel;
+            // defer fallback to microtask so onConfirm/onCancel always settles first.
+            queueMicrotask(() => {
+              if (!settled) settle(false)
+            })
           }
         },
         onConfirm,

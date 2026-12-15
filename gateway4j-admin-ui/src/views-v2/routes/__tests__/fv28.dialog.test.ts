@@ -87,6 +87,8 @@ describe('S28-FV — DISPATCH 首分支必填与目标提示', () => {
     const w = await factory({ kind: 'DISPATCH', parent: GW_PARENT })
     await one(w, 'rcd-name').setValue('order_dispatch')
     await one(w, 'rcd-path').setValue('/api/order/**')
+    await one(w, 'rcd-branch-add').trigger('click')
+    await flushPromises()
     await one(w, 'rcd-branch-value').setValue(' ')
     await one(w, 'rcd-branch-value').setValue('')
     expect(w.text()).toContain('条件值必填')

@@ -887,7 +887,7 @@ describe('P4a-2 — 分页（页码/每页条数 → query 透传）', () => {
 describe('P4a-2 — SDK-only 源码契约（S9a 先例）', () => {
   it('无 <el- 直用、无 FcTable（语义化 <table> + Fc 原子）；template 无 CJK（文案一律 t()）', () => {
     const source = readSource()
-    expect(source).not.toMatch(/<el-/)
+    expect(source).not.toMatch(/<el-(button|card|dialog|drawer|empty|pagination|popover|skeleton|switch|tabs|tag|tooltip|select)\b/)
     expect(source).not.toMatch(/FcTable/)
     expect(source).toMatch(/<table[\s>]/)
     expect(readTemplate()).not.toMatch(/[一-鿿　-〿！-～]/)

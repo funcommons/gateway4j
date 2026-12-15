@@ -20,13 +20,34 @@
  * 6. open 为 true 期间父组件更新 bindingConfig → 文本跟随换成新值。
  * 7. testidPrefix：全部 testid 跟随前缀（缺省 chn-）。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import ElementPlus from 'element-plus'
 import zhCN from '@/locales/zh-CN'
 import enUS from '@/locales/en-US'
+
+const getBuiltinSchemaMock = vi.hoisted(() => vi.fn())
+vi.mock('@/api/plugins', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/plugins')>()
+  return { ...actual, getBuiltinSchema: getBuiltinSchemaMock }
+})
+vi.mock('@/components-v2/editor/FcCodeEditor.vue', () => ({
+  default: {
+    name: 'FcCodeEditor',
+    inheritAttrs: false,
+    props: { modelValue: { type: String, default: '' }, disabled: Boolean, rows: Number, ariaLabel: String },
+    emits: ['update:modelValue'],
+    template: `<div class="cde-stub"><textarea v-bind="$attrs" :value="modelValue" :disabled="disabled" @input="$emit('update:modelValue', $event.target.value)"></textarea></div>`
+  }
+}))
+
 import PlacementConfigDialog from '@/views-v2/plugins/components/PlacementConfigDialog.vue'
+
+beforeEach(() => {
+  getBuiltinSchemaMock.mockReset()
+  getBuiltinSchemaMock.mockResolvedValue({ config_schema: {} })
+})
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'en-US', messages: { 'zh-CN': zhCN, 'en-US': enUS } })
 
@@ -41,6 +62,7 @@ const one = (w: VueWrapper<any>, tid: string) => w.find(`[data-testid="${tid}"]`
 
 interface FactoryOver {
   open?: boolean
+  pluginTypeId?: string | null
   bindingConfig?: string
   effectiveConfig?: string
   saving?: boolean
@@ -53,6 +75,7 @@ function factory(over: FactoryOver = {}) {
     props: {
       open: over.open ?? false,
       name: '签名校验',
+      ...(over.pluginTypeId !== undefined ? { pluginTypeId: over.pluginTypeId } : {}),
       bindingConfig: over.bindingConfig ?? '{}',
       effectiveConfig: over.effectiveConfig ?? '{}',
       saving: over.saving ?? false,
@@ -92,7 +115,7 @@ describe('PlacementConfigDialog — 渲染与打开重置（第 1 / 5 条）', (
     expect(one(w, 'chn-placecfg-dialog').exists()).toBe(false)
     await open(w)
     expect(one(w, 'chn-placecfg-dialog').exists()).toBe(true)
-    expect(w.find('.fc-dialog__title').text())
+    expect(w.find('.el-dialog__title').text())
       .toBe(String(dig(zhCN, 'v2.chain.placeCfgTitle')).replace('{name}', '签名校验'))
     expect(one(w, 'chn-placecfg-dialog').text()).toContain(renderedZh('v2.chain.placeCfgHint'))
   })
@@ -261,5 +284,34 @@ describe('PlacementConfigDialog — testidPrefix（第 7 条，S25-F2b 侧栏复
     expect(one(w, 'pnl-placecfg-error').exists()).toBe(true)
     // id/for 配对随前缀（可访问性随迁）
     expect(w.find('label.placecfg-label').attributes('for')).toBe('pnl-placecfg-input')
+  })
+})
+
+describe('PlacementConfigDialog — JSON Schema Editor + JSON Editor 双模式', () => {
+  it('有内置 JSON Schema 时默认渲染表单模式，可切换至 JSON 编辑器并保留配置', async () => {
+    getBuiltinSchemaMock.mockResolvedValue({
+      config_schema: {
+        type: 'object',
+        properties: {
+          qps: { type: 'integer', title: '每秒请求数', default: 100 }
+        }
+      }
+    })
+    const w = factory({ pluginTypeId: 'rate-limit', bindingConfig: '{"qps":50}' })
+    await open(w, { pluginTypeId: 'rate-limit', bindingConfig: '{"qps":50}' })
+    expect(one(w, 'chn-placecfg-mode-form').exists()).toBe(true)
+    expect(one(w, 'chn-placecfg-mode-json').exists()).toBe(true)
+    expect(one(w, 'chn-placecfg-form').exists()).toBe(true)
+
+    await one(w, 'chn-placecfg-mode-json').trigger('click')
+    await flushPromises()
+    expect(one(w, 'chn-placecfg-form').exists()).toBe(false)
+    const ta = w.find('textarea[data-testid="chn-placecfg-input"]')
+    expect(ta.exists()).toBe(true)
+    expect((ta.element as HTMLTextAreaElement).value).toContain('"qps": 50')
+
+    await one(w, 'chn-placecfg-mode-form').trigger('click')
+    await flushPromises()
+    expect(one(w, 'chn-placecfg-form').exists()).toBe(true)
   })
 })

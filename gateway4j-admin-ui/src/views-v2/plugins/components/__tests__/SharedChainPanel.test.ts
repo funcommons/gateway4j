@@ -64,6 +64,16 @@ const mocks = vi.hoisted(() => ({
   canEdit: vi.fn(() => true)
 }))
 
+vi.mock('@/components-v2/editor/FcCodeEditor.vue', () => ({
+  default: {
+    name: 'FcCodeEditor',
+    inheritAttrs: false,
+    props: { modelValue: { type: String, default: '' }, disabled: Boolean, rows: Number, ariaLabel: String },
+    emits: ['update:modelValue'],
+    template: `<div class="cde-stub"><textarea v-bind="$attrs" :value="modelValue" :disabled="disabled" @input="$emit('update:modelValue', $event.target.value)"></textarea></div>`
+  }
+}))
+
 vi.mock('@/api/plugins', () => ({
   listGlobalChain: mocks.listGlobalChain,
   listPlugins: mocks.listPlugins,
@@ -260,7 +270,9 @@ describe('S26-F4a — 段隔离：共享段面板零路由段写操作', () => {
     await flushPromises()
     await one(w, 'scp-pick-cache').trigger('click')
     await flushPromises()
-    await one(w, 'scp-down-b-sign').trigger('click')
+    await one(w, 'scp-card-b-sign').trigger('dragstart')
+    await one(w, 'scp-card-b-logging').trigger('dragover')
+    await one(w, 'scp-card-b-logging').trigger('drop')
     await flushPromises()
     await one(w, 'scp-placecfg-b-sign').trigger('click')
     await flushPromises()
@@ -276,7 +288,7 @@ describe('S26-F4a — 段隔离：共享段面板零路由段写操作', () => {
 
 // ── 取数与渲染 ───────────────────────────────────────────────────────────
 describe('S26-F4a — 取数与渲染', () => {
-  it('mount 即拉三源（global-chain + plugins 全量 + builtin-types）；头部出标题 / 说明 / 在链页打开；根 testid scp-panel', async () => {
+  it('mount 即拉三源（global-chain + plugins 全量 + builtin-types）；头部出标题与数量；根 testid scp-panel', async () => {
     const w = await factory()
     expect(one(w, 'scp-panel').exists(), '根元素应带 scp-panel').toBe(true)
     expect(mocks.listGlobalChain).toHaveBeenCalledTimes(1)
@@ -284,7 +296,7 @@ describe('S26-F4a — 取数与渲染', () => {
     expect(mocks.listPlugins).toHaveBeenCalledWith({ page: 1, pageSize: 200 })
     expect(mocks.listBuiltinTypes).toHaveBeenCalledTimes(1)
     expect(one(w, 'scp-panel').text()).toContain(t('v2.sharedChainPanel.title'))
-    expect(one(w, 'scp-panel').text()).toContain(t('v2.sharedChainPanel.subtitle'))
+    expect(one(w, 'scp-count').text()).toBe('3')
     w.unmount()
   })
 
@@ -296,7 +308,7 @@ describe('S26-F4a — 取数与渲染', () => {
     expect(one(w, 'scp-card-b-sign').attributes('data-state')).toBe('enabled')
     const cTracing = one(w, 'scp-card-b-tracing')
     expect(cTracing.attributes('data-state')).toBe('disabled')
-    expect(cTracing.text()).toContain(t('v2.chain.disabledLabel'))
+    expect(cTracing.text()).not.toContain(t('v2.chain.disabledLabel'))
     // 阶段徽章 = 位置行内联 stages：b-sign PRE → 前置；b-logging 双向 → 前后；tracing 空 → 不渲染
     expect(one(w, 'scp-stage-b-sign').text()).toContain(t('v2.chain.stagePre'))
     expect(one(w, 'scp-stage-b-logging').text()).toContain(t('v2.chain.stageAround'))
@@ -308,10 +320,9 @@ describe('S26-F4a — 取数与渲染', () => {
     w.unmount()
   })
 
-  it('段尾收束行 scp-forward：文案 =「→ 各路由的路由段 → 转发」', async () => {
+  it('极简面板不渲染冗余说明与段尾提示行', async () => {
     const w = await factory()
-    expect(one(w, 'scp-forward').exists()).toBe(true)
-    expect(one(w, 'scp-forward').text()).toContain(t('v2.sharedChainPanel.tailNote'))
+    expect(one(w, 'scp-forward').exists()).toBe(false)
     w.unmount()
   })
 })
@@ -368,15 +379,15 @@ describe('S26-F4a — 定义总开关（enable/disablePlugin 定义行主键）'
   })
 })
 
-// ── 写操作：↑↓ 排序（sortGlobalChain 全量 binding_ids）────────────────────
-describe('S26-F4a — 上下移排序（sortGlobalChain 全量显示序）', () => {
-  it('首卡 up 禁用、尾卡 down 禁用；down 首卡 → sortGlobalChain([\'b-logging\',\'b-sign\',\'b-tracing\'])（恰 1 个入参）→ 重拉 + emit changed', async () => {
+// ── 写操作：拖拽排序（sortGlobalChain 全量 binding_ids）──────────────────
+describe('S26-F4a — 拖拽排序（sortGlobalChain 全量显示序）', () => {
+  it('拖拽首卡到次卡 → sortGlobalChain([\'b-logging\',\'b-sign\',\'b-tracing\'])（恰 1 个入参）→ 重拉 + emit changed', async () => {
     const w = await factory()
-    expect(one(w, 'scp-up-b-sign').attributes('disabled'), '首卡 up 应禁用').toBeDefined()
-    expect(one(w, 'scp-down-b-tracing').attributes('disabled'), '尾卡 down 应禁用').toBeDefined()
-    expect(one(w, 'scp-down-b-sign').attributes('disabled')).toBeUndefined()
+    expect(one(w, 'scp-card-b-sign').attributes('draggable')).toBe('true')
     mocks.listGlobalChain.mockClear()
-    await one(w, 'scp-down-b-sign').trigger('click')
+    await one(w, 'scp-card-b-sign').trigger('dragstart')
+    await one(w, 'scp-card-b-logging').trigger('dragover')
+    await one(w, 'scp-card-b-logging').trigger('drop')
     await flushPromises()
     expect(mocks.sortGlobalChain).toHaveBeenCalledTimes(1)
     expect(mocks.sortGlobalChain).toHaveBeenCalledWith(['b-logging', 'b-sign', 'b-tracing'])
@@ -386,16 +397,20 @@ describe('S26-F4a — 上下移排序（sortGlobalChain 全量显示序）', () 
     w.unmount()
   })
 
-  it('up 尾卡 → 新序 [\'b-sign\',\'b-tracing\',\'b-logging\']；排序失败 → 重拉回滚 + scp-action-error（e.message）+ 不 emit changed', async () => {
+  it('拖拽尾卡到次卡 → 新序 [\'b-sign\',\'b-tracing\',\'b-logging\']；排序失败 → 重拉回滚 + scp-action-error（e.message）+ 不 emit changed', async () => {
     const w = await factory()
-    await one(w, 'scp-up-b-tracing').trigger('click')
+    await one(w, 'scp-card-b-tracing').trigger('dragstart')
+    await one(w, 'scp-card-b-logging').trigger('dragover')
+    await one(w, 'scp-card-b-logging').trigger('drop')
     await flushPromises()
     expect(mocks.sortGlobalChain).toHaveBeenCalledWith(['b-sign', 'b-tracing', 'b-logging'])
     w.unmount()
 
     const w2 = await factory()
     mocks.sortGlobalChain.mockRejectedValueOnce(new Error('sort rejected'))
-    await one(w2, 'scp-up-b-tracing').trigger('click')
+    await one(w2, 'scp-card-b-tracing').trigger('dragstart')
+    await one(w2, 'scp-card-b-logging').trigger('dragover')
+    await one(w2, 'scp-card-b-logging').trigger('drop')
     await flushPromises()
     expect(one(w2, 'scp-action-error').text()).toContain('sort rejected')
     expect(cardIds(w2), '失败应回滚为重拉后的权威序').toEqual(['b-sign', 'b-logging', 'b-tracing'])

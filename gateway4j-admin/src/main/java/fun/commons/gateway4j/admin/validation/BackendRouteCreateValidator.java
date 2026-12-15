@@ -16,12 +16,8 @@ public class BackendRouteCreateValidator implements ConstraintValidator<ValidBac
             return true;
         }
         boolean valid = true;
-        if (isBlank(request.path())) {
-            report(context, "path", "后置路由 path 必填");
-            valid = false;
-        }
         if (isBlank(request.upstreamUrl())) {
-            report(context, "upstreamUrl", "后置路由 upstream_url 必填");
+            report(context, "upstreamUrl", "服务上游地址必填");
             valid = false;
         }
         return valid;

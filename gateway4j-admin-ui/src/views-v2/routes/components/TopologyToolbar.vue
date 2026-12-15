@@ -31,14 +31,41 @@
       <!-- Right: create entries as one non-breaking group pushed right (margin-left:auto);
            when the row cannot fit it the whole group wraps together and stays right-aligned
            (S27-W1 fix M1 — previously the last button wrapped alone to a left-aligned line) -->
-      <span class="rt-toolbar-create">
-        <FcButton v-if="canEdit" variant="secondary" data-testid="rt-create-dispatch" @click="emit('createDispatch')">
-          <FcIcon name="ri-git-merge-line" :size="14" />
-          <span>{{ t('v2.routeToolbar.createDispatch') }}</span>
-        </FcButton>
-        <FcButton v-if="canEdit" variant="primary" data-testid="rt-create" :icon="Plus" @click="emit('create')">
-          {{ t('v2.routeToolbar.create') }}
-        </FcButton>
+      <!-- Right: draggable node palette (drag onto canvas to place & create, or click to create) -->
+      <span v-if="canEdit" class="rt-toolbar-palette" data-testid="rt-palette">
+        <span
+          class="rt-palette-chip is-domain"
+          draggable="true"
+          data-testid="rt-create"
+          :title="t('v2.routeToolbar.createDomain')"
+          @dragstart="onPaletteDragStart($event, 'DOMAIN')"
+          @click="emit('create')"
+        >
+          <FcIcon name="ri-global-line" :size="13" />
+          <span>{{ t('v2.overview.nodeDomain') }}</span>
+        </span>
+        <span
+          class="rt-palette-chip is-rule"
+          draggable="true"
+          data-testid="rt-create-rule"
+          :title="t('v2.routeToolbar.createRule')"
+          @dragstart="onPaletteDragStart($event, 'RULE')"
+          @click="emit('createRule')"
+        >
+          <FcIcon name="ri-git-branch-line" :size="13" />
+          <span>{{ t('v2.overview.nodeRule') }}</span>
+        </span>
+        <span
+          class="rt-palette-chip is-service"
+          draggable="true"
+          data-testid="rt-create-service"
+          :title="t('v2.routeToolbar.createService')"
+          @dragstart="onPaletteDragStart($event, 'SERVICE')"
+          @click="emit('createService')"
+        >
+          <FcIcon name="ri-server-line" :size="13" />
+          <span>{{ t('v2.overview.nodeBackend') }}</span>
+        </span>
       </span>
     </div>
 
@@ -77,8 +104,14 @@ defineOptions({ name: 'V2RouteTopologyToolbar' })
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus } from '@element-plus/icons-vue'
 import { FcButton, FcIcon } from '@/components'
+
+function onPaletteDragStart(e: DragEvent, role: 'DOMAIN' | 'RULE' | 'SERVICE') {
+  if (!e.dataTransfer) return
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData('application/x-gw4j-node-role', role)
+  e.dataTransfer.setData('text/plain', role)
+}
 // routeSimulate 运行时走动态 import（见 runWho——List.vue S13-U8-E 同款）；形状归纳在 whoSimulate
 import { WHO_METHODS, summarizeWho, type WhoOutcome, type WhoResolvedPayload } from './whoSimulate'
 
@@ -92,6 +125,8 @@ defineProps<Props>()
 const emit = defineEmits<{
   create: []
   createDispatch: []
+  createRule: []
+  createService: []
   whoResolved: [payload: WhoResolvedPayload]
 }>()
 
@@ -232,6 +267,49 @@ async function runWho() {
 .rt-who-none { color: var(--app-text); }
 
 .rt-who-via { color: var(--app-text-tertiary); }
+
+.rt-toolbar-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.rt-palette-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--app-radius-lg);
+  border: 1px solid transparent;
+  cursor: grab;
+  user-select: none;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+
+  &:active {
+    cursor: grabbing;
+  }
+  &:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--app-shadow-sm);
+  }
+  &.is-domain {
+    color: var(--app-accent-text-on-tint);
+    background: color-mix(in srgb, var(--app-primary) 10%, var(--app-bg-card));
+    border-color: color-mix(in srgb, var(--app-primary) 45%, transparent);
+  }
+  &.is-rule {
+    color: color-mix(in srgb, var(--app-secondary) 75%, var(--app-text));
+    background: color-mix(in srgb, var(--app-secondary) 11%, var(--app-bg-card));
+    border-color: color-mix(in srgb, var(--app-secondary) 45%, transparent);
+  }
+  &.is-service {
+    color: var(--app-color-success-text);
+    background: color-mix(in srgb, var(--app-color-success) 10%, var(--app-bg-card));
+    border-color: color-mix(in srgb, var(--app-color-success) 45%, transparent);
+  }
+}
 
 .rt-who-debug {
   color: var(--app-accent-text-on-tint);

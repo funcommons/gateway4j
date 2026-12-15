@@ -8,13 +8,52 @@
        layout reset / node add button / context menu / shadow warning marker — all
        default-off, DOM identical when not enabled (edgesRendered === edges while idle). -->
   <div ref="topoScrollEl" class="topo-scroll" :class="{ 'is-fitted': fitScale < 1, 'is-panzoom': panZoom, 'is-panning': pzPanning }">
-    <div ref="viewportEl" class="topo-viewport" :style="viewportStyle" @wheel="onPzWheel" @pointerdown="onPzPointerDown">
+    <div
+      ref="viewportEl"
+      class="topo-viewport"
+      :class="{ 'is-drop-active': paletteDropActive }"
+      :style="viewportStyle"
+      @wheel="onPzWheel"
+      @pointerdown="onPzPointerDown"
+      @dragover="onCanvasDragOver"
+      @dragleave="onCanvasDragLeave"
+      @drop="onCanvasDrop"
+    >
       <div class="topo-stage" :style="stageStyle">
       <div class="topo-dots" aria-hidden="true"></div>
       <svg class="topo-edges" :width="canvasW" :height="canvasH" aria-hidden="true">
-        <g v-for="e in edgesRendered" :key="e.key" class="topo-edge" :data-testid="e.key">
+        <g
+          v-for="e in edgesRendered"
+          :key="e.key"
+          class="topo-edge"
+          :class="{ 'is-editable': connectable && e.editable }"
+          :data-testid="e.key"
+        >
           <path :d="e.d" />
+          <path
+            v-if="connectable && e.editable"
+            class="topo-edge-hit"
+            :d="e.d"
+            @pointerdown.stop
+          />
+          <g
+            v-if="connectable && e.editable"
+            class="topo-edge-del"
+            :transform="`translate(${e.mx}, ${e.my})`"
+            :data-testid="`topo-edge-del-${e.from}-${e.to}`"
+            @pointerdown.stop
+            @click.stop="emit('edgeDisconnect', e)"
+          >
+            <circle r="9" class="topo-edge-del-bg" />
+            <path d="M -3.2 -3.2 L 3.2 3.2 M 3.2 -3.2 L -3.2 3.2" class="topo-edge-del-x" />
+            <title>{{ t('v2.edgeRule.disconnect') }}</title>
+          </g>
         </g>
+        <path
+          v-if="connectPreviewD"
+          class="topo-connect-preview"
+          :d="connectPreviewD"
+        />
       </svg>
       <!-- OPT-1: route nodes (routeId non-null) drill down on dblclick/Enter; chain node
            navigates via click/Enter (role=link); single click on a route node = select (parent
@@ -26,7 +65,7 @@
         v-for="n in nodes"
         :key="n.key"
         class="topo-node"
-        :class="[`is-${n.kind}`, { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': isDraftDim(n), 'is-selected': isNodeSelected(n), 'is-dragging': dragState != null && dragState.key === n.key, 'is-focused': focusedKey === n.key }, n.compact ? 'is-compact' : '']"
+        :class="[`is-${n.kind}`, n.nodeRole ? `is-role-${n.nodeRole}` : '', { 'is-dim': n.kind === 'client', 'is-drillable': n.routeId != null || n.kind === 'chain', 'is-draft': isDraftDim(n), 'is-selected': isNodeSelected(n), 'is-dragging': dragState != null && dragState.key === n.key, 'is-focused': focusedKey === n.key, 'is-connect-target': connectState != null && connectState.hoverTargetKey === n.key }, n.compact ? 'is-compact' : '']"
         :style="nodeStyle(n)"
         :data-testid="`topo-node-${n.key}`"
         :data-selected="isNodeSelected(n) ? 'true' : undefined"
@@ -60,7 +99,40 @@
           <span class="tn-name">{{ n.name }}</span>
           <span v-if="n.typeLabel" class="tn-type">{{ n.typeLabel }}</span>
         </div>
-        <div v-if="n.meta" class="tn-meta">{{ n.meta }}</div>
+        <div v-if="n.host" class="tn-host" :data-testid="`topo-host-${n.eid}`" :title="n.host">
+          <FcIcon name="ri-global-line" :size="11" />
+          <span class="tn-host-text">{{ n.host }}</span>
+        </div>
+        <div v-if="n.meta || (n.pluginCount ?? 0) > 0 || (n.filterCount ?? 0) > 0 || (n.predicateCount ?? 0) > 0" class="tn-sub">
+          <span v-if="n.meta" class="tn-meta">{{ n.meta }}</span>
+          <span
+            v-if="(n.pluginCount ?? 0) > 0"
+            class="tn-badge is-plugin"
+            :data-testid="`topo-plugin-count-${n.eid}`"
+            :title="n.pluginTitle || undefined"
+          >
+            <FcIcon name="ri-plug-line" :size="10" />
+            <span>{{ t('v2.routeTopology.pluginCount', { n: n.pluginCount }) }}</span>
+          </span>
+          <span
+            v-if="(n.filterCount ?? 0) > 0"
+            class="tn-badge is-filter"
+            :data-testid="`topo-filter-count-${n.eid}`"
+            :title="n.filterTitle || undefined"
+          >
+            <FcIcon name="ri-filter-3-line" :size="10" />
+            <span>{{ t('v2.routeTopology.filterCount', { n: n.filterCount }) }}</span>
+          </span>
+          <span
+            v-if="(n.predicateCount ?? 0) > 0"
+            class="tn-badge is-predicate"
+            :data-testid="`topo-predicate-count-${n.eid}`"
+            :title="n.predicateTitle || undefined"
+          >
+            <FcIcon name="ri-equalizer-line" :size="10" />
+            <span>{{ t('v2.routeTopology.predicateCount', { n: n.predicateCount }) }}</span>
+          </span>
+        </div>
         <!-- S14-U2 / S23-U2: chain node body — one line for the single list (title = full
              names on hover) / one degraded line -->
         <template v-if="n.kind === 'chain'">
@@ -108,6 +180,25 @@
         >
           <FcIcon name="ri-add-line" :size="12" />
         </button>
+        <!-- 拖线连接锚点：路由节点右侧圆点，拖向任意服务或子路由松开即弹窗配置路由规则 -->
+        <span
+          v-if="connectable && n.kind === 'dispatch'"
+          class="tn-port-out"
+          :data-testid="`topo-port-out-${n.key}`"
+          :title="t('v2.routeTopology.dragConnectHint')"
+          @pointerdown.stop.prevent="startConnect($event, n)"
+          @click.stop
+          @dblclick.stop
+        />
+        <!-- 右下角缩放手柄：拖动可放大/缩小节点宽高，连线锚点实时跟随 -->
+        <span
+          v-if="nodeDrag"
+          class="tn-resize"
+          :data-testid="`topo-resize-${n.key}`"
+          @pointerdown.stop.prevent="startResize($event, n)"
+          @click.stop
+          @dblclick.stop
+        />
       </div>
       <!-- S28-U2 R2：连线标签独立顶层 —— 在节点之后渲染，节点永远盖不住标签；整层
            pointer-events:none 不影响点节点 / 拖节点 / 右键。锚点 lx/ly 由布局侧沿曲线
@@ -115,8 +206,14 @@
            完整文字 fullLabel 进 <title>（截断由布局侧完成）。
            S28-P：显式 z-index:3 —— 恒在节点（含拖动中 is-dragging=2）之上、低于浮动
            工具条（.pz-ui=5）；层级表见样式区注释，SCSS 改值须同步此处与 FV-P 测试。 -->
-      <svg class="topo-edge-labels" :width="canvasW" :height="canvasH" aria-hidden="true" style="position: absolute; top: 0; left: 0; pointer-events: none; z-index: 3">
-        <g v-for="e in edgesRendered" :key="e.key">
+      <svg v-if="showEdgeLabels" class="topo-edge-labels" :width="canvasW" :height="canvasH" aria-hidden="true" style="position: absolute; top: 0; left: 0; pointer-events: none; z-index: 3">
+        <g
+          v-for="e in edgesRendered"
+          :key="e.key"
+          :class="{ 'is-editable-label': connectable && e.editable, 'is-selected-label': selectedEdgeKey !== '' && selectedEdgeKey === e.key }"
+          @pointerdown="connectable && e.editable ? $event.stopPropagation() : undefined"
+          @click="connectable && e.editable ? ($event.stopPropagation(), emit('edgeClick', e)) : undefined"
+        >
           <rect v-if="e.overlap" class="topo-edge-label-plate" :x="e.lx - e.lw / 2 - 3" :y="e.ly - 21" :width="e.lw + 6" :height="20" rx="4" />
           <text
             v-if="e.label"
@@ -192,9 +289,12 @@ const props = withDefaults(defineProps<{
   nodeDrag?: boolean // S27-F1a 用：true = 节点可拖动（从节点起拖、位移 >4px、÷ 总缩放；需 panZoom 手势通道）；缺省 false
   positions?: Record<string, NodePosition> // S27-F1a 用：按节点 key 的渲染位置覆盖（拖动布局松手后父组件回写）；缺省 = 用节点自身 x/y
   selectedNodeKey?: string // S27-F1a 用：按节点 key 选中（网关等 routeId=null 的节点也能选中）；给出时优先于 selectedRouteId
+  selectedEdgeKey?: string // 选中连线 key（高亮该连线及标签）
   focusKey?: string // S27-F1a 用：变化 → 该节点平移进视野（缩放不变）+ is-focused 约 2 秒脉冲
   showAddButton?: boolean // S27-F1a 用：true = 选中节点上的「＋」（仅网关/分发）；文案 zoomLabels.addNode
   contextMenu?: boolean // S27-F1a 用：true = 节点右键 → preventDefault + emit nodeContextmenu；缺省浏览器默认菜单
+  connectable?: boolean // true = 路由节点右侧展示拖线锚点，可连线服务/子路由，且可点击已有连线编辑规则
+  showEdgeLabels?: boolean // 是否在连线上渲染文字标签（默认 true；路由拓扑页传 false 保持画布极简）
 }>(), {
   selectedRouteId: '',
   chainText: '',
@@ -205,16 +305,23 @@ const props = withDefaults(defineProps<{
   panZoom: false,
   nodeDrag: false,
   selectedNodeKey: '',
+  selectedEdgeKey: '',
   showAddButton: false,
-  contextMenu: false
+  contextMenu: false,
+  connectable: false,
+  showEdgeLabels: true
 })
 
 const emit = defineEmits<{
   (e: 'nodeClick' | 'nodeDblclick' | 'nodeEnter' | 'nodeSpace', n: LaidNode): void
-  (e: 'nodeMove', pos: { key: string; x: number; y: number }): void
+  (e: 'nodeMove', pos: { key: string; x: number; y: number; w?: number; h?: number }): void
   (e: 'nodeAdd', n: LaidNode, anchor: { x: number; y: number }): void
   (e: 'autoLayout'): void
   (e: 'nodeContextmenu', n: LaidNode, pos: { x: number; y: number }): void
+  (e: 'edgeConnect', source: LaidNode, target: LaidNode): void
+  (e: 'edgeClick', edge: LaidEdge): void
+  (e: 'edgeDisconnect', edge: LaidEdge): void
+  (e: 'nodeDrop', role: 'DOMAIN' | 'RULE' | 'SERVICE', pos: { x: number; y: number }): void
 }>()
 
 const { t } = useI18n()
@@ -260,10 +367,13 @@ function renderedPos(n: LaidNode): NodePosition {
   return props.positions?.[n.key] ?? { x: n.x, y: n.y }
 }
 
-/** S27-F1a：节点内联几何样式（缺省输出与原模板逐字符一致） */
+/** S27-F1a：节点内联几何样式（缺省输出与原模板逐字符一致；支持右下角缩放临时尺寸） */
 function nodeStyle(n: LaidNode): Record<string, string> {
   const p = renderedPos(n)
-  return { left: `${p.x}px`, top: `${p.y}px`, width: `${n.w}px`, height: `${n.h}px` }
+  const r = resizeState.value != null && resizeState.value.key === n.key ? resizeState.value : null
+  const w = r ? r.w : n.w
+  const h = r ? r.h : n.h
+  return { left: `${p.x}px`, top: `${p.y}px`, width: `${w}px`, height: `${h}px` }
 }
 
 /** S27-F1a：无障碍微调 —— 选中节点聚焦时 Shift+方向键 ±10px 上抛 nodeMove（父组件持有位置） */
@@ -274,7 +384,14 @@ function onNodeKeydown(e: KeyboardEvent, n: LaidNode): void {
   const dx = e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0
   const dy = e.key === 'ArrowUp' ? -10 : e.key === 'ArrowDown' ? 10 : 0
   e.preventDefault()
-  emit('nodeMove', { key: n.key, x: p.x + dx, y: p.y + dy })
+  const saved = props.positions?.[n.key]
+  emit('nodeMove', {
+    key: n.key,
+    x: p.x + dx,
+    y: p.y + dy,
+    ...(saved?.w != null ? { w: saved.w } : {}),
+    ...(saved?.h != null ? { h: saved.h } : {})
+  })
 }
 
 /** S27-F1a：右键 —— 仅 contextMenu 开启时拦截浏览器默认菜单并上抛视口坐标 */
@@ -484,7 +601,9 @@ function pzNodeKeyOf(el: Element | null): string | null {
 }
 
 function onPzPointerDown(e: PointerEvent): void {
-  if (!props.panZoom || pzViewW.value <= 0 || pzViewH.value <= 0) return
+  if (!props.panZoom) return
+  if (pzViewW.value <= 0 || pzViewH.value <= 0) pzMeasure()
+  if (pzViewW.value <= 0 || pzViewH.value <= 0) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   pzPointerId = e.pointerId
   pzStartX = e.clientX
@@ -554,9 +673,16 @@ function finalizePzGesture(pointerId: number | null): void {
   if (pzDragged) {
     // 超过阈值的拖动（无论起拖点）→ 松手后的那次 click 不触发节点选中
     pzClickSuppressed = true
-    // S27-F1a：节点拖动松手 → 上抛最终舞台坐标（取整）；父组件回写 positions 后接管渲染
+    // S27-F1a：节点拖动松手 → 上抛最终舞台坐标（取整，保留自定义宽高）；父组件回写 positions 后接管渲染
     if (pzNodeDragKey != null && dragState.value != null) {
-      emit('nodeMove', { key: dragState.value.key, x: dragState.value.x, y: dragState.value.y })
+      const saved = props.positions?.[dragState.value.key]
+      emit('nodeMove', {
+        key: dragState.value.key,
+        x: dragState.value.x,
+        y: dragState.value.y,
+        ...(saved?.w != null ? { w: saved.w } : {}),
+        ...(saved?.h != null ? { h: saved.h } : {})
+      })
     }
     if (pointerId != null && (!pzOnNode || pzNodeDragKey != null)) {
       try {
@@ -596,20 +722,68 @@ watch(() => props.nodes, (list) => {
   })
 })
 
-// ── S27-F1a：拖动中连线实时跟随 ─────────────────────────────────────────
-// 未拖动时 edgesRendered === props.edges（同一引用，DOM 一字不变）；拖动中仅重算以被拖节点
-// 为端点的那几条。S28-U3：两端判定不再从 key 正则反拆（id 含连字符时贪婪拆错 → 拖动跟随
-// 失效），改用 LaidEdge.from/to 显式字段；几何 + 标签（挪位 / 重叠 / 截断）与静止 edges 共用
-// useTopologyLayout.buildEdgeGeom 同一套算法，被拖节点按临时位置当障碍参与标签避让。
-// S27-FV-b（独立评审）接线约定：被拖节点之外的另一端点读 props.nodes 上的 laid 坐标 —— 布局侧
-// 已按 positions 覆盖它。页面必须把同一个 positions 同时传给 useTopologyLayout 与本组件，
-// 只传组件的话拖动中另一端会退回自动布局位置（连线脱手）。
+// ── 节点右下角拖拽缩放（w: 150..640, h: baseH..320；松手通过 nodeMove 持久化）──
+const NODE_MIN_W = 150
+const NODE_MAX_W = 640
+const NODE_MIN_H = 52
+const NODE_MAX_H = 320
+const resizeState = ref<{ key: string; w: number; h: number } | null>(null)
+let resizeOrigin: { key: string; x: number; y: number; startX: number; startY: number; baseW: number; baseH: number } | null = null
+
+function startResize(e: PointerEvent, n: LaidNode): void {
+  if (!props.nodeDrag) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  const p = renderedPos(n)
+  resizeOrigin = {
+    key: n.key,
+    x: p.x,
+    y: p.y,
+    startX: e.clientX,
+    startY: e.clientY,
+    baseW: n.w,
+    baseH: n.h
+  }
+  resizeState.value = { key: n.key, w: n.w, h: n.h }
+  window.addEventListener('pointermove', onResizeMove)
+  window.addEventListener('pointerup', onResizeEnd)
+  window.addEventListener('pointercancel', onResizeEnd)
+}
+
+function onResizeMove(e: PointerEvent): void {
+  if (!resizeOrigin) return
+  const scale = props.panZoom ? (pzScale.value || 1) : (fitScale.value || 1)
+  const dx = (e.clientX - resizeOrigin.startX) / scale
+  const dy = (e.clientY - resizeOrigin.startY) / scale
+  const w = Math.max(NODE_MIN_W, Math.min(NODE_MAX_W, Math.round(resizeOrigin.baseW + dx)))
+  const h = Math.max(NODE_MIN_H, Math.min(NODE_MAX_H, Math.round(resizeOrigin.baseH + dy)))
+  resizeState.value = { key: resizeOrigin.key, w, h }
+}
+
+function onResizeEnd(): void {
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', onResizeEnd)
+  window.removeEventListener('pointercancel', onResizeEnd)
+  const origin = resizeOrigin
+  const cur = resizeState.value
+  resizeOrigin = null
+  resizeState.value = null
+  if (!origin || !cur) return
+  if (cur.w !== origin.baseW || cur.h !== origin.baseH) {
+    emit('nodeMove', { key: origin.key, x: origin.x, y: origin.y, w: cur.w, h: cur.h })
+  }
+}
+
+// ── S27-F1a：拖动 / 缩放中连线实时跟随 ──────────────────────────────────
 const edgesRendered = computed<LaidEdge[]>(() => {
   const d = dragState.value
-  if (!d) return props.edges
-  const moved = props.nodes.find((n) => n.key === d.key)
+  const r = resizeState.value
+  if (!d && !r) return props.edges
+  const activeKey = d ? d.key : r!.key
+  const moved = props.nodes.find((n) => n.key === activeKey)
   if (!moved) return props.edges
-  const tempBox = { x: d.x, y: d.y, w: moved.w, h: moved.h }
+  const tempBox = d
+    ? { x: d.x, y: d.y, w: moved.w, h: moved.h }
+    : { x: moved.x, y: moved.y, w: r!.w, h: r!.h }
   const involved = (e: LaidEdge) => e.from === moved.eid || e.to === moved.eid
   const obstacles: LabelBox[] = props.nodes.map((n) => (n.key === moved.key ? tempBox : { x: n.x, y: n.y, w: n.w, h: n.h }))
   const occupied = props.edges.filter((e) => !involved(e) && e.lw > 0).map(edgeLabelBox)
@@ -619,9 +793,133 @@ const edgesRendered = computed<LaidEdge[]>(() => {
     if (!other) return e
     const s = e.from === moved.eid ? tempBox : { x: other.x, y: other.y, w: other.w, h: other.h }
     const t = e.from === moved.eid ? { x: other.x, y: other.y, w: other.w, h: other.h } : tempBox
-    return buildEdgeGeom({ key: e.key, from: e.from, to: e.to, s, t, fullLabel: e.fullLabel, obstacles, occupied })
+    const next = buildEdgeGeom({ key: e.key, from: e.from, to: e.to, s, t, fullLabel: e.fullLabel, obstacles, occupied })
+    return {
+      ...next,
+      conditionId: e.conditionId,
+      conditionType: e.conditionType,
+      operator: e.operator,
+      conditionKey: e.conditionKey,
+      conditionValue: e.conditionValue,
+      priority: e.priority,
+      editable: e.editable
+    }
   })
 })
+
+// ── 拖线连接：从路由节点右侧锚点拖向服务/子路由松开即触发 edgeConnect ────────
+interface ConnectDragState {
+  source: LaidNode
+  sx: number
+  sy: number
+  tx: number
+  ty: number
+  hoverTargetKey: string | null
+}
+const connectState = ref<ConnectDragState | null>(null)
+
+const connectPreviewD = computed(() => {
+  const c = connectState.value
+  if (!c) return ''
+  const dx = Math.max(40, Math.abs(c.tx - c.sx) / 2)
+  return `M ${c.sx} ${c.sy} C ${c.sx + dx} ${c.sy}, ${c.tx - dx} ${c.ty}, ${c.tx} ${c.ty}`
+})
+
+function clientToStage(clientX: number, clientY: number): { x: number; y: number } {
+  const rect = viewportEl.value?.getBoundingClientRect()
+  if (!rect) return { x: 0, y: 0 }
+  if (props.panZoom) {
+    const s = pzScale.value || 1
+    return { x: (clientX - rect.left - pzTx.value) / s, y: (clientY - rect.top - pzTy.value) / s }
+  }
+  const s = fitScale.value || 1
+  return { x: (clientX - rect.left) / s, y: (clientY - rect.top) / s }
+}
+
+function findConnectTarget(stageX: number, stageY: number, sourceEid: string): LaidNode | null {
+  for (const n of props.nodes) {
+    if (n.routeId == null || n.eid === sourceEid) continue
+    const p = renderedPos(n)
+    if (stageX >= p.x - 8 && stageX <= p.x + n.w + 8 && stageY >= p.y - 8 && stageY <= p.y + n.h + 8) {
+      return n
+    }
+  }
+  return null
+}
+
+function startConnect(e: PointerEvent, source: LaidNode): void {
+  if (!props.connectable) return
+  const p = renderedPos(source)
+  const sx = p.x + source.w
+  const sy = p.y + source.h / 2
+  connectState.value = { source, sx, sy, tx: sx, ty: sy, hoverTargetKey: null }
+  window.addEventListener('pointermove', onConnectMove)
+  window.addEventListener('pointerup', onConnectEnd)
+  window.addEventListener('pointercancel', onConnectEnd)
+}
+
+function onConnectMove(e: PointerEvent): void {
+  const c = connectState.value
+  if (!c) return
+  const pt = clientToStage(e.clientX, e.clientY)
+  const target = findConnectTarget(pt.x, pt.y, c.source.eid)
+  connectState.value = {
+    ...c,
+    tx: target ? renderedPos(target).x : pt.x,
+    ty: target ? renderedPos(target).y + target.h / 2 : pt.y,
+    hoverTargetKey: target?.key ?? null
+  }
+}
+
+function onConnectEnd(e: PointerEvent): void {
+  window.removeEventListener('pointermove', onConnectMove)
+  window.removeEventListener('pointerup', onConnectEnd)
+  window.removeEventListener('pointercancel', onConnectEnd)
+  const c = connectState.value
+  connectState.value = null
+  if (!c) return
+  const pt = clientToStage(e.clientX, e.clientY)
+  const target = findConnectTarget(pt.x, pt.y, c.source.eid)
+  if (target) {
+    emit('edgeConnect', c.source, target)
+  }
+}
+
+// ── 工具栏节点拖入画布创建（HTML5 DnD → 舞台坐标）────────────────────────
+const paletteDropActive = ref(false)
+
+function readDroppedRole(e: DragEvent): 'DOMAIN' | 'RULE' | 'SERVICE' | null {
+  const dt = e.dataTransfer
+  if (!dt) return null
+  const raw = dt.getData('application/x-gw4j-node-role') || dt.getData('text/plain')
+  if (raw === 'DOMAIN' || raw === 'RULE' || raw === 'SERVICE') return raw
+  // dragover 阶段部分浏览器屏蔽 getData，仅凭 types 判断是否允许放置
+  if (dt.types.includes('application/x-gw4j-node-role')) return 'DOMAIN'
+  return null
+}
+
+function onCanvasDragOver(e: DragEvent): void {
+  if (!props.connectable) return
+  if (!readDroppedRole(e)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  paletteDropActive.value = true
+}
+
+function onCanvasDragLeave(e: DragEvent): void {
+  if (e.currentTarget === e.target) paletteDropActive.value = false
+}
+
+function onCanvasDrop(e: DragEvent): void {
+  paletteDropActive.value = false
+  if (!props.connectable) return
+  const dt = e.dataTransfer
+  const raw = dt?.getData('application/x-gw4j-node-role') || dt?.getData('text/plain')
+  if (raw !== 'DOMAIN' && raw !== 'RULE' && raw !== 'SERVICE') return
+  e.preventDefault()
+  const pt = clientToStage(e.clientX, e.clientY)
+  emit('nodeDrop', raw, { x: Math.max(0, Math.round(pt.x)), y: Math.max(0, Math.round(pt.y)) })
+}
 
 // ── S27-F1a：聚焦（focusKey 变化 → 平移进视野 + is-focused 约 2 秒脉冲）────────────
 // 缩放不变；已在视野内（留 24px 内边距）不动；panzoom 未量到容器时只加脉冲类。
@@ -661,6 +959,14 @@ watch(() => props.focusKey, (k) => {
 onMounted(() => {
   window.addEventListener('resize', onPzResize)
   window.addEventListener('blur', onPzBlur) // S27-FV-b：失焦收尾兜底
+  // v-if 等数据到达后才挂载组件时，props.nodes watch 不会触发；挂载后主动量一次并适应视口
+  if (props.panZoom && !pzFitDone && props.nodes.some((n) => n.routeId != null)) {
+    void nextTick(() => {
+      if (!pzMeasure()) return
+      pzFitDone = true
+      pzFitNow()
+    })
+  }
 })
 
 onBeforeUnmount(() => {
@@ -678,6 +984,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointermove', onPzPointerMove)
   window.removeEventListener('pointerup', onPzPointerUp)
   window.removeEventListener('pointercancel', onPzPointerUp)
+  window.removeEventListener('pointermove', onConnectMove)
+  window.removeEventListener('pointerup', onConnectEnd)
+  window.removeEventListener('pointercancel', onConnectEnd)
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', onResizeEnd)
+  window.removeEventListener('pointercancel', onResizeEnd)
+  resizeState.value = null
+  resizeOrigin = null
 })
 </script>
 
@@ -692,6 +1006,12 @@ onBeforeUnmount(() => {
 }
 .topo-viewport {
   position: relative; min-height: 480px;
+
+  &.is-drop-active {
+    outline: 2px dashed var(--app-primary);
+    outline-offset: -4px;
+    background: color-mix(in srgb, var(--app-primary) 4%, transparent);
+  }
 }
 /* S17-U3 S-1：stage = 节点/边的坐标面（原 canvasW×canvasH），fit 时整体 scale 缩放 */
 .topo-stage {
@@ -703,12 +1023,67 @@ onBeforeUnmount(() => {
   background-image: radial-gradient(circle, color-mix(in srgb, var(--app-border-strong) 28%, transparent) 1px, transparent 1px);
 }
 .topo-edges {
-  position: absolute; top: 0; left: 0;
+  position: absolute; top: 0; left: 0; pointer-events: none;
 }
 .topo-edge path {
   fill: none;
   stroke: color-mix(in srgb, var(--app-border-strong) 55%, transparent);
   stroke-width: 1.6;
+  transition: stroke 0.15s ease, stroke-width 0.15s ease;
+}
+.topo-edge.is-editable {
+  .topo-edge-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 16;
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+  .topo-edge-del {
+    opacity: 0;
+    pointer-events: none;
+    cursor: pointer;
+    transition: opacity 0.14s ease;
+  }
+  .topo-edge-del-bg {
+    fill: var(--app-bg-card);
+    stroke: var(--app-border-strong);
+    stroke-width: 1.4;
+    transition: fill 0.14s ease, stroke 0.14s ease;
+  }
+  .topo-edge-del-x {
+    fill: none;
+    stroke: var(--app-text-secondary);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    transition: stroke 0.14s ease;
+  }
+  &:hover {
+    path:first-child {
+      stroke: var(--app-primary);
+      stroke-width: 2.2;
+    }
+    .topo-edge-del {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+  .topo-edge-del:hover {
+    .topo-edge-del-bg {
+      fill: var(--app-color-danger);
+      stroke: var(--app-color-danger);
+    }
+    .topo-edge-del-x {
+      stroke: #fff;
+    }
+  }
+}
+.topo-connect-preview {
+  fill: none;
+  stroke: var(--app-primary);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
 }
 .topo-edge-label {
   font-size: 10.5px;
@@ -728,6 +1103,20 @@ onBeforeUnmount(() => {
   fill: var(--app-bg-card);
   stroke: color-mix(in srgb, var(--app-border-strong) 40%, transparent);
 }
+.is-editable-label {
+  pointer-events: auto;
+  cursor: pointer;
+
+  &:hover .topo-edge-label,
+  &.is-selected-label .topo-edge-label {
+    fill: var(--app-primary);
+    font-weight: 600;
+  }
+  &:hover .topo-edge-label-plate,
+  &.is-selected-label .topo-edge-label-plate {
+    stroke: var(--app-primary);
+  }
+}
 
 /* 节点卡：白底圆角 + 类型色边框（violet=分发 / warning 暖色=网关 / 绿系 chip=上游） */
 .topo-node {
@@ -741,17 +1130,39 @@ onBeforeUnmount(() => {
   box-shadow: var(--app-shadow-sm);
 
   &.is-dispatch {
-    border-color: color-mix(in srgb, var(--ov-violet) 45%, transparent);
-    background: color-mix(in srgb, var(--ov-violet) 4%, var(--app-bg-card));
+    border-color: color-mix(in srgb, var(--ov-violet) 48%, transparent);
+    background: color-mix(in srgb, var(--ov-violet) 10%, var(--app-bg-card));
 
     .tn-type {
-      color: color-mix(in srgb, var(--ov-violet) 60%, var(--app-text));
-      background: color-mix(in srgb, var(--ov-violet) 12%, transparent);
+      color: color-mix(in srgb, var(--ov-violet) 72%, var(--app-text));
+      background: color-mix(in srgb, var(--ov-violet) 16%, transparent);
+    }
+  }
+  &.is-role-domain {
+    border-color: color-mix(in srgb, var(--app-primary) 48%, transparent);
+    background: color-mix(in srgb, var(--app-primary) 9%, var(--app-bg-card));
+
+    .tn-type {
+      color: var(--app-accent-text-on-tint);
+      background: color-mix(in srgb, var(--app-primary) 15%, transparent);
+    }
+  }
+  &.is-backend {
+    border-color: color-mix(in srgb, var(--app-color-success) 45%, transparent);
+    background: color-mix(in srgb, var(--app-color-success) 9%, var(--app-bg-card));
+
+    .tn-type {
+      color: var(--app-color-success-text);
+      background: color-mix(in srgb, var(--app-color-success) 15%, transparent);
     }
   }
   &.is-gateway {
-    border-color: color-mix(in srgb, var(--app-color-warning) 45%, transparent);
-    background: color-mix(in srgb, var(--app-color-warning) 5%, var(--app-bg-card));
+    border-color: color-mix(in srgb, var(--app-color-warning) 50%, transparent);
+    background: color-mix(in srgb, var(--app-color-warning) 10%, var(--app-bg-card));
+  }
+  &.is-connect-target {
+    border-color: var(--app-primary);
+    box-shadow: 0 0 0 2px var(--app-primary), 0 0 0 6px color-mix(in srgb, var(--app-primary) 22%, transparent);
   }
   /* S14-U2：插件链节点 —— 主色淡染与分发/网关区分（正逢主色档第三空位） */
   &.is-chain {
@@ -856,6 +1267,62 @@ onBeforeUnmount(() => {
     outline-offset: 1px;
   }
 }
+.tn-port-out {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--app-bg-card);
+  border: 2px solid var(--ov-violet);
+  cursor: crosshair;
+  z-index: 2;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+
+  &:hover {
+    transform: translateY(-50%) scale(1.25);
+    background: var(--app-primary);
+    border-color: var(--app-primary);
+  }
+}
+.tn-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  z-index: 2;
+
+  &::after {
+    content: '';
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid var(--app-text-tertiary);
+    border-bottom: 1.5px solid var(--app-text-tertiary);
+    border-bottom-right-radius: 2px;
+  }
+
+  .topo-node:hover &,
+  .topo-node.is-selected & {
+    opacity: 0.7;
+  }
+
+  &:hover {
+    opacity: 1 !important;
+
+    &::after {
+      border-color: var(--app-primary);
+    }
+  }
+}
 .tn-title {
   display: flex; align-items: center; gap: 6px;
   font-size: 12.5px; font-weight: 600; color: var(--app-text); white-space: nowrap;
@@ -868,14 +1335,65 @@ onBeforeUnmount(() => {
   flex: none; padding: 1px 6px; font-size: 10px; font-weight: 500;
   color: var(--app-text-secondary); background: var(--app-bg-muted); border-radius: var(--app-radius-full);
 }
+.tn-host {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--app-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  min-width: 0;
+
+  .tn-host-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.tn-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+  min-width: 0;
+}
 .tn-meta {
-  margin-top: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
   color: var(--app-text-tertiary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tn-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--app-radius-full);
+  white-space: nowrap;
+
+  &.is-plugin {
+    color: var(--app-primary);
+    background: color-mix(in srgb, var(--app-primary) 12%, transparent);
+  }
+  &.is-filter {
+    color: var(--app-info);
+    background: color-mix(in srgb, var(--app-info) 12%, transparent);
+  }
+  &.is-predicate {
+    color: var(--ov-violet);
+    background: color-mix(in srgb, var(--ov-violet) 12%, transparent);
+  }
 }
 .tn-stats {
   display: flex; gap: 10px; margin-top: 6px; padding-top: 6px;
@@ -965,7 +1483,7 @@ onBeforeUnmount(() => {
 .topo-node.is-compact {
   padding: 5px 8px;
 
-  .tn-meta {
+  .tn-sub {
     margin-top: 2px;
   }
   .tn-plugins {
@@ -1025,6 +1543,26 @@ onBeforeUnmount(() => {
   &:focus-visible {
     outline: 2px solid var(--app-focus-ring);
     outline-offset: 1px;
+  }
+}
+.tn-port-out {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--app-bg-card);
+  border: 2px solid var(--ov-violet);
+  cursor: crosshair;
+  z-index: 2;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+
+  &:hover {
+    transform: translateY(-50%) scale(1.25);
+    background: var(--app-primary);
+    border-color: var(--app-primary);
   }
 }
 .pz-level {

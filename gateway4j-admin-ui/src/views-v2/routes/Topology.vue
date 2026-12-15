@@ -44,6 +44,27 @@
                  toolbar). -->
             <span class="rt-card-h-right">
               <span class="rt-card-hint">{{ t('v2.routeTopology.hint') }}</span>
+              <FcButton
+                v-if="!failed"
+                variant="secondary"
+                size="sm"
+                :loading="exporting"
+                data-testid="rt-export-json"
+                @click="onExportJson"
+              >
+                <FcIcon name="ri-download-2-line" :size="13" />
+                <span>{{ t('common.export') }}</span>
+              </FcButton>
+              <FcButton
+                v-if="!failed && canEditRoutePerm"
+                variant="secondary"
+                size="sm"
+                data-testid="rt-import-json"
+                @click="importDialogOpen = true"
+              >
+                <FcIcon name="ri-upload-2-line" :size="13" />
+                <span>{{ t('common.import') }}</span>
+              </FcButton>
               <SyncStatusChip v-if="!failed" ref="syncRef" />
             </span>
           </div>
@@ -59,6 +80,8 @@
               :can-edit="canEditRoutePerm"
               @create="goCreateRoute"
               @create-dispatch="goCreateDispatch"
+              @create-rule="goCreateRule"
+              @create-service="goCreateService"
               @who-resolved="onWhoResolved"
             />
           </div>
@@ -77,6 +100,8 @@
             context-menu
             :refit-key="layoutRefitKey"
             :show-add-button="canEditRoutePerm"
+            :connectable="canEditRoutePerm"
+            :show-edge-labels="false"
             :zoom-labels="zoomLabels"
             :nodes="visibleNodes"
             :edges="visibleEdges"
@@ -97,6 +122,9 @@
             @node-add="onNodeAdd"
             @auto-layout="onAutoLayout"
             @node-contextmenu="onNodeContextmenu"
+            @edge-connect="onEdgeConnect"
+            @edge-disconnect="onEdgeDisconnect"
+            @node-drop="onPaletteDrop"
           />
           <!-- S27-W1: empty state (no routes at all) with a create entry (route:edit only) -->
           <div v-else-if="empty" class="rt-empty" data-testid="rt-empty">
@@ -161,47 +189,82 @@
              with the shared-chain entry button. -->
         <div class="rt-side" data-testid="rt-side" @keydown.esc="onSideEsc">
           <template v-if="sel?.kind === 'route'">
-            <!-- S27-W1: right panel tabs -->
-            <div class="rt-tabs" data-testid="rt-tabs" role="tablist">
-              <button
-                type="button"
-                class="rt-tab"
-                :class="{ 'is-active': rtTab === 'overview' }"
-                role="tab"
-                :aria-selected="rtTab === 'overview'"
-                data-testid="rt-tab-overview"
-                @click="rtTab = 'overview'"
-              >{{ t('v2.routeTopology.tabOverview') }}</button>
-              <button
-                type="button"
-                class="rt-tab"
-                :class="{ 'is-active': rtTab === 'plugins' }"
-                role="tab"
-                :aria-selected="rtTab === 'plugins'"
-                data-testid="rt-tab-plugins"
-                @click="rtTab = 'plugins'"
-              >{{ t('v2.routeTopology.tabPlugins') }}</button>
-            </div>
-            <!-- overview tab: config-only summary + list-parity actions (the panel only
-                 emits — confirms / toasts / navigation live in onRouteAction) -->
-            <RouteOverviewPanel
-              v-if="rtTab === 'overview' && selectedRoute"
-              :route="selectedRoute"
-              :can-edit="canEditRoutePerm"
-              :busy="busy"
-              @action="onOverviewAction"
-            />
-            <!-- plugins tab: the S25-F2b shared panel, behavior unchanged -->
-            <RoutePluginPanel
-              v-else-if="rtTab === 'plugins'"
-              v-model:route-id="selRouteId"
-              @close="closeRoutePanel"
-              @changed="reloadAll"
-            />
-            <!-- S27-W1(L5) overview tab with no config row yet (topology ahead of the route
-                 list): keep the tabs but show a placeholder row — never a blank panel body -->
-            <div v-else-if="rtTab === 'overview'" class="rt-skeleton" data-testid="rt-overview-pending">
-              <FcSkeleton variant="text" :rows="3" />
+            <!-- 可折叠分栏属性面板：概览 / 插件 / 过滤器 -->
+            <div class="rt-sections" data-testid="rt-sections">
+              <!-- 分栏 1：概览（基础信息 + 生命周期操作） -->
+              <section class="rt-sec" :class="{ 'is-open': secOpen.overview }">
+                <button
+                  type="button"
+                  class="rt-sec-head"
+                  :aria-expanded="secOpen.overview"
+                  data-testid="rt-tab-overview"
+                  @click="secOpen.overview = !secOpen.overview"
+                >
+                  <FcIcon :name="secOpen.overview ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
+                  <span class="rt-sec-title">{{ t('v2.routeTopology.tabOverview') }}</span>
+                </button>
+                <div v-show="secOpen.overview" class="rt-sec-body">
+                  <RouteOverviewPanel
+                    v-if="selectedRoute"
+                    :route="selectedRoute"
+                    :host="selectedRouteHost"
+                    :node-role="selectedNodeRole"
+                    :can-edit="canEditRoutePerm"
+                    :busy="busy"
+                    @action="onOverviewAction"
+                    @saved="reloadAll"
+                  />
+                  <div v-else class="rt-skeleton" data-testid="rt-overview-pending">
+                    <FcSkeleton variant="text" :rows="3" />
+                  </div>
+                </div>
+              </section>
+
+              <!-- 分栏 2：插件 -->
+              <section class="rt-sec" :class="{ 'is-open': secOpen.plugins }">
+                <button
+                  type="button"
+                  class="rt-sec-head"
+                  :aria-expanded="secOpen.plugins"
+                  data-testid="rt-tab-plugins"
+                  @click="secOpen.plugins = !secOpen.plugins"
+                >
+                  <FcIcon :name="secOpen.plugins ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
+                  <span class="rt-sec-title">{{ t('v2.routeTopology.tabPlugins') }}</span>
+                </button>
+                <div v-show="secOpen.plugins" class="rt-sec-body">
+                  <RoutePluginPanel
+                    v-model:route-id="selRouteId"
+                    :route-name="selectedRoute?.route_name"
+                    :show-header="false"
+                    plain
+                    @close="closeRoutePanel"
+                    @changed="reloadAll"
+                  />
+                </div>
+              </section>
+
+              <!-- 分栏 3：过滤器（路由节点含 SCG 谓词，服务节点仅过滤器） -->
+              <section v-if="selectedRoute" class="rt-sec" :class="{ 'is-open': secOpen.filters }">
+                <button
+                  type="button"
+                  class="rt-sec-head"
+                  :aria-expanded="secOpen.filters"
+                  data-testid="rt-tab-filters"
+                  @click="secOpen.filters = !secOpen.filters"
+                >
+                  <FcIcon :name="secOpen.filters ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
+                  <span class="rt-sec-title">{{ t('v2.routeTopology.tabFilters') }}</span>
+                </button>
+                <div v-show="secOpen.filters" class="rt-sec-body">
+                  <RouteFilterPanel
+                    :route="selectedRoute"
+                    :node-role="selectedNodeRole"
+                    :can-edit="canEditRoutePerm"
+                    @changed="reloadAll"
+                  />
+                </div>
+              </section>
             </div>
           </template>
           <!-- S26-F4b: gateway selection = shared plugin-chain panel (shared-segment writes only) -->
@@ -245,23 +308,15 @@
     <RouteCreateDialog
       v-model:open="createDialogOpen"
       :kind="createKind"
+      :node-role="createRole"
       :parent="createParent"
       :parent-at-max-depth="createParentAtMaxDepth"
       @created="onRouteCreated"
     />
-    <FcDialog
-      v-model="editDialogOpen"
-      :title="t('v2.edit.title')"
-      width="860px"
-      destroy-on-close
-    >
-      <RouteEditForm
-        v-if="editDialogOpen && editingRouteId"
-        :route-id="editingRouteId"
-        @saved="onEditSaved"
-        @close="editDialogOpen = false"
-      />
-    </FcDialog>
+    <RouteImportDialog
+      v-model:open="importDialogOpen"
+      @imported="reloadAll"
+    />
   </div>
 </template>
 
@@ -287,13 +342,14 @@
 //    同步轮询唯一实例；S30-U1 起新建入口——工具条两钮 / 空状态按钮 / 「＋」——统一页内窗体，
 //    不再跳页）+ ?select= 深链选中。
 // ⑩ 空状态 / 首装骨架 / 遮蔽预警标记（routeInfo.shadow_warnings，归纳同 List.vue）。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcDialog, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
+import { FcButton, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
-import { listRoutes, type RouteNode } from '@/api/routes'
+import { addCondition, deleteCondition, exportRoutes, listRoutes, sortRoutes, type RouteNode } from '@/api/routes'
+import { fetchDecisionTree } from '@/api/v2'
 import { withTransientRetry } from '@/api/http'
 // S25-F2b：路由插件侧栏面板（自包含组件，自己取数自己发写请求；本页只管选中态与事件编排）
 import RoutePluginPanel from '@/views-v2/plugins/components/RoutePluginPanel.vue'
@@ -312,10 +368,11 @@ import { usePermission } from '@/composables/usePermission'
 import TopologyToolbar from '@/views-v2/routes/components/TopologyToolbar.vue'
 import SyncStatusChip from '@/views-v2/routes/components/SyncStatusChip.vue'
 import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
+import RouteFilterPanel from '@/views-v2/routes/components/RouteFilterPanel.vue'
 import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
 import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
 import RouteCreateDialog from '@/views-v2/routes/components/RouteCreateDialog.vue'
-import RouteEditForm from '@/views-v2/routes/RouteEditForm.vue'
+import RouteImportDialog from '@/views-v2/routes/components/RouteImportDialog.vue'
 const MAX_DISPATCH_DEPTH = 5
 import type { WhoResolvedPayload } from '@/views-v2/routes/components/whoSimulate'
 
@@ -325,6 +382,7 @@ const route = useRoute()
 
 const topoNodes = ref<TopologyNode[]>([])
 const topoEdges = ref<TopologyEdge[]>([])
+const globalChain = ref<string[]>([])
 const topoFailed = ref(false)
 const pluginsDegraded = ref(false)
 const routes = ref<RouteNode[]>([])
@@ -396,6 +454,10 @@ function syncSelectQuery(id: string | null): void {
   void router.replace({ query })
 }
 
+function hasPendingSelectQuery(): boolean {
+  return typeof route.query.select === 'string' && route.query.select.trim() !== ''
+}
+
 /** URL 驱动选中：query.select 命中拓扑节点才选中 + 聚焦；已有选中时不抢（用户驱动优先） */
 function applyPendingSelect(): void {
   if (disposed || sel.value != null) return
@@ -411,6 +473,10 @@ async function initLoad(): Promise<void> {
   loading.value = true
   await Promise.all([loadTopology(), loadRoutes(), layout.load()])
   applyPendingSelect()
+  // 无 ?select= 深链且拓扑就绪时，默认选中集群网关节点
+  if (!disposed && !failed.value && sel.value == null && !hasPendingSelectQuery() && topoNodes.value.length > 0) {
+    sel.value = { kind: 'gateway' }
+  }
   refitAfterLayoutLands() // S27-W1-D1：布局位置落地后补一次适应（修复首图 fit 与位置落地的竞速）
   loading.value = false
 }
@@ -470,11 +536,13 @@ async function loadTopology() {
     const res = await withTransientRetry(() => getTopology())
     topoNodes.value = res?.nodes ?? []
     topoEdges.value = res?.edges ?? []
+    globalChain.value = Array.isArray(res?.global_chain) ? res.global_chain : []
     pluginsDegraded.value = res?.plugins_degraded === true
     topoFailed.value = false
   } catch {
     topoNodes.value = []
     topoEdges.value = []
+    globalChain.value = []
     pluginsDegraded.value = false
     topoFailed.value = true
   }
@@ -515,17 +583,55 @@ function pruneRemovedIds(): void {
   if (next.size !== removedIds.value.size) removedIds.value = next
 }
 
-/** S26-F2：listRoutes 树拍平成 id → { name, path } 索引（useTopologyLayout 配置模式数据源） */
+/** 从 SCG predicates 中提取 Host= 域名（如 Host=api.example.com → api.example.com） */
+function extractHostFromPredicates(predicates?: string[]): string | undefined {
+  for (const raw of predicates ?? []) {
+    const s = String(raw ?? '').trim()
+    if (s.startsWith('Host=')) {
+      const val = s.slice('Host='.length).trim()
+      if (val) return val
+    }
+  }
+  return undefined
+}
+
+/** S26-F2：listRoutes 树拍平成 id → { name, path, host } 索引（useTopologyLayout 配置模式数据源） */
 const routeInfo = computed(() => {
   const map = new Map<string, TopologyRouteInfo>()
   const walk = (list: RouteNode[]) => {
     for (const n of list ?? []) {
-      map.set(n.id, { name: n.route_name, path: n.path, ...shadowInfo(n) })
+      const host = (n.host ?? '').trim() || extractHostFromPredicates(n.predicates)
+      const upstreamUrl = (n.upstream_url ?? '').trim()
+      const filters = (n.filters ?? []).map((f) => String(f ?? '').trim()).filter(Boolean)
+      const predicates = (n.predicates ?? [])
+        .map((p) => String(p ?? '').trim())
+        .filter((p) => p !== '' && !p.startsWith('Host=') && !p.startsWith('Path='))
+      map.set(n.id, {
+        name: n.route_name,
+        path: n.path,
+        ...(host ? { host } : {}),
+        ...(upstreamUrl ? { upstreamUrl } : {}),
+        ...(filters.length > 0 ? { filterCount: filters.length, filterTitle: filters.join(' → ') } : {}),
+        ...(predicates.length > 0 ? { predicateCount: predicates.length, predicateTitle: predicates.join(' · ') } : {}),
+        ...shadowInfo(n)
+      })
       if (n.children?.length) walk(n.children)
     }
   }
   walk(routes.value)
   return map
+})
+
+const selectedRouteHost = computed(() => {
+  if (sel.value?.kind !== 'route') return ''
+  const id = sel.value.routeId
+  return routeInfo.value.get(id)?.host || topoNodes.value.find((n) => n.id === id)?.host || ''
+})
+
+const selectedNodeRole = computed<'domain' | 'rule' | 'service' | undefined>(() => {
+  if (sel.value?.kind !== 'route') return undefined
+  const id = sel.value.routeId
+  return nodes.value.find((n) => n.routeId === id)?.nodeRole
 })
 
 /** S27-W1（H）：遮蔽预警 → 节点标记（归纳同 List.vue shadowLevel：any certain → certain） */
@@ -560,7 +666,8 @@ const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
   routeInfo,
   origin: 'gateway',
   compact: true,
-  positions
+  positions,
+  globalChain
 })
 
 // ── S27-W1（D）：删除撤销期的乐观移除（节点先从地图拿掉，撤销 / 失败回滚放回）──────
@@ -654,27 +761,10 @@ function pulseFocus(key: string): void {
   })
 }
 
-const editDialogOpen = ref(false)
-const editingRouteId = ref<string | null>(null)
-
-function openEditDialog(id: string | null | undefined): void {
-  if (!id) return
-  const r = routeById.value.get(id)
-  if (r && r.status === 'PUBLISHED') {
-    selectRouteNode(id)
-    return
-  }
-  editingRouteId.value = id
-  editDialogOpen.value = true
-}
-
-async function onEditSaved(): Promise<void> {
-  editDialogOpen.value = false
-  await reloadBoth()
-}
-
 function openNodeDetail(n: LaidNode): void {
-  openEditDialog(n.routeId)
+  if (!n.routeId) return
+  selectRouteNode(n.routeId)
+  secOpen.overview = true
 }
 
 /** 选中路由节点：打开右栏面板 + 地址栏 select 同步（S27-W1-N1(b)）；≤1100px 单列下沉时把面板滚进视口 */
@@ -780,7 +870,7 @@ function closeGatewayPanel(): void {
 function onSideEsc(): void {
   if (menuOpen.value || addMenuOpen.value) return
   if (sel.value?.kind === 'gateway') closeGatewayPanel()
-  else if (sel.value?.kind === 'route' && rtTab.value === 'overview') closeRoutePanel()
+  else if (sel.value?.kind === 'route') closeRoutePanel()
 }
 
 // ══ S27-W1（E）：工具条接线（谁会接 / 新建入口）══════════════════════════════
@@ -790,14 +880,95 @@ const syncRef = ref<InstanceType<typeof SyncStatusChip> | null>(null)
 
 // S30-U1：工具条两钮与空状态按钮的新建入口统一为页内窗体（不再跳页）——与「＋」入口共用
 // openCreateDialog 一份打开与收口逻辑，窗体内容 / 校验 / 成功失败处理完全一致（URL 不变）。
-/** 新建路由（工具条「新建路由」/ 空状态按钮共用）：BACKEND、根路由不挂载 */
-function goCreateRoute(): void {
-  openCreateDialog('BACKEND', null)
+// ── JSON 导入 / 导出 ─────────────────────────────────────────────────────
+const exporting = ref(false)
+const importDialogOpen = ref(false)
+
+async function onExportJson(): Promise<void> {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const pkg = await exportRoutes()
+    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    a.href = url
+    a.download = `gateway4j-topology-${ts}.json`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    toast.success(t('v2.routeTransfer.exportSuccess'))
+  } catch (e: any) {
+    toast.error(e?.message || t('common.exportFailed'))
+  } finally {
+    exporting.value = false
+  }
 }
 
-/** 新建分发路由（工具条钮）：DISPATCH、根分发不挂载 */
+/** 新建域名（工具条「新建域名」/ 空状态按钮共用） */
+function goCreateRoute(): void {
+  openCreateDialog('DISPATCH', null, 'DOMAIN')
+}
+
+/** 新建域名（兼容别名） */
 function goCreateDispatch(): void {
-  openCreateDialog('DISPATCH', null)
+  openCreateDialog('DISPATCH', null, 'DOMAIN')
+}
+
+/** 新建独立路径/条件节点（可拖线挂到域名下，并向下连服务） */
+function goCreateRule(): void {
+  openCreateDialog('DISPATCH', null, 'RULE')
+}
+
+/** 新建独立/游离服务（BACKEND，不先挂路由，后续在画布上从路径节点拖线连接） */
+function goCreateService(): void {
+  openCreateDialog('BACKEND', null, 'SERVICE')
+}
+
+// ── 拖线一步直连：域名 → 路径 / 路径 → 服务；悬停连线中点 × 一键断开 ───────
+async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> {
+  if (!canEditRoutePerm.value || !source.routeId || !target.routeId) return
+  const targetPath = routeInfo.value.get(target.routeId)?.path?.trim() || '/'
+  try {
+    await addCondition(source.routeId, {
+      condition_type: 'PATH',
+      operator: 'CONTAINS',
+      condition_key: targetPath,
+      condition_value: targetPath,
+      target_route_id: target.routeId,
+      priority: 1
+    })
+    toast.success(t('common.success'))
+    await reloadAll()
+  } catch (e: any) {
+    toast.error(e?.message || t('common.saveFailed'))
+  }
+}
+
+async function onEdgeDisconnect(edge: LaidEdge): Promise<void> {
+  if (!canEditRoutePerm.value || !edge.editable) return
+  let condId = edge.conditionId
+  if (!condId) {
+    try {
+      const tree = await fetchDecisionTree(edge.from)
+      const branches = Array.isArray(tree?.children) ? tree.children : []
+      const match = branches.find((b: any) => String(b?.target_route_id ?? '') === edge.to) as any
+      const rawId = match?.condition_id ?? match?.id
+      if (rawId != null) condId = String(rawId)
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!condId) return
+  try {
+    await deleteCondition(edge.from, condId)
+    toast.success(t('common.success'))
+    await reloadAll()
+  } catch (e: any) {
+    toast.error(e?.message || t('common.deleteFailed'))
+  }
 }
 
 /** 谁会接这个 URL：命中且在拓扑 → 选中 + 聚焦（高亮 + 移入视野）；null / 不在拓扑 → 不动作 */
@@ -821,33 +992,39 @@ const addMenuNode = ref<LaidNode | null>(null)
 const addMenuSourceKey = ref<string | null>(null)
 
 const addMenuItems: RouteMenuItem[] = [
-  { key: 'createDispatch', labelKey: 'v2.routeToolbar.createDispatch', icon: 'ri-git-merge-line', visible: true },
-  { key: 'createRoute', labelKey: 'v2.routes.create', icon: 'ri-add-line', visible: true }
+  { key: 'createDispatch', labelKey: 'v2.routeToolbar.createSubRoute', icon: 'ri-git-merge-line', visible: true },
+  { key: 'createRoute', labelKey: 'v2.routeToolbar.createService', icon: 'ri-server-line', visible: true }
 ]
 
-/** 「＋」激活（点 / Enter / Space）：记节点与锚点开两项菜单；两套菜单互斥：开着右键菜单
- *  先收（焦点随即被新菜单的第一项接管）；后置不显示（组件口径） */
+/** 「＋」激活：网关→新建域名；域名→新建路径；路径→弹出「新建子路径 / 新建服务」菜单 */
 function onNodeAdd(n: LaidNode, anchor: { x: number; y: number }): void {
   if (n.kind !== 'gateway' && !(n.kind === 'dispatch' && n.routeId != null)) return
   if (menuOpen.value) onMenuClose()
+  if (n.kind === 'gateway') {
+    openCreateDialog('DISPATCH', null, 'DOMAIN', n.key)
+    return
+  }
+  if (n.nodeRole === 'domain' && n.routeId != null) {
+    const r = routeById.value.get(n.routeId)
+    openCreateDialog('DISPATCH', { id: n.routeId, name: r?.route_name || n.name, dispatch: true }, 'RULE', n.key)
+    return
+  }
   addMenuNode.value = n
   addMenuSourceKey.value = n.key
   addMenuPos.value = { x: anchor.x, y: anchor.y }
   addMenuOpen.value = true
 }
 
-/** 菜单选中 → 当前页弹「新建窗体」（URL 不变；组件自己管创建 / 挂载 / 失败态）：
- *  网关 = 根路由（无父挂载）；分发 D = 带 D 进窗体，创建后自动挂到 D（routeAttach）。 */
+/** 菜单选中 → 当前页弹「新建窗体」 */
 function onAddMenuSelect(key: string): void {
   const n = addMenuNode.value
   if (!n) return
   if (n.kind === 'gateway') {
-    openCreateDialog(key === 'createDispatch' ? 'DISPATCH' : 'BACKEND', null, n.key)
+    openCreateDialog(key === 'createDispatch' ? 'DISPATCH' : 'BACKEND', null, key === 'createDispatch' ? 'DOMAIN' : 'SERVICE', n.key)
   } else if (n.kind === 'dispatch' && n.routeId != null) {
     const r = routeById.value.get(n.routeId)
-    // S28-FV（F1）：父取自节点本身（拓扑里它就是分发路由）——routeById 只是配置名的精修来源，
-    // 两源滞后（清单暂缺该路由）时不得静默降级成 parent=null（那会建成无挂载的根路由）
-    openCreateDialog(key === 'createDispatch' ? 'DISPATCH' : 'BACKEND', { id: n.routeId, name: r?.route_name || n.name, dispatch: true }, n.key)
+    const isSub = key === 'createDispatch'
+    openCreateDialog(isSub ? 'DISPATCH' : 'BACKEND', { id: n.routeId, name: r?.route_name || n.name, dispatch: true }, isSub ? 'RULE' : 'SERVICE', n.key)
   } else {
     return
   }
@@ -868,20 +1045,28 @@ function onAddMenuClose(): void {
 
 // ── S28-U4b：新建窗体（页内模态）────────────────────────────────────────
 const createDialogOpen = ref(false)
-const createKind = ref<'DISPATCH' | 'BACKEND'>('BACKEND')
+const createKind = ref<'DISPATCH' | 'BACKEND'>('DISPATCH')
+const createRole = ref<'DOMAIN' | 'RULE' | 'SERVICE'>('DOMAIN')
 const createParent = ref<{ id: string; name: string; dispatch: boolean } | null>(null)
+/** 从工具栏拖入画布创建时记录落点坐标，创建成功后直接定位到该位置 */
+const pendingDropPos = ref<{ role: 'DOMAIN' | 'RULE' | 'SERVICE'; x: number; y: number } | null>(null)
 /** 触发窗体的那个「＋」（关窗回焦用；addMenuSourceKey 在菜单关闭时已清，这里单独记） */
 const createSourceKey = ref<string | null>(null)
 
-/** S30-U1：页内新建窗体的唯一打开口（「＋」菜单 / 工具条两钮 / 空状态按钮共用这一份，不复制
- *  第二份）——kind + 父（null = 根路由，不挂载）；sourceKey 仅「＋」入口传（关窗回焦那个「＋」，
- *  工具条 / 空状态没有「＋」可回，不传 = 关窗后不做回焦）。 */
+function onPaletteDrop(role: 'DOMAIN' | 'RULE' | 'SERVICE', pos: { x: number; y: number }): void {
+  if (!canEditRoutePerm.value) return
+  pendingDropPos.value = { role, x: pos.x, y: pos.y }
+  openCreateDialog(role === 'SERVICE' ? 'BACKEND' : 'DISPATCH', null, role, null)
+}
+
 function openCreateDialog(
   kind: 'DISPATCH' | 'BACKEND',
   parent: { id: string; name: string; dispatch: boolean } | null,
+  role?: 'DOMAIN' | 'RULE' | 'SERVICE',
   sourceKey: string | null = null
 ): void {
   createKind.value = kind
+  createRole.value = role ?? (kind === 'BACKEND' ? 'SERVICE' : parent ? 'RULE' : 'DOMAIN')
   createParent.value = parent
   createSourceKey.value = sourceKey
   createDialogOpen.value = true
@@ -908,7 +1093,13 @@ const createParentAtMaxDepth = computed(() => {
 async function onRouteCreated(p: { id: string; attached: boolean }): Promise<void> {
   if (p.attached) toast.success(t('v2.routeCreate.toastCreated'))
   else toast.warning(t('v2.routeCreate.toastNotAttached'))
+  const drop = pendingDropPos.value
+  pendingDropPos.value = null
   createDialogOpen.value = false
+  if (drop && p.id) {
+    const nodeKey = drop.role === 'SERVICE' ? `backend-${p.id}` : `dispatch-${p.id}`
+    layout.patch(nodeKey, { x: Math.max(0, Math.round(drop.x - 94)), y: Math.max(0, Math.round(drop.y - 26)) })
+  }
   await reloadBoth()
   const n = nodes.value.find((x) => x.routeId != null && x.routeId === p.id)
   if (!n) return
@@ -919,6 +1110,7 @@ async function onRouteCreated(p: { id: string; attached: boolean }): Promise<voi
 /** 窗体关闭（含未创建的取消 / Esc / X）→ 焦点回触发它的「＋」（回焦口径与菜单关闭一致） */
 watch(createDialogOpen, (v) => {
   if (v) return
+  pendingDropPos.value = null
   const key = createSourceKey.value
   createSourceKey.value = null
   if (!key) return
@@ -930,8 +1122,61 @@ watch(createDialogOpen, (v) => {
 // ══ S27-W1（A）：拖动 / 重置（布局存储的页面出口）════════════════════════════
 /** 节点拖动松手（或 Shift+方向微调）→ 坐标钳到 ≥0 后入存储层 patch（立即本机可见，去抖后
  *  合并 PATCH）。钳位是评审补充的硬约束：画布包围盒只向右 / 下增长，负坐标会把节点拖出画布 */
-function onNodeMove(pos: { key: string; x: number; y: number }): void {
-  layout.patch(pos.key, { x: Math.max(0, pos.x), y: Math.max(0, pos.y) })
+function onNodeMove(pos: { key: string; x: number; y: number; w?: number; h?: number }): void {
+  const nx = Math.max(0, pos.x)
+  const ny = Math.max(0, pos.y)
+  const prev = positions.value[pos.key]
+  const next: NodePosition = {
+    x: nx,
+    y: ny,
+    ...(pos.w != null ? { w: pos.w } : prev?.w != null ? { w: prev.w } : {}),
+    ...(pos.h != null ? { h: pos.h } : prev?.h != null ? { h: prev.h } : {})
+  }
+  layout.patch(pos.key, next)
+  if (pos.w == null && pos.h == null) {
+    void syncSortOrderFromPositions(pos.key, ny)
+  }
+}
+
+/** 拖动节点后按画布纵坐标（从上到下）同步所有路由/服务的 sort_order */
+async function syncSortOrderFromPositions(movedKey: string, movedY: number): Promise<void> {
+  if (!canEditRoutePerm.value) return
+  const movedNode = visibleNodes.value.find((n) => n.key === movedKey)
+  if (!movedNode?.routeId) return
+
+  const routeNodes = visibleNodes.value.filter((n): n is LaidNode & { routeId: string } => n.routeId != null)
+  if (routeNodes.length < 2) return
+
+  const posMap = positions.value
+  const ordered = [...routeNodes].sort((a, b) => {
+    const ay = (a.key === movedKey ? movedY : (posMap[a.key]?.y ?? a.y)) + a.h / 2
+    const by = (b.key === movedKey ? movedY : (posMap[b.key]?.y ?? b.y)) + b.h / 2
+    if (Math.abs(ay - by) > 1) return ay - by
+    const ax = posMap[a.key]?.x ?? a.x
+    const bx = posMap[b.key]?.x ?? b.x
+    return ax - bx
+  })
+
+  const orderedIds = ordered.map((n) => n.routeId)
+  const changed = orderedIds.some((id, idx) => routeById.value.get(id)?.sort_order !== idx)
+  if (!changed) return
+
+  // 本地同步更新 sort_order，右侧属性面板即时反映最新排序值
+  const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]))
+  const applyOrder = (list: RouteNode[]) => {
+    for (const r of list) {
+      const next = orderMap.get(r.id)
+      if (next !== undefined) r.sort_order = next
+      if (r.children?.length) applyOrder(r.children)
+    }
+  }
+  applyOrder(routes.value)
+
+  try {
+    await sortRoutes(orderedIds)
+  } catch (e: any) {
+    toast.error(e?.message || t('common.sortFailed'))
+  }
 }
 
 // ── S29-U1：自动排版（一键回自动布局 + 10s 撤销窗口）────────────────────────
@@ -1061,9 +1306,12 @@ function onMenuSelect(key: string): void {
   onRouteAction(key, r)
 }
 
-// ══ S27-W1（C/D）：右栏标签页 + 操作执行 ═════════════════════════════════════
-/** 当前标签（概览默认；切换路由保持 —— ref 不随选中重置） */
-const rtTab = ref<'overview' | 'plugins'>('overview')
+// ══ S27-W1（C/D）：右栏可折叠分栏 + 操作执行 ══════════════════════════════════
+const secOpen = reactive({
+  overview: true,
+  plugins: true,
+  filters: true
+})
 
 /** 概览面板数据源：选中路由的配置行（拓扑到了清单未到的窗口期为 null，面板暂缺） */
 const selectedRoute = computed(() => (sel.value?.kind === 'route' ? routeById.value.get(sel.value.routeId) ?? null : null))
@@ -1075,7 +1323,12 @@ const routeActions = useRouteActions({
   // 发布成功 → 重启卡头同步 chip 轮询（S27-X1 起为 SyncStatusChip 的 expose；列表页 sync.start 同口径）
   restartSync: () => syncRef.value?.restartSync(),
   // 乐观移除唯一出口：先把节点从地图拿掉（撤销条期间不渲染）
-  onRemoved: (id) => removedIds.value.add(id),
+  onRemoved: (id) => {
+    removedIds.value.add(id)
+    if (sel.value?.kind === 'route' && sel.value.routeId === id) {
+      sel.value = { kind: 'gateway' }
+    }
+  },
   // 撤销 / 超时真删失败 → 节点放回
   onRestored: (id) => removedIds.value.delete(id)
 })
@@ -1091,7 +1344,8 @@ function onRouteAction(key: string, row: RouteNode): void {
   const id = row.id
   switch (key) {
     case 'edit':
-      openEditDialog(id)
+      selectRouteNode(id)
+      secOpen.overview = true
       break
     case 'quickPublish':
       void routeActions.quickPublish(id, row.route_name)
@@ -1292,35 +1546,48 @@ function onOverviewAction(key: string): void {
   font-variant-numeric: tabular-nums;
 }
 
-/* S27-W1：右栏标签页（概览 / 插件）—— 下划线式分段，令牌配色 */
-.rt-tabs {
+/* 右栏可折叠分栏（概览 / 插件 / 过滤器） */
+.rt-sections {
   display: flex;
-  gap: 4px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--app-border-extra-light);
+  flex-direction: column;
+  gap: 8px;
 }
-.rt-tab {
-  padding: 4px 12px;
-  font-size: 12.5px;
-  color: var(--app-text-secondary);
+.rt-sec {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--app-border-extra-light);
+  padding-bottom: 8px;
+
+  &:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+}
+.rt-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
   background: transparent;
   border: none;
   border-radius: var(--app-radius-sm);
   cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease;
 
   &:hover {
     background: var(--app-bg-muted);
-    color: var(--app-text);
   }
-  &.is-active {
-    font-weight: 600;
-    color: var(--app-accent-text-on-tint);
-    background: color-mix(in srgb, var(--app-primary) 12%, transparent);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--app-focus-ring);
-    outline-offset: 1px;
-  }
+}
+.rt-sec-title {
+  flex: 1;
+}
+.rt-sec-body {
+  padding: 6px 2px 4px;
 }
 
 /* S26-F3 追加 A：右栏占位态（未选中）——S26-F4b 起内含「配置插件链（共享段）」入口按钮 */

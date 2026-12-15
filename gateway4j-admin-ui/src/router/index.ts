@@ -11,7 +11,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: '', redirect: '/v2/routes/topology' },
       { path: 'routes/topology', name: 'V2RouteTopology', component: () => import('@/views-v2/routes/Topology.vue'), meta: { title: 'v2.page.routeTopology' } },
-      { path: 'routes', name: 'V2Routes', component: () => import('@/views-v2/routes/List.vue'), meta: { title: 'v2.page.routes' } },
+      { path: 'routes', redirect: '/v2/routes/topology' },
       { path: 'plugins', name: 'V2PluginList', component: () => import('@/views-v2/plugins/List.vue'), meta: { title: 'v2.page.pluginList' } },
       { path: 'plugins/editor/:id?', name: 'V2PluginEditor', component: () => import('@/views-v2/plugins/Editor.vue'), meta: { title: 'v2.page.pluginEditor' } },
       { path: 'monitor', name: 'V2Monitor', component: () => import('@/views-v2/monitor/Monitor.vue'), meta: { title: 'v2.page.monitor' } },

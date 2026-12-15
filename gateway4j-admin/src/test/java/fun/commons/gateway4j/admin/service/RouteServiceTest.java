@@ -280,13 +280,12 @@ class RouteServiceTest {
     }
 
     @Test
-    void createBackendRouteWithoutPathThrows() {
+    void createBackendRouteWithoutPathAllowed() {
+        when(routeMapper.insert(any(Route.class))).thenReturn(1);
         testRoute.setPath(null);
-        // S20-B4：必填缺失 → PARAM_MISSING(10101)
-        fun.commons.framework4j.web.ApiException e = assertThrows(
-                fun.commons.framework4j.web.ApiException.class,
-                () -> routeService.createRoute(testRoute, null, null));
-        assertEquals(10101, e.getCode());
+        testRoute.setRouteName(null);
+        Route created = routeService.createRoute(testRoute, null, null);
+        assertEquals(testRoute.getUpstreamUrl(), created.getRouteName());
     }
 
     @Test
@@ -300,14 +299,13 @@ class RouteServiceTest {
     }
 
     @Test
-    void createDispatchRouteWithoutConditionsThrows() {
+    void createDispatchRouteWithoutConditionsAllowed() {
+        when(routeMapper.insert(any(Route.class))).thenReturn(1);
         testRoute.setRouteType("DISPATCH");
-        // S20-B4 错误码卫生：结构校验 → PARAM_ERROR(10100)，不再借 CONFIG_SYNC_FAILED(10605)
-        fun.commons.framework4j.web.ApiException e = assertThrows(
-                fun.commons.framework4j.web.ApiException.class,
-                () -> routeService.createRoute(testRoute, null, null));
-        assertEquals(10100, e.getCode());
-        assertEquals("分发路由必须包含至少一个条件", e.getMessage());
+        testRoute.setRouteName(null);
+        testRoute.setHost("*.abc.com");
+        Route created = routeService.createRoute(testRoute, null, null);
+        assertEquals("*.abc.com", created.getRouteName());
     }
 
     @Test
@@ -600,7 +598,7 @@ class RouteServiceTest {
     /** 创建必填字段缺失 → PARAM_MISSING(10101)，不再借 CONFIG_SYNC_FAILED(10605)。 */
     @Test
     void createRouteMissingRequiredFieldsThrowsParamMissing() {
-        Route noName = Route.builder().routeType("BACKEND").path("/a").upstreamUrl("http://a").build();
+        Route noName = Route.builder().routeType("DISPATCH").build();
         fun.commons.framework4j.web.ApiException e1 = assertThrows(
                 fun.commons.framework4j.web.ApiException.class,
                 () -> routeService.createRoute(noName, null, null));

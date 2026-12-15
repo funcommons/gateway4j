@@ -11,10 +11,10 @@
       <!-- 路由树加载失败：错误条 + 重试（S13-U1 显式化——此前静默 rows=[] 渲染成「暂无路由」空态） -->
       <LoadErrorBar v-if="routesFailed" testid="routes-error" message-key="v2.routes.routeLoadFailed" @retry="reload" />
 
-      <FcFilterBar>
+      <FcFilterBar block>
         <FcSegmented v-model="statusFilter" :options="segOptions" size="sm" />
         <FcFilterBarDivider />
-        <FcInput v-model="keyword" :placeholder="t('v2.routes.searchPlaceholder')" :aria-label="t('v2.routes.searchPlaceholder')" clearable style="max-width: 240px" />
+        <el-input v-model="keyword" class="fc-input" :placeholder="t('v2.routes.searchPlaceholder')" :aria-label="t('v2.routes.searchPlaceholder')" clearable style="max-width: 240px" />
         <!-- OPT-6 全局同步 chip：整页恰一枚（不随行渲染）。挂载即 start()（常态首发即 synced
              = 等效查一次）；批量发布收尾 okCount>0 时重启一轮。delayed 时出重试钮。 -->
         <span
@@ -38,19 +38,11 @@
             {{ t('v2.routes.syncRetry') }}
           </FcButton>
         </span>
-        <template #actions>
-          <!-- S13-U10：分发路由次级入口（主入口 route-create 不变，S12-4 口径维持）——
-               旧向导 /v2/routes/wizard 重新成为「新建分发路由」的目标（S12-4 摘除全部入口后
-               DISPATCH 只能靠在 /v2/routes/new 手选类型才能建，无可发现入口）。
-               次级按钮排主按钮左侧；actions 槽 flex-wrap，375 宽换行不溢出 -->
-          <FcButton v-if="canEdit('route')" variant="secondary" data-testid="route-create-dispatch" @click="goCreateDispatch">
-            <FcIcon name="ri-git-merge-line" :size="14" />
-            <span>{{ t('v2.routes.createDispatch') }}</span>
-          </FcButton>
+        <div class="lst-filter-actions">
           <FcButton v-if="canEdit('route')" variant="primary" data-testid="route-create" :icon="Plus" @click="goCreate">
             {{ t('v2.routes.create') }}
           </FcButton>
-        </template>
+        </div>
       </FcFilterBar>
 
       <!-- OPT-3 批量条：选中 ≥1 渲染；门禁矩阵（下线=含 ≥1 PUBLISHED；删除/发布=含 ≥1 DRAFT|OFFLINE）
@@ -387,19 +379,6 @@
       :parent-at-max-depth="false"
       @created="onRouteCreated"
     />
-    <FcDialog
-      v-model="editDialogOpen"
-      :title="t('v2.edit.title')"
-      width="860px"
-      destroy-on-close
-    >
-      <RouteEditForm
-        v-if="editDialogOpen && editingRouteId"
-        :route-id="editingRouteId"
-        @saved="onEditSaved"
-        @close="editDialogOpen = false"
-      />
-    </FcDialog>
   </div>
 </template>
 
@@ -415,7 +394,6 @@ import {
   FcFilterBar,
   FcFilterBarDivider,
   FcIcon,
-  FcInput,
   FcSection,
   FcSectionCard,
   FcSegmented,
@@ -439,7 +417,6 @@ import {
 } from '@/api/routes'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import RouteCreateDialog from '@/views-v2/routes/components/RouteCreateDialog.vue'
-import RouteEditForm from '@/views-v2/routes/RouteEditForm.vue'
 import { envelope, withTransientRetry } from '@/api/http'
 import { fetchRouteTimeseries, fetchTrafficSummary, type RouteTrafficSummaryItem } from '@/api/v2'
 import { usePermission } from '@/composables/usePermission'
@@ -660,15 +637,8 @@ async function reload() {
 
 const createDialogOpen = ref(false)
 const createKind = ref<'DISPATCH' | 'BACKEND'>('BACKEND')
-const editDialogOpen = ref(false)
-const editingRouteId = ref<string | null>(null)
 
 function goCreate() {
-  createKind.value = 'BACKEND'
-  createDialogOpen.value = true
-}
-
-function goCreateDispatch() {
   createKind.value = 'DISPATCH'
   createDialogOpen.value = true
 }
@@ -677,11 +647,6 @@ async function onRouteCreated(p: { id: string; attached: boolean }) {
   if (p.attached) toast.success(t('v2.routeCreate.toastCreated'))
   else toast.warning(t('v2.routeCreate.toastNotAttached'))
   createDialogOpen.value = false
-  await reload()
-}
-
-async function onEditSaved() {
-  editDialogOpen.value = false
   await reload()
 }
 
@@ -894,8 +859,7 @@ function shadowTitle(row: DisplayRow): string {
 }
 
 function goEdit(id: string) {
-  editingRouteId.value = id
-  editDialogOpen.value = true
+  void router.push({ path: '/v2/routes/topology', query: { select: id } })
 }
 
 /**
@@ -1380,6 +1344,12 @@ td.col-check {
 
 /* —— OPT-6 全局同步 chip（工具条区，route-create 同区；整页恰一枚不随行渲染。
    三态染色 token only，配方同 .hint-banner；flex-wrap 防止 375 溢出）—— */
+.lst-filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 .lst-sync {
   display: inline-flex;
   align-items: center;

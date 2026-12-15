@@ -81,6 +81,8 @@ async function fillBackend(w: VueWrapper<any>) {
 async function fillDispatch(w: VueWrapper<any>) {
   await one(w, 'rcd-name').setValue('order_dispatch')
   await one(w, 'rcd-path').setValue('/api/order/**')
+  await one(w, 'rcd-branch-add').trigger('click')
+  await flushPromises()
   w.vm.branch.target_route_id = 'b1'
   await one(w, 'rcd-branch-value').setValue('/api/order/**')
   await flushPromises()
@@ -94,9 +96,9 @@ beforeEach(() => {
 })
 
 describe('RouteCreateDialog — 字段与标题（R3）', () => {
-  it('BACKEND：标题 = v2.routes.create，字段 = 名称/路径/上游，无首分支与挂载段', async () => {
+  it('BACKEND：标题 = 新建服务，字段 = 名称/路径/上游，无条件组与挂载段', async () => {
     const w = await factory({ kind: 'BACKEND' })
-    expect(w.find('.fc-dialog__title').text()).toBe('新建路由')
+    expect(w.find('.el-dialog__title').text()).toBe('新建服务')
     expect(one(w, 'rcd-name').exists()).toBe(true)
     expect(one(w, 'rcd-path').exists()).toBe(true)
     expect(one(w, 'rcd-upstream').exists()).toBe(true)
@@ -104,22 +106,30 @@ describe('RouteCreateDialog — 字段与标题（R3）', () => {
     expect(one(w, 'rcd-attach-plan').exists()).toBe(false)
   })
 
-  it('DISPATCH：标题 = v2.routeToolbar.createDispatch，首分支五件套（类型/算子/键/值/目标）；PATH 时键禁用', async () => {
+  it('DISPATCH：标题 = 新建子路由（带父）/ 新建路由（根），一等公民域名+路径，支持添加/删除多组条件；PATH 时键禁用', async () => {
     const w = await factory({ kind: 'DISPATCH', parent: GW_PARENT })
-    expect(w.find('.fc-dialog__title').text()).toBe('新建分发路由')
+    expect(w.find('.el-dialog__title').text()).toBe('新建子路由')
+    expect(one(w, 'rcd-host').exists()).toBe(true)
     expect(one(w, 'rcd-upstream').exists()).toBe(false)
+    expect(one(w, 'rcd-branch-add').exists()).toBe(true)
+    await one(w, 'rcd-branch-add').trigger('click')
+    await flushPromises()
     for (const tid of ['rcd-branch-type', 'rcd-branch-operator', 'rcd-branch-key', 'rcd-branch-value', 'rcd-branch-target']) {
       expect(one(w, tid).exists(), `缺 ${tid}`).toBe(true)
     }
     expect(one(w, 'rcd-branch-key').attributes('disabled')).toBeDefined()
-    // HEADER / QUERY → 键解禁
     w.vm.branch.condition_type = 'HEADER'
     await flushPromises()
     expect(one(w, 'rcd-branch-key').attributes('disabled')).toBeUndefined()
+    await one(w, 'rcd-branch-remove-0').trigger('click')
+    await flushPromises()
+    expect(one(w, 'rcd-branch-group-0').exists()).toBe(false)
   })
 
-  it('算子缺省 CONTAINS；条件类型缺省 PATH', async () => {
+  it('新增条件组时算子缺省 CONTAINS；条件类型缺省 PATH', async () => {
     const w = await factory({ kind: 'DISPATCH', parent: GW_PARENT })
+    await one(w, 'rcd-branch-add').trigger('click')
+    await flushPromises()
     expect(w.vm.branch.operator).toBe('CONTAINS')
     expect(w.vm.branch.condition_type).toBe('PATH')
   })
@@ -149,20 +159,20 @@ describe('RouteCreateDialog — 必填与格式校验（输入即校验，错误
     expect(one(w, 'rcd-submit').attributes('disabled')).toBeUndefined()
   })
 
-  it('DISPATCH：值必填、PATH 值须以 / 开头、目标必填（touch 后逐字段出错误）', async () => {
+  it('DISPATCH：无条件组时填完名称+路径即可提交；添加条件组后值必填、PATH 值须以 / 开头、目标必填', async () => {
     const w = await factory({ kind: 'DISPATCH', parent: GW_PARENT })
     await one(w, 'rcd-name').setValue('order_dispatch')
     await one(w, 'rcd-path').setValue('/api/order/**')
+    expect(one(w, 'rcd-submit').attributes('disabled')).toBeUndefined()
+    await one(w, 'rcd-branch-add').trigger('click')
+    await flushPromises()
     expect(one(w, 'rcd-submit').attributes('disabled')).toBeDefined()
-    // 值 touch 后清空 → 必填错误
     await one(w, 'rcd-branch-value').setValue('x')
     await one(w, 'rcd-branch-value').setValue('')
     expect(w.text()).toContain('条件值必填')
-    // PATH 值不以 / 开头
     await one(w, 'rcd-branch-value').setValue('api/order')
     expect(w.text()).toContain('PATH 条件值须以 / 开头')
     await one(w, 'rcd-branch-value').setValue('/api/order/**')
-    // 目标未选 → 提交仍不可用
     expect(one(w, 'rcd-submit').attributes('disabled')).toBeDefined()
     w.vm.branch.target_route_id = 'b1'
     await flushPromises()
@@ -204,7 +214,10 @@ describe('RouteCreateDialog — 提交实参（R3/R6）', () => {
   it('HEADER 条件：key 取「键」字段（value 独立）', async () => {
     const w = await factory({ kind: 'DISPATCH', parent: GW_PARENT })
     await one(w, 'rcd-name').setValue('order_dispatch')
+    await one(w, 'rcd-host').setValue('api.example.com')
     await one(w, 'rcd-path').setValue('/api/order/**')
+    await one(w, 'rcd-branch-add').trigger('click')
+    await flushPromises()
     w.vm.branch.condition_type = 'HEADER'
     w.vm.branch.condition_key = 'X-Tenant'
     w.vm.branch.target_route_id = 'b1'
@@ -212,6 +225,7 @@ describe('RouteCreateDialog — 提交实参（R3/R6）', () => {
     await one(w, 'rcd-branch-value').setValue('t-1')
     await one(w, 'rcd-submit').trigger('click')
     await flushPromises()
+    expect(mocks.createRoute.mock.calls[0][0].host).toBe('api.example.com')
     expect(mocks.createRoute.mock.calls[0][0].conditions[0]).toEqual(
       expect.objectContaining({ condition_type: 'HEADER', condition_key: 'X-Tenant', condition_value: 't-1', target_route_id: 'b1', priority: 1 })
     )

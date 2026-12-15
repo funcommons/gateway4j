@@ -1,2 +1,2 @@
-export { default as FcToast, toast } from './FcToast.ts'
-export { default as FcHelpTip } from './FcHelpTip.vue'
+export { toast } from './FcToast'
+export { default as FcFormDraftBanner } from './FcFormDraftBanner.vue'

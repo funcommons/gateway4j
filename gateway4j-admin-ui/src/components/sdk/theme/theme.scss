@@ -1,0 +1,31 @@
+// sdk/theme/theme.scss
+// SDK 主题/品牌统一入口 - SDK 用户只需 import 一次:
+//   import '@/components/sdk/theme/theme.scss'
+//
+// 包含:
+//   1. brand 相关 mixin (define-brand / primary-stairs / brand-dark-surface / brand-overrides)
+//   2. 8 个 brand scss (token + CSS 规则)
+//   3. _themes.scss (light/dark 非 brand token + EP token 映射)
+//   4. _app-aliases.scss (--app-* 别名)
+//
+// 业务侧原 styles/brands/, styles/_brands.scss, styles/_mixins.scss 中的 brand 部分
+// 全部聚合到此, 不再需要 copy.
+
+@use 'mixins' as *;
+@use 'brands';
+@use 'element-classes';
+@use 'button-classes';
+@use 'scrollbar';
+@use 'themes' as *;
+@use 'app-aliases' as *;
+
+// 防止 Element Plus (el-dialog / el-drawer) 锁滚动时给 body 加 overflow: hidden
+// 导致 .fc-sidebar / .fc-header 的 position: sticky 在页面滚动后失效并移出视口
+html:has(> body.el-popup-parent--hidden) {
+  overflow: hidden !important;
+}
+
+body.el-popup-parent--hidden {
+  overflow: visible !important;
+  overflow-x: clip !important;
+}

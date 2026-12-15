@@ -32,13 +32,22 @@ export interface TopologyNode {
   type: string
   status: string
   route_status?: string
+  host?: string | null
+  upstream_url?: string | null
+  node_role?: 'DOMAIN' | 'RULE' | 'SERVICE' | string | null
   route_plugins?: string[] | null
 }
 
 export interface TopologyEdge {
+  id?: string
   source_id: string
   target_id: string
   condition: string
+  condition_type?: string
+  operator?: string
+  condition_key?: string | null
+  condition_value?: string | null
+  priority?: number
 }
 
 export function getRouteMetrics(id: string, timeRange = '1h', granularity = '1m') {

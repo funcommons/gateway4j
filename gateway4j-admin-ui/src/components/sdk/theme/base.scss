@@ -1,0 +1,21 @@
+// sdk/theme/base.scss
+// 仅包含基础主题 / EP 覆写 / 全局 fc-* class / 浮动细滚动条（不含具体品牌）
+// 单品牌项目可按需引入:
+//   import '@funcommons/fc-web-sdk/themes/base.css'
+//   import '@funcommons/fc-web-sdk/themes/brands/mchuan.css'
+
+@use 'mixins' as *;
+@use 'element-classes';
+@use 'button-classes';
+@use 'scrollbar';
+@use 'themes' as *;
+@use 'app-aliases' as *;
+
+html:has(> body.el-popup-parent--hidden) {
+  overflow: hidden !important;
+}
+
+body.el-popup-parent--hidden {
+  overflow: visible !important;
+  overflow-x: clip !important;
+}

@@ -25,12 +25,12 @@
           <div class="ped-form">
             <div class="ped-field">
               <label class="ped-label" for="ped-name">{{ t('v2.plugins.fieldName') }}</label>
-              <FcInput id="ped-name" v-model="form.plugin_name" maxlength="50" :disabled="isEdit" data-testid="ped-f-name" />
+              <el-input class="fc-input" id="ped-name" v-model="form.plugin_name" maxlength="50" :disabled="isEdit" data-testid="ped-f-name" />
               <p v-if="errors.plugin_name" class="ped-err" data-testid="ped-err-plugin_name" role="alert">{{ errors.plugin_name }}</p>
             </div>
             <div class="ped-field">
               <label class="ped-label" for="ped-plugin-id">{{ t('v2.plugins.fieldId') }}</label>
-              <FcInput id="ped-plugin-id" v-model="form.plugin_id" maxlength="50" :disabled="isEdit" data-testid="ped-f-plugin-id" />
+              <el-input class="fc-input" id="ped-plugin-id" v-model="form.plugin_id" maxlength="50" :disabled="isEdit" data-testid="ped-f-plugin-id" />
               <p v-if="errors.plugin_id" class="ped-err" data-testid="ped-err-plugin_id" role="alert">{{ errors.plugin_id }}</p>
             </div>
             <div class="ped-field">
@@ -128,7 +128,7 @@
                 :maxlength="10000"
                 :aria-label="t('v2.plugins.codeEditorAria')"
               />
-              <FcInput
+              <el-input class="fc-input"
                 v-else
                 id="ped-config"
                 v-model="form.config"
@@ -141,14 +141,14 @@
             </div>
             <div class="ped-field ped-field--wide">
               <label class="ped-label" for="ped-remark">{{ t('v2.plugins.fieldRemark') }}</label>
-              <FcInput id="ped-remark" v-model="form.remark" type="textarea" :rows="3" maxlength="200" data-testid="ped-f-remark" />
+              <el-input class="fc-input" id="ped-remark" v-model="form.remark" type="textarea" :rows="3" maxlength="200" data-testid="ped-f-remark" />
               <p v-if="errors.remark" class="ped-err" data-testid="ped-err-remark" role="alert">{{ errors.remark }}</p>
             </div>
 
             <!-- GROOVY script section -->
             <div v-if="form.plugin_type === 'GROOVY'" class="ped-field ped-field--wide" data-section="groovy">
               <label class="ped-label" for="ped-script">{{ t('v2.plugins.fieldScript') }}</label>
-              <FcInput
+              <el-input class="fc-input"
                 id="ped-script"
                 v-model="form.script_content"
                 type="textarea"
@@ -196,21 +196,19 @@
         </template>
       </FcTabsPanel>
 
-      <template #footer>
-        <div class="ped-footer">
-          <p v-if="saveError" class="ped-err ped-save-error" data-testid="ped-save-error" role="alert">{{ saveError }}</p>
-          <div class="ped-actions">
-            <FcButton variant="secondary" data-testid="ped-cancel" @click="cancel">{{ t('common.cancel') }}</FcButton>
-            <FcButton
-              v-if="canEdit('plugin')"
-              variant="primary"
-              :loading="saving"
-              data-testid="ped-save"
-              @click="save"
-            >{{ t('common.save') }}</FcButton>
-          </div>
+      <div class="ped-footer">
+        <p v-if="saveError" class="ped-err ped-save-error" data-testid="ped-save-error" role="alert">{{ saveError }}</p>
+        <div class="ped-actions">
+          <FcButton variant="secondary" data-testid="ped-cancel" @click="cancel">{{ t('common.cancel') }}</FcButton>
+          <FcButton
+            v-if="canEdit('plugin')"
+            variant="primary"
+            :loading="saving"
+            data-testid="ped-save"
+            @click="save"
+          >{{ t('common.save') }}</FcButton>
         </div>
-      </template>
+      </div>
     </FcSectionCard>
   </div>
 </template>
@@ -305,7 +303,7 @@ import { useI18n } from 'vue-i18n'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
-  FcButton, FcDropZone, FcIcon, FcInput, FcSectionCard, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, FcTag, toast
+  FcButton, FcDropZone, FcIcon, FcSectionCard, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, FcTag, toast
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'

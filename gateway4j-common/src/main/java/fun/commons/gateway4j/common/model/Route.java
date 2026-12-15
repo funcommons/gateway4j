@@ -41,6 +41,9 @@ public class Route {
 
     private String routeType;
 
+    /** 一等公民域名匹配（如 api.example.com 或 *.example.com；多域名逗号分隔；空则不限域名） */
+    private String host;
+
     private String path;
 
     private String upstreamUrl;

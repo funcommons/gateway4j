@@ -109,11 +109,25 @@ public final class LayoutPositions {
         }
     }
 
-    /** x/y 校验 + 规范化：只保留 x/y 两键（多余字段丢弃，坐标数值字面量原样保留）。 */
+    /** x/y 校验 + 规范化：保留 x/y 以及可选的合法尺寸 w/h（其余字段丢弃）。 */
     private static JsonNode canonicalPosition(String nodeKey, JsonNode value) {
         ObjectNode canonical = JsonUtils.mapper().createObjectNode();
         canonical.set("x", requireCoord(nodeKey, "x", value.get("x")));
         canonical.set("y", requireCoord(nodeKey, "y", value.get("y")));
+        JsonNode w = value.get("w");
+        if (w != null && !w.isNull() && w.isNumber()) {
+            double wv = w.doubleValue();
+            if (Double.isFinite(wv) && wv >= 80 && wv <= 2000) {
+                canonical.set("w", w);
+            }
+        }
+        JsonNode h = value.get("h");
+        if (h != null && !h.isNull() && h.isNumber()) {
+            double hv = h.doubleValue();
+            if (Double.isFinite(hv) && hv >= 36 && hv <= 1200) {
+                canonical.set("h", h);
+            }
+        }
         return canonical;
     }
 

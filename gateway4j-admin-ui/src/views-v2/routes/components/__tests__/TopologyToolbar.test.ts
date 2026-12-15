@@ -333,16 +333,13 @@ describe('S27-F3a 谁会接这个 URL — 失败显式与结果废弃', () => {
 // ── 右：新建入口 ─────────────────────────────────────────────────────────
 
 describe('S27-F3a 新建入口', () => {
-  it('canEdit=true：两钮都在；点击各自 emit（导航归页面）', async () => {
+  it('canEdit=true：只显示「新建路由」单主钮；点击 emit create', async () => {
     const wrapper = await factory(true)
     expect(one(wrapper, 'rt-create').exists()).toBe(true)
-    expect(one(wrapper, 'rt-create-dispatch').exists()).toBe(true)
+    expect(one(wrapper, 'rt-create-dispatch').exists()).toBe(false)
     expect(one(wrapper, 'rt-create').text()).toContain(t('v2.routeToolbar.create'))
-    expect(one(wrapper, 'rt-create-dispatch').text()).toContain(t('v2.routeToolbar.createDispatch'))
     await one(wrapper, 'rt-create').trigger('click')
-    await one(wrapper, 'rt-create-dispatch').trigger('click')
     expect(wrapper.emitted('create')).toEqual([[]])
-    expect(wrapper.emitted('createDispatch')).toEqual([[]])
   })
 
   it('canEdit=false：两钮都不渲染；who 工具条不受影响（S27-X1 后无同步 chip 可断言）', async () => {

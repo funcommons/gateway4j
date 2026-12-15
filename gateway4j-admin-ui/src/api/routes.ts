@@ -5,6 +5,7 @@ export interface RouteNode {
   id: string
   route_name: string
   route_type: 'DISPATCH' | 'BACKEND'
+  host?: string
   path?: string
   upstream_url?: string
   status: 'DRAFT' | 'PUBLISHED' | 'OFFLINE' | 'CHANGING'
@@ -49,6 +50,7 @@ export interface RouteDetail {
   id: string
   route_name: string
   route_type: string
+  host?: string
   path?: string
   upstream_url?: string
   status: string
@@ -109,6 +111,7 @@ export function getRoute(id: string) {
 export function createRoute(payload: {
   route_name: string
   route_type: string
+  host?: string
   path?: string
   upstream_url?: string
   parent_route_id?: string
@@ -120,12 +123,14 @@ export function createRoute(payload: {
   conditions?: RouteConditionDto[]
   plugin_ids?: string[]
   bindings?: Array<{ plugin_id: string; binding_config: string; sort_order?: number }>
+  metadata?: Record<string, unknown>
 }) {
   return envelope<RouteDetail>(http.post('/v1/routes', payload))
 }
 
 export function updateRoute(id: string, payload: Partial<{
   route_name: string
+  host: string
   path: string
   upstream_url: string
   parent_route_id: string

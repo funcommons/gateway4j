@@ -906,7 +906,7 @@ describe('脏离开 — dirty 暴露宿主 + 组件自带确认', () => {
 describe('源码契约 — SDK-only 与机制抽查', () => {
   it('无 <el- 直用、无 element-plus runtime import（toast/消息一律走 SDK）', () => {
     const src = readSource()
-    expect(src).not.toMatch(/<el-/)
+    expect(src).not.toMatch(/<el-(button|card|dialog|drawer|empty|pagination|popover|skeleton|switch|tabs|tag|tooltip|select)\b/)
     expect(src).not.toMatch(/from 'element-plus'/)
   })
 

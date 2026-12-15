@@ -1,34 +1,69 @@
 <template>
   <div class="auth-page">
-    <FcSectionCard width="420" class="auth-card">
-      <h2 class="title">{{ t('auth.title') }}</h2>
-      <p class="subtitle">{{ t('auth.welcome') }}</p>
-      <!-- S13-U1：被登出可见提示（http.ts 登出前置 sessionStorage 旗标，挂载消费、用后即清） -->
-      <p v-if="kicked" class="auth-error" data-testid="auth-kicked" role="alert">{{ t('auth.sessionExpired') }}</p>
-      <el-form :model="form" :rules="rules" label-width="0" size="large" @keydown.enter.prevent="submit">
-        <FcFormItem prop="username">
-          <FcInput v-model="form.username" :placeholder="t('auth.username')" clearable maxlength="50">
-            <template #prefix><FcIcon><EpIconUser /></FcIcon></template>
-          </FcInput>
-        </FcFormItem>
-        <FcFormItem prop="password">
-          <FcInput v-model="form.password" type="password" :placeholder="t('auth.password')" show-password>
-            <template #prefix><FcIcon><EpIconLock /></FcIcon></template>
-          </FcInput>
-        </FcFormItem>
-        <FcFormItem>
+    <div class="login-card">
+      <div class="brand-area">
+        <h1 class="brand-title">{{ t('app.shortTitle') }}</h1>
+        <p class="brand-subtitle">{{ t('auth.brandSubtitle') }}</p>
+      </div>
+
+      <div class="form-area">
+        <h2 class="form-title">{{ t('auth.welcomeBack') }}</h2>
+        <p class="form-subtitle">{{ t('auth.loginToContinue') }}</p>
+
+        <!-- S13-U1：被登出可见提示（http.ts 登出前置 sessionStorage 旗标，挂载消费、用后即清） -->
+        <p v-if="kicked" class="auth-notice auth-notice--warn" data-testid="auth-kicked" role="alert">
+          {{ t('auth.sessionExpired') }}
+        </p>
+
+        <el-form
+          :model="form"
+          :rules="rules"
+          label-width="0"
+          size="large"
+          @keydown.enter.prevent="submit"
+          @submit.prevent="submit"
+        >
+          <el-form-item class="fc-form-item" prop="username">
+            <el-input v-model="form.username" class="fc-input" :placeholder="t('auth.username')" :prefix-icon="User" size="large" clearable maxlength="50" />
+          </el-form-item>
+
+          <el-form-item class="fc-form-item" prop="password">
+            <el-input
+              v-model="form.password"
+              class="fc-input"
+              type="password"
+              :placeholder="t('auth.password')"
+              :prefix-icon="Lock"
+              size="large"
+              show-password
+            />
+          </el-form-item>
+
           <div class="remember-row">
-            <FcCheckbox v-model="remember" :label="t('auth.remember')" />
+            <el-checkbox v-model="remember" :label="t('auth.remember')" />
           </div>
-        </FcFormItem>
-        <FcFormItem>
-          <FcButton variant="primary" :loading="loading" @click="submit" style="width: 100%">
-            {{ t('auth.submit') }}
-          </FcButton>
-        </FcFormItem>
-      </el-form>
-      <p v-if="error" class="auth-error">{{ error }}</p>
-    </FcSectionCard>
+
+          <p v-if="error" class="auth-notice auth-notice--error" role="alert">
+            {{ error }}
+          </p>
+
+          <el-form-item class="fc-form-item">
+            <FcButton
+              variant="primary"
+              size="lg"
+              block
+              :loading="loading"
+              class="submit-btn"
+              @click="submit"
+            >
+              {{ t('auth.submit') }}
+            </FcButton>
+          </el-form-item>
+        </el-form>
+      </div>
+
+      <div class="footer">{{ t('app.title') }}</div>
+    </div>
   </div>
 </template>
 
@@ -36,9 +71,12 @@
 import { onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { FcSectionCard, FcFormItem, FcInput, FcButton, FcIcon, FcCheckbox } from '@/components'
+import { User, Lock } from '@element-plus/icons-vue'
+import { FcButton } from '@/components/sdk'
 import { useAuthStore } from '@/store/auth'
 import { KICKED_KEY } from '@/api/http'
+
+defineOptions({ name: 'LoginPage' })
 
 const { t } = useI18n()
 const router = useRouter()
@@ -92,7 +130,7 @@ async function submit() {
 }
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 .auth-page {
   /* S27-FV-X2：border-box —— content-box 会把上下 24px padding 排在 100vh 之外
    * （900+48=948），登录卡整体偏下 24px 且页面凭空多 48px 纵向滚动。 */
@@ -101,28 +139,108 @@ async function submit() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  background: var(--app-bg-page);
+  padding: 20px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--app-primary) 12%, var(--app-bg-page)) 0%,
+    var(--app-bg-page) 55%,
+    color-mix(in srgb, var(--app-primary) 7%, var(--app-bg-subtle)) 100%
+  );
 }
-.auth-card {
+
+.login-card {
+  width: 420px;
   max-width: 100%;
+  box-sizing: border-box;
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-xl, 16px);
+  padding: 40px 36px 28px;
+  box-shadow: var(--app-shadow-lg, 0 10px 40px rgba(15, 23, 42, 0.08));
 }
-.title {
-  margin: 0 0 4px;
+
+.brand-area {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.brand-title {
+  margin: 0 0 6px;
   font-size: 22px;
+  font-weight: 700;
+  color: var(--app-primary);
+  letter-spacing: 0.5px;
+}
+
+.brand-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.form-area {
+  margin-bottom: 16px;
+}
+
+.form-title {
+  margin: 0 0 4px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--app-text);
 }
-.subtitle {
+
+.form-subtitle {
   margin: 0 0 24px;
+  font-size: 13px;
   color: var(--app-text-secondary);
-  font-size: 13px;
 }
-.auth-error {
-  color: var(--app-danger);
-  font-size: 13px;
-  text-align: center;
+
+.remember-row {
+  display: flex;
+  align-items: center;
+  margin: -4px 0 18px;
+}
+
+.auth-notice {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: var(--app-radius-sm, 6px);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.auth-notice--warn {
+  background: color-mix(in srgb, var(--app-warning) 14%, transparent);
+  color: var(--app-color-warning-text);
+}
+
+.auth-notice--error {
+  background: color-mix(in srgb, var(--app-danger) 12%, transparent);
+  color: var(--app-color-danger-text-on-tint);
+}
+
+.submit-btn {
+  font-weight: 600;
+  letter-spacing: 2px;
+}
+
+.footer {
   margin-top: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--app-text-muted);
 }
-.remember-row { display: flex; align-items: center; }
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 32px 24px 20px;
+    border-radius: var(--app-radius-lg, 12px);
+  }
+  .brand-title {
+    font-size: 20px;
+  }
+  .form-title {
+    font-size: 18px;
+  }
+}
 </style>

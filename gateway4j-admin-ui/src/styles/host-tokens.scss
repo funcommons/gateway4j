@@ -1,0 +1,112 @@
+// 宿主基础布局 token（对齐 fc-web-sdk DEMO src/styles/variables.scss & index.scss）
+:root {
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 30px;
+
+  --leading-tight: 1.2;
+  --leading-snug: 1.4;
+  --leading-normal: 1.6;
+  --leading-relaxed: 1.8;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial,
+    sans-serif;
+  --font-mono: 'SF Mono', SFMono-Regular, ui-monospace, Menlo, Monaco,
+    'Cascadia Code', monospace;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-xl: 0 12px 40px rgba(0, 0, 0, 0.12);
+
+  --blur-sm: blur(10px);
+  --blur-md: blur(20px);
+  --blur-lg: blur(40px);
+
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 350ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --app-block-pad: 4px;
+  --app-block-mb: 4px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --app-block-pad: 8px;
+    --app-block-mb: 8px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --app-block-pad: 16px;
+    --app-block-mb: 16px;
+  }
+}
+
+// 宿主业务语义别名桥接层：把 gateway4j 视图使用的 --app-* 派生 token 映射到 fc-web-sdk v2.0.0 主题变量
+html[data-brand] {
+  --app-text: var(--app-text-primary);
+  --app-border: var(--app-separator);
+  --app-border-extra-light: var(--el-border-color-extra-light, var(--app-separator));
+  --app-border-strong: color-mix(in srgb, var(--app-text-secondary) 55%, var(--app-separator));
+  --app-radius-full: 9999px;
+  --app-radius-button: var(--app-radius-sm, 6px);
+  --app-shadow-sm: var(--app-shadow-md);
+  --app-shadow: var(--app-text-primary);
+  --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --app-color-brand: var(--app-primary);
+  --app-secondary: #7c5cff;
+  --app-warning: var(--app-color-warning);
+  --app-danger: var(--app-color-danger);
+
+  --app-focus-ring: color-mix(in srgb, var(--app-primary) 75%, black);
+  --app-accent-text: color-mix(in srgb, var(--app-primary) 75%, black);
+  --app-accent-text-on-tint: color-mix(in srgb, var(--app-primary) 65%, black);
+  --app-primary-fill: color-mix(in srgb, var(--app-primary) 75%, black);
+
+  --app-color-success-text: color-mix(in srgb, var(--app-color-success) 70%, black);
+  --app-color-success-text-on-tint: color-mix(in srgb, var(--app-color-success) 60%, black);
+  --app-color-warning-text: color-mix(in srgb, var(--app-color-warning) 65%, black);
+  --app-color-warning-text-on-tint: color-mix(in srgb, var(--app-color-warning) 60%, black);
+  --app-color-danger-text-on-tint: color-mix(in srgb, var(--app-color-danger) 65%, black);
+}
+
+html[data-brand][data-theme='dark'] {
+  --app-border-strong: color-mix(in srgb, var(--app-text-secondary) 65%, var(--app-separator));
+  --app-secondary: #a38dff;
+  --app-focus-ring: color-mix(in srgb, var(--app-primary) 80%, white);
+  --app-accent-text: color-mix(in srgb, var(--app-primary) 80%, white);
+  --app-accent-text-on-tint: color-mix(in srgb, var(--app-primary) 85%, white);
+  --app-color-success-text: color-mix(in srgb, var(--app-color-success) 80%, white);
+  --app-color-success-text-on-tint: color-mix(in srgb, var(--app-color-success) 85%, white);
+  --app-color-warning-text: color-mix(in srgb, var(--app-color-warning) 80%, white);
+  --app-color-warning-text-on-tint: color-mix(in srgb, var(--app-color-warning) 85%, white);
+  --app-color-danger-text-on-tint: color-mix(in srgb, var(--app-color-danger) 85%, white);
+}
+
+body {
+  margin: 0;
+}

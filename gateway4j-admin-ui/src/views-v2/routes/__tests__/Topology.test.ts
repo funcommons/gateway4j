@@ -584,8 +584,8 @@ describe('v2 route topology — S27-W1 布局存储接线', () => {
     expect(source).not.toContain('layout.save')
     expect(source).not.toContain('.save(')
     expect(source).toContain(':positions="positions"')
-    // useTopologyLayout 选项同样传 positions（shorthand 收尾）
-    expect(source).toMatch(/compact: true,\s*\n\s*positions\s*\n\s*\}/)
+    // useTopologyLayout 选项同样传 positions 与 globalChain
+    expect(source).toMatch(/compact: true,\s*\n\s*positions,\s*\n\s*globalChain\s*\n\s*\}/)
     expect(source).toContain('visibilitychange')
     expect(source).toContain('layout.dispose()')
   })
@@ -889,7 +889,9 @@ describe('v2 route topology — 选中态与侧栏编排（S25-F2b 交互随迁�
   // 自身带选中高亮（selected-node-key="gateway"）
   it('网关集群节点单击 → 共享段面板打开（路由面板不显示、占位态退场）；空格同义', async () => {
     const { wrapper } = await factory()
-    expect(one(wrapper, 'scp-panel').exists()).toBe(false)
+    // 默认已选中集群网关节点
+    expect(one(wrapper, 'scp-panel').exists()).toBe(true)
+    expect(node(wrapper, 'gateway').attributes('data-selected')).toBe('true')
     await node(wrapper, 'gateway').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'scp-panel').exists()).toBe(true)
@@ -1269,40 +1271,27 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
     return add
   }
 
-  it('网关选中出「＋」（可访问名不变）→ 点「＋」出两项菜单（文案复用工具条 / 列表页同款），不跳页也不开窗', async () => {
+  it('网关选中出「＋」→ 直接打开新建路由窗体（DISPATCH，无父挂载），不弹出服务选项', async () => {
     const { wrapper, router } = await factory({ canEdit: true })
-    expect(wrapper.find('[data-testid="topo-node-add-gateway"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="topo-node-add-gateway"]').exists()).toBe(true)
     const add = await openAddMenu(wrapper, 'gateway')
     expect(add.attributes('aria-label')).toBe(t('v2.routeTopology.addNode'))
-    expect(menuEl('rt-menu-createDispatch'), '应有「新建分发路由」项').not.toBeNull()
-    expect(menuEl('rt-menu-createRoute'), '应有「新建路由」项').not.toBeNull()
-    expect((menuEl('rt-menu-createDispatch') as HTMLElement).textContent).toContain(t('v2.routeToolbar.createDispatch'))
-    expect((menuEl('rt-menu-createRoute') as HTMLElement).textContent).toContain(t('v2.routes.create'))
-    expect(router.currentRoute.value.path, '点「＋」本身不跳转').toBe('/v2/routes/topology')
-    expect(wrapper.findComponent({ name: 'RouteCreateDialogStub' }).props('open'), '点「＋」本身不开窗').toBe(false)
-  })
-
-  it('网关「＋」× 两项 → 页内窗体（DISPATCH / BACKEND，无父挂载），URL 不变', async () => {
-    const { wrapper, router } = await factory({ canEdit: true })
-    await openAddMenu(wrapper, 'gateway')
-    ;(menuEl('rt-menu-createDispatch') as HTMLElement).click()
-    await flushPromises()
+    expect(menuEl('rt-menu-createRoute')).toBeNull()
     const dlg = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
     expect(dlg.props('open')).toBe(true)
     expect(dlg.props('kind')).toBe('DISPATCH')
     expect(dlg.props('parent')).toBeNull()
-    expect(router.currentRoute.value.path, '不再 router.push').toBe('/v2/routes/topology')
-    // 关窗后选另一项 → BACKEND（同样无父）
-    await one(wrapper, 'rcd-emit-close').trigger('click')
-    await flushPromises()
-    expect(wrapper.findComponent({ name: 'RouteCreateDialogStub' }).props('open')).toBe(false)
-    await openAddMenu(wrapper, 'gateway')
-    ;(menuEl('rt-menu-createRoute') as HTMLElement).click()
-    await flushPromises()
-    const dlg2 = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
-    expect(dlg2.props('open')).toBe(true)
-    expect(dlg2.props('kind')).toBe('BACKEND')
-    expect(dlg2.props('parent')).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
+  })
+
+  it('路由节点「＋」弹出两项菜单（新建子路由 / 新建服务）', async () => {
+    const { wrapper, router } = await factory({ canEdit: true })
+    await openAddMenu(wrapper, 'dispatch-d1')
+    expect(menuEl('rt-menu-createDispatch')).not.toBeNull()
+    expect(menuEl('rt-menu-createRoute')).not.toBeNull()
+    expect((menuEl('rt-menu-createDispatch') as HTMLElement).textContent).toContain(t('v2.routeToolbar.createSubRoute'))
+    expect((menuEl('rt-menu-createRoute') as HTMLElement).textContent).toContain(t('v2.routeToolbar.createService'))
+    expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
   })
 
   it('分发「＋」× 两项 → 窗体带父（parent = 该分发 id/名/dispatch），URL 不变', async () => {
@@ -1328,8 +1317,6 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
   it('窗体 created → 关窗 + toast + 两源重拉 + 选中新节点并聚焦', async () => {
     const { wrapper } = await factory({ canEdit: true })
     await openAddMenu(wrapper, 'gateway')
-    ;(menuEl('rt-menu-createRoute') as HTMLElement).click()
-    await flushPromises()
     const topoCalls = mocks.getTopology.mock.calls.length
     const routeCalls = mocks.listRoutes.mock.calls.length
     const toastCalls = mocks.toast.success.mock.calls.length
@@ -1339,7 +1326,6 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
     expect(mocks.getTopology.mock.calls.length).toBe(topoCalls + 1)
     expect(mocks.listRoutes.mock.calls.length).toBe(routeCalls + 1)
     expect(mocks.toast.success.mock.calls.length, '本步恰弹一次成功提示').toBe(toastCalls + 1)
-    // created 回传 b1（拓扑里已存在）→ 选中 + 聚焦
     expect(node(wrapper, 'backend-b1').attributes('data-selected')).toBe('true')
     expect(node(wrapper, 'backend-b1').classes()).toContain('is-focused')
   })
@@ -1347,8 +1333,6 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
   it('窗体未创建关闭 → 焦点回「＋」，不刷新不选中', async () => {
     const { wrapper } = await factory({ canEdit: true })
     await openAddMenu(wrapper, 'gateway')
-    ;(menuEl('rt-menu-createRoute') as HTMLElement).click()
-    await flushPromises()
     const topoCalls = mocks.getTopology.mock.calls.length
     await one(wrapper, 'rcd-emit-close').trigger('click')
     await flushPromises()
@@ -1360,18 +1344,18 @@ describe('v2 route topology — S28-U4b 「＋」弹出两项菜单 + 页内新�
 
   it('Esc 关闭「＋」菜单 → 收起 + 焦点回那个「＋」按钮', async () => {
     const { wrapper } = await factory({ canEdit: true })
-    await openAddMenu(wrapper, 'gateway')
+    await openAddMenu(wrapper, 'dispatch-d1')
     expect(menuEl('rt-menu-createRoute')).not.toBeNull()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
     await nextTick()
     expect(menuEl('rt-menu-createRoute')).toBeNull()
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('topo-node-add-gateway')
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('topo-node-add-dispatch-d1')
   })
 
   it('互斥（＋菜单 → 右键）：「＋」菜单开着右键节点 → 「＋」菜单收、右键菜单开', async () => {
     const { wrapper } = await factory({ canEdit: true })
-    await openAddMenu(wrapper, 'gateway')
+    await openAddMenu(wrapper, 'dispatch-d1')
     expect(menuEl('rt-menu-createRoute')).not.toBeNull()
     await node(wrapper, 'backend-b1').trigger('contextmenu')
     await flushPromises()
@@ -1441,7 +1425,7 @@ describe('v2 route topology — S27-W1 工具条接线', () => {
     await flushPromises()
     const dlg = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
     expect(dlg.props('open'), '工具条「新建路由」应开窗').toBe(true)
-    expect(dlg.props('kind')).toBe('BACKEND')
+    expect(dlg.props('kind')).toBe('DISPATCH')
     expect(dlg.props('parent')).toBeNull()
     expect(pushSpy, '不得 router.push 跳页').not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
@@ -1652,9 +1636,11 @@ describe('v2 route topology — S27-W1-N1 URL 选中（?select= 双向同步）'
     expect(replaceSpy).not.toHaveBeenCalled()
   })
 
-  it('无 ?select → 不选中、不动 query', async () => {
-    const { wrapper } = await factory()
-    expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
+  it('无 ?select → 默认选中集群网关、不动 query', async () => {
+    const { wrapper, router } = await factory()
+    expect(node(wrapper, 'gateway').attributes('data-selected')).toBe('true')
+    expect(one(wrapper, 'scp-panel').exists()).toBe(true)
+    expect(router.currentRoute.value.query.select).toBeUndefined()
   })
 })
 
@@ -1677,7 +1663,7 @@ describe('v2 route topology — S27-W1 空状态与加载骨架', () => {
     await flushPromises()
     const dlg = wrapper.findComponent({ name: 'RouteCreateDialogStub' })
     expect(dlg.props('open'), '空状态按钮应开窗（页面级窗体，地图未渲染照常可用）').toBe(true)
-    expect(dlg.props('kind')).toBe('BACKEND')
+    expect(dlg.props('kind')).toBe('DISPATCH')
     expect(dlg.props('parent')).toBeNull()
     expect(pushSpy, '不得 router.push 跳页').not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/v2/routes/topology')
@@ -1754,11 +1740,9 @@ describe('v2 route topology — S26-F3 缩放工具条（pan-zoom）', () => {
 })
 
 describe('v2 route topology — S26-F3 右栏固定面板（桌面常驻两列）', () => {
-  it('未选中 → rt-side-placeholder 占位态；选中 → 标签页替换占位；关闭 → 占位回、焦点回来源节点', async () => {
+  it('默认选中集群网关；选中路由 → 标签页替换；关闭 → 占位回、焦点回来源节点', async () => {
     const { wrapper } = await factory()
-    const ph = one(wrapper, 'rt-side-placeholder')
-    expect(ph.exists()).toBe(true)
-    expect(ph.text()).toContain(t('v2.routeTopology.sidePlaceholder'))
+    expect(one(wrapper, 'scp-panel').exists()).toBe(true)
     await node(wrapper, 'backend-b1').trigger('click')
     await flushPromises()
     expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(false)
@@ -1774,8 +1758,10 @@ describe('v2 route topology — S26-F3 右栏固定面板（桌面常驻两列�
 
 // ══ S26-F4b：把「插件链（共享段）」面板接进路由拓扑页右栏（gateway 模式）═════════════
 describe('v2 route topology — S26-F4b 共享段面板接线（gateway 模式）', () => {
-  it('占位态入口按钮 rt-open-shared（文案 v2.routeTopology.openShared）→ 同样进入共享段面板', async () => {
+  it('Esc 回到占位态后，占位态入口按钮 rt-open-shared（文案 v2.routeTopology.openShared）→ 同样进入共享段面板', async () => {
     const { wrapper } = await factory()
+    await one(wrapper, 'rt-side').trigger('keydown.esc')
+    await flushPromises()
     const btn = one(wrapper, 'rt-open-shared')
     expect(btn.exists()).toBe(true)
     expect(btn.text()).toBe(t('v2.routeTopology.openShared'))
@@ -1890,7 +1876,8 @@ describe('v2 route topology — S26-F3 高度用满（追加 ②）', () => {
       const root = one(wrapper, 'rt-root')
       expect(root.classes()).not.toContain('is-full')
       expect(root.attributes('style')).toBeUndefined()
-      expect(one(wrapper, 'rt-side-placeholder').exists()).toBe(true)
+      expect(one(wrapper, 'rt-side').exists()).toBe(true)
+      expect(one(wrapper, 'scp-panel').exists()).toBe(true)
     } finally {
       vi.mocked(window.matchMedia).mockRestore()
       if (realMatchMedia) window.matchMedia = realMatchMedia
@@ -2009,5 +1996,45 @@ describe('v2 route topology — S27-FV-W1(2b) 修复轮（重置钮权限 / 布�
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('v2 route topology — 每个节点都显示插件数', () => {
+  it('网关节点与所有路由节点（含 0 插件节点）均渲染插件数徽章', async () => {
+    const topo = defaultTopology()
+    mocks.getTopology.mockResolvedValue({
+      ...topo,
+      global_chain: ['签名校验', '日志采样'],
+      nodes: topo.nodes.map((n) => ({
+        ...n,
+        route_plugins: n.id === 'b1' ? ['限流'] : []
+      }))
+    })
+    const { wrapper } = await factory()
+    expect(one(wrapper, 'topo-plugin-count-gw').text()).toContain('2')
+    expect(one(wrapper, 'topo-plugin-count-b1').text()).toContain('1')
+    expect(one(wrapper, 'topo-plugin-count-d1').text()).toContain('0')
+  })
+
+  it('路由节点支持展示域名（来自 Host 谓词或分发路由 host 字段），且连线标签体现域名', async () => {
+    const topo = defaultTopology()
+    mocks.getTopology.mockResolvedValue({
+      ...topo,
+      nodes: topo.nodes.map((n) => (n.id === 'd1' ? { ...n, host: 'api.example.com' } : n))
+    })
+    const routeTree = defaultRoutes()
+    mocks.listRoutes.mockResolvedValue([
+      {
+        ...routeTree[0],
+        children: routeTree[0].children.map((c, idx) =>
+          idx === 0 ? { ...c, predicates: ['Host=order.example.com', 'Path=/api/orders/**'] } : c
+        )
+      },
+      ...routeTree.slice(1)
+    ])
+    const { wrapper } = await factory()
+    expect(one(wrapper, 'topo-host-d1').text()).toContain('api.example.com')
+    expect(one(wrapper, 'topo-host-b1').text()).toContain('order.example.com')
+    expect(one(wrapper, 'topo-edge-label-gw-d1').text()).toContain('api.example.com')
   })
 })
