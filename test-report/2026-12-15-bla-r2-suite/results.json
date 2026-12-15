@@ -1,0 +1,835 @@
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/26.13.1_2/bin/node",
+      "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/node_modules/.bin/playwright",
+      "test",
+      "01-auth",
+      "--config=playwright.regression.config.ts"
+    ],
+    "configFile": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/playwright.regression.config.ts",
+    "rootDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/global-setup.ts",
+    "globalTeardown": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/global-teardown.ts",
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 90000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "/Users/justin/codes/funcommons/gateway4j/test-report/2026-12-15-bla-r2-suite/results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": {
+      "command": "npm run dev",
+      "port": 9302,
+      "reuseExistingServer": true,
+      "timeout": 120000
+    }
+  },
+  "suites": [
+    {
+      "title": "01-auth.spec.ts",
+      "file": "01-auth.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "BL-01 认证与登录",
+          "file": "01-auth.spec.ts",
+          "line": 16,
+          "column": 6,
+          "specs": [
+            {
+              "title": "01-01 登录页正常渲染（品牌标题/用户名/密码/记住我/登录按钮）",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 15397,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByText('Gateway4j 后台')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByText('Gateway4j 后台')\u001b[22m\n",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByText('Gateway4j 后台')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByText('Gateway4j 后台')\u001b[22m\n\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:25:50",
+                        "location": {
+                          "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                          "column": 50,
+                          "line": 25
+                        },
+                        "snippet": "  23 |     await expect(page.locator('input[type=\"password\"]')).toBeVisible()\n  24 |     await expect(page.getByText('记住我')).toBeVisible()\n> 25 |     await expect(page.getByText('Gateway4j 后台')).toBeVisible()\n     |                                                  ^\n  26 |     await shot('auth', '01-01-login-page')\n  27 |   })\n  28 |"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                            "column": 50,
+                            "line": 25
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByText('Gateway4j 后台')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByText('Gateway4j 后台')\u001b[22m\n\n\n  23 |     await expect(page.locator('input[type=\"password\"]')).toBeVisible()\n  24 |     await expect(page.getByText('记住我')).toBeVisible()\n> 25 |     await expect(page.getByText('Gateway4j 后台')).toBeVisible()\n     |                                                  ^\n  26 |     await shot('auth', '01-01-login-page')\n  27 |   })\n  28 |\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:25:50"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:00:05.363Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-01-登录页正常渲染（品牌标题-用户名-密码-记住我-登录按钮）-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                        "column": 50,
+                        "line": 25
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-eec495d8d1ee2d3657ec",
+              "file": "01-auth.spec.ts",
+              "line": 19,
+              "column": 3
+            },
+            {
+              "title": "01-02 空用户名/空密码提交被前端拦截并提示",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 678,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:00:21.232Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-6c1f8e313dd5bdc5c30d",
+              "file": "01-auth.spec.ts",
+              "line": 29,
+              "column": 3
+            },
+            {
+              "title": "01-03 错误口令给出可见错误提示且不跳转",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 10251,
+                      "error": {
+                        "message": "Error: 登录失败时应展示 .auth-error 错误文案\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.auth-error')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 登录失败时应展示 .auth-error 错误文案 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.auth-error')\u001b[22m\n",
+                        "stack": "Error: 登录失败时应展示 .auth-error 错误文案\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.auth-error')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 登录失败时应展示 .auth-error 错误文案 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.auth-error')\u001b[22m\n\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:44:76",
+                        "location": {
+                          "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                          "column": 76,
+                          "line": 44
+                        },
+                        "snippet": "  42 |     await expect(page).toHaveURL(/\\/login/, { timeout: 10_000 })\n  43 |     // 条件等待：失败登录的 HTTP 往返完成后 .auth-error 渲染（替代固定 2500ms）\n> 44 |     await expect(page.locator('.auth-error'), '登录失败时应展示 .auth-error 错误文案').toBeVisible({ timeout: 10_000 })\n     |                                                                            ^\n  45 |     await shot('auth', '01-03-wrong-password-error')\n  46 |     writeEvidence('auth', '01-03-wrong-password-error', diag, '断言: 错误口令应停留 /login 且显示 .auth-error')\n  47 |   })"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                            "column": 76,
+                            "line": 44
+                          },
+                          "message": "Error: 登录失败时应展示 .auth-error 错误文案\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.auth-error')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 登录失败时应展示 .auth-error 错误文案 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.auth-error')\u001b[22m\n\n\n  42 |     await expect(page).toHaveURL(/\\/login/, { timeout: 10_000 })\n  43 |     // 条件等待：失败登录的 HTTP 往返完成后 .auth-error 渲染（替代固定 2500ms）\n> 44 |     await expect(page.locator('.auth-error'), '登录失败时应展示 .auth-error 错误文案').toBeVisible({ timeout: 10_000 })\n     |                                                                            ^\n  45 |     await shot('auth', '01-03-wrong-password-error')\n  46 |     writeEvidence('auth', '01-03-wrong-password-error', diag, '断言: 错误口令应停留 /login 且显示 .auth-error')\n  47 |   })\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:44:76"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:00:21.998Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-03-错误口令给出可见错误提示且不跳转-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                        "column": 76,
+                        "line": 44
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-efc79597cc8a6309cf43",
+              "file": "01-auth.spec.ts",
+              "line": 37,
+              "column": 3
+            },
+            {
+              "title": "01-04 正确凭证登录成功并进入 v2 路由列表",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 2,
+                      "parallelIndex": 0,
+                      "status": "timedOut",
+                      "duration": 90057,
+                      "error": {
+                        "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m",
+                        "stack": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                      },
+                      "errors": [
+                        {
+                          "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                        },
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/helpers.ts",
+                            "column": 18,
+                            "line": 376
+                          },
+                          "message": "Error: page.waitForTimeout: Test timeout of 90000ms exceeded.\n\n   at helpers.ts:376\n\n  374 |       // 必要冷却（后端限流窗口）：登录接口 @RateLimit(10/min/IP) 命中 429 后必须\n  375 |       // 退出当前分钟窗口再试，25s 退避是该限流的最短可用间隔（同 01-13 口径）。\n> 376 |       await page.waitForTimeout(25_000)\n      |                  ^\n  377 |     }\n  378 |   }\n  379 |   // 登录跳转完成的显式条件：v2 壳渲染即代表路由守卫放行、页面就绪。\n    at loginV2 (/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/helpers.ts:376:18)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:52:5"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:00:32.518Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-04-正确凭证登录成功并进入-v2-路由列表-chromium/error-context.md"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-a8e70c2c6f83e6706ce8",
+              "file": "01-auth.spec.ts",
+              "line": 51,
+              "column": 3
+            },
+            {
+              "title": "01-05 未登录直接访问受保护路由被守卫拦截并跳登录页",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 3,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 608,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:02:02.956Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-e79a3bf80e020a7922c4",
+              "file": "01-auth.spec.ts",
+              "line": 61,
+              "column": 3
+            },
+            {
+              "title": "01-06 登录后刷新页面保持登录态（会话持久化）",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 3,
+                      "parallelIndex": 0,
+                      "status": "timedOut",
+                      "duration": 90064,
+                      "error": {
+                        "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m",
+                        "stack": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                      },
+                      "errors": [
+                        {
+                          "message": "\u001b[31mTest timeout of 90000ms exceeded.\u001b[39m"
+                        },
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/helpers.ts",
+                            "column": 18,
+                            "line": 376
+                          },
+                          "message": "Error: page.waitForTimeout: Test timeout of 90000ms exceeded.\n\n   at helpers.ts:376\n\n  374 |       // 必要冷却（后端限流窗口）：登录接口 @RateLimit(10/min/IP) 命中 429 后必须\n  375 |       // 退出当前分钟窗口再试，25s 退避是该限流的最短可用间隔（同 01-13 口径）。\n> 376 |       await page.waitForTimeout(25_000)\n      |                  ^\n  377 |     }\n  378 |   }\n  379 |   // 登录跳转完成的显式条件：v2 壳渲染即代表路由守卫放行、页面就绪。\n    at loginV2 (/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/helpers.ts:376:18)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:72:5"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:02:03.652Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-06-登录后刷新页面保持登录态（会话持久化）-chromium/error-context.md"
+                        }
+                      ]
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-9ad071d1fb18cc25fcb6",
+              "file": "01-auth.spec.ts",
+              "line": 71,
+              "column": 3
+            },
+            {
+              "title": "01-07 顶栏登出按钮存在且可点击退出登录（v2 纯本地登出）",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 4,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 734,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:03:34.049Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-567d370247df4ec79850",
+              "file": "01-auth.spec.ts",
+              "line": 80,
+              "column": 3
+            },
+            {
+              "title": "01-08 退出登录后无法再访问受保护路由",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 4,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 726,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:03:34.883Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-43d83e1d698dd5ea11e1",
+              "file": "01-auth.spec.ts",
+              "line": 93,
+              "column": 3
+            },
+            {
+              "title": "01-09 v2 侧边栏渲染出各业务线导航入口",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 4,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 10257,
+                      "error": {
+                        "message": "Error: LayoutV2 应渲染 .v2-side 侧栏容器\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.v2-side')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - LayoutV2 应渲染 .v2-side 侧栏容器 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.v2-side')\u001b[22m\n",
+                        "stack": "Error: LayoutV2 应渲染 .v2-side 侧栏容器\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.v2-side')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - LayoutV2 应渲染 .v2-side 侧栏容器 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.v2-side')\u001b[22m\n\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:112:54",
+                        "location": {
+                          "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                          "column": 54,
+                          "line": 112
+                        },
+                        "snippet": "  110 |     await loginV2(page, '/v2/overview')\n  111 |     const side = page.locator('.v2-side')\n> 112 |     await expect(side, 'LayoutV2 应渲染 .v2-side 侧栏容器').toBeVisible({ timeout: 10_000 })\n      |                                                      ^\n  113 |     // v2 侧栏 = 原生 <a class=\"v2-nav-item\">（非旧 el-menu），文案在 .v2-nav-item-label\n  114 |     const entries = page.locator('.v2-side .v2-nav-item')\n  115 |     const n = await entries.count()"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                            "column": 54,
+                            "line": 112
+                          },
+                          "message": "Error: LayoutV2 应渲染 .v2-side 侧栏容器\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.v2-side')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - LayoutV2 应渲染 .v2-side 侧栏容器 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.v2-side')\u001b[22m\n\n\n  110 |     await loginV2(page, '/v2/overview')\n  111 |     const side = page.locator('.v2-side')\n> 112 |     await expect(side, 'LayoutV2 应渲染 .v2-side 侧栏容器').toBeVisible({ timeout: 10_000 })\n      |                                                      ^\n  113 |     // v2 侧栏 = 原生 <a class=\"v2-nav-item\">（非旧 el-menu），文案在 .v2-nav-item-label\n  114 |     const entries = page.locator('.v2-side .v2-nav-item')\n  115 |     const n = await entries.count()\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:112:54"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:03:35.614Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-09-v2-侧边栏渲染出各业务线导航入口-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                        "column": 54,
+                        "line": 112
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-945ce686b88c739384e6",
+              "file": "01-auth.spec.ts",
+              "line": 109,
+              "column": 3
+            },
+            {
+              "title": "01-10 v2 顶栏渲染面包屑/搜索/通知/用户信息区",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 5,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 15290,
+                      "error": {
+                        "message": "Error: 应渲染面包屑当前页\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByTestId('v2-breadcrumb-current')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 应渲染面包屑当前页 with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('v2-breadcrumb-current')\u001b[22m\n",
+                        "stack": "Error: 应渲染面包屑当前页\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByTestId('v2-breadcrumb-current')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 应渲染面包屑当前页 with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('v2-breadcrumb-current')\u001b[22m\n\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:126:74",
+                        "location": {
+                          "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                          "column": 74,
+                          "line": 126
+                        },
+                        "snippet": "  124 |     const header = page.locator('.v2-top')\n  125 |     await expect(header, 'LayoutV2 应渲染 .v2-top 顶栏容器').toBeVisible({ timeout: 10_000 })\n> 126 |     await expect(page.getByTestId('v2-breadcrumb-current'), '应渲染面包屑当前页').toBeVisible()\n      |                                                                          ^\n  127 |     await expect(page.getByTestId('v2-topbar-notice'), '应渲染通知入口').toBeVisible()\n  128 |     await expect(page.locator('.v2-top-avatar'), '应渲染用户头像区').toBeVisible()\n  129 |     await shot('auth', '01-10-header-rendered')"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                            "column": 74,
+                            "line": 126
+                          },
+                          "message": "Error: 应渲染面包屑当前页\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByTestId('v2-breadcrumb-current')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 应渲染面包屑当前页 with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('v2-breadcrumb-current')\u001b[22m\n\n\n  124 |     const header = page.locator('.v2-top')\n  125 |     await expect(header, 'LayoutV2 应渲染 .v2-top 顶栏容器').toBeVisible({ timeout: 10_000 })\n> 126 |     await expect(page.getByTestId('v2-breadcrumb-current'), '应渲染面包屑当前页').toBeVisible()\n      |                                                                          ^\n  127 |     await expect(page.getByTestId('v2-topbar-notice'), '应渲染通知入口').toBeVisible()\n  128 |     await expect(page.locator('.v2-top-avatar'), '应渲染用户头像区').toBeVisible()\n  129 |     await shot('auth', '01-10-header-rendered')\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:126:74"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:03:46.130Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-10-v2-顶栏渲染面包屑-搜索-通知-用户信息区-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                        "column": 74,
+                        "line": 126
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-f23494b4da3e2f147cc9",
+              "file": "01-auth.spec.ts",
+              "line": 122,
+              "column": 3
+            },
+            {
+              "title": "01-11 主题/语言切换器可达（v2 顶栏三入口，P4e-0 解冻）",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 6,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 15290,
+                      "error": {
+                        "message": "Error: 主题入口应挂 FcThemeSwitcher\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByTestId('v2-theme-switch').locator('.fc-theme-switcher')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 主题入口应挂 FcThemeSwitcher with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('v2-theme-switch').locator('.fc-theme-switcher')\u001b[22m\n",
+                        "stack": "Error: 主题入口应挂 FcThemeSwitcher\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByTestId('v2-theme-switch').locator('.fc-theme-switcher')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 主题入口应挂 FcThemeSwitcher with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('v2-theme-switch').locator('.fc-theme-switcher')\u001b[22m\n\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:138:86",
+                        "location": {
+                          "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                          "column": 86,
+                          "line": 138
+                        },
+                        "snippet": "  136 |     await expect(themeEntry, '顶栏应渲染 v2-theme-switch 主题切换入口').toBeVisible({ timeout: 10_000 })\n  137 |     // FcThemeSwitcher 弹层懒渲染，但根元素常驻 fc-theme-switcher 类（D1 修复）——未展开也可断言出口\n> 138 |     await expect(themeEntry.locator('.fc-theme-switcher'), '主题入口应挂 FcThemeSwitcher').toBeVisible()\n      |                                                                                      ^\n  139 |     await expect(page.getByTestId('v2-lang-switch'), '顶栏应渲染 v2-lang-switch 语言切换入口').toBeVisible()\n  140 |     await shot('auth', '01-11-theme-switcher')\n  141 |     writeEvidence('auth', '01-11-theme-switcher', diag)"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                            "column": 86,
+                            "line": 138
+                          },
+                          "message": "Error: 主题入口应挂 FcThemeSwitcher\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: getByTestId('v2-theme-switch').locator('.fc-theme-switcher')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - 主题入口应挂 FcThemeSwitcher with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('v2-theme-switch').locator('.fc-theme-switcher')\u001b[22m\n\n\n  136 |     await expect(themeEntry, '顶栏应渲染 v2-theme-switch 主题切换入口').toBeVisible({ timeout: 10_000 })\n  137 |     // FcThemeSwitcher 弹层懒渲染，但根元素常驻 fc-theme-switcher 类（D1 修复）——未展开也可断言出口\n> 138 |     await expect(themeEntry.locator('.fc-theme-switcher'), '主题入口应挂 FcThemeSwitcher').toBeVisible()\n      |                                                                                      ^\n  139 |     await expect(page.getByTestId('v2-lang-switch'), '顶栏应渲染 v2-lang-switch 语言切换入口').toBeVisible()\n  140 |     await shot('auth', '01-11-theme-switcher')\n  141 |     writeEvidence('auth', '01-11-theme-switcher', diag)\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:138:86"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:04:01.751Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-11-主题-语言切换器可达（v2-顶栏三入口，P4e-0-解冻）-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                        "column": 86,
+                        "line": 138
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-1db61748a3fbf21ec4f2",
+              "file": "01-auth.spec.ts",
+              "line": 133,
+              "column": 3
+            },
+            {
+              "title": "01-12 登录失败时不残留无效 Token",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 7,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 10264,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.auth-error')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.auth-error')\u001b[22m\n",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.auth-error')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.auth-error')\u001b[22m\n\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:152:47",
+                        "location": {
+                          "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                          "column": 47,
+                          "line": 152
+                        },
+                        "snippet": "  150 |     await page.getByRole('button', { name: '登录' }).click()\n  151 |     // 条件等待：失败登录完成后错误条渲染，此时再核 token 不残留（替代固定 2500ms）\n> 152 |     await expect(page.locator('.auth-error')).toBeVisible({ timeout: 10_000 })\n      |                                               ^\n  153 |     const token = await page.evaluate(() => localStorage.getItem('gw4j_token'))\n  154 |     const refresh = await page.evaluate(() => localStorage.getItem('gw4j_refresh'))\n  155 |     await shot('auth', '01-12-no-token-residue')"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                            "column": 47,
+                            "line": 152
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.auth-error')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('.auth-error')\u001b[22m\n\n\n  150 |     await page.getByRole('button', { name: '登录' }).click()\n  151 |     // 条件等待：失败登录完成后错误条渲染，此时再核 token 不残留（替代固定 2500ms）\n> 152 |     await expect(page.locator('.auth-error')).toBeVisible({ timeout: 10_000 })\n      |                                               ^\n  153 |     const token = await page.evaluate(() => localStorage.getItem('gw4j_token'))\n  154 |     const refresh = await page.evaluate(() => localStorage.getItem('gw4j_refresh'))\n  155 |     await shot('auth', '01-12-no-token-residue')\n    at /Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts:152:47"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:04:17.366Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/test-results/01-auth-BL-01-认证与登录-01-12-登录失败时不残留无效-Token-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/justin/codes/funcommons/gateway4j/gateway4j-admin-ui/e2e-regression/01-auth.spec.ts",
+                        "column": 47,
+                        "line": 152
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-b57a6dabc653bd4c9c04",
+              "file": "01-auth.spec.ts",
+              "line": 146,
+              "column": 3
+            },
+            {
+              "title": "01-13 \"记住我\"勾选状态决定 refresh token 的存储位置",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 8,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1138,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:04:27.954Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-892b7be7a682aef38513",
+              "file": "01-auth.spec.ts",
+              "line": 161,
+              "column": 3
+            },
+            {
+              "title": "01-14 未知路由应展示 404 页面而不是静默跳回路由列表",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 8,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 729,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:04:29.191Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-b0dfb49faa790732cbad",
+              "file": "01-auth.spec.ts",
+              "line": 215,
+              "column": 3
+            },
+            {
+              "title": "01-15 直接访问 /login 已登录时不再重复登录",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 90000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 8,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 748,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-15T09:04:29.925Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "791b3c4e0869e77b2651-5b1cb7e93bb425e6039a",
+              "file": "01-auth.spec.ts",
+              "line": 230,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-15T09:00:04.846Z",
+    "duration": 266330.748,
+    "expected": 7,
+    "skipped": 0,
+    "unexpected": 8,
+    "flaky": 0
+  }
+}
