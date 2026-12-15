@@ -21,7 +21,7 @@ defineOptions({ name: 'FcPopover' })
  * - 抽屉贴屏幕边那一侧自动去圆角
  * - 桌面/手机共享同一个开关状态 (v-model:open 或 :active+@toggle)
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useResponsive, useBodyScrollLock } from '../utils'
 
 type Placement = 'top' | 'top-start' | 'top-end'
@@ -102,6 +102,14 @@ watch(innerOpen, v => {
 
 function setOpen(v: boolean) { innerOpen.value = v }
 function toggle() { innerOpen.value = !innerOpen.value }
+
+function onDocKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && innerOpen.value) {
+    setOpen(false)
+  }
+}
+onMounted(() => document.addEventListener('keydown', onDocKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onDocKeydown))
 
 // 打开时锁 body 滚动 (drawer 自带 lock-scroll, 这里只锁桌面 popover)
 useBodyScrollLock(computed(() => innerOpen.value && !isMobile.value))

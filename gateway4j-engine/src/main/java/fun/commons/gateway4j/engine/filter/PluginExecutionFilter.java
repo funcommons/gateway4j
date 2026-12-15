@@ -265,6 +265,21 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
             fun.commons.gateway4j.common.model.Route route = configService.getRoute(routeId);
             if (route != null && route.getPath() != null && !route.getPath().isBlank()) {
                 exchange.getAttributes().put(ROUTE_PATH_PATTERN_ATTR, route.getPath());
+                return;
+            }
+            // D-02：四层模型下最终 SERVICE 节点无 path（path=null），沿 dispatchPath 逆序回溯
+            // 取所属 RULE（路径）节点的 path pattern，确保监控指标归因键一致且不产生高基数。
+            Object resolvedObj = exchange.getAttribute(GatewayConstants.RESOLVED_ROUTE_KEY);
+            if (resolvedObj instanceof fun.commons.gateway4j.engine.route.dispatcher.ResolvedRoute resolved
+                    && resolved.dispatchPath() != null) {
+                java.util.List<Long> chain = resolved.dispatchPath();
+                for (int i = chain.size() - 1; i >= 0; i--) {
+                    fun.commons.gateway4j.common.model.Route hop = configService.getRoute(chain.get(i));
+                    if (hop != null && hop.getPath() != null && !hop.getPath().isBlank()) {
+                        exchange.getAttributes().put(ROUTE_PATH_PATTERN_ATTR, hop.getPath());
+                        return;
+                    }
+                }
             }
         } catch (Exception e) {
             log.debug("Cannot expose route path pattern for route {}: {}", routeId, e.getMessage());

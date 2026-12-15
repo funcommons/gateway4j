@@ -40,7 +40,9 @@ public record RoutePackage(
             /** S13-B2：SCG 原生 filter 定义串（{@code StripPrefix=1}…），按 sort_order 有序；旧包 null = 无。 */
             List<String> filters,
             /** S13-B2：路由元数据（gw_route.metadata JSONB 的 JSON 字符串）；旧包 null → 导入落缺省 {}。 */
-            String metadata
+            String metadata,
+            /** 四层模型域名字段（Host= 匹配源）；旧包 null = 无。 */
+            String host
     ) {
         /**
          * 旧 9 参构造（存量调用方兼容，同 RoutePackage 旧参构造风格）：
@@ -50,7 +52,16 @@ public record RoutePackage(
                          Integer sortOrder, String remark, List<ConditionNode> conditions,
                          List<PluginNode> plugins, List<RouteNode> children) {
             this(routeName, routeType, path, upstreamUrl, sortOrder, remark, conditions,
-                    plugins, children, null, null, null);
+                    plugins, children, null, null, null, null);
+        }
+
+        /** 12 参兼容构造（无 host 字段的存量调用方）。 */
+        public RouteNode(String routeName, String routeType, String path, String upstreamUrl,
+                         Integer sortOrder, String remark, List<ConditionNode> conditions,
+                         List<PluginNode> plugins, List<RouteNode> children,
+                         List<String> predicates, List<String> filters, String metadata) {
+            this(routeName, routeType, path, upstreamUrl, sortOrder, remark, conditions,
+                    plugins, children, predicates, filters, metadata, null);
         }
     }
 

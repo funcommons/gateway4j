@@ -124,9 +124,16 @@ public class DynamicRouteLocator implements RouteLocator {
                         .thenComparing(DynamicRouteLocator::routeId))
                 .toList();
 
+        Map<Long, Route> routeById = new java.util.HashMap<>();
+        for (Route r : routes) {
+            if (r != null && r.getId() != null) {
+                routeById.put(r.getId(), r);
+            }
+        }
+
         List<org.springframework.cloud.gateway.route.Route> scgRoutes = new ArrayList<>();
         for (Route route : orderedRoutes) {
-            org.springframework.cloud.gateway.route.Route scgRoute = toScgRoute(route);
+            org.springframework.cloud.gateway.route.Route scgRoute = toScgRoute(route, routeById);
             if (scgRoute != null) {
                 scgRoutes.add(scgRoute);
             }
@@ -140,10 +147,14 @@ public class DynamicRouteLocator implements RouteLocator {
         return Flux.fromIterable(scgRoutes);
     }
 
-    /** 与 SCG route order 同口径：DISPATCH 恒在 BACKEND 之前。 */
+    /** 与 SCG route order 同口径：DISPATCH 恒在 BACKEND 之前；具体路径 DISPATCH 优先于通配 /** DISPATCH。 */
     private static int routeOrder(Route route) {
         int sortOrder = route.getSortOrder() != null ? route.getSortOrder() : 0;
-        return TYPE_DISPATCH.equals(route.getRouteType()) ? DISPATCH_ORDER_BASE + sortOrder : sortOrder;
+        if (!TYPE_DISPATCH.equals(route.getRouteType())) {
+            return sortOrder;
+        }
+        boolean catchAll = "/**".equals(route.getPath() != null ? route.getPath().trim() : "");
+        return DISPATCH_ORDER_BASE + (catchAll ? 500_000 : 0) + sortOrder;
     }
 
     /** id 升序兜底（sort_order 相同时的确定性 tiebreak）。 */
@@ -151,7 +162,7 @@ public class DynamicRouteLocator implements RouteLocator {
         return route.getId() != null ? route.getId() : Long.MAX_VALUE;
     }
 
-    private org.springframework.cloud.gateway.route.Route toScgRoute(Route route) {
+    private org.springframework.cloud.gateway.route.Route toScgRoute(Route route, Map<Long, Route> routeById) {
         if (!STATUS_PUBLISHED.equals(route.getStatus())) {
             return null;
         }
@@ -162,7 +173,7 @@ public class DynamicRouteLocator implements RouteLocator {
         // S12-7b2: path=null/blank（S12-7b batch API 的 SCG 原生语义：路由不限路径）
         // 不再静默丢弃 —— 有有效 SCG 谓词即按纯 SCG 谓词注册；但连有效谓词都没有的
         // 裸路由仍不注册（无任何谓词会匹配一切请求，产品语义不成立）。
-        List<AsyncPredicate<ServerWebExchange>> scgPredicates = scgPredicates(route);
+        List<AsyncPredicate<ServerWebExchange>> scgPredicates = scgPredicates(route, routeById);
 
         AsyncPredicate<ServerWebExchange> predicate;
         if (route.getPath() == null || route.getPath().isBlank()) {
@@ -214,7 +225,7 @@ public class DynamicRouteLocator implements RouteLocator {
             // Placeholder upstream; DispatchRoutingFilter replaces the request URL
             // per request after resolving the target sub-route.
             return builder.uri(URI.create(DISPATCH_PLACEHOLDER_URI))
-                    .order(DISPATCH_ORDER_BASE + sortOrder)
+                    .order(routeOrder(route))
                     .build();
         }
         if (TYPE_BACKEND.equals(route.getRouteType())) {
@@ -260,11 +271,14 @@ public class DynamicRouteLocator implements RouteLocator {
      * 非法定义串在 {@link ScgRoutePredicateSupport} 内被跳过（fail-open），
      * 其余谓词照常生效。
      */
-    private List<AsyncPredicate<ServerWebExchange>> scgPredicates(Route route) {
+    private List<AsyncPredicate<ServerWebExchange>> scgPredicates(Route route, Map<Long, Route> routeById) {
         List<String> rawDefs = predicateLookup.apply(route.getId());
         List<String> definitions = new ArrayList<>();
-        if (route.getHost() != null && !route.getHost().isBlank() && !"*".equals(route.getHost().trim())) {
-            definitions.add("Host=" + route.getHost().trim());
+        String effectiveHost = resolveEffectiveHost(route, routeById);
+        boolean hasExplicitHostDef = rawDefs != null && rawDefs.stream()
+                .anyMatch(d -> d != null && d.trim().startsWith("Host="));
+        if (effectiveHost != null && !hasExplicitHostDef) {
+            definitions.add("Host=" + effectiveHost);
         }
         if (rawDefs != null && !rawDefs.isEmpty()) {
             definitions.addAll(rawDefs);
@@ -273,6 +287,34 @@ public class DynamicRouteLocator implements RouteLocator {
             return List.of();
         }
         return scgPredicateSupport.buildPredicates(definitions);
+    }
+
+    /** D-05：子节点继承父级 DOMAIN 节点的有效 host（非空且非通配 *），防止绕过域名层直达子路由。 */
+    private static String resolveEffectiveHost(Route route, Map<Long, Route> routeById) {
+        if (route == null) {
+            return null;
+        }
+        if (route.getHost() != null && !route.getHost().isBlank()) {
+            String h = route.getHost().trim();
+            return "*".equals(h) ? null : h;
+        }
+        if (routeById == null || routeById.isEmpty()) {
+            return null;
+        }
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        Long parentId = route.getParentRouteId();
+        while (parentId != null && seen.add(parentId)) {
+            Route parent = routeById.get(parentId);
+            if (parent == null) {
+                break;
+            }
+            if (parent.getHost() != null && !parent.getHost().isBlank()) {
+                String h = parent.getHost().trim();
+                return "*".equals(h) ? null : h;
+            }
+            parentId = parent.getParentRouteId();
+        }
+        return null;
     }
 
     /**

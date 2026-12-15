@@ -79,7 +79,7 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
 
         java.util.concurrent.atomic.AtomicBoolean resolved =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
-        return routeDispatcher.dispatch(exchange)
+        return routeDispatcher.dispatchFrom(routeId, exchange)
                 .doOnNext(r -> resolved.set(true))
                 .flatMap(resolvedRoute -> forward(exchange, resolvedRoute, chain))
                 // NOTE: forward()/chain.filter() complete EMPTY (Mono<Void>), so a plain

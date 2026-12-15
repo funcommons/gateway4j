@@ -375,12 +375,8 @@ watch([page, pageSize], () => {
 void reload()
 void loadBuiltinTypes()
 
-/**
- * 分页 total 兜底：服务端 total 是上一页快照，改每页条数瞬间 pageCount 可能缩到
- * 当前页之前，EP 会把超界页码 clamp 回 1 并多发一次请求；此处保证「当前页始终可达」
- * （total >= page*pageSize），响应回来后随 rows/total 自然收敛。
- */
-const paginationTotal = computed(() => Math.max(total.value, page.value * pageSize.value))
+/** 分页总数直接使用服务端返回的真实 total（H3：不再用 page*pageSize 向上兜底误导用户）。 */
+const paginationTotal = computed(() => total.value)
 
 // —— 行动作（可见性口径逐字随迁旧页；启停删 = instance_id || id 回退）——
 

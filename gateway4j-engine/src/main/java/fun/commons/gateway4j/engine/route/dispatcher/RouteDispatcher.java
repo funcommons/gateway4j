@@ -115,10 +115,20 @@ public class RouteDispatcher {
             log.info("Dispatch: no path match for {} ({} patterns registered)", requestPath, pathMatcherSize());
             return Mono.empty();
         }
+        return dispatchFrom(entryRouteId.get(), exchange);
+    }
 
-        Route entryRoute = routeMap.get(entryRouteId.get());
+    /**
+     * 从 SCG 已匹配的入口路由直接启动分发（D-05：保留 SCG Host/Method 等谓词匹配结果，
+     * 避免二次全表 pathMatcher 重匹配时被其他同路径/通配域名节点抢走入口）。
+     */
+    public Mono<ResolvedRoute> dispatchFrom(Long entryRouteId, ServerWebExchange exchange) {
+        if (entryRouteId == null) {
+            return dispatch(exchange);
+        }
+        Route entryRoute = routeMap.get(entryRouteId);
         if (entryRoute == null) {
-            log.info("Dispatch: path matched route {} but it is not in the published route map", entryRouteId.get());
+            log.info("Dispatch: entry route {} is not in the published route map", entryRouteId);
             return Mono.empty();
         }
 

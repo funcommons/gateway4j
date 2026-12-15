@@ -8,18 +8,21 @@ import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.control.customizers.SecureASTCustomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.http.HttpCookie;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.server.ServerWebExchange;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Pattern;
@@ -77,7 +80,19 @@ public class RouteConditionMatcher {
 
     private boolean matchPath(ServerWebExchange exchange, String operator, String value) {
         String requestPath = exchange.getRequest().getPath().value();
-        return matchOperator(operator, requestPath, value);
+        if (matchOperator(operator, requestPath, value)) {
+            return true;
+        }
+        // D-04：若 StripPrefix 等 SCG filter 在分发求值前改写了请求路径，回退比对原始请求路径
+        Set<URI> originalUrls = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ORIGINAL_REQUEST_URL_ATTR);
+        if (originalUrls != null) {
+            for (URI uri : originalUrls) {
+                if (uri != null && uri.getPath() != null && matchOperator(operator, uri.getPath(), value)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean matchQuery(ServerWebExchange exchange, String operator, String key, String value) {

@@ -339,7 +339,22 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         validateRequiredFields(route, conditions);
         // P2-2 多环境：缺省落 default；非法值在入库前拒绝（白名单 ^[a-z0-9_-]{1,20}$）
         route.setEnvironment(normalizeEnvironment(route.getEnvironment()));
+        // D-09：同环境重名明确返回领域码 10609（ROUTE_NAME_CONFLICT），不落通用 DB 唯一键兜底 10106
+        if (route.getRouteName() != null && !route.getRouteName().isBlank()) {
+            long dup = count(new LambdaQueryWrapper<Route>()
+                    .eq(Route::getEnvironment, route.getEnvironment())
+                    .eq(Route::getRouteName, route.getRouteName()));
+            if (dup > 0) {
+                throw new BusinessException(ErrorCode.ROUTE_NAME_CONFLICT);
+            }
+        }
         save(route);
+        if (route.getPredicates() != null && !route.getPredicates().isEmpty()) {
+            routeScgService.replacePredicates(route.getId(), route.getPredicates());
+        }
+        if (route.getFilters() != null && !route.getFilters().isEmpty()) {
+            routeScgService.replaceFilters(route.getId(), route.getFilters());
+        }
         if (conditions != null && !conditions.isEmpty()) {
             for (RouteCondition cond : conditions) {
                 cond.setRouteId(route.getId());

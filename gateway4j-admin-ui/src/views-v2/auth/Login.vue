@@ -1,5 +1,8 @@
 <template>
   <div class="auth-page">
+    <div class="auth-corner">
+      <FcThemeSwitcher :locales="localeOptions" :locale="currentLocale" @update:locale="onLocaleChange" />
+    </div>
     <div class="login-card">
       <div class="brand-area">
         <h1 class="brand-title">{{ t('app.shortTitle') }}</h1>
@@ -68,20 +71,33 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { User, Lock } from '@element-plus/icons-vue'
-import { FcButton } from '@/components/sdk'
+import { FcButton, FcThemeSwitcher } from '@/components/sdk'
 import { useAuthStore } from '@/store/auth'
 import { KICKED_KEY } from '@/api/http'
 
 defineOptions({ name: 'LoginPage' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+
+const localeOptions = [
+  { id: 'zh-CN', name: '中文' },
+  { id: 'en-US', name: 'English' }
+]
+const currentLocale = computed(() => String(locale.value || 'zh-CN'))
+function onLocaleChange(lang: string): void {
+  const next = lang === 'en-US' ? 'en-US' : 'zh-CN'
+  locale.value = next
+  try {
+    localStorage.setItem('gw4j_lang', next)
+  } catch { /* ignore */ }
+}
 
 const form = ref({ username: '', password: '' })
 const remember = ref(true)
@@ -134,18 +150,26 @@ async function submit() {
 .auth-page {
   /* S27-FV-X2：border-box —— content-box 会把上下 24px padding 排在 100vh 之外
    * （900+48=948），登录卡整体偏下 24px 且页面凭空多 48px 纵向滚动。 */
+  position: relative;
   box-sizing: border-box;
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: linear-gradient(
+  background-color: var(--app-bg-page);
+  background-image: linear-gradient(
     135deg,
     color-mix(in srgb, var(--app-primary) 12%, var(--app-bg-page)) 0%,
     var(--app-bg-page) 55%,
     color-mix(in srgb, var(--app-primary) 7%, var(--app-bg-subtle)) 100%
   );
+}
+
+.auth-corner {
+  position: absolute;
+  top: 16px;
+  right: 20px;
 }
 
 .login-card {

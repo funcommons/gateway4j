@@ -144,8 +144,25 @@ public class RouteController {
                 // P2-2 多环境：可选 environment，缺省由 RouteService 归一为 default
                 .environment(request.environment())
                 .build();
-        return routeService.createRouteWithBindings(route, request.conditions(),
+        // D-08：POST 创建同步支持可选 predicates / filters（与 PATCH 同口径校验并落库，杜绝静默丢配置）
+        if (request.predicates() != null) {
+            List<String> predicates = scgSupport.sanitizeDefinitions(request.predicates());
+            for (String def : predicates) {
+                scgSupport.requireDefinitionLength(resolvedName, def, "谓词");
+            }
+            route.setPredicates(predicates);
+        }
+        if (request.filters() != null) {
+            List<String> filters = scgSupport.sanitizeDefinitions(request.filters());
+            for (String def : filters) {
+                scgSupport.requireDefinitionLength(resolvedName, def, "过滤器");
+            }
+            route.setFilters(filters);
+        }
+        Route created = routeService.createRouteWithBindings(route, request.conditions(),
                 toBindings(request.bindings(), request.pluginIds()));
+        routeService.fillScgDefinitions(created);
+        return created;
     }
 
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -467,15 +484,19 @@ public class RouteController {
             List<Long> pluginIds,
             List<BindingRequest> bindings,
             @Size(max = 255, message = "域名最长 255 字符")
+            @Pattern(regexp = "^(\\*|(\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\\d{1,5})?)$",
+                    message = "域名格式不合法（支持 *、*.example.com 或合法域名/主机名）")
             String host,
-            JsonNode metadata
+            JsonNode metadata,
+            List<String> predicates,
+            List<String> filters
     ) {
         public RouteCreateRequest(String routeName, String routeType, String path, String upstreamUrl,
                                   Long parentRouteId, Integer sortOrder, String remark, String tags,
                                   String environment, List<RouteCondition> conditions,
                                   List<Long> pluginIds, List<BindingRequest> bindings) {
             this(routeName, routeType, path, upstreamUrl, parentRouteId, sortOrder, remark, tags,
-                    environment, conditions, pluginIds, bindings, null, null);
+                    environment, conditions, pluginIds, bindings, null, null, null, null);
         }
 
         public RouteCreateRequest(String routeName, String routeType, String path, String upstreamUrl,
@@ -483,7 +504,16 @@ public class RouteController {
                                   String environment, List<RouteCondition> conditions,
                                   List<Long> pluginIds, List<BindingRequest> bindings, String host) {
             this(routeName, routeType, path, upstreamUrl, parentRouteId, sortOrder, remark, tags,
-                    environment, conditions, pluginIds, bindings, host, null);
+                    environment, conditions, pluginIds, bindings, host, null, null, null);
+        }
+
+        public RouteCreateRequest(String routeName, String routeType, String path, String upstreamUrl,
+                                  Long parentRouteId, Integer sortOrder, String remark, String tags,
+                                  String environment, List<RouteCondition> conditions,
+                                  List<Long> pluginIds, List<BindingRequest> bindings,
+                                  String host, JsonNode metadata) {
+            this(routeName, routeType, path, upstreamUrl, parentRouteId, sortOrder, remark, tags,
+                    environment, conditions, pluginIds, bindings, host, metadata, null, null);
         }
     }
 
@@ -535,6 +565,8 @@ public class RouteController {
              */
             JsonNode metadata,
             @Size(max = 255, message = "域名最长 255 字符")
+            @Pattern(regexp = "^(\\*|(\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\\d{1,5})?)$",
+                    message = "域名格式不合法（支持 *、*.example.com 或合法域名/主机名）")
             String host
     ) {
         /**

@@ -217,7 +217,7 @@ public class RouteTransferService {
         return new RoutePackage.RouteNode(
                 route.getRouteName(), route.getRouteType(), route.getPath(), route.getUpstreamUrl(),
                 route.getSortOrder(), route.getRemark(), condNodes, pluginNodes, childNodes,
-                scg.predicates(), scg.filters(), route.getMetadata());
+                scg.predicates(), scg.filters(), route.getMetadata(), route.getHost());
     }
 
     // ==================== 导入 ====================
@@ -450,9 +450,12 @@ public class RouteTransferService {
                 throw new ApiException(ApiCode.PARAM_ERROR,
                         "导入包路由数量超上限（≤" + MAX_PACKAGE_ROUTES + "）");
             }
-            if (node.routeName() == null || !node.routeName().matches(RouteBatchService.NAME_PATTERN)) {
+            // D-06：名称校验与创建侧对齐（支持域名/路径/上游地址形态，如 api.example.com、*.demo.example.com、/api/user/**）
+            if (node.routeName() == null || node.routeName().isBlank()
+                    || node.routeName().length() > 255
+                    || node.routeName().chars().anyMatch(Character::isWhitespace)) {
                 throw new ApiException(ApiCode.PARAM_ERROR,
-                        "导入包路由名称不合法（须为 2-50 位字母、数字或下划线）: " + node.routeName());
+                        "导入包路由名称不合法（不能为空、不含空白且不超过 255 字符）: " + node.routeName());
             }
             if (node.path() != null && !node.path().isBlank() && !node.path().matches("^/\\S+$")) {
                 throw new ApiException(ApiCode.PARAM_ERROR,
@@ -644,6 +647,7 @@ public class RouteTransferService {
         return Route.builder()
                 .routeName(node.routeName())
                 .routeType(node.routeType())
+                .host(node.host())
                 // S13-B2：包内 predicates 带 Path= 时它是 path 的真相源（解析时已校验一致性）
                 .path(scg.path())
                 .upstreamUrl(node.upstreamUrl())
@@ -659,6 +663,7 @@ public class RouteTransferService {
 
     private void applyNode(Route existing, RoutePackage.RouteNode node, NodeScg scg) {
         existing.setRouteType(node.routeType());
+        if (node.host() != null) existing.setHost(node.host());
         existing.setPath(scg.path());
         existing.setUpstreamUrl(node.upstreamUrl());
         if (node.sortOrder() != null) existing.setSortOrder(node.sortOrder());

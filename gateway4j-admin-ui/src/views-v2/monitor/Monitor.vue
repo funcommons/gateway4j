@@ -612,9 +612,9 @@ const {
   onFallback: () => { if (autoRefresh.value && !refreshTimer) setupAutoRefresh() }
 })
 
-// 降级/暂停时清陈旧推送摘要（旧 Index watch(streamMode) 先例随迁）——polling 态不伪造推送摘要
+// H1：降级到轮询兜底时保留最后已知推送摘要（不再清空回 — 闪烁），仅在主动暂停/未连接时维持原态
 watch(streamMode, (m) => {
-  if (m !== 'sse') streamSummary.value = null
+  if (m === 'idle') streamSummary.value = null
 })
 
 const streamState = computed(() => (streamMode.value === 'sse' ? 'live' : 'polling'))

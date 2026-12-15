@@ -130,6 +130,7 @@ function applyToRoot() {
   const theme = currentTheme.value
   html.setAttribute('data-brand', brand)
   html.setAttribute('data-theme', theme)
+  html.classList.toggle('dark', theme === 'dark')
 }
 
 // === 初始化 ===

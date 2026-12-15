@@ -18,7 +18,7 @@
  *   <FcThemeSwitcher v-model:brand="brand" v-model:theme="theme" variant="inline" />
  */
 defineOptions({ name: 'FcThemeSwitcher' })
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { FcButton } from '../form'
 import { FcPopover, FcDrawer } from '../overlay'
 import { BRANDS, THEMES, DEFAULT_BRAND, type ThemeMode } from './brands'
@@ -85,9 +85,25 @@ const messages: Record<string, Record<string, string>> = {
   },
 }
 
+const docLang = ref(
+  (typeof document !== 'undefined' && document.documentElement.lang) || 'zh-CN'
+)
+let langObserver: MutationObserver | null = null
+onMounted(() => {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
+  docLang.value = document.documentElement.lang || 'zh-CN'
+  langObserver = new MutationObserver(() => {
+    docLang.value = document.documentElement.lang || 'zh-CN'
+  })
+  langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
+})
+onBeforeUnmount(() => {
+  langObserver?.disconnect()
+  langObserver = null
+})
+
 const locale = computed(() => {
-  const lang = (typeof document !== 'undefined' && document.documentElement.lang) || 'zh-CN'
-  return messages[lang] ?? messages['zh-CN']
+  return messages[docLang.value] ?? messages['zh-CN']
 })
 
 function tt(key: string): string {

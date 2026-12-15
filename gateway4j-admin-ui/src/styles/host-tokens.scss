@@ -58,6 +58,21 @@
   }
 }
 
+body {
+  font-family: var(--font-sans);
+  background-color: var(--app-bg-page);
+  color: var(--app-text);
+}
+
+/* H7：全站禁用按钮明确置灰，避免主色按钮 disabled 时仍保持高亮误导 */
+.el-button.is-disabled,
+.el-button.is-disabled:hover,
+.el-button.is-disabled:focus {
+  opacity: 0.45;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+}
+
 @media (min-width: 1024px) {
   :root {
     --app-block-pad: 16px;

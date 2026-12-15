@@ -541,6 +541,8 @@ export default {
       serviceNameLabel: 'Service name',
       hostLabel: 'Host (Domain)',
       hostPlaceholder: 'Supports *, *.abc.com, or exact domain',
+      hostInvalid: 'Invalid host format (supports *, *.example.com, or valid domain without spaces)',
+      pathRequired: 'Match path is required',
       routeNameOptionalPlaceholder: 'Optional, defaults to domain',
       serviceNameOptionalPlaceholder: 'Optional, defaults to upstream URL',
       pathLabel: 'Match path',

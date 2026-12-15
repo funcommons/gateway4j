@@ -354,9 +354,9 @@ function ensureDir(line: LineKey) {
  * v2 默认落 /v2/overview。token 仍写 localStorage['gw4j_token']（v2 共享 auth store），
  * apiCall() 在 v2 页面上原样可用。
  */
-export async function loginV2(page: Page, redirect = '/v2/overview') {
+export async function loginV2(page: Page, redirect = '/v2/routes/topology') {
   await page.goto(`/login?redirect=${redirect}`)
-  await expect(page.getByRole('button', { name: '登录' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible({ timeout: 20_000 })
   await page.locator('input').first().fill(CREDENTIALS.username)
   await page.locator('input[type="password"]').first().fill(CREDENTIALS.password)
   // 锚定到主机后的路径（https?://host/redirect$）：goto 的 /login?redirect=/v2/... 本身
@@ -366,7 +366,7 @@ export async function loginV2(page: Page, redirect = '/v2/overview') {
     try {
       await Promise.all([
         page.waitForURL(urlRe, { timeout: 30_000 }),
-        page.getByRole('button', { name: '登录' }).click(),
+        page.getByRole('button', { name: '登录', exact: true }).click(),
       ])
       break
     } catch (e) {

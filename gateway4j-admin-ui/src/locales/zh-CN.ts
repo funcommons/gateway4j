@@ -536,6 +536,8 @@ export default {
       serviceNameLabel: '服务名称',
       hostLabel: '域名（Host）',
       hostPlaceholder: '支持 *、*.abc.com 或精确域名',
+      hostInvalid: '域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）',
+      pathRequired: '匹配路径不能为空',
       routeNameOptionalPlaceholder: '可选，留空默认使用域名',
       serviceNameOptionalPlaceholder: '可选，留空默认使用上游地址',
       pathLabel: '匹配路径',

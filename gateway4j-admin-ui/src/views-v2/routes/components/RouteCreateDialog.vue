@@ -15,6 +15,7 @@ import { deriveAttachPrefix, attachRouteToParent } from '../composables/routeAtt
 const MAX_DISPATCH_DEPTH = 5
 const PATH_RE = /^\/[^\s]+$/
 const UPSTREAM_RE = /^https?:\/\/\S+$/
+const HOST_RE = /^(\*|(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\d{1,5})?)$/
 
 interface Props {
   open: boolean
@@ -52,19 +53,26 @@ const upstream = ref('')
 
 const touched = reactive<Record<string, boolean>>({})
 watch(name, () => (touched.name = true))
+watch(host, () => (touched.host = true))
 watch(path, () => (touched.path = true))
 watch(upstream, () => (touched.upstream = true))
 
+const hostError = computed(() => {
+  if (effectiveRole.value !== 'DOMAIN' || !touched.host) return ''
+  const v = host.value.trim()
+  if (!v) return t('v2.routeCreate.hostInvalid')
+  return HOST_RE.test(v) ? '' : t('v2.routeCreate.hostInvalid')
+})
 const nameError = computed(() => {
   if (effectiveRole.value !== 'SERVICE') return ''
   const v = name.value.trim()
   return v.length > 255 ? t('v2.routeCreate.nameInvalid') : ''
 })
 const pathError = computed(() => {
-  if (effectiveRole.value !== 'RULE') return ''
+  if (effectiveRole.value !== 'RULE' || !touched.path) return ''
   const v = path.value.trim()
-  if (!v) return ''
-  return touched.path && !PATH_RE.test(v) ? t('v2.routeCreate.pathInvalid') : ''
+  if (!v) return t('v2.routeCreate.pathRequired')
+  return PATH_RE.test(v) ? '' : t('v2.routeCreate.pathInvalid')
 })
 const upstreamError = computed(() =>
   effectiveRole.value === 'SERVICE' && touched.upstream && !UPSTREAM_RE.test(upstream.value.trim())
@@ -77,7 +85,7 @@ const canSubmit = computed(() => {
   if (effectiveRole.value === 'SERVICE') {
     return name.value.trim().length <= 255 && UPSTREAM_RE.test(upstream.value.trim())
   }
-  if (effectiveRole.value === 'DOMAIN') return host.value.trim().length > 0
+  if (effectiveRole.value === 'DOMAIN') return HOST_RE.test(host.value.trim())
   return PATH_RE.test(path.value.trim())
 })
 
@@ -221,12 +229,13 @@ defineExpose({ name, host, path, upstream, attachFailed })
       <template v-if="effectiveRole === 'DOMAIN'">
         <label class="rcd-label" for="rcd-host">{{ t('v2.routeCreate.hostLabel') }}</label>
         <el-input id="rcd-host" v-model="host" class="fc-input" data-testid="rcd-host" :placeholder="t('v2.routeCreate.hostPlaceholder')" />
+        <p v-if="hostError" class="fc-input__error rcd-field-error" data-testid="rcd-host-error" role="alert">{{ hostError }}</p>
       </template>
 
       <template v-else-if="effectiveRole === 'RULE'">
         <label class="rcd-label" for="rcd-path">{{ t('v2.routeCreate.pathLabel') }}</label>
-        <el-input id="rcd-path" v-model="path" class="fc-input" data-testid="rcd-path" placeholder="/api/order/**" />
-        <p v-if="pathError" class="fc-input__error rcd-field-error" role="alert">{{ pathError }}</p>
+        <el-input id="rcd-path" v-model="path" class="fc-input" data-testid="rcd-path" placeholder="/api/order/**" @blur="touched.path = true" />
+        <p v-if="pathError" class="fc-input__error rcd-field-error" data-testid="rcd-path-error" role="alert">{{ pathError }}</p>
       </template>
 
       <template v-else>
