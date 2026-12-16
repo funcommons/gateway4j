@@ -1,0 +1,14 @@
+{
+  "console": [],
+  "badResponses": [],
+  "refreshWatch": [
+    {
+      "tag": "step5",
+      "t": "2026-12-15T14:39:32.952Z",
+      "status": 200,
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "resBody": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzUyNzcyOTQyLCJub25jZSI6ImYwNzVkY2U4LTIxYTYtNDEyYy05ZWExLWVhOGFkYTA1OGU1YyIsImlhdCI6MTc5NzM0NTU3Mjk0MiwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIyY2QxNDc5MC1kOTIwLTRkODQtODY3Yi0xNzIxYjEyY2VlZDgifQ.lWnTmYgVanpofuVki4-UuxlXaDnVmYKfNQMS_P8re00\",\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXV",
+      "req": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsIn"
+    }
+  ]
+}

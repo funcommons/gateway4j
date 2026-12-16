@@ -293,14 +293,16 @@ function trimUnit(v: number): string {
 }
 
 // ── KPI 五卡 ─────────────────────────────────────────────────────────────
-const sumHits = computed(() => traffic.value.reduce((acc, s) => acc + (toNum(s.hits_24h) || 0), 0))
-const sumQps = computed(() => traffic.value.reduce((acc, s) => acc + (toNum(s.qps) || 0), 0))
+/** 原始叶子流量行：排除后端合并了后代和的父级聚合行（aggregated:true），避免 KPI/状态码分布双算 */
+const leafTraffic = computed(() => traffic.value.filter((s) => s.aggregated !== true))
+const sumHits = computed(() => leafTraffic.value.reduce((acc, s) => acc + (toNum(s.hits_24h) || 0), 0))
+const sumQps = computed(() => leafTraffic.value.reduce((acc, s) => acc + (toNum(s.qps) || 0), 0))
 const meanP95 = computed(() => {
-  const vals = traffic.value.map((s) => toNum(s.p95_latency_ms)).filter(Number.isFinite)
+  const vals = leafTraffic.value.map((s) => toNum(s.p95_latency_ms)).filter(Number.isFinite)
   return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN
 })
 /** 错误率 = Σ(c4xx+c5xx) ÷ Σhits × 100（status_codes 两桶推导，不造新字段）；Σhits=0 → — */
-const sumErrors = computed(() => traffic.value.reduce((acc, s) => {
+const sumErrors = computed(() => leafTraffic.value.reduce((acc, s) => {
   const sc = s.status_codes
   if (!sc) return acc
   return acc + (toNum(sc.c4xx) || 0) + (toNum(sc.c5xx) || 0)
@@ -334,7 +336,7 @@ const upRows = computed<UpRow[]>(() =>
         id: s.route_id, name: s.route_name,
         state: bad ? 'warn' as const : 'ok' as const,
         label: bad ? t('v2.monitor.upBad') : t('v2.monitor.upOk'),
-        ms: Number.isFinite(ms) ? `${ms} ms` : ''
+        ms: !bad && Number.isFinite(ms) ? `${ms} ms` : ''
       }
     })
 )
@@ -351,7 +353,7 @@ const SLOW_HOT_MS = 300
 
 const slowRows = computed<SlowRow[]>(() => {
   if (trafficFailed.value) return []
-  const ranked = traffic.value
+  const ranked = leafTraffic.value
     .map((s) => ({ id: s.route_id, name: s.route_name, path: s.path, p95: toNum(s.p95_latency_ms) }))
     // null (NaN) 排榜尾；NaN 之间比较器恒 0，稳定排序保留原相对顺序
     .sort((a, b) => (Number.isFinite(b.p95) ? b.p95 : -1) - (Number.isFinite(a.p95) ? a.p95 : -1))
@@ -389,7 +391,7 @@ function pctText(p: number): string {
 interface RingSeg { key: 'c2xx' | 'c4xx' | 'c5xx'; name: string; cls: string; hits: string; pct: string; dash: string; offset: number }
 
 const donut = computed<{ totalText: string; segs: RingSeg[] } | null>(() => {
-  const counts = traffic.value.reduce<number[]>((acc, s) => {
+  const counts = leafTraffic.value.reduce<number[]>((acc, s) => {
     const sc = s.status_codes
     if (!sc) return acc
     return [acc[0] + (toNum(sc.c2xx) || 0), acc[1] + (toNum(sc.c4xx) || 0), acc[2] + (toNum(sc.c5xx) || 0)]

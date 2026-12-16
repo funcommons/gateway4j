@@ -1,0 +1,134 @@
+[
+  {
+    "k": "login",
+    "ok": true,
+    "detail": "tries=1",
+    "at": "2026-12-15T10:30:30.151Z"
+  },
+  {
+    "k": "pre-clean",
+    "ok": true,
+    "detail": "left=0",
+    "at": "2026-12-15T10:30:30.913Z"
+  },
+  {
+    "k": "V1-ui",
+    "ok": true,
+    "detail": "[{\"sample\":\"e2e blc 中文.test\",\"errorShown\":true,\"errorText\":\"域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）\",\"submitDisabled\":true},{\"sample\":\"中文.test\",\"errorShown\":true,\"errorText\":\"域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）\",\"submitDisabled\":true},{\"sample\":\"300+chars(len 314)\",\"errorShown\":true,\"errorText\":\"域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）\",\"submitDisabled\":true}]",
+    "at": "2026-12-15T10:30:32.511Z"
+  },
+  {
+    "k": "V1-api",
+    "ok": true,
+    "detail": "[{\"code\":10100,\"msg\":\"请求参数错误\"},{\"code\":10100,\"msg\":\"请求参数错误\"},{\"code\":10100,\"msg\":\"请求参数错误\"}]",
+    "at": "2026-12-15T10:30:33.158Z"
+  },
+  {
+    "k": "step1",
+    "ok": true,
+    "detail": "domain+rule dialog screenshots",
+    "at": "2026-12-15T10:30:34.682Z"
+  },
+  {
+    "k": "V2-create",
+    "ok": true,
+    "detail": "id=2132785384833400833 name=e2e-blc2-dup.test status=DRAFT",
+    "at": "2026-12-15T10:30:37.933Z"
+  },
+  {
+    "k": "V2-dup",
+    "ok": true,
+    "detail": "{\"httpStatus\":200,\"code\":10609,\"message\":\"路由名称已存在\",\"uiErrorShown\":true,\"uiErrorText\":\"路由名称已存在\"}",
+    "at": "2026-12-15T10:30:39.111Z"
+  },
+  {
+    "k": "step2",
+    "ok": true,
+    "detail": "backend id=2132785403556773890 status=DRAFT",
+    "at": "2026-12-15T10:30:42.938Z"
+  },
+  {
+    "k": "step3-create",
+    "ok": true,
+    "detail": "dispatch id=2132785419021172738 status=DRAFT",
+    "at": "2026-12-15T10:30:46.630Z"
+  },
+  {
+    "k": "V5-drag",
+    "ok": true,
+    "detail": "connected=true drag-created condition={\"condition_id\":\"57\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/\",\"condition_value\":\"/\",\"target_route_id\":\"2132785403556773890\",\"priority\":1,\"_src\":\"topology\"}",
+    "at": "2026-12-15T10:30:49.639Z"
+  },
+  {
+    "k": "step3-fixcond",
+    "ok": true,
+    "detail": "PUT code=0 msg=",
+    "at": "2026-12-15T10:30:49.667Z"
+  },
+  {
+    "k": "V4-edgeclick",
+    "ok": true,
+    "detail": "edge label clicked=false, dialogs after click=0（0=无条件编辑器）, labels=0",
+    "at": "2026-12-15T10:30:52.373Z"
+  },
+  {
+    "k": "step4",
+    "ok": true,
+    "detail": "panel={\"filtersOpen\":true} predicates=[\"Method=GET\"] filters=[\"StripPrefix=1\"]",
+    "at": "2026-12-15T10:30:57.716Z"
+  },
+  {
+    "k": "step5-publish",
+    "ok": true,
+    "detail": "status=PUBLISHED",
+    "at": "2026-12-15T10:31:05.017Z"
+  },
+  {
+    "k": "step5-gwlog",
+    "ok": true,
+    "detail": "2026-12-15 18:30:56.178 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=13 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=2 | 2026-12-15 18:30:59.511 INFO  [gw4j-config-push-1] [] f.c.g.",
+    "at": "2026-12-15T10:31:05.021Z"
+  },
+  {
+    "k": "step6",
+    "ok": true,
+    "detail": "api tree saved",
+    "at": "2026-12-15T10:31:05.124Z"
+  },
+  {
+    "k": "step7",
+    "ok": true,
+    "detail": "copy id=2132785514550640641 name=/e2e/blc2/**_copy status=DRAFT",
+    "at": "2026-12-15T10:31:09.123Z"
+  },
+  {
+    "k": "step8",
+    "ok": true,
+    "detail": "copy status=OFFLINE",
+    "at": "2026-12-15T10:31:21.677Z"
+  },
+  {
+    "k": "V3-desc-api",
+    "ok": true,
+    "detail": "code=0 msg= copyStatus=PUBLISHED",
+    "at": "2026-12-15T10:31:25.712Z"
+  },
+  {
+    "k": "step9",
+    "ok": true,
+    "detail": "copy=true dispatch=true backend=true remainLive=[]",
+    "at": "2026-12-15T10:32:06.905Z"
+  },
+  {
+    "k": "step12",
+    "ok": true,
+    "detail": "disabled before=true afterBlur=true error=匹配路径不能为空",
+    "at": "2026-12-15T10:32:23.800Z"
+  },
+  {
+    "k": "cleanup",
+    "ok": true,
+    "detail": "attempts=[{\"name\":\"e2e-blc2-dup.test\",\"delete\":-1,\"delMsg\":\"\"}] remain=0",
+    "at": "2026-12-15T10:32:24.445Z"
+  }
+]

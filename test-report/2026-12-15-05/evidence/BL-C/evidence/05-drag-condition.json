@@ -1,0 +1,12 @@
+[
+  {
+    "condition_id": "57",
+    "condition_type": "PATH",
+    "operator": "CONTAINS",
+    "condition_key": "/",
+    "condition_value": "/",
+    "target_route_id": "2132785403556773890",
+    "priority": 1,
+    "_src": "topology"
+  }
+]

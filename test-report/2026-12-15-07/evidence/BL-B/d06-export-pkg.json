@@ -1,0 +1,242 @@
+{
+  "version": "1.0",
+  "exported_at": "1797346324304",
+  "routes": [
+    {
+      "route_name": "api.example.com",
+      "route_type": "DISPATCH",
+      "path": "/**",
+      "upstream_url": null,
+      "sort_order": 2,
+      "remark": "业务 API 主域名入口",
+      "conditions": [
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/api/user",
+          "condition_value": "/api/user",
+          "target_route_key": "/api/user/**",
+          "priority": 1
+        },
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/api/order",
+          "condition_value": "/api/order",
+          "target_route_key": "/api/order/**",
+          "priority": 2
+        },
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/api/pay",
+          "condition_value": "/api/pay",
+          "target_route_key": "/api/pay/**",
+          "priority": 3
+        }
+      ],
+      "plugins": [],
+      "children": [
+        {
+          "route_name": "/api/user/**",
+          "route_type": "DISPATCH",
+          "path": "/api/user/**",
+          "upstream_url": null,
+          "sort_order": 0,
+          "remark": "用户中心接口路径",
+          "conditions": [
+            {
+              "condition_type": "PATH",
+              "operator": "CONTAINS",
+              "condition_key": "/api/user",
+              "condition_value": "/api/user",
+              "target_route_key": "user_service",
+              "priority": 1
+            }
+          ],
+          "plugins": [
+            {
+              "plugin_id": "rate-limiter",
+              "binding_config": "{\"max_requests\": 100, \"window_seconds\": 60}",
+              "sort_order": 0
+            }
+          ],
+          "children": [
+            {
+              "route_name": "user_service",
+              "route_type": "BACKEND",
+              "path": null,
+              "upstream_url": "http://localhost:8081",
+              "sort_order": 1,
+              "remark": "用户中心微服务",
+              "conditions": [],
+              "plugins": [],
+              "children": [],
+              "predicates": [],
+              "filters": [],
+              "metadata": "{\"node_role\": \"SERVICE\"}",
+              "host": null
+            }
+          ],
+          "predicates": [],
+          "filters": [
+            "StripPrefix=1"
+          ],
+          "metadata": "{\"node_role\": \"RULE\"}",
+          "host": null
+        },
+        {
+          "route_name": "/api/order/**",
+          "route_type": "DISPATCH",
+          "path": "/api/order/**",
+          "upstream_url": null,
+          "sort_order": 3,
+          "remark": "订单接口路径（仅 GET/POST）",
+          "conditions": [
+            {
+              "condition_type": "PATH",
+              "operator": "CONTAINS",
+              "condition_key": "/api/order",
+              "condition_value": "/api/order",
+              "target_route_key": "order_service",
+              "priority": 1
+            }
+          ],
+          "plugins": [],
+          "children": [
+            {
+              "route_name": "order_service",
+              "route_type": "BACKEND",
+              "path": null,
+              "upstream_url": "http://localhost:8082",
+              "sort_order": 8,
+              "remark": "订单微服务（多路径复用）",
+              "conditions": [],
+              "plugins": [],
+              "children": [],
+              "predicates": [],
+              "filters": [],
+              "metadata": "{\"node_role\": \"SERVICE\"}",
+              "host": null
+            }
+          ],
+          "predicates": [
+            "Method=GET,POST"
+          ],
+          "filters": [],
+          "metadata": "{\"node_role\": \"RULE\"}",
+          "host": null
+        },
+        {
+          "route_name": "/api/pay/**",
+          "route_type": "DISPATCH",
+          "path": "/api/pay/**",
+          "upstream_url": null,
+          "sort_order": 4,
+          "remark": "支付接口路径（开发中）",
+          "conditions": [
+            {
+              "condition_type": "PATH",
+              "operator": "CONTAINS",
+              "condition_key": "/api/pay",
+              "condition_value": "/api/pay",
+              "target_route_key": "payment_service",
+              "priority": 1
+            }
+          ],
+          "plugins": [],
+          "children": [
+            {
+              "route_name": "payment_service",
+              "route_type": "BACKEND",
+              "path": null,
+              "upstream_url": "http://localhost:8084",
+              "sort_order": 5,
+              "remark": "支付微服务（开发中）",
+              "conditions": [],
+              "plugins": [],
+              "children": [],
+              "predicates": [],
+              "filters": [],
+              "metadata": "{\"node_role\": \"SERVICE\"}",
+              "host": null
+            }
+          ],
+          "predicates": [],
+          "filters": [],
+          "metadata": "{\"node_role\": \"RULE\"}",
+          "host": null
+        }
+      ],
+      "predicates": [],
+      "filters": [],
+      "metadata": "{\"node_role\": \"DOMAIN\"}",
+      "host": "api.example.com"
+    },
+    {
+      "route_name": "*.demo.example.com",
+      "route_type": "DISPATCH",
+      "path": "/**",
+      "upstream_url": null,
+      "sort_order": 6,
+      "remark": "泛域名演示入口",
+      "conditions": [
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/demo",
+          "condition_value": "/demo",
+          "target_route_key": "/demo/**",
+          "priority": 1
+        }
+      ],
+      "plugins": [],
+      "children": [
+        {
+          "route_name": "/demo/**",
+          "route_type": "DISPATCH",
+          "path": "/demo/**",
+          "upstream_url": null,
+          "sort_order": 7,
+          "remark": "演示路径（复用订单服务）",
+          "conditions": [
+            {
+              "condition_type": "PATH",
+              "operator": "CONTAINS",
+              "condition_key": "/demo",
+              "condition_value": "/demo",
+              "target_route_key": "order_service",
+              "priority": 1
+            }
+          ],
+          "plugins": [],
+          "children": [],
+          "predicates": [],
+          "filters": [],
+          "metadata": "{\"node_role\": \"RULE\"}",
+          "host": null
+        }
+      ],
+      "predicates": [],
+      "filters": [],
+      "metadata": "{\"node_role\": \"DOMAIN\"}",
+      "host": "*.demo.example.com"
+    },
+    {
+      "route_name": "search_service",
+      "route_type": "BACKEND",
+      "path": null,
+      "upstream_url": "http://localhost:8085",
+      "sort_order": 10,
+      "remark": "游离搜索服务（待拖线接入）",
+      "conditions": [],
+      "plugins": [],
+      "children": [],
+      "predicates": [],
+      "filters": [],
+      "metadata": "{\"node_role\": \"SERVICE\"}",
+      "host": null
+    }
+  ],
+  "environment": "default"
+}

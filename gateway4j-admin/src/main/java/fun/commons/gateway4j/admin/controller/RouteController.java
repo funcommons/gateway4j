@@ -11,6 +11,7 @@ import fun.commons.gateway4j.admin.service.RouteBindingService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
+import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
 import fun.commons.gateway4j.common.exception.CyclicReferenceException;
@@ -51,6 +52,9 @@ public class RouteController {
     private final ConfigSyncStatusService configSyncStatusService;
     /** S13-B3：列表树/详情的 shadow_warnings（逻辑单源；null 容忍——旧测试桩可不带）。 */
     private final ShadowCheckService shadowCheckService;
+    /** D6：删路由时同步清理 Redis gateway4j:upstream:health 对应 field（可选注入，兼容旧测试桩）。 */
+    @Autowired(required = false)
+    private UpstreamHealthProbe upstreamHealthProbe;
 
     private final ScgRouteDefinitionSupport scgSupport = new ScgRouteDefinitionSupport();
 
@@ -299,6 +303,9 @@ public class RouteController {
     @Auditable(action = "DELETE_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public void deleteRoute(@PathVariable Long id) {
         routeService.deleteRoute(id);
+        if (upstreamHealthProbe != null) {
+            upstreamHealthProbe.evictRoute(id);
+        }
     }
 
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -306,10 +313,8 @@ public class RouteController {
     @Auditable(action = "PUBLISH_ROUTE", targetType = "ROUTE", targetIdSpel = "#id")
     public Route publishRoute(@PathVariable Long id,
                               @RequestBody(required = false) PublishRequest request) {
-        // P2-4 流程档轻量：可选 change_description 随方法参数被 framework4j-audit
-        // 切面（logArgs 默认 true）序列化进审计行 args_json——审计 action 仍为
-        // PUBLISH_ROUTE，不带 body 的旧调用完全兼容。
-        // 契约 §4 S5a：change_description + actor 透传进发布事务，落版本快照。
+        // 可选 change_description 随方法参数被 framework4j-audit 切面（logArgs 默认 true）
+        // 序列化进审计行 args_json，不带 body 的旧调用完全兼容。
         routeService.publishRoute(id,
                 request != null ? request.changeDescription() : null,
                 resolveActor());

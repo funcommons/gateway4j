@@ -1,0 +1,22 @@
+{
+  "html": {
+    "className": "js dark",
+    "classList": [
+      "js",
+      "dark"
+    ],
+    "hasDark": true,
+    "dataTheme": "dark",
+    "dataBrand": "ldx2",
+    "lang": "zh-CN",
+    "elBgColor": "#242424",
+    "appBgPage": "#0f172a"
+  },
+  "loginDark": {
+    "authPageBg": "rgb(15, 23, 42)",
+    "authPageBgImage": "none",
+    "cardBg": "rgb(31, 41, 55)",
+    "hasCornerSwitcher": false,
+    "cornerText": "外观"
+  }
+}

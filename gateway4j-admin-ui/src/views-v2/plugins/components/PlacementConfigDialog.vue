@@ -60,8 +60,39 @@ const saveErrorStale = ref(true)
 const editMode = ref<'form' | 'json'>('json')
 const hasSchema = ref(false)
 const formSeed = ref<Record<string, any>>({})
+/** 与 PluginDynamicForm 同款的 schema 缺省填充值，用于过滤自动补齐的骨架键（修复 O6） */
+const schemaDefaults = ref<Record<string, any>>({})
 const seedEpoch = ref(0)
 let schemaEpoch = 0
+
+function buildSchemaDefaults(propMap: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {}
+  for (const k of Object.keys(propMap)) {
+    const prop = propMap[k] || {}
+    if (prop.default !== undefined) {
+      out[k] = prop.default
+    } else {
+      switch (prop.type) {
+        case 'integer':
+        case 'number':
+          out[k] = 0
+          break
+        case 'boolean':
+          out[k] = false
+          break
+        case 'array':
+          out[k] = []
+          break
+        case 'object':
+          out[k] = '{}'
+          break
+        default:
+          out[k] = ''
+      }
+    }
+  }
+  return out
+}
 
 function parseObjectSafe(raw: string): Record<string, any> | null {
   const res = parsePlacementConfig(raw)
@@ -76,6 +107,7 @@ function parseObjectSafe(raw: string): Record<string, any> | null {
 async function initSchemaMode() {
   const my = ++schemaEpoch
   hasSchema.value = false
+  schemaDefaults.value = {}
   editMode.value = 'json'
   const pid = (props.pluginTypeId ?? '').trim()
   if (!pid) return
@@ -85,6 +117,7 @@ async function initSchemaMode() {
     const propMap = schema?.config_schema?.properties
     if (propMap && typeof propMap === 'object' && Object.keys(propMap).length > 0) {
       hasSchema.value = true
+      schemaDefaults.value = buildSchemaDefaults(propMap)
       const obj = parseObjectSafe(text.value)
       if (obj) {
         formSeed.value = obj
@@ -152,9 +185,20 @@ function switchToJson() {
 }
 
 function onFormModel(val: Record<string, any>) {
-  if (val && typeof val === 'object') {
-    text.value = JSON.stringify(val, null, 2)
+  if (!val || typeof val !== 'object') return
+  // O6：只保留原先已显式配置的键，以及用户相对 schema 缺省骨架真实修改过的键；
+  // 避免 PluginDynamicForm onMounted 自动补齐的全量零值/默认值骨架污染 binding_config。
+  const seed = formSeed.value
+  const defaults = schemaDefaults.value
+  const filtered: Record<string, any> = {}
+  for (const [k, v] of Object.entries(val)) {
+    const inSeed = Object.prototype.hasOwnProperty.call(seed, k)
+    const inSchema = Object.prototype.hasOwnProperty.call(defaults, k)
+    if (inSeed || !inSchema || JSON.stringify(v) !== JSON.stringify(defaults[k])) {
+      filtered[k] = v
+    }
   }
+  text.value = JSON.stringify(filtered, null, 2)
 }
 
 const invalidMsg = computed(() => (parsePlacementConfig(text.value).ok ? '' : t('v2.chain.placeCfgInvalid')))

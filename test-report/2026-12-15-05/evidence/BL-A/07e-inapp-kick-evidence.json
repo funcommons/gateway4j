@@ -1,0 +1,44 @@
+{
+  "kicked": true,
+  "url": "http://localhost:9302/login",
+  "noticeText": "登录状态已失效，请重新登录",
+  "tokens": {
+    "ls_token": false,
+    "ls_refresh": true,
+    "ss_refresh": false
+  },
+  "api401s": [
+    {
+      "url": "http://localhost:9302/v1/plugins?page=1&page_size=20",
+      "body": "{\"code\":10208,\"message\":\"令牌已注销\",\"data\":null,\"trace_id\":\"025012ca-453d-4020-b962-3509ea94c1f2\",\"timestamp\":\"1797325925738\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "url": "http://localhost:9302/v1/plugins/builtin-types",
+      "body": "{\"code\":10208,\"message\":\"令牌已注销\",\"data\":null,\"trace_id\":\"dd6cd470-4b36-441c-8b08-018ad56f2b62\",\"timestamp\":\"1797325925737\",\"success\":false,\"fail\":true}"
+    }
+  ],
+  "refreshCalls": [
+    {
+      "status": 401,
+      "body": "",
+      "req": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsIn"
+    }
+  ],
+  "bad4xx5xx": [
+    {
+      "url": "http://localhost:9302/v1/plugins?page=1&page_size=20",
+      "status": 401,
+      "body": "{\"code\":10208,\"message\":\"令牌已注销\",\"data\":null,\"trace_id\":\"025012ca-453d-4020-b962-3509ea94c1f2\",\"timestamp\":\"1797325925738\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "url": "http://localhost:9302/v1/plugins/builtin-types",
+      "status": 401,
+      "body": "{\"code\":10208,\"message\":\"令牌已注销\",\"data\":null,\"trace_id\":\"dd6cd470-4b36-441c-8b08-018ad56f2b62\",\"timestamp\":\"1797325925737\",\"success\":false,\"fail\":true}"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

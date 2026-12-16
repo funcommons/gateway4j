@@ -1,0 +1,30 @@
+{
+  "note": "R2 修正版：首轮误用 camelCase(routeType)——全局 snake_case 契约下 route_type 缺失被 10100 拒（与 host 无关，作废）。本文件为 snake_case 重测结果。",
+  "cases": [
+    {
+      "label": "bad-space-cn",
+      "payload": { "route_type": "DISPATCH", "host": "e2e blc 中文.test" },
+      "status": 200,
+      "code": 10100,
+      "message": "请求参数错误",
+      "error": [{ "field": "host", "code": "FORMAT_INVALID", "message": "域名格式不合法（支持 *、*.example.com 或合法域名/主机名）", "rejectedValue": "e2e blc 中文.test" }]
+    },
+    {
+      "label": "bad-long-314chars",
+      "payload": { "route_type": "DISPATCH", "host": "e2e_blc2_xxx…(314 chars).test" },
+      "status": 200,
+      "code": 10100,
+      "message": "请求参数错误",
+      "error": [
+        { "field": "host", "code": "FORMAT_INVALID", "message": "域名格式不合法（支持 *、*.example.com 或合法域名/主机名）" },
+        { "field": "host", "code": "OUT_OF_RANGE", "message": "域名最长 255 字符" }
+      ]
+    },
+    {
+      "label": "good-control (e2e-blc2-ctrl.test)",
+      "payload": { "route_type": "DISPATCH", "host": "e2e-blc2-ctrl.test" },
+      "status": 200,
+      "result": "创建成功（裸 Route 体），已 offline→delete 清理"
+    }
+  ]
+}

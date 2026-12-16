@@ -1,0 +1,16 @@
+binding id=1 route_id=NULL plugin_id=-1 sort=0 is_deleted=0 cfg={}
+binding id=2 route_id=NULL plugin_id=-2 sort=1 is_deleted=0 cfg={}
+binding id=3 route_id=NULL plugin_id=-3 sort=2 is_deleted=0 cfg={}
+binding id=4 route_id=NULL plugin_id=-4 sort=3 is_deleted=0 cfg={}
+binding id=5 route_id=NULL plugin_id=-5 sort=4 is_deleted=0 cfg={}
+binding id=6 route_id=NULL plugin_id=-6 sort=5 is_deleted=0 cfg={}
+binding id=7 route_id=NULL plugin_id=-20 sort=6 is_deleted=0 cfg={}
+binding id=8 route_id=NULL plugin_id=-21 sort=7 is_deleted=0 cfg={}
+binding id=9 route_id=NULL plugin_id=202610280001 sort=8 is_deleted=0 cfg={}
+binding id=10 route_id=-201 plugin_id=-3 sort=0 is_deleted=0 cfg={"max_requests": 100, "window_seconds": 60}
+binding id=11 route_id=-201 plugin_id=-2 sort=1 is_deleted=1 cfg={}
+binding id=12 route_id=-201 plugin_id=-2 sort=1 is_deleted=1 cfg={}
+binding id=15 route_id=NULL plugin_id=2132712243853225986 sort=9 is_deleted=1 cfg={"addHeaders": {"X-Mod": "shared"}}
+binding id=17 route_id=NULL plugin_id=2132712244604006401 sort=9 is_deleted=1 cfg={}
+binding id=19 route_id=NULL plugin_id=2132712243853225986 sort=9 is_deleted=1 cfg={"addHeaders": {"X-Shared": "1"}}
+binding id=31 route_id=-201 plugin_id=-2 sort=1 is_deleted=1 cfg={}

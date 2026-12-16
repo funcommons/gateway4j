@@ -1,0 +1,31 @@
+{
+  "kicked": true,
+  "url": "http://localhost:9302/login?redirect=/v2/overview",
+  "noticeText": "登录状态已失效，请重新登录",
+  "tokens": {
+    "ls_token": false,
+    "ls_token_head": "",
+    "ls_refresh_head": "",
+    "ss_refresh_head": "",
+    "kicked_flag": null
+  },
+  "refreshWatch": [
+    {
+      "t": "2026-12-15T09:06:45.137Z",
+      "method": "POST",
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "status": 401,
+      "reqBody": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzd...(len=389)",
+      "reqAuth": "Bearer eyJhbGciOiJIUzI1N...",
+      "resBody": "{\"code\":10200,\"message\":\"未定义的 TokenType: refresh\",\"data\":null,\"trace_id\":\"10f74c2b-d63d-489c-bb24-f8b0c625d2a5\",\"timestamp\":\"1797325605126\",\"success\":false,\"fail\":true}"
+    }
+  ],
+  "badResponses": [
+    {
+      "tag": "kick-A",
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "status": 401,
+      "body": "{\"code\":10200,\"message\":\"未定义的 TokenType: refresh\",\"data\":null,\"trace_id\":\"10f74c2b-d63d-489c-bb24-f8b0c625d2a5\",\"timestamp\":\"1797325605126\",\"success\":false,\"fail\":true}"
+    }
+  ]
+}

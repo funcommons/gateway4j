@@ -1,0 +1,128 @@
+[
+  {
+    "k": "login",
+    "ok": true,
+    "detail": "tries=1",
+    "src": "main"
+  },
+  {
+    "k": "pre-clean",
+    "ok": true,
+    "detail": "removed=0",
+    "src": "main"
+  },
+  {
+    "k": "step14-ui",
+    "ok": true,
+    "detail": "{\"errorShown\":true,\"errorText\":\"域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）\",\"submitDisabled\":true}",
+    "src": "main"
+  },
+  {
+    "k": "step14-api",
+    "ok": true,
+    "detail": "code=10100 msg=请求参数错误",
+    "src": "main"
+  },
+  {
+    "k": "step13-create1",
+    "ok": true,
+    "detail": "id=2132854133301100545 name=e2e-blc3-dup.test",
+    "src": "main"
+  },
+  {
+    "k": "step13-dup",
+    "ok": true,
+    "detail": "{\"uiErrorShown\":true,\"uiErrorText\":\"路由名称已存在\",\"httpStatus\":200,\"code\":10609,\"message\":\"路由名称已存在\"}",
+    "src": "main"
+  },
+  {
+    "k": "step06-backend",
+    "ok": true,
+    "detail": "id=2132854154230677506 status=DRAFT",
+    "src": "main"
+  },
+  {
+    "k": "step06-dispatch",
+    "ok": true,
+    "detail": "id=2132854167497261057 status=DRAFT",
+    "src": "main"
+  },
+  {
+    "k": "V5-drag",
+    "ok": true,
+    "detail": "connected=true condition={\"condition_id\":\"70\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/\",\"condition_value\":\"/\",\"target_route_id\":\"2132854154230677506\",\"priority\":1,\"_src\":\"topology\"}",
+    "src": "main"
+  },
+  {
+    "k": "step07-fixcond",
+    "ok": true,
+    "detail": "PUT code=0 msg=（UI 无条件编辑器 → API 修正）",
+    "src": "main"
+  },
+  {
+    "k": "V4-editor",
+    "ok": true,
+    "detail": "edgeLabels=0 edgeClicked=true dialogsAfter=0（0=无编辑器） tabs=[\"rt-tab-overview\",\"rt-tab-plugins\",\"rt-tab-filters\"] filterPanelText=\"过滤器0暂未配置过滤器添加过滤器SCG 谓词0暂未配置额外谓词添加谓词\"",
+    "src": "main"
+  },
+  {
+    "k": "step08",
+    "ok": true,
+    "detail": "predicates=[\"Method=GET\"] filters=[\"StripPrefix=1\"]",
+    "src": "main"
+  },
+  {
+    "k": "V3c-limit",
+    "ok": true,
+    "detail": "initial=0 / 200 label=变更说明（可选） afterFill len=200 counter=200 / 200",
+    "src": "main"
+  },
+  {
+    "k": "V3c-cancel",
+    "ok": true,
+    "detail": "dialog closed=true（未发布）",
+    "src": "main"
+  },
+  {
+    "k": "V3a-publish",
+    "ok": true,
+    "detail": "status=PUBLISHED descInBody=true gwLog 15→16 last=2026-12-15 23:04:13.929 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=13 (published=8), condition",
+    "src": "main"
+  },
+  {
+    "k": "step10",
+    "ok": true,
+    "detail": "live blc3 routes=e2e-blc3-dup.test:DRAFT,e2e_blc3_backend:DRAFT,/e2e/blc3/**:PUBLISHED",
+    "src": "main"
+  },
+  {
+    "k": "step11",
+    "ok": true,
+    "detail": "copy id=2132854271469862914 name=/e2e/blc3/**_copy status=DRAFT",
+    "src": "main"
+  },
+  {
+    "k": "V3b-nodesc",
+    "ok": true,
+    "detail": "status=PUBLISHED body={\"ids\":[\"2132854271469862914\"]} hasKey=false",
+    "src": "main"
+  },
+  {
+    "k": "resume-login",
+    "ok": true,
+    "detail": "tries=1",
+    "src": "resume"
+  },
+  {
+    "k": "step12",
+    "ok": false,
+    "detail": "copy=true dispatch=true backend=true remain=[\"e2e-blc3-dup.test\"]",
+    "src": "resume"
+  },
+  {
+    "k": "cleanup",
+    "ok": true,
+    "detail": "attempts=[{\"name\":\"e2e-blc3-dup.test\",\"delCode\":-1}] remain=0",
+    "src": "resume"
+  }
+]

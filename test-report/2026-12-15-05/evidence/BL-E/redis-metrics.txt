@@ -1,0 +1,7 @@
+== after script traffic (502x10 + 404x5) ==
+/demo/**#zhujiatiandemacbook-pro.local:9300
+{"total":1,"errors":1,"errors_5xx":1,"latency_ms_sum":1.369417,"latency_count":1,"active":0,"updated_at":1797332501204}
+/api/user/**#zhujiatiandemacbook-pro.local:9300
+{"total":1,"errors":1,"errors_5xx":1,"latency_ms_sum":1.772333,"latency_count":1,"active":0,"updated_at":1797332501204}
+/api/order/**#zhujiatiandemacbook-pro.local:9300
+{"total":11,"errors":11,"errors_5xx":11,"latency_ms_sum":57.364666,"latency_count":11,"active":0,"updated_at":1797332501204}

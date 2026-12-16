@@ -1,0 +1,7 @@
+== after round A (order6+user3+demo4) == ttl=57
+/demo/**#zhujiatiandemacbook-pro.local:9300
+{"total":3,"errors":3,"errors_5xx":3,"latency_ms_sum":3.99275,"latency_count":3,"active":0,"updated_at":1797348912800}
+/api/order/**#zhujiatiandemacbook-pro.local:9300
+{"total":7,"errors":7,"errors_5xx":7,"latency_ms_sum":19.933875,"latency_count":7,"active":0,"updated_at":1797348912800}
+/api/user/**#zhujiatiandemacbook-pro.local:9300
+{"total":6,"errors":6,"errors_5xx":6,"latency_ms_sum":54.192584,"latency_count":6,"active":0,"updated_at":1797348912800}

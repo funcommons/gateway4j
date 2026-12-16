@@ -1,0 +1,66 @@
+{
+  "status": 200,
+  "count": 10,
+  "nodes": [
+    {
+      "id": "-100",
+      "name": "api.example.com",
+      "type": "DISPATCH",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-201",
+      "name": "/api/user/**",
+      "type": "DISPATCH",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-301",
+      "name": "user_service",
+      "type": "BACKEND",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-202",
+      "name": "/api/order/**",
+      "type": "DISPATCH",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-302",
+      "name": "order_service",
+      "type": "BACKEND",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-203",
+      "name": "/api/pay/**",
+      "type": "DISPATCH",
+      "status": "DRAFT"
+    },
+    {
+      "id": "-303",
+      "name": "payment_service",
+      "type": "BACKEND",
+      "status": "DRAFT"
+    },
+    {
+      "id": "-101",
+      "name": "*.demo.example.com",
+      "type": "DISPATCH",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-204",
+      "name": "/demo/**",
+      "type": "DISPATCH",
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "-304",
+      "name": "search_service",
+      "type": "BACKEND",
+      "status": "DRAFT"
+    }
+  ]
+}

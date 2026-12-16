@@ -1,0 +1,10 @@
+{
+  "url": "http://localhost:9302/v2/routes/topology",
+  "tok": {
+    "ls_token": true,
+    "ls_token_head": "eyJhbGciOiJIUzI1",
+    "ls_refresh_head": "eyJhbGciOiJIUzI1",
+    "ss_refresh_head": "",
+    "kicked_flag": null
+  }
+}

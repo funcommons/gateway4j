@@ -1,0 +1,5 @@
+/demo/**#zhujiatiandemacbook-pro.local:9300
+/api/order/**#zhujiatiandemacbook-pro.local:9300
+/api/user/**#zhujiatiandemacbook-pro.local:9300
+/e2e/blf3r3/**#zhujiatiandemacbook-pro.local:9300
+/e2e/blf3r3-s/**#zhujiatiandemacbook-pro.local:9300

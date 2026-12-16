@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "exported_at": "2026-12-15T09:31:37.145Z",
+  "routes": [
+    {
+      "route_name": "e2e_blb2_imp",
+      "path": "/e2e/blb2/imp/**",
+      "upstream_url": "http://localhost:8899",
+      "route_type": "BACKEND",
+      "status": "DRAFT",
+      "remark": "flowc legal import",
+      "conditions": []
+    }
+  ],
+  "environment": "development"
+}

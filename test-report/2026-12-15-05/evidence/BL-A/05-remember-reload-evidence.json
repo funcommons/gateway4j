@@ -1,0 +1,15 @@
+{
+  "console": [],
+  "badResponses": [],
+  "refreshWatch": [
+    {
+      "t": "2026-12-15T09:06:21.041Z",
+      "method": "POST",
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "status": 200,
+      "reqBody": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzd...(len=389)",
+      "reqAuth": "Bearer eyJhbGciOiJIUzI1N...",
+      "resBody": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJCRUFSRVIiLCJpc3MiOiJnYXRld2F5NGotYWRtaW4iLCJ0eXBlIjoiQkVBUkVSIiwiZXhwIjoxNzk3MzMyNzgxMDMyLCJub25jZSI6ImRjZWQzMzAyLTYyZGYtNGM4My04MTA2LTUyMzJkNTA3MmMwZSIsImlhdCI6MTc5NzMyNTU4MTAzMiwiaGFzaCI6IjNjZGZiYTg0MTRhYjUzZjZiM2QyZmI3NmI2MTM3YjZmZWI3YzlhMWZiYmY3OThlY2RjNTQ0N2FiZDkwYzFiMjMiLCJqdGkiOiIxYWRiNTNmZi0zZDBkLTQzYTAtODdmOS1jYjhiYzQzNjBjZDkifQ.z0gd5euVXErS24WuF3IqaXKVPaLdzikf4KDDLKCxt0Q\",\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJyZWZyZXNoIiwiaXNzIjoiZ2F0ZXdheTRqLWFkbWluIiwidHlwZSI6InJlZnJlc2giLCJleHAiOjE3OTk5MTc1ODEwMzIsImZhbWlseSI6IjEwYWE5NjBiLTA4ZGMtNDYwNy04NmEzLWU1NDAyYzNlNWVlMiIsIm5vbmNlIjpudWxsLCJpYXQiOjE3OTczMjU1ODEwMzIsImhhc2giOm51bGwsImp0aSI6IjZiYzc4ZDA2LTI4OGYtNDgwNS1iMDAyLWU0NDQ1OGE5YzUzMyJ9.RsiRrsVK1FAYNbu2p1FmuDi-0L12LnjFSm3tUtqh24Y\",\"expires_in\":\"7199\"}"
+    }
+  ]
+}

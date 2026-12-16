@@ -1,0 +1,44 @@
+{
+  "version": "1.0",
+  "exported_at": "1797326901449",
+  "routes": [
+    {
+      "route_name": "api.example.com",
+      "route_type": "DISPATCH",
+      "path": "/**",
+      "upstream_url": null,
+      "sort_order": 3,
+      "remark": "业务 API 主域名入口",
+      "conditions": [
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/api/user",
+          "condition_value": "/api/user",
+          "target_route_key": "/api/user/**",
+          "priority": 1
+        },
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/api/order",
+          "condition_value": "/api/order",
+          "target_route_key": "/api/order/**",
+          "priority": 2
+        },
+        {
+          "condition_type": "PATH",
+          "operator": "CONTAINS",
+          "condition_key": "/api/pay",
+          "condition_value": "/api/pay",
+          "target_route_key": "/api/pay/**",
+          "priority": 3
+        }
+      ],
+      "plugins": [],
+      "children": [
+        {
+          "route_name": "/api/user/**",
+          "route_type": "DISPATCH",
+          "path": "/api/user/**",
+          "upstream_url": nul

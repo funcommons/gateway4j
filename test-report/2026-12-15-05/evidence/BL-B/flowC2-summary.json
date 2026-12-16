@@ -1,0 +1,95 @@
+{
+  "steps": {
+    "layout-stable": {
+      "stable": true,
+      "zoom": "100%",
+      "iters": 0
+    },
+    "04-connect": {
+      "ok": true,
+      "edges": [
+        "topo-edge--201-2132770427643346945",
+        "topo-edge-del--201-2132770427643346945"
+      ],
+      "condPosts": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"40\",\"route_id\":\"-201\",\"target_route_id\":\"2132770427643346945\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/\",\"condition_value\":\"/\",\"priority\":1,\"created_at\":null}"
+        }
+      ],
+      "attempt": 1,
+      "previewDuringDrag": true
+    },
+    "05-drag": {
+      "posPre": {
+        "x": 423,
+        "y": 172
+      },
+      "posAfter": {
+        "x": 486,
+        "y": 214
+      },
+      "moved": true
+    },
+    "11-import": {
+      "ok": true,
+      "dialogClosed": false,
+      "error": "",
+      "nodeTid": "topo-node-backend-2132772158234148865"
+    },
+    "12-auto-layout": {
+      "ok": true,
+      "undoBar": true,
+      "posPre": {
+        "x": 486,
+        "y": 214
+      },
+      "posAuto": {
+        "x": 984,
+        "y": 215
+      },
+      "moved": true
+    },
+    "13-undo": {
+      "ok": true,
+      "posUndo": {
+        "x": 486,
+        "y": 214
+      },
+      "undoGone": true
+    },
+    "14-zoom": {
+      "ok": true,
+      "initial": "96%",
+      "afterOut2": "61%",
+      "afterIn1": "77%",
+      "afterFit": "96%"
+    },
+    "15-hover-disconnect": {
+      "ok": false,
+      "err": "TimeoutError: locator.click: Timeout 20000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-testid=\"topo-edge-del--201-2132770427643346945\"]')\u001b[22m\n\u001b[2m    - locator resolved to <g data-v-e74e4977=\"\" class=\"topo-edge-del\" transform="
+    }
+  },
+  "cleaned": [
+    {
+      "name": "e2e_blb2_svc",
+      "found": true,
+      "optimisticGone": false
+    },
+    {
+      "name": "e2e_blb2_imp",
+      "found": true,
+      "optimisticGone": false
+    },
+    {
+      "name": "e2e_blb2_api.example.com",
+      "found": true,
+      "optimisticGone": false
+    }
+  ],
+  "consoleErrors": 0,
+  "pageErrors": 0,
+  "http4xx": 0,
+  "netFail": 0,
+  "loginCount": 2
+}

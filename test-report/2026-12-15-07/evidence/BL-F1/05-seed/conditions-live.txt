@@ -1,0 +1,12 @@
+ id | route_id | target_route_id | condition_type | operator | condition_key | condition_value | priority 
+----+----------+-----------------+----------------+----------+---------------+-----------------+----------
+  8 |     -204 |            -302 | PATH           | CONTAINS | /demo         | /demo           |        1
+  7 |     -203 |            -303 | PATH           | CONTAINS | /api/pay      | /api/pay        |        1
+  6 |     -202 |            -302 | PATH           | CONTAINS | /api/order    | /api/order      |        1
+  5 |     -201 |            -301 | PATH           | CONTAINS | /api/user     | /api/user       |        1
+  4 |     -101 |            -204 | PATH           | CONTAINS | /demo         | /demo           |        1
+  1 |     -100 |            -201 | PATH           | CONTAINS | /api/user     | /api/user       |        1
+  2 |     -100 |            -202 | PATH           | CONTAINS | /api/order    | /api/order      |        2
+  3 |     -100 |            -203 | PATH           | CONTAINS | /api/pay      | /api/pay        |        3
+(8 rows)
+

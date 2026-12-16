@@ -1,0 +1,238 @@
+{
+  "rows": [
+    {
+      "i": 1,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 4,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 4,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 2,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 2,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 2,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 3,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 4,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 4,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 4,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 3,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 3,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 5,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 2,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 2,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 6,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 3,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 3,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 7,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 3,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 3,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 8,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 3,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 3,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 9,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 3,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 3,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    },
+    {
+      "i": 10,
+      "verdict": "OK",
+      "kicked": false,
+      "tFirstNode": 2,
+      "zoom": "100%",
+      "nodes": 11,
+      "edges": 10,
+      "autoRecovered": false,
+      "snaps": [
+        {
+          "t": 2,
+          "n": 11,
+          "z": "100%",
+          "sk": false,
+          "err": false,
+          "emp": false
+        }
+      ],
+      "console": [],
+      "http4": [],
+      "netFail": []
+    }
+  ],
+  "kicked": [],
+  "loginCount": 1,
+  "startedAt": "22:45 (deploy 22:26, ~19min after)",
+  "head": "46828e1"
+}

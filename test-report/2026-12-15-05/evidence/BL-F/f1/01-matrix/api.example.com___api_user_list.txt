@@ -1,0 +1,6 @@
+HTTP/1.1 502 Bad Gateway
+Content-Type: application/json
+Content-Length: 146
+X-Trace-Id: b4c918ff0a5b83e3cc3fef84dd83ab53
+
+{"code":50200,"message":"上游不可达","data":null,"success":false,"fail":true,"route_id":"-201","trace_id":"b4c918ff0a5b83e3cc3fef84dd83ab53"}

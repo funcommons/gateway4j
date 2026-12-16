@@ -110,18 +110,22 @@ public class UpstreamHealthProbe {
                 return;
             }
             List<Route> routes = routeService.listRoutes("BACKEND", "PUBLISHED", null);
-            if (routes == null || routes.isEmpty()) {
-                return;
-            }
             StringRedisTemplate template = redis.getStringRedisTemplate("default");
-            for (Route route : routes) {
-                try {
-                    probeOne(template, route);
-                } catch (Exception e) {
-                    logThrottled("单路由探测失败（route_id={}，吞掉继续）: {}",
-                            route.getId(), e.getMessage());
+            java.util.Set<String> activeIds = new java.util.HashSet<>();
+            if (routes != null) {
+                for (Route route : routes) {
+                    if (route.getId() != null) {
+                        activeIds.add(String.valueOf(route.getId()));
+                    }
+                    try {
+                        probeOne(template, route);
+                    } catch (Exception e) {
+                        logThrottled("单路由探测失败（route_id={}，吞掉继续）: {}",
+                                route.getId(), e.getMessage());
+                    }
                 }
             }
+            pruneStaleFields(template, activeIds);
         } catch (Exception e) {
             logThrottled("上游探测调度异常（吞掉，不影响主流程）: {}", e.getMessage());
         }
@@ -245,6 +249,44 @@ public class UpstreamHealthProbe {
         value.put("checked_at", System.currentTimeMillis());
         template.opsForHash().put(HEALTH_KEY, routeId, JsonUtils.toCompactJson(value));
         template.expire(HEALTH_KEY, TTL);
+    }
+
+    /** 删除单个路由的上游健康快照 field（删路由时调用，容错不抛）。 */
+    public void evictRoute(Long routeId) {
+        if (routeId == null) {
+            return;
+        }
+        try {
+            MultiRedisManager redis = redisManagers.getIfAvailable();
+            if (redis == null) {
+                return;
+            }
+            redis.getStringRedisTemplate("default")
+                    .opsForHash().delete(HEALTH_KEY, String.valueOf(routeId));
+        } catch (Exception e) {
+            logThrottled("清理已删路由上游健康态失败（route_id={}，吞掉继续）: {}", routeId, e.getMessage());
+        }
+    }
+
+    /** 清理 HASH 中已不在当前 PUBLISHED BACKEND 集合里的陈旧 field（防历史残留跨重启堆积）。 */
+    private void pruneStaleFields(StringRedisTemplate template, java.util.Set<String> activeIds) {
+        try {
+            java.util.Set<Object> existing = template.opsForHash().keys(HEALTH_KEY);
+            if (existing == null || existing.isEmpty()) {
+                return;
+            }
+            List<Object> stale = new java.util.ArrayList<>();
+            for (Object key : existing) {
+                if (key != null && !activeIds.contains(String.valueOf(key))) {
+                    stale.add(key);
+                }
+            }
+            if (!stale.isEmpty()) {
+                template.opsForHash().delete(HEALTH_KEY, stale.toArray());
+            }
+        } catch (Exception e) {
+            logThrottled("清理陈旧上游健康态失败（吞掉继续）: {}", e.getMessage());
+        }
     }
 
     /** 异常限频日志：同因 60s 内只记一次 WARN。 */

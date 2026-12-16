@@ -1,0 +1,32 @@
+{
+  "kicked": true,
+  "url": "http://localhost:9302/login?redirect=/v2/overview",
+  "noticeText": "登录状态已失效，请重新登录",
+  "storage": {
+    "localStorage": {},
+    "sessionStorage": {},
+    "flags": {
+      "ls_token_present": false,
+      "ls_refresh_present": false,
+      "ss_refresh_present": false
+    }
+  },
+  "refreshWatch": [
+    {
+      "tag": "boot-kick-A",
+      "t": "2026-12-15T14:40:32.936Z",
+      "status": 401,
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "resBody": "{\"code\":10200,\"message\":\"未定义的 TokenType: refresh\",\"data\":null,\"trace_id\":\"6680562d-5bbe-4e9a-9ee0-0eada9076924\",\"timestamp\":\"1797345632924\",\"success\":false,\"fail\":true}",
+      "req": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsIn"
+    }
+  ],
+  "badResponses": [
+    {
+      "tag": "boot-kick-A",
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "status": 401,
+      "body": "{\"code\":10200,\"message\":\"未定义的 TokenType: refresh\",\"data\":null,\"trace_id\":\"6680562d-5bbe-4e9a-9ee0-0eada9076924\",\"timestamp\":\"1797345632924\",\"success\":false,\"fail\":true}"
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "summary": {
+    "steps": {
+      "01-url-match": {
+        "ok": true,
+        "name": "user_service",
+        "via": "（经分发路由 /api/user/**）"
+      },
+      "02-create-service": {
+        "ok": true,
+        "tid": "topo-node-backend-2132851570090622977"
+      },
+      "03-connect": {
+        "ok": true,
+        "edge": "topo-edge--201-2132851570090622977",
+        "condPosts": 1
+      },
+      "04-drag": {
+        "posPre": {
+          "x": 984,
+          "y": 215
+        },
+        "posAfter": {
+          "x": 1047,
+          "y": 257
+        },
+        "moved": true
+      },
+      "04-persist": {
+        "ok": true,
+        "posReload": {
+          "x": 1047,
+          "y": 257
+        }
+      },
+      "05-inspector": {
+        "ok": true,
+        "sections": [
+          "rt-sec is-open",
+          "rt-tab-overview",
+          "rt-sec is-open",
+          "rt-tab-plugins",
+          "rt-sec is-open",
+          "rt-tab-filters"
+        ],
+        "overview": "概览e2e_blb3_svc草稿服务服务名称上游地址排序标签描述发布复制配置删除插件这条路由还没有路由段插件添加插件过滤器过滤器0暂未配置过滤器添加过滤器",
+        "pluginSectionVisible": true,
+        "filterText": true
+      },
+      "06-export": {
+        "ok": true,
+        "bytes": 7928,
+        "total": 12,
+        "hasSvc": true,
+        "hasProbe": true
+      },
+      "07-import": {
+        "ok": true,
+        "dialogClosed": false,
+        "tid": "topo-node-backend-2132851605691875329"
+      },
+      "bonus-publish-dialog": {
+        "opened": true,
+        "descVisible": true,
+        "confirmBtn": true,
+        "cancelled": false
+      },
+      "08-auto-layout": {
+        "ok": true,
+        "undoBar": true,
+        "moved": true
+      },
+      "08-undo": {
+        "ok": true,
+        "undoGone": true
+      },
+      "09-zoom": {
+        "ok": true,
+        "initial": "91%",
+        "afterOut2": "58%",
+        "afterIn1": "73%",
+        "afterFit": "91%"
+      },
+      "10-hover-disconnect": {
+        "ok": true,
+        "delVisible": true,
+        "edge": "topo-edge--201-2132851570090622977"
+      }
+    },
+    "d06": {
+      "reimport": {
+        "rejected": true,
+        "code10106": true,
+        "errTxt": "数据已存在，请勿重复提交",
+        "dialogKept": true
+      },
+      "validateSeed": {
+        "status": 200,
+        "body": "{\"is_valid\":true,\"environment\":\"default\",\"package_environment\":\"default\",\"conflicts\":[\"api.example.com\",\"/api/user/**\",\"user_service\",\"/api/order/**\",\"order_service\",\"/api/pay/**\",\"payment_service\",\"*.demo.example.com\",\"/demo/**\",\"search_service\"],\"published_conflicts\":[\"api.example.com\",\"/api/user/**\",\"user_service\",\"/api/order/**\",\"order_service\",\"*.demo.example.com\",\"/demo/**\"],\"missing_plugins\":[],\"missing_targets\":[],\"cycle_warnings\":[],\"invalid_definitions\":[]}"
+      },
+      "dottedProbe": {
+        "created": true,
+        "nodeOnCanvas": true,
+        "errTxt": "",
+        "validate": "{\"is_valid\":true,\"environment\":\"default\",\"package_environment\":\"development\",\"conflicts\":[],\"published_conflicts\":[],\"missing_plugins\":[],\"missing_targets\":[],\"cycle_warnings\":[],\"invalid_definitions\":[]}"
+      }
+    },
+    "cleaned": [
+      {
+        "name": "e2e_blb3_svc",
+        "found": true,
+        "deleted": true
+      },
+      {
+        "name": "e2e_blb3_imp",
+        "found": true,
+        "deleted": true
+      },
+      {
+        "name": "e2e_blb3_api.example.com",
+        "found": true,
+        "deleted": true
+      }
+    ],
+    "consoleErrors": 0,
+    "pageErrors": 0,
+    "http4xx": 0,
+    "netFail": 0,
+    "loginCount": 2
+  },
+  "netLog": [
+    {
+      "m": "POST",
+      "s": 200,
+      "u": "http://localhost:9302/v1/routes/import/validate",
+      "body": "{\"is_valid\":true,\"environment\":\"default\",\"package_environment\":\"default\",\"conflicts\":[\"api.example.com\",\"/api/user/**\",\"user_service\",\"/api/order/**\",\"order_service\",\"/api/pay/**\",\"payment_service\",\"*.demo.example.com\",\"/demo/**\",\"search_service\"],\"published_conflicts\":[\"api.example.com\",\"/api/user/**\",\"user_service\",\"/api/order/**\",\"order_service\",\"*.demo.example.com\",\"/demo/**\"],\"missing_plugins\":[],\"missing_targets\":[],\"cycle_warnings\":[],\"invalid_definitions\":[]}"
+    },
+    {
+      "m": "POST",
+      "s": 200,
+      "u": "http://localhost:9302/v1/routes/import",
+      "body": "{\"code\":10106,\"message\":\"数据已存在，请勿重复提交\",\"data\":null,\"trace_id\":\"5674e564-b166-4161-b9d4-d0022693eee3\",\"timestamp\":\"1797346326089\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "m": "POST",
+      "s": 200,
+      "u": "http://localhost:9302/v1/routes/import/validate",
+      "body": "{\"is_valid\":true,\"environment\":\"default\",\"package_environment\":\"development\",\"conflicts\":[],\"published_conflicts\":[],\"missing_plugins\":[],\"missing_targets\":[],\"cycle_warnings\":[],\"invalid_definitions\":[]}"
+    },
+    {
+      "m": "POST",
+      "s": 200,
+      "u": "http://localhost:9302/v1/routes/import",
+      "body": "{\"environment\":\"default\",\"package_environment\":\"development\",\"total\":1,\"created\":1,\"updated\":0,\"skipped\":0,\"errors\":[]}"
+    }
+  ]
+}

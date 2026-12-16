@@ -1,0 +1,240 @@
+{
+  "consoleErrors": [],
+  "pageErrors": [],
+  "badResponses": [],
+  "steps": [
+    {
+      "name": "01 list rendered",
+      "ok": true,
+      "extra": "rows=9 (expect 9)"
+    },
+    {
+      "name": "O1 footer total",
+      "ok": true,
+      "extra": "footer=\"共 9 条20条/页 1 前往页\" shows9=true shows20=false"
+    },
+    {
+      "name": "02 filter type=BUILTIN",
+      "ok": true,
+      "extra": "rows=9"
+    },
+    {
+      "name": "03 filter status=ENABLED",
+      "ok": true,
+      "extra": "rows=3 names=跟踪插件,日志插件,指标采集插件"
+    },
+    {
+      "name": "04 filter placement=SHARED",
+      "ok": true,
+      "extra": "rows=9 (expect 9)"
+    },
+    {
+      "name": "O3 soft-delete invisible in UI",
+      "ok": true,
+      "extra": "rows=9 sqlFile=o3-softdel-sql.txt"
+    },
+    {
+      "name": "05 create groovy (not enabled)",
+      "ok": true,
+      "extra": "rows=10 rowId=2132789259137171457"
+    },
+    {
+      "name": "06 edit remark saved",
+      "ok": true,
+      "extra": "remark=\"BL-D R2 回归临时插件\" nameDisabled=true pidDisabled=true typeDisabled=true"
+    },
+    {
+      "name": "07 delete groovy",
+      "ok": true,
+      "extra": "remaining=0"
+    },
+    {
+      "name": "08a shared panel opened",
+      "ok": true,
+      "extra": "cards=5,6,9,1,2,3,4,7,8"
+    },
+    {
+      "name": "O2 grouping behavior",
+      "ok": true,
+      "extra": "domOrder=5,6,9,1,2,3,4,7,8 enabledFirst=true"
+    },
+    {
+      "name": "08 enable cache",
+      "ok": true,
+      "extra": "state=enabled gwlogLines=1"
+    },
+    {
+      "name": "08c disable cache restored",
+      "ok": true,
+      "extra": "state=disabled gwlogLines=1"
+    },
+    {
+      "name": "09 shared drag reorder (API persisted next)",
+      "ok": false,
+      "extra": "domOrder=5,6,9,8,1,2,3,4,7"
+    },
+    {
+      "name": "09e reorder persisted (API)",
+      "ok": true,
+      "extra": "binding_ids=8,5,6,9,1,2,3,4,7 sort=8:0,5:1,6:2,9:3,1:4,2:5,3:6,4:7,7:8"
+    },
+    {
+      "name": "10 PUT sort restore",
+      "ok": true,
+      "extra": "status=200 order=1,2,3,4,5,6,7,8,9 sort=1:0,2:1,3:2,4:3,5:4,6:5,7:6,8:7,9:8"
+    },
+    {
+      "name": "O6 JSON mode placeholder check",
+      "ok": true,
+      "extra": "defaultMode=form(default, has schema) cmDataPlaceholder=null cmPlaceholderEl=0 exampleHint=0"
+    },
+    {
+      "name": "11 shared placecfg override+merge (cache b2)",
+      "ok": true,
+      "extra": "effective=\"{\"ttlSeconds\":30}\" err=\"\""
+    },
+    {
+      "name": "11b shared placecfg restored {}",
+      "ok": true,
+      "extra": "effective=\"{}\""
+    },
+    {
+      "name": "12a route panel shows binding 10",
+      "ok": true,
+      "extra": "cards=rpp-card-10"
+    },
+    {
+      "name": "12 bind cache to route -201",
+      "ok": true,
+      "extra": "newBindingId=31 cards=rpp-card-10,rpp-card-31"
+    },
+    {
+      "name": "13 route override saved+merged",
+      "ok": true,
+      "extra": "effective=\"{\"ttlSeconds\":30}\" err=\"\""
+    },
+    {
+      "name": "16 invalid JSON blocked",
+      "ok": true,
+      "extra": "err=\"位置配置必须是 JSON 对象\" dialogStillOpen=true"
+    },
+    {
+      "name": "16b unknown field behavior (O5)",
+      "ok": true,
+      "extra": "err=\"\" effectiveAfter=\"{\"unknownFieldXyz\":1}\""
+    },
+    {
+      "name": "16c override cleared",
+      "ok": true,
+      "extra": "effective=\"{}\""
+    },
+    {
+      "name": "15 route segment drag sort",
+      "ok": true,
+      "extra": "before=rpp-card-10,rpp-card-31 after=rpp-card-31,rpp-card-10"
+    },
+    {
+      "name": "15b route sort restored",
+      "ok": true,
+      "extra": "order=rpp-card-10,rpp-card-31"
+    },
+    {
+      "name": "14 unbind restored",
+      "ok": true,
+      "extra": "cards=rpp-card-10"
+    },
+    {
+      "name": "17 editor unknown id -> load error banner",
+      "ok": true,
+      "extra": "err=\"插件加载失败插件未找到\""
+    }
+  ],
+  "logins": 1,
+  "observations": {
+    "O1": {
+      "footer": "共 9 条20条/页 1 前往页",
+      "shows9": true,
+      "shows20": false
+    },
+    "O3": {
+      "uiRows": 9,
+      "rowTestids": [
+        "plg-row--21",
+        "plg-row--20",
+        "plg-row--6",
+        "plg-row--5",
+        "plg-row--4",
+        "plg-row--3",
+        "plg-row--2",
+        "plg-row--1",
+        "plg-row-202610280001"
+      ],
+      "note": "UI has no soft-deleted row; SQL side evidence in o3-softdel-sql.txt"
+    },
+    "O2": {
+      "domOrder": [
+        "5",
+        "6",
+        "9",
+        "1",
+        "2",
+        "3",
+        "4",
+        "7",
+        "8"
+      ],
+      "enabledFirst": true,
+      "note": "no group headings; cards sorted enabled-first then sort_order within group"
+    },
+    "O4": {
+      "beforeSort": [
+        "1:0",
+        "2:1",
+        "3:2",
+        "4:3",
+        "5:4",
+        "6:5",
+        "7:6",
+        "8:7",
+        "9:8"
+      ],
+      "afterDragSort": [
+        "8:0",
+        "5:1",
+        "6:2",
+        "9:3",
+        "1:4",
+        "2:5",
+        "3:6",
+        "4:7",
+        "7:8"
+      ],
+      "restoredSort": [
+        "1:0",
+        "2:1",
+        "3:2",
+        "4:3",
+        "5:4",
+        "6:5",
+        "7:6",
+        "8:7",
+        "9:8"
+      ],
+      "note": "PUT rewrites sort_order to 0..N-1 spacing (compressed)"
+    },
+    "O6": {
+      "defaultMode": "form(default, has schema)",
+      "switchedToJson": true,
+      "cmDataPlaceholder": null,
+      "cmPlaceholderEl": 0,
+      "exampleHintVisible": 0,
+      "note": "cache has schema; JSON mode checked for placeholder/example"
+    },
+    "O5": {
+      "invalidJsonErr": "位置配置必须是 JSON 对象",
+      "unknownKeyErr": "",
+      "effectiveAfterUnknown": "{\"unknownFieldXyz\":1}",
+      "note": "unknown key accepted silently front+back if err==\"\" and effective contains it"
+    }
+  }
+}

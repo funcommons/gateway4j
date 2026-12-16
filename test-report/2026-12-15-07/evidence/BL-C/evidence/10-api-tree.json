@@ -1,0 +1,92 @@
+{
+  "routes": [
+    {
+      "id": "2132854133301100545",
+      "route_name": "e2e-blc3-dup.test",
+      "route_type": "DISPATCH",
+      "host": "e2e-blc3-dup.test",
+      "path": "/**",
+      "upstream_url": null,
+      "predicates": [],
+      "filters": [],
+      "status": "DRAFT",
+      "sort_order": 1,
+      "remark": null,
+      "tags": "",
+      "environment": "default",
+      "config_version": "0",
+      "created_at": "1797347026547",
+      "updated_at": "1797347026547",
+      "plugins": [],
+      "children": [],
+      "shadow_warnings": []
+    },
+    {
+      "id": "2132854154230677506",
+      "route_name": "e2e_blc3_backend",
+      "route_type": "BACKEND",
+      "host": null,
+      "path": null,
+      "upstream_url": "http://127.0.0.1:19099",
+      "predicates": [],
+      "filters": [],
+      "status": "DRAFT",
+      "sort_order": 1,
+      "remark": null,
+      "tags": "",
+      "environment": "default",
+      "config_version": "0",
+      "created_at": "1797347031537",
+      "updated_at": "1797347031537",
+      "plugins": [],
+      "children": [],
+      "shadow_warnings": []
+    },
+    {
+      "id": "2132854167497261057",
+      "route_name": "/e2e/blc3/**",
+      "route_type": "DISPATCH",
+      "host": null,
+      "path": "/e2e/blc3/**",
+      "upstream_url": null,
+      "predicates": [
+        "Method=GET"
+      ],
+      "filters": [
+        "StripPrefix=1"
+      ],
+      "status": "PUBLISHED",
+      "sort_order": 1,
+      "remark": null,
+      "tags": "",
+      "environment": "default",
+      "config_version": "1",
+      "created_at": "1797347034701",
+      "updated_at": "1797347053910",
+      "plugins": [],
+      "children": [],
+      "shadow_warnings": []
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "70",
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/e2e/blc3/",
+      "condition_value": "/e2e/blc3/",
+      "target_route_id": "2132854154230677506",
+      "priority": 2,
+      "_src": "topology"
+    }
+  ],
+  "decisionTree": {
+    "code": 10400,
+    "message": "请求资源不存在",
+    "data": null,
+    "trace_id": "6099af33-8eec-427b-b25e-a4553b0a4d23",
+    "timestamp": "1797347058003",
+    "success": false,
+    "fail": true
+  }
+}

@@ -1,0 +1,20 @@
+用例: 01-10_v2_顶栏渲染面包屑_搜索_通知_用户信息区__FAIL
+时间: 2026-12-15T14:36:25.063Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+200 POST /v1/auth/login
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json

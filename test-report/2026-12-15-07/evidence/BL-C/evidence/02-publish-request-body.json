@@ -1,0 +1,13 @@
+{
+  "dialog": {
+    "counter": "0 / 200",
+    "label": "变更说明（可选）"
+  },
+  "counter": "0 / 200",
+  "requestBody": {
+    "ids": [
+      "2132854271469862914"
+    ]
+  },
+  "hasChangeDescriptionKey": false
+}

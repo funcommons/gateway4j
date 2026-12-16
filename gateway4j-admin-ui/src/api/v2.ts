@@ -40,6 +40,8 @@ export interface RouteTrafficSummaryItem {
   source: 'prometheus' | 'snapshot'
   /** true = P95 为估算值（页面需出现快照兜底提示条） */
   quantile_fallback: boolean
+  /** true = 父级分发路由的聚合汇总行（hits/errors/status_codes 为后代之和，KPI 求和时需排除以防双算） */
+  aggregated?: boolean
 }
 
 /** 路由流量聚合（Prometheus 优先 + snapshot 兜底；任何后端异常由调用方降级为 —） */

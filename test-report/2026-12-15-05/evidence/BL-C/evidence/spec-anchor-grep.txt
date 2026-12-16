@@ -1,0 +1,22 @@
+== src 内旧发布锚点命中数（pub-publish-btn/pub-desc-input/qa-publish-btn）==
+       0
+== 03-routes.spec.ts 内旧锚点数（pub-publish-btn|pub-desc-input|wizard-step-1）==
+6
+== 12-scg-routes.spec.ts 内 scg-* 锚点数 ==
+5
+== src 内 scg-root/ScgRoutesForm 命中数 ==
+       8
+== router 现存路由 ==
+5:  { path: '/login', name: 'Login', component: () => import('@/views-v2/auth/Login.vue') },
+6:  { path: '/', redirect: '/v2/routes/topology' },
+8:    path: '/v2',
+12:      { path: '', redirect: '/v2/routes/topology' },
+13:      { path: 'routes/topology', name: 'V2RouteTopology', component: () => import('@/views-v2/routes/Topology.vue'), meta: { title: 'v2.page.routeTopology' } },
+14:      { path: 'routes', redirect: '/v2/routes/topology' },
+15:      { path: 'plugins', name: 'V2PluginList', component: () => import('@/views-v2/plugins/List.vue'), meta: { title: 'v2.page.pluginList' } },
+16:      { path: 'plugins/editor/:id?', name: 'V2PluginEditor', component: () => import('@/views-v2/plugins/Editor.vue'), meta: { title: 'v2.page.pluginEditor' } },
+17:      { path: 'monitor', name: 'V2Monitor', component: () => import('@/views-v2/monitor/Monitor.vue'), meta: { title: 'v2.page.monitor' } },
+18:      { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('@/views-v2/error/NotFound.vue') }
+== 03/12 最后触碰 ==
+b833d10 test(e2e): S21-F10——管理 API 写限流感知退避（apiCall 429/10500 按 Retry-After 重试 ≤3 次；向导/用户/SCG 表单提交走 submitWithRateLimitBackoff）；06-13/06-14 市场等待锚改等首卡
+b833d10 test(e2e): S21-F10——管理 API 写限流感知退避（apiCall 429/10500 按 Retry-After 重试 ≤3 次；向导/用户/SCG 表单提交走 submitWithRateLimitBackoff）；06-13/06-14 市场等待锚改等首卡

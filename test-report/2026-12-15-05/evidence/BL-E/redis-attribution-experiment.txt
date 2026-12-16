@@ -1,0 +1,13 @@
+== controlled experiment: fired user x3 + demo x1 (after earlier exp user x2 + demo x2) ==
+-- redis hgetall --
+/demo/**#zhujiatiandemacbook-pro.local:9300
+{"total":4,"errors":4,"errors_5xx":4,"latency_ms_sum":4.291585,"latency_count":4,"active":0,"updated_at":1797332927417}
+/api/user/**#zhujiatiandemacbook-pro.local:9300
+{"total":6,"errors":6,"errors_5xx":6,"latency_ms_sum":11.151375,"latency_count":6,"active":0,"updated_at":1797332927417}
+/api/order/**#zhujiatiandemacbook-pro.local:9300
+{"total":11,"errors":11,"errors_5xx":11,"latency_ms_sum":57.364666,"latency_count":11,"active":0,"updated_at":1797332927417}
+-100 api.example.com hits= 11 agg= True
+-101 *.demo.example.com hits= 4 agg= True
+-204 /demo/** hits= 4 agg= False
+KPI-row-sum= 19
+actual-counted= order 11 + user 6 + demo 4 = 21

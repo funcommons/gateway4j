@@ -957,16 +957,32 @@ function goCreateService(): void {
   openCreateDialog('BACKEND', null, 'SERVICE')
 }
 
+/** 将路由路径归一为条件前缀：去掉末尾通配符 /** 或 /*；纯根通配（/ 或 /**）视为无具体路径。 */
+function normalizeConditionPrefix(raw?: string | null): string {
+  const s = (raw ?? '').trim()
+  if (!s) return ''
+  const stripped = s.replace(/\/\*+$/, '')
+  return stripped && stripped !== '/' ? stripped : ''
+}
+
 // ── 拖线一步直连：域名 → 路径 / 路径 → 服务；悬停连线中点 × 一键断开 ───────
 async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> {
   if (!canEditRoutePerm.value || !source.routeId || !target.routeId) return
-  const targetPath = routeInfo.value.get(target.routeId)?.path?.trim() || '/'
+  // 优先取目标路径（域名 → 路径）；目标无路径（如路径 → 服务）时继承源路径节点的前缀；
+  // 两者均无具体路径（如域名直接拖线到无路径服务）则拒绝静默兜 '/'，避免产生吞全流量的条件。
+  const targetPrefix = normalizeConditionPrefix(routeInfo.value.get(target.routeId)?.path)
+  const sourcePrefix = normalizeConditionPrefix(routeInfo.value.get(source.routeId)?.path)
+  const conditionPath = targetPrefix || sourcePrefix
+  if (!conditionPath) {
+    toast.warning(t('v2.routeTopology.connectNeedPath'))
+    return
+  }
   try {
     await addCondition(source.routeId, {
       condition_type: 'PATH',
       operator: 'CONTAINS',
-      condition_key: targetPath,
-      condition_value: targetPath,
+      condition_key: conditionPath,
+      condition_value: conditionPath,
       target_route_id: target.routeId,
       priority: 1
     })

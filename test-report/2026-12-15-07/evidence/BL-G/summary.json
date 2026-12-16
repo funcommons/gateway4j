@@ -1,0 +1,372 @@
+{
+  "head": "46828e1",
+  "when": "2026-12-15T15:46:20.736Z",
+  "steps": [
+    {
+      "step": "html-state:html-state-login-light",
+      "status": "light",
+      "detail": "className=\"js\" fontTimes=false"
+    },
+    {
+      "step": "step1:登录页浅色基线",
+      "status": "OK",
+      "detail": "00 截图 + html-state"
+    },
+    {
+      "step": "step2:登录页深色(D-12)",
+      "status": "OK",
+      "detail": "pageLum=0.009 cardLum=0.022"
+    },
+    {
+      "step": "html-state:html-state-login-dark",
+      "status": "dark",
+      "detail": "className=\"js dark\" fontTimes=false"
+    },
+    {
+      "step": "N1-hover:n1-login-corner-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:n1-login-corner-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "html-state:html-state-shell-dark",
+      "status": "dark",
+      "detail": "className=\"js dark\" fontTimes=false"
+    },
+    {
+      "step": "step3:登录成功(深色)",
+      "status": "OK",
+      "detail": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "step": "N1-hover:n1-topology-export-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:n1-topology-export-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-hover:n1-topbar-trigger-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:n1-topbar-trigger-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-hover:n1-topology-import-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "step4:拓扑深色+N1三处",
+      "status": "OK",
+      "detail": "export/import/topbar hover+focus"
+    },
+    {
+      "step": "N1-hover:n1-plugins-shared-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:n1-plugins-shared-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": true
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "step5:插件深色+N1",
+      "status": "OK",
+      "detail": "plg-open-shared hover+focus"
+    },
+    {
+      "step": "N1-hover:n1-editor-cancel-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:n1-editor-cancel-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": true
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6",
+          "buttonHoverBorder": "color-mix(in srgb, #374151 70%, transparent)"
+        }
+      }
+    },
+    {
+      "step": "step5b:插件编辑器深色+N1",
+      "status": "OK",
+      "detail": "ped-cancel hover+focus"
+    },
+    {
+      "step": "step6:监控深色",
+      "status": "OK",
+      "detail": "按钮(default候选)数=3（页面无 el-button 实例则记事实）"
+    },
+    {
+      "step": "html-state:html-state-404-dark",
+      "status": "dark",
+      "detail": "className=\"js dark\" fontTimes=false"
+    },
+    {
+      "step": "step7:404深色",
+      "status": "OK",
+      "detail": "按钮清单=[{\"cls\":\"el-button el-button--default el-button--default el-tooltip__\",\"txt\":\"外观\"},{\"cls\":\"el-button el-button--primary el-button--small is-text fc-but\",\"txt\":\"\"},{\"cls\":\"el-button el-button--primary el-button--small is-text fc-but\",\"txt\":\"退出登录\"},{\"cls\":\"el-button el-button--primary el-button--default home-btn fc-\",\"txt\":\"返回首页\"},{\"cls\":\"fc-ts-swatch\",\"txt\":\"浅色\"},{\"cls\":\"fc-ts-swatch active\",\"txt\":\"深色\"},{\"cls\":\"fc-ts-brand-card active\",\"txt\":\"AIGCApple-in\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"AppleApple H\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"GoogleMateri\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"名传无线AI 原生通信云\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"Teal海洋青绿, KP\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"AcmeAcme Blu\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"MicrosoftFlu\"},{\"cls\":\"fc-ts-brand-card\",\"txt\":\"VonnexVonnex\"}]"
+    },
+    {
+      "step": "step8:主题持久reload(深)",
+      "status": "OK",
+      "detail": {
+        "hasDark": true,
+        "dataTheme": "dark",
+        "stored": "{\"fc-theme-provider\":\"{\\\"v\\\":1,\\\"brand\\\":\\\"ldx2\\\",\\\"theme\\\":\\\"dark\\\"}\"}"
+      }
+    },
+    {
+      "step": "step9:语言EN即时(D-11)",
+      "status": "OK",
+      "detail": {
+        "markerAlive": true,
+        "triggerText": "Appearance",
+        "lang": "en-US",
+        "navText": "Route Topology",
+        "storedLang": "en-US"
+      }
+    },
+    {
+      "step": "step10:语言EN持久reload",
+      "status": "OK",
+      "detail": {
+        "triggerText": "Appearance",
+        "lang": "en-US",
+        "storedLang": "en-US"
+      }
+    },
+    {
+      "step": "step11:语言回zh即时",
+      "status": "OK",
+      "detail": {
+        "markerAlive": true,
+        "triggerText": "外观",
+        "lang": "zh-CN"
+      }
+    },
+    {
+      "step": "html-state:html-state-shell-light",
+      "status": "light",
+      "detail": "className=\"js\" fontTimes=false"
+    },
+    {
+      "step": "step12:切浅色",
+      "status": "OK",
+      "detail": {
+        "hasDark": false,
+        "dataTheme": "light"
+      }
+    },
+    {
+      "step": "step13:/v2/plugins浅色",
+      "status": "OK",
+      "detail": "09-plugins-light.png"
+    },
+    {
+      "step": "step13:/v2/monitor浅色",
+      "status": "OK",
+      "detail": "10-monitor-light.png"
+    },
+    {
+      "step": "html-state:html-state-404-light",
+      "status": "light",
+      "detail": "className=\"js\" fontTimes=false"
+    },
+    {
+      "step": "step14:404浅色",
+      "status": "OK",
+      "detail": "19 + html-state(应无dark)"
+    },
+    {
+      "step": "step15:⌘K探测",
+      "status": "INFO",
+      "detail": "meta={\"dialogs\":5,\"popperVisible\":0,\"bodyHasCmdk\":true} ctrl={\"dialogs\":5,\"popperVisible\":0}"
+    },
+    {
+      "step": "step16:窄窗1280拓扑",
+      "status": "OK",
+      "detail": "代表截图 22；服务节点={\"right\":881,\"visible\":true}"
+    }
+  ],
+  "consoleErrors": [],
+  "httpErrors": [],
+  "loadEvents": 12,
+  "consoleErrorCount": 0,
+  "httpErrorCount": 0
+}

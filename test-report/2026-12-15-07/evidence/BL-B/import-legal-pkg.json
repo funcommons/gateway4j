@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "exported_at": "1797346423257",
+  "routes": [
+    {
+      "route_name": "e2e_blb3_imp",
+      "route_type": "BACKEND",
+      "path": "/e2e/blb3/imp/**",
+      "upstream_url": "http://localhost:8899",
+      "remark": "flow3 legal import",
+      "conditions": []
+    }
+  ],
+  "environment": "development"
+}

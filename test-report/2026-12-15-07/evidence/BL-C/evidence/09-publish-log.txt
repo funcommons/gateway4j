@@ -1,0 +1,12 @@
+=== 发布前基线 ===
+2026-12-15 23:04:07.596 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=13 (published=7), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredic
+
+=== V3a 发布 dispatch（23:04:13.929 published 7→8）===
+2026-12-15 23:04:13.929 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=13 (published=8), conditions=9, plugins=9, bindings=10, sharedChain=3, routePredic
+2026-12-15 23:04:19.509 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=8), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredi
+
+=== V3b 发布副本（23:04:24.402 published 8→9）===
+2026-12-15 23:04:24.402 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=9), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredi
+
+=== 清理后基线还原 ===
+2026-12-15 23:06:05.446 INFO  [gw4j-config-push-2] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=10 (published=7), conditions=8, plugins=9, bindings=10, sharedChain=3, routePredic

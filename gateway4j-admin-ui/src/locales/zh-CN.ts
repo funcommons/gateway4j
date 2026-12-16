@@ -273,14 +273,6 @@ export default {
   },
   // SDK 通用交互文案（FcFormDraftBanner 等组件内置文案走这里的 key）
   ux: {
-    'command-palette': {
-      trigger: '命令面板',
-      placeholder: '输入命令或页面名称…',
-      empty: '无匹配命令',
-      groupNav: '页面跳转',
-      groupAction: '快捷动作',
-      toggleTheme: '切换主题'
-    },
     'error-boundary': {
       title: '页面渲染失败',
       fallback: '当前页面加载出错，请点击重试；若反复失败，请联系管理员。',
@@ -554,7 +546,7 @@ export default {
     // S26-F2：路由拓扑页（总览拓扑的去指标变体；页面卡头文案 + 两源合一的加载失败条）
     routeTopology: {
       title: '路由拓扑',
-      hint: '单击路由管理插件 · 双击查看详情 · 连线标签为匹配路径',
+      hint: '单击节点在右侧配置属性、插件与过滤器 · 拖动连线建立层级关系',
       loadFailed: '拓扑加载失败，地图与路由匹配路径暂不可用',
       // S26-F3：缩放工具条与右栏占位态（组件不写死文案，经 zoom-labels / 占位槽传入）
       zoomIn: '放大',
@@ -579,8 +571,8 @@ export default {
       pluginCount: '插件:{n}',
       filterCount: '过滤:{n}',
       predicateCount: '谓词:{n}',
-      dragConnectHint: '拖动连线到服务或子路由以添加路由规则',
-      editEdgeRule: '点击编辑路由规则',
+      dragConnectHint: '拖动连线建立域名 → 路径 → 服务关系',
+      connectNeedPath: '请先通过路径节点连接，或为目标节点配置匹配路径后再连线',
       empty: '暂无路由，创建第一条路由后这里会显示拓扑地图',
     },
     edgeRule: {

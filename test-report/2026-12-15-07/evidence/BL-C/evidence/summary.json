@@ -1,0 +1,28 @@
+{
+  "steps": [
+    {
+      "k": "resume-login",
+      "ok": true,
+      "detail": "tries=1",
+      "at": "2026-12-15T15:05:23.295Z"
+    },
+    {
+      "k": "step12",
+      "ok": false,
+      "detail": "copy=true dispatch=true backend=true remain=[\"e2e-blc3-dup.test\"]",
+      "at": "2026-12-15T15:06:05.424Z"
+    },
+    {
+      "k": "cleanup",
+      "ok": true,
+      "detail": "attempts=[{\"name\":\"e2e-blc3-dup.test\",\"delCode\":-1}] remain=0",
+      "at": "2026-12-15T15:06:06.161Z"
+    }
+  ],
+  "consoleErrors": [],
+  "httpAbnormal": [],
+  "notes": [
+    "resume after main-script crash at step12 (test-asset bug: needOfflineFirst=false for PUBLISHED copy)"
+  ],
+  "loginTries": 1
+}

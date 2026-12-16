@@ -1,0 +1,21 @@
+{
+  "cornerRest": {
+    "hover": false,
+    "bg": "rgb(36, 36, 36)",
+    "color": "rgb(243, 244, 246)",
+    "borderColor": "rgb(55, 65, 81)"
+  },
+  "exportRest": {
+    "hover": false,
+    "bg": "rgb(36, 36, 36)",
+    "color": "rgb(243, 244, 246)"
+  },
+  "cmdk": {
+    "beforeVisible": 0,
+    "afterMeta": {
+      "visibleCount": 0,
+      "texts": [],
+      "paletteByWord": false
+    }
+  }
+}

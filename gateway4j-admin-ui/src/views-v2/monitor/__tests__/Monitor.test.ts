@@ -1102,7 +1102,7 @@ describe('v2 monitor P4b-3 — 降级兜底（onFallback → 5s 轮询；降级�
   })
   afterEach(() => { vi.useRealTimers() })
 
-  it('onFallback → data-state=polling + streamPolling + 摘要清空回 —（旧 Index 清陈旧摘要先例）；快进 5s → 三源各重拉一次', async () => {
+  it('onFallback → data-state=polling + streamPolling + 保留最近摘要（H1 避免闪回 —）；快进 5s → 三源各重拉一次', async () => {
     const { wrapper } = await factory()
     const s = streamHandle()
     s.__open()
@@ -1118,12 +1118,52 @@ describe('v2 monitor P4b-3 — 降级兜底（onFallback → 5s 轮询；降级�
     const badge = one(wrapper, 'mon-stream-badge')
     expect(badge.attributes('data-state')).toBe('polling')
     expect(badge.text()).toContain(t('v2.monitor.streamPolling'))
-    expect(one(wrapper, 'mon-badge-routes').text()).toContain('—')
+    expect(one(wrapper, 'mon-badge-routes').text()).toContain('7')
     vi.advanceTimersByTime(5000)
     await flushPromises()
     expect(mocks.fetchTrafficSummary.mock.calls.length).toBe(c0.traffic + 1)
     expect(mocks.listRouteStatus.mock.calls.length).toBe(c0.status + 1)
     expect(mocks.fetchGatewayTimeseries.mock.calls.length).toBe(c0.ts + 1)
+    wrapper.unmount()
+  })
+
+  it('R2-N2：KPI 与状态码分布排除 aggregated:true 父聚合行，避免流量双算', async () => {
+    mocks.fetchTrafficSummary.mockResolvedValueOnce([
+      {
+        route_id: '-100',
+        route_name: 'api.example.com',
+        path: '/**',
+        status: 'PUBLISHED',
+        hits_24h: 100,
+        qps: 0,
+        p95_latency_ms: null,
+        avg_latency_ms: 0,
+        status_codes: { c2xx: 90, c4xx: 5, c5xx: 5 },
+        upstream: null,
+        source: 'snapshot',
+        quantile_fallback: false,
+        aggregated: true
+      },
+      {
+        route_id: '-201',
+        route_name: '/api/user/**',
+        path: '/api/user/**',
+        status: 'PUBLISHED',
+        hits_24h: 100,
+        qps: 10,
+        p95_latency_ms: 42,
+        avg_latency_ms: 12,
+        status_codes: { c2xx: 90, c4xx: 5, c5xx: 5 },
+        upstream: null,
+        source: 'snapshot',
+        quantile_fallback: false,
+        aggregated: false
+      }
+    ])
+    const { wrapper } = await factory()
+    expect(one(wrapper, 'mon-kpi-hits').text()).toContain('100')
+    expect(one(wrapper, 'mon-kpi-hits').text()).not.toContain('200')
+    expect(one(wrapper, 'mon-donut').text()).toContain('100')
     wrapper.unmount()
   })
 

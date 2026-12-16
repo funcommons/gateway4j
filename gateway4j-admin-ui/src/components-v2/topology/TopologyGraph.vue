@@ -210,9 +210,7 @@
         <g
           v-for="e in edgesRendered"
           :key="e.key"
-          :class="{ 'is-editable-label': connectable && e.editable, 'is-selected-label': selectedEdgeKey !== '' && selectedEdgeKey === e.key }"
-          @pointerdown="connectable && e.editable ? $event.stopPropagation() : undefined"
-          @click="connectable && e.editable ? ($event.stopPropagation(), emit('edgeClick', e)) : undefined"
+          :class="{ 'is-selected-label': selectedEdgeKey !== '' && selectedEdgeKey === e.key }"
         >
           <rect v-if="e.overlap" class="topo-edge-label-plate" :x="e.lx - e.lw / 2 - 3" :y="e.ly - 21" :width="e.lw + 6" :height="20" rx="4" />
           <text
@@ -293,7 +291,7 @@ const props = withDefaults(defineProps<{
   focusKey?: string // S27-F1a 用：变化 → 该节点平移进视野（缩放不变）+ is-focused 约 2 秒脉冲
   showAddButton?: boolean // S27-F1a 用：true = 选中节点上的「＋」（仅网关/分发）；文案 zoomLabels.addNode
   contextMenu?: boolean // S27-F1a 用：true = 节点右键 → preventDefault + emit nodeContextmenu；缺省浏览器默认菜单
-  connectable?: boolean // true = 路由节点右侧展示拖线锚点，可连线服务/子路由，且可点击已有连线编辑规则
+  connectable?: boolean // true = 路由节点右侧展示拖线锚点，可连线服务/子路由
   showEdgeLabels?: boolean // 是否在连线上渲染文字标签（默认 true；路由拓扑页传 false 保持画布极简）
 }>(), {
   selectedRouteId: '',
@@ -319,7 +317,6 @@ const emit = defineEmits<{
   (e: 'autoLayout'): void
   (e: 'nodeContextmenu', n: LaidNode, pos: { x: number; y: number }): void
   (e: 'edgeConnect', source: LaidNode, target: LaidNode): void
-  (e: 'edgeClick', edge: LaidEdge): void
   (e: 'edgeDisconnect', edge: LaidEdge): void
   (e: 'nodeDrop', role: 'DOMAIN' | 'RULE' | 'SERVICE', pos: { x: number; y: number }): void
 }>()

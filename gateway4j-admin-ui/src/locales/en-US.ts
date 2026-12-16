@@ -276,14 +276,6 @@ export default {
   },
   // Shared SDK interaction copy (FcFormDraftBanner and friends read these keys)
   ux: {
-    'command-palette': {
-      trigger: 'Command palette',
-      placeholder: 'Type a command or page name…',
-      empty: 'No matching commands',
-      groupNav: 'Navigation',
-      groupAction: 'Quick actions',
-      toggleTheme: 'Toggle theme'
-    },
     'error-boundary': {
       title: 'Failed to render this page',
       fallback: 'This page failed to render. Click retry; contact an administrator if the problem persists.',
@@ -560,7 +552,7 @@ export default {
     // single load-failed bar covering both sources)
     routeTopology: {
       title: 'Route Topology',
-      hint: 'Click a route to manage plugins · double-click for details · edge labels show match paths',
+      hint: 'Click a node to edit properties, plugins and filters · drag ports to connect',
       loadFailed: 'Failed to load topology; the map and route match paths are unavailable',
       // S26-F3: zoom toolbar and right-panel placeholder copy (passed into the component, never hardcoded)
       zoomIn: 'Zoom in',
@@ -586,8 +578,8 @@ export default {
       pluginCount: 'Plugins:{n}',
       filterCount: 'Filters:{n}',
       predicateCount: 'Predicates:{n}',
-      dragConnectHint: 'Drag to a service or sub-route to add a routing rule',
-      editEdgeRule: 'Click to edit routing rule',
+      dragConnectHint: 'Drag ports to connect domain → path → service',
+      connectNeedPath: 'Connect via a path node or configure a match path before linking',
       empty: 'No routes yet; the topology map appears here after you create the first route',
     },
     edgeRule: {
