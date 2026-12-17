@@ -244,6 +244,11 @@
                 <artifactId>framework4j-sql-tracing</artifactId>
                 <version>${framework4j.version}</version>
             </dependency>
+            <dependency>
+                <groupId>com.github.funcommons.framework4j</groupId>
+                <artifactId>framework4j-tracelog</artifactId>
+                <version>${framework4j.version}</version>
+            </dependency>
 
             <!-- Spring Cloud Gateway -->
             <dependency>

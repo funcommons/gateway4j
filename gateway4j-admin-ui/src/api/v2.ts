@@ -141,3 +141,35 @@ export interface DecisionTreePayload {
 export function fetchDecisionTree(id: string | number) {
   return envelope<DecisionTreePayload>(http.get(`/v1/v2/routes/${id}/decision-tree`))
 }
+
+// ===== 最近错误日志 & framework4j-tracelog 链路日志 =====
+
+export interface ErrorLogItem {
+  ts: number
+  ts_iso: string
+  level: string
+  app: string
+  host: string
+  trace_id: string
+  logger: string
+  thread: string
+  message: string
+  exception?: string | null
+}
+
+/** 最近错误/告警日志（gateway + admin 双端汇聚） */
+export function fetchRecentErrorLogs(params?: {
+  level?: 'ERROR' | 'WARN' | 'ALL'
+  app?: string
+  keyword?: string
+  limit?: number
+}) {
+  return envelope<ErrorLogItem[]>(http.get('/v1/monitor/error-logs', { params }))
+}
+
+/** 按 traceId 查询完整链路日志（委托 framework4j-tracelog TraceLogStore） */
+export function fetchTraceLogs(traceId: string, params?: { level?: string; keyword?: string }) {
+  return envelope<ErrorLogItem[]>(
+    http.get(`/v1/monitor/trace-logs/${encodeURIComponent(traceId)}`, { params })
+  )
+}

@@ -6,6 +6,7 @@ defineOptions({ name: 'V2RoutePluginPanel' })
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from '@/components'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
@@ -278,13 +279,8 @@ async function savePlaceCfg(value: string) {
     loadedOnce.value = true
     failed.value = false
     emit('changed')
-    const fresh = bindings.value.find((b) => b.binding_id === card.bindingId)
-    if (!fresh) {
-      closePlaceCfg()
-      return
-    }
-    placeCfgEffectiveText.value = fresh.effective_config ?? ''
-    placeCfgBindingText.value = fresh.binding_config ?? '{}'
+    toast.success(t('common.success'))
+    closePlaceCfg()
   } catch (e: any) {
     placeCfgSaveError.value = e?.message || t('v2.chain.actionFailed')
   } finally {

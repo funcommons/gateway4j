@@ -207,6 +207,15 @@ framework4j:
     # 条件不成立导致此前回落 InMemoryAuditSink，重启即丢）。
     table-name: audit_log
 
+  tracelog:
+    enabled: ${GATEWAY4J_TRACELOG_ENABLED:true}
+    redis-name: default
+    collection:
+      fallback-dir: ${GATEWAY4J_TRACELOG_FALLBACK_DIR:./logs/tracelog-fallback}
+    elevation:
+      allowed-packages:
+        - fun.commons.gateway4j
+
 gateway4j:
   # 管理后台单管理员账密（支持明文或 $2a$/$2b$/{bcrypt} 哈希，移除数据库用户管理表）
   admin:
@@ -238,7 +247,7 @@ gateway4j:
     # P1-6 指标时序：Prometheus HTTP API 地址（如 http://localhost:9090）。
     # 留空 = 未配置，GET /v1/monitor/timeseries 走快照平铺（source=snapshot）；
     # 配置但不可达同样自动回退快照，接口不 500。
-    prometheus-url: ${GATEWAY4J_PROMETHEUS_URL:}
+    prometheus-url: ${GATEWAY4J_PROMETHEUS_URL:http://localhost:9090}
 
   debug:
     # S11a 影子回放：调试台经本服务把请求真实转发到网关数据面。

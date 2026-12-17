@@ -4,6 +4,7 @@ import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
 import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.admin.service.MonitorTimeseriesService;
+import fun.commons.gateway4j.admin.service.RecentErrorLogService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.admin.service.RouteSimulateService;
 import fun.commons.gateway4j.admin.service.RouteTrafficSummaryService;
@@ -11,6 +12,7 @@ import fun.commons.gateway4j.admin.service.TopologyChainService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -27,6 +29,8 @@ public class MonitorController {
     private final RouteTrafficSummaryService trafficSummaryService;
     private final UpstreamHealthProbe upstreamHealthProbe;
     private final TopologyChainService topologyChainService;
+    @Autowired(required = false)
+    private RecentErrorLogService recentErrorLogService;
 
     public MonitorController(RouteService routeService,
                              RouteConditionMapper conditionMapper,
@@ -343,6 +347,31 @@ public class MonitorController {
         }
         status.put("upstream", upstream != null ? upstream.data().get(String.valueOf(route.getId())) : null);
         return status;
+    }
+
+    /** 最近错误/告警日志（gateway + admin 双端汇聚，兼容 framework4j-tracelog）。 */
+    @GetMapping("/error-logs")
+    public ApiResponse<List<Map<String, Object>>> recentErrorLogs(
+            @RequestParam(defaultValue = "ERROR") String level,
+            @RequestParam(required = false) String app,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "50") int limit) {
+        if (recentErrorLogService == null) {
+            return ApiResponse.success(List.of());
+        }
+        return ApiResponse.success(recentErrorLogService.listRecentErrors(level, app, keyword, limit));
+    }
+
+    /** 按 traceId 查询完整链路日志（委托 framework4j-tracelog TraceLogStore）。 */
+    @GetMapping("/trace-logs/{traceId}")
+    public ApiResponse<List<Map<String, Object>>> traceLogs(
+            @PathVariable String traceId,
+            @RequestParam(required = false) String level,
+            @RequestParam(required = false) String keyword) {
+        if (recentErrorLogService == null) {
+            return ApiResponse.success(List.of());
+        }
+        return ApiResponse.success(recentErrorLogService.queryTraceLogs(traceId, level, keyword));
     }
 
     /**

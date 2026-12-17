@@ -208,6 +208,9 @@
           </div>
         </div>
       </div>
+
+      <!-- 最近错误日志（gateway + admin 双端汇聚，支持点击 trace_id 查看 framework4j-tracelog 完整链路） -->
+      <RecentErrorLogsCard />
     </FcSection>
   </div>
 </template>
@@ -219,6 +222,7 @@ import { useRouter } from 'vue-router'
 import { FcIcon, FcSection, FcSegmented, FcSwitch } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
+import RecentErrorLogsCard from './components/RecentErrorLogsCard.vue'
 import { useMonitorStream, type MonitorStreamMetrics } from '@/composables/useMonitorStream'
 import {
   fetchTrafficSummary, fetchGatewayTimeseries,

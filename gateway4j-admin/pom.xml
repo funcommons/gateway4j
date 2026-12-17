@@ -61,6 +61,10 @@
             <groupId>com.github.funcommons.framework4j</groupId>
             <artifactId>framework4j-rate-limit</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.github.funcommons.framework4j</groupId>
+            <artifactId>framework4j-tracelog</artifactId>
+        </dependency>
         <!-- v1.10.x 起 framework4j-signature 等将 servlet-api 收窄为 provided（不再传递），
              本模块 MonitorStreamController 直接用 HttpServletResponse；tomcat 已在上方
              starter-web 排除，故编译期需显式声明（运行期由 admin-boot 的内嵌 Tomcat 提供）。 -->

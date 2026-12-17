@@ -475,6 +475,16 @@ export default {
       streamRequests: 'Total requests',
       // S17-U4 S-4: slow Top5 row with no samples (null p95)
       slowNoSample: 'No samples',
+      errorLogsTitle: 'Recent Error Logs',
+      errorLogsLevelError: 'ERROR',
+      errorLogsLevelWarn: 'WARN+',
+      errorLogsAppAll: 'All',
+      errorLogsSearch: 'Search message / traceId…',
+      errorLogsRefresh: 'Refresh',
+      errorLogsEmpty: 'No recent error logs',
+      errorLogsViewTrace: 'View full trace logs',
+      errorLogsTraceTitle: 'Trace Logs · {traceId}',
+      errorLogsTraceEmpty: 'No collected logs for this traceId',
     },
     // S27-F3a: route topology page toolbar (config sync chip / "who serves this URL" / create
     // entries; copy mirrors the list page v2.routes wording)

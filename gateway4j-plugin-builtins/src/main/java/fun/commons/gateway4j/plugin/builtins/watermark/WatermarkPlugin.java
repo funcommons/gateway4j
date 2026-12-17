@@ -13,7 +13,9 @@ import fun.commons.gateway4j.plugin.builtins.BuiltinPluginConstants;
 import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.reactivestreams.Publisher;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
@@ -21,7 +23,11 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.zip.GZIPInputStream;
 
 /**
  * 安全水印插件。拦截 HTML 响应，在 </body> 前注入水印脚本（缺省内联 IIFE 自包含执行；
@@ -395,10 +401,15 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
                 return super.writeWith(body);
             }
             stripCspIfNeeded();
-            return super.writeWith(Flux.from(body)
-                    .reduce(new StringBuilder(), (sb, buf) -> sb.append(buf.toString(StandardCharsets.UTF_8)))
-                    .map(StringBuilder::toString)
-                    .flatMap(this::injectInto));
+            boolean gzipped = isGzipEncoded();
+            return super.writeWith(DataBufferUtils.join(Flux.from(body))
+                    .map(joined -> {
+                        byte[] raw = new byte[joined.readableByteCount()];
+                        joined.read(raw);
+                        DataBufferUtils.release(joined);
+                        return raw;
+                    })
+                    .flatMap(raw -> injectIntoBytes(raw, gzipped)));
         }
 
         @Override
@@ -413,14 +424,30 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
             return writeWith(Flux.from(body).concatMap(window -> window));
         }
 
-        /** 注入条件：text/html 且（未声明长度或不超过 maxBodyLength）。SSE/JSON 等一律不注入。 */
+        /**
+         * 注入条件：text/html、编码为空/identity/gzip，且（未声明长度或不超过 maxBodyLength）。
+         * SSE/JSON 以及 br/deflate/zstd 等非 gzip 压缩流一律原样透传，避免破坏压缩字节流。
+         */
         private boolean shouldInject() {
             MediaType contentType = getHeaders().getContentType();
             if (contentType == null || !MediaType.TEXT_HTML.isCompatibleWith(contentType)) {
                 return false;
             }
+            String encoding = contentEncoding();
+            if (!encoding.isEmpty() && !"identity".equals(encoding) && !"gzip".equals(encoding)) {
+                return false;
+            }
             long length = getHeaders().getContentLength();
             return length < 0 || length <= cfg.getMaxBodyLength();
+        }
+
+        private String contentEncoding() {
+            String value = getHeaders().getFirst(HttpHeaders.CONTENT_ENCODING);
+            return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        }
+
+        private boolean isGzipEncoded() {
+            return "gzip".equals(contentEncoding());
         }
 
         /** stripCsp=true（且仅注入路径）才删除 CSP 头，缺省保留。 */
@@ -430,9 +457,27 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
             }
         }
 
-        private Mono<DataBuffer> injectInto(String html) {
+        private Mono<DataBuffer> injectIntoBytes(byte[] raw, boolean gzipped) {
+            String html;
+            if (gzipped) {
+                try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(raw))) {
+                    byte[] decoded = gis.readAllBytes();
+                    if (decoded.length > cfg.getMaxBodyLength()) {
+                        // 解压后超出上限 → 透传原始 gzip 字节，不破坏响应
+                        return Mono.just(new DefaultDataBufferFactory().wrap(raw));
+                    }
+                    html = new String(decoded, StandardCharsets.UTF_8);
+                    getHeaders().remove(HttpHeaders.CONTENT_ENCODING);
+                } catch (IOException e) {
+                    // 非合法 gzip 数据 → 原样透传
+                    return Mono.just(new DefaultDataBufferFactory().wrap(raw));
+                }
+            } else {
+                html = new String(raw, StandardCharsets.UTF_8);
+            }
             String modified = injectScript(html);
             byte[] bytes = modified.getBytes(StandardCharsets.UTF_8);
+            getHeaders().remove(HttpHeaders.TRANSFER_ENCODING);
             getHeaders().setContentLength(bytes.length);
             return Mono.just(new DefaultDataBufferFactory().wrap(bytes));
         }
@@ -440,7 +485,7 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         private String injectScript(String html) {
             String scriptTag = buildScriptTag(cfg);
             String trimmed = html.trim();
-            int index = trimmed.toLowerCase(java.util.Locale.ROOT).lastIndexOf("</body>");
+            int index = trimmed.toLowerCase(Locale.ROOT).lastIndexOf("</body>");
             if (index > 0) {
                 return trimmed.substring(0, index) + scriptTag + "\n" + trimmed.substring(index);
             }

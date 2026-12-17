@@ -85,6 +85,10 @@
             <groupId>com.github.funcommons.framework4j</groupId>
             <artifactId>framework4j-sql-tracing</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.github.funcommons.framework4j</groupId>
+            <artifactId>framework4j-tracelog</artifactId>
+        </dependency>
 
         <!-- Spring Boot Web (Servlet/Tomcat) -->
         <dependency>

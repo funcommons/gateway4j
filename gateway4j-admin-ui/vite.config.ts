@@ -10,7 +10,8 @@ export default defineConfig({
   server: {
     port: 9302,
     proxy: {
-      '/v1': { target: 'http://localhost:9301', changeOrigin: true }
+      '/v1': { target: 'http://localhost:9301', changeOrigin: true },
+      '/api/logs': { target: 'http://localhost:9301', changeOrigin: true }
     }
   },
   css: {

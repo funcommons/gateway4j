@@ -472,6 +472,16 @@ export default {
       streamRequests: '请求总量',
       // S17-U4 S-4：慢路由 Top5 无样本行（p95 null）
       slowNoSample: '暂无样本',
+      errorLogsTitle: '最近错误日志',
+      errorLogsLevelError: '仅错误',
+      errorLogsLevelWarn: '告警+错误',
+      errorLogsAppAll: '全部服务',
+      errorLogsSearch: '搜索消息 / traceId…',
+      errorLogsRefresh: '刷新',
+      errorLogsEmpty: '暂无错误日志',
+      errorLogsViewTrace: '查看完整链路日志',
+      errorLogsTraceTitle: '链路日志 · {traceId}',
+      errorLogsTraceEmpty: '该 TraceId 暂无采集日志',
     },
     // S27-F3a：路由拓扑页工具条（配置同步 chip /「谁会接这个 URL」/ 新建入口；文案与列表页 v2.routes 同款）
     routeToolbar: {
