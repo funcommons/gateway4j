@@ -1,0 +1,44 @@
+{
+  "kicked": true,
+  "url": "http://localhost:9302/login",
+  "noticeText": "登录状态已失效，请重新登录",
+  "storage": {
+    "localStorage": {},
+    "sessionStorage": {},
+    "flags": {
+      "ls_token_present": false,
+      "ls_refresh_present": false,
+      "ss_refresh_present": false
+    }
+  },
+  "refreshWatch": [
+    {
+      "tag": "spa-kick-A",
+      "t": "2026-12-16T02:45:57.083Z",
+      "status": 401,
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "resBody": "",
+      "req": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsIn"
+    }
+  ],
+  "badResponses": [
+    {
+      "tag": "spa-kick-A",
+      "url": "http://localhost:9302/v1/plugins?page=1&page_size=20",
+      "status": 401,
+      "body": "{\"code\":10208,\"message\":\"令牌已注销\",\"data\":null,\"trace_id\":\"c4b36cb2-d0e0-418a-944e-010932f4942b\",\"timestamp\":\"1797389157065\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "tag": "spa-kick-A",
+      "url": "http://localhost:9302/v1/plugins/builtin-types",
+      "status": 401,
+      "body": "{\"code\":10208,\"message\":\"令牌已注销\",\"data\":null,\"trace_id\":\"bb5f100e-8ac0-4e8a-b72a-bbccdf39a10f\",\"timestamp\":\"1797389157065\",\"success\":false,\"fail\":true}"
+    },
+    {
+      "tag": "spa-kick-A",
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "status": 401,
+      "body": ""
+    }
+  ]
+}

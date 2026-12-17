@@ -1,0 +1,25 @@
+718|CREATE_ROUTE|[{"routeName":"e2e_blc4_svc_np","routeType":"BACKEND","path":null,"upstreamUrl":"http://127.0.0.1:19099","parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"host":null,"metadata":{"node_role":"SERVICE"},"predicates":n
+719|CREATE_ROUTE|[{"routeName":"/e2e/blc4/**","routeType":"DISPATCH","path":"/e2e/blc4/**","upstreamUrl":null,"parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"host":null,"metadata":{"node_role":"RULE"},"predicates":null,"filters":n
+720|CREATE_ROUTE|[{"routeName":"/e2e/blc4/rule/**","routeType":"DISPATCH","path":"/e2e/blc4/rule/**","upstreamUrl":null,"parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"host":null,"metadata":{"node_role":"RULE"},"predicates":null,"
+721|CREATE_ROUTE|[{"routeName":"e2e_blc4_svc_pub","routeType":"BACKEND","path":null,"upstreamUrl":"http://127.0.0.1:19098","parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"host":null,"metadata":{"node_role":"SERVICE"},"predicates":
+722|CREATE_ROUTE|[{"routeName":"e2e_blc4_svc_off","routeType":"BACKEND","path":null,"upstreamUrl":"http://127.0.0.1:19097","parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"host":null,"metadata":{"node_role":"SERVICE"},"predicates":
+723|BULK_PUBLISH_ROUTES|[{"ids":[2133037446289383426],"changeDescription":null}]
+724|BULK_PUBLISH_ROUTES|[{"ids":[2133037462865272833],"changeDescription":null}]
+725|OFFLINE_ROUTE|[2133037462865272833]
+726|ADD_CONDITION|[2133037413896773633,{"id":78,"routeId":2133037413896773633,"targetRouteId":2133037429721882625,"conditionType":"PATH","operator":"CONTAINS","conditionKey":"/e2e/blc4/rule","conditionValue":"/e2e/blc4/rule","priority":1,"createdAt":null}]
+727|ADD_CONDITION|[2133037429721882625,{"id":79,"routeId":2133037429721882625,"targetRouteId":2133037398033915905,"conditionType":"PATH","operator":"CONTAINS","conditionKey":"/e2e/blc4/rule","conditionValue":"/e2e/blc4/rule","priority":1,"createdAt":null}]
+728|ADD_CONDITION|[2133037413896773633,{"id":80,"routeId":2133037413896773633,"targetRouteId":2133037398033915905,"conditionType":"PATH","operator":"CONTAINS","conditionKey":"/e2e/blc4","conditionValue":"/e2e/blc4","priority":1,"createdAt":null}]
+729|ADD_CONDITION|[2133037413896773633,{"id":81,"routeId":2133037413896773633,"targetRouteId":2133037446289383426,"conditionType":"PATH","operator":"CONTAINS","conditionKey":"/e2e/blc4","conditionValue":"/e2e/blc4","priority":1,"createdAt":null}]
+730|ADD_CONDITION|[2133037413896773633,{"id":82,"routeId":2133037413896773633,"targetRouteId":2133037462865272833,"conditionType":"PATH","operator":"CONTAINS","conditionKey":"/e2e/blc4","conditionValue":"/e2e/blc4","priority":1,"createdAt":null}]
+731|DELETE_CONDITION|[2133037413896773633,82]
+732|UPDATE_ROUTE|[2133037429721882625,{"routeName":null,"path":null,"upstreamUrl":null,"parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"expectedVersion":null,"predicates":["Path=/e2e/blc4/rule/**","Method=GET"],"filters":null,"meta
+733|UPDATE_ROUTE|[2133037429721882625,{"routeName":null,"path":null,"upstreamUrl":null,"parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"expectedVersion":null,"predicates":null,"filters":["StripPrefix=1"],"metadata":null,"host":null
+734|BULK_PUBLISH_ROUTES|[{"ids":[2133037413896773633],"changeDescription":"R4-BL-C 发布描述防回归抽查：主验 V5 拖线落点，兼生命周期发布步。2026-12-16"}]
+735|CREATE_ROUTE|[{"routeName":"user_service","routeType":"BACKEND","path":null,"upstreamUrl":"http://127.0.0.1:19096","parentRouteId":null,"sortOrder":null,"remark":null,"tags":null,"environment":null,"conditions":null,"pluginIds":null,"bindings":null,"host":null,"metadata":{"node_role":"SERVICE"},"predicates":null
+736|OFFLINE_ROUTE|[2133037413896773633]
+737|DELETE_ROUTE|[2133037413896773633]
+738|DELETE_ROUTE|[2133037429721882625]
+739|DELETE_ROUTE|[2133037398033915905]
+740|OFFLINE_ROUTE|[2133037446289383426]
+741|DELETE_ROUTE|[2133037446289383426]
+742|DELETE_ROUTE|[2133037462865272833]

@@ -1,0 +1,8 @@
+### HOST=default PATH=/api/user/list
+HTTP/1.1 404 Not Found
+X-Trace-Id: 9fafa7d8-9d0a-4ba8-8d2e-55a62176a8fb
+Content-Type: application/json
+Content-Length: 132
+
+--- body ---
+{"code":40400,"message":"无匹配路由","data":null,"success":false,"fail":true,"trace_id":"9fafa7d8-9d0a-4ba8-8d2e-55a62176a8fb"}

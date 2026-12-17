@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "exported_at": "1797389685155",
+  "routes": [
+    {
+      "route_name": "e2e_blb4_api.example.com",
+      "route_type": "BACKEND",
+      "path": "/e2e/blb4/dot/**",
+      "upstream_url": "http://localhost:8899",
+      "remark": "D06 dotted probe R4",
+      "conditions": []
+    }
+  ],
+  "environment": "development"
+}

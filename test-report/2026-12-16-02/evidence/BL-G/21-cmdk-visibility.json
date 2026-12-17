@@ -1,0 +1,149 @@
+{
+  "before": {
+    "dlgTotal": 5,
+    "dlgVisible": 0,
+    "dlgInfo": [
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      }
+    ],
+    "paletteEls": [
+      {
+        "tag": "SPAN",
+        "cls": "rt-toolbar-palette",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-domain",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-rule",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-service",
+        "visible": true
+      }
+    ],
+    "cmdkText": false
+  },
+  "afterMeta": {
+    "dlgTotal": 5,
+    "dlgVisible": 0,
+    "dlgInfo": [
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      }
+    ],
+    "paletteEls": [
+      {
+        "tag": "SPAN",
+        "cls": "rt-toolbar-palette",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-domain",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-rule",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-service",
+        "visible": true
+      }
+    ],
+    "cmdkText": false
+  },
+  "afterCtrl": {
+    "dlgTotal": 5,
+    "dlgVisible": 0,
+    "dlgInfo": [
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      },
+      {
+        "cls": "el-overlay-dialog",
+        "visible": false
+      }
+    ],
+    "paletteEls": [
+      {
+        "tag": "SPAN",
+        "cls": "rt-toolbar-palette",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-domain",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-rule",
+        "visible": true
+      },
+      {
+        "tag": "SPAN",
+        "cls": "rt-palette-chip is-service",
+        "visible": true
+      }
+    ],
+    "cmdkText": false
+  }
+}

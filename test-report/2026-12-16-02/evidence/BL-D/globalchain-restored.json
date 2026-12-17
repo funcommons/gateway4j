@@ -1,0 +1,133 @@
+{
+  "chain": [
+    {
+      "binding_id": "1",
+      "route_id": null,
+      "plugin_id": "-1",
+      "plugin_name": "安全插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "DISABLED",
+      "sort_order": 0,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE"
+      ]
+    },
+    {
+      "binding_id": "2",
+      "route_id": null,
+      "plugin_id": "-2",
+      "plugin_name": "缓存插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "DISABLED",
+      "sort_order": 1,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE",
+        "POST"
+      ]
+    },
+    {
+      "binding_id": "3",
+      "route_id": null,
+      "plugin_id": "-3",
+      "plugin_name": "限流插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "DISABLED",
+      "sort_order": 2,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE"
+      ]
+    },
+    {
+      "binding_id": "4",
+      "route_id": null,
+      "plugin_id": "-4",
+      "plugin_name": "共享插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "DISABLED",
+      "sort_order": 3,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE"
+      ]
+    },
+    {
+      "binding_id": "5",
+      "route_id": null,
+      "plugin_id": "-5",
+      "plugin_name": "日志插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "ENABLED",
+      "sort_order": 4,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE",
+        "POST"
+      ]
+    },
+    {
+      "binding_id": "6",
+      "route_id": null,
+      "plugin_id": "-6",
+      "plugin_name": "跟踪插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "ENABLED",
+      "sort_order": 5,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE"
+      ]
+    },
+    {
+      "binding_id": "7",
+      "route_id": null,
+      "plugin_id": "-20",
+      "plugin_name": "钉钉认证插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "DISABLED",
+      "sort_order": 6,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "PRE"
+      ]
+    },
+    {
+      "binding_id": "8",
+      "route_id": null,
+      "plugin_id": "-21",
+      "plugin_name": "安全水印插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "DISABLED",
+      "sort_order": 7,
+      "binding_config": "{}",
+      "effective_config": "{}",
+      "stages": [
+        "POST"
+      ]
+    },
+    {
+      "binding_id": "9",
+      "route_id": null,
+      "plugin_id": "202610280001",
+      "plugin_name": "指标采集插件",
+      "plugin_type": "BUILTIN",
+      "plugin_status": "ENABLED",
+      "sort_order": 8,
+      "binding_config": "{}",
+      "effective_config": "{\"enabled\":true,\"metricsPrefix\":\"gateway4j\"}",
+      "stages": [
+        "PRE",
+        "POST"
+      ]
+    }
+  ]
+}

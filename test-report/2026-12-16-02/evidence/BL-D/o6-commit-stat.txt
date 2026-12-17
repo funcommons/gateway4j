@@ -1,0 +1,30 @@
+commit 019da6ec1f256f005b24fb7edc71f1cd8043d06c
+Author: justin <justin@ldx11.com>
+Date:   Wed Dec 16 10:20:58 2026 +0800
+
+    fix: resolve R3 QA residual defects, topology connect fallback, plugin config diff, and health cleanup
+    
+    - Monitor (R2-N2 & D2): Exclude `aggregated: true` parent dispatch summary rows when computing KPI totals, slow routes, and status-code distribution so traffic is no longer double-counted across parent/child layers; hide probe latency when an upstream is unreachable.
+    - Topology (V4 & V5): Inherit the source path prefix when dragging from a RULE node to a pathless SERVICE node and reject linking when neither endpoint has a concrete path, preventing silent `'/'` catch-all conditions; remove unused `edgeClick` emit and stale edge-label copy to align with the 4-layer model.
+    - Plugins (O6): Filter auto-populated schema defaults in `PlacementConfigDialog` so only pre-existing overrides and user-modified keys are written to `binding_config`.
+    - Backend & i18n (O7 & D6): Evict deleted route entries and prune stale `gateway4j:upstream:health` Redis hash fields during health probes; align `publishRoute` comment with audit-only persistence; remove unused `ux.command-palette` and `editEdgeRule` locale keys.
+    - Archive Round 2 and Round 3 QA regression reports and evidence under `test-report/`.
+
+ gateway4j-admin-ui/src/api/v2.ts                   |   2 +
+ .../src/components-v2/topology/TopologyGraph.vue   |   7 +-
+ gateway4j-admin-ui/src/locales/en-US.ts            |  14 +-
+ gateway4j-admin-ui/src/locales/zh-CN.ts            |  14 +-
+ .../src/views-v2/monitor/Monitor.vue               |  16 +-
+ .../src/views-v2/monitor/__tests__/Monitor.test.ts |  44 +-
+ .../plugins/components/PlacementConfigDialog.vue   |  48 +-
+ .../src/views-v2/routes/Topology.vue               |  22 +-
+ .../admin/controller/RouteController.java          |  13 +-
+ .../admin/service/UpstreamHealthProbe.java         |  60 +-
+ .../evidence/BL-A/01-login-evidence.json           |   5 +
+ .../BL-A/02-login-wrong-pass-evidence.json         |   5 +
+ .../evidence/BL-A/03-landing-evidence.json         |   5 +
+ .../evidence/BL-A/03-landing-tokens.json           |  11 +
+ .../evidence/BL-A/04-guard-redirect-evidence.json  |   5 +
+ .../evidence/BL-A/05-remember-reload-evidence.json |  15 +
+ .../evidence/BL-A/06-logout-evidence.json          |   5 +
+ .../evidence/BL-A/06-logout-tokens.json            |   7 +

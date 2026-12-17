@@ -1,0 +1,80 @@
+commit 019da6ec1f256f005b24fb7edc71f1cd8043d06c
+Author: justin <justin@ldx11.com>
+Date:   Wed Dec 16 10:20:58 2026 +0800
+
+    fix: resolve R3 QA residual defects, topology connect fallback, plugin config diff, and health cleanup
+    
+    - Monitor (R2-N2 & D2): Exclude `aggregated: true` parent dispatch summary rows when computing KPI totals, slow routes, and status-code distribution so traffic is no longer double-counted across parent/child layers; hide probe latency when an upstream is unreachable.
+    - Topology (V4 & V5): Inherit the source path prefix when dragging from a RULE node to a pathless SERVICE node and reject linking when neither endpoint has a concrete path, preventing silent `'/'` catch-all conditions; remove unused `edgeClick` emit and stale edge-label copy to align with the 4-layer model.
+    - Plugins (O6): Filter auto-populated schema defaults in `PlacementConfigDialog` so only pre-existing overrides and user-modified keys are written to `binding_config`.
+    - Backend & i18n (O7 & D6): Evict deleted route entries and prune stale `gateway4j:upstream:health` Redis hash fields during health probes; align `publishRoute` comment with audit-only persistence; remove unused `ux.command-palette` and `editEdgeRule` locale keys.
+    - Archive Round 2 and Round 3 QA regression reports and evidence under `test-report/`.
+
+diff --git a/gateway4j-admin-ui/src/views-v2/plugins/components/PlacementConfigDialog.vue b/gateway4j-admin-ui/src/views-v2/plugins/components/PlacementConfigDialog.vue
+index e9ed6c6..40386f9 100644
+--- a/gateway4j-admin-ui/src/views-v2/plugins/components/PlacementConfigDialog.vue
++++ b/gateway4j-admin-ui/src/views-v2/plugins/components/PlacementConfigDialog.vue
+@@ -60,9 +60,40 @@ const saveErrorStale = ref(true)
+ const editMode = ref<'form' | 'json'>('json')
+ const hasSchema = ref(false)
+ const formSeed = ref<Record<string, any>>({})
++/** 与 PluginDynamicForm 同款的 schema 缺省填充值，用于过滤自动补齐的骨架键（修复 O6） */
++const schemaDefaults = ref<Record<string, any>>({})
+ const seedEpoch = ref(0)
+ let schemaEpoch = 0
+ 
++function buildSchemaDefaults(propMap: Record<string, any>): Record<string, any> {
++  const out: Record<string, any> = {}
++  for (const k of Object.keys(propMap)) {
++    const prop = propMap[k] || {}
++    if (prop.default !== undefined) {
++      out[k] = prop.default
++    } else {
++      switch (prop.type) {
++        case 'integer':
++        case 'number':
++          out[k] = 0
++          break
++        case 'boolean':
++          out[k] = false
++          break
++        case 'array':
++          out[k] = []
++          break
++        case 'object':
++          out[k] = '{}'
++          break
++        default:
++          out[k] = ''
++      }
++    }
++  }
++  return out
++}
++
+ function parseObjectSafe(raw: string): Record<string, any> | null {
+   const res = parsePlacementConfig(raw)
+   if (!res.ok) return null
+@@ -76,6 +107,7 @@ function parseObjectSafe(raw: string): Record<string, any> | null {
+ async function initSchemaMode() {
+   const my = ++schemaEpoch
+   hasSchema.value = false
++  schemaDefaults.value = {}
+   editMode.value = 'json'
+   const pid = (props.pluginTypeId ?? '').trim()
+   if (!pid) return
+@@ -85,6 +117,7 @@ async function initSchemaMode() {
+     const propMap = schema?.config_schema?.properties
+     if (propMap && typeof propMap === 'object' && Object.keys(propMap).length > 0) {
+       hasSchema.value = true
++      schemaDefaults.value = buildSchemaDefaults(propMap)
+       const obj = parseObjectSafe(text.value)
+       if (obj) {
+         formSeed.value = obj
+@@ -152,9 +185,20 @@ function switchToJson() {
+ }
+ 
+ function onFormModel(val: Record<string, any>) {
+-  if (val && typeof val === 'object') {
+-    text.value = JSON.stringify(val, null, 2)
++  if (!val || typeof val !== 'object') return

@@ -1,0 +1,1 @@
+{"route_name":"e2e_blf4_d08","route_type":"BACKEND","path":"/e2e/blf4-d08/**","upstream_url":"http://127.0.0.1:9391","predicates":["Method=GET,POST"],"filters":["StripPrefix=1"]}

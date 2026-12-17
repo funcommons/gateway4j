@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "binding2": {
+    "binding_id": "2",
+    "route_id": null,
+    "plugin_id": "-2",
+    "plugin_name": "缓存插件",
+    "plugin_type": "BUILTIN",
+    "plugin_status": "DISABLED",
+    "sort_order": 1,
+    "binding_config": "{\"ttlSeconds\": 30}",
+    "effective_config": "{\"ttlSeconds\":30}",
+    "stages": [
+      "PRE",
+      "POST"
+    ]
+  }
+}

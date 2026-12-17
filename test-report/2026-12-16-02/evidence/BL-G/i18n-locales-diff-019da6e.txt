@@ -1,0 +1,90 @@
+commit 019da6ec1f256f005b24fb7edc71f1cd8043d06c
+Author: justin <justin@ldx11.com>
+Date:   Wed Dec 16 10:20:58 2026 +0800
+
+    fix: resolve R3 QA residual defects, topology connect fallback, plugin config diff, and health cleanup
+    
+    - Monitor (R2-N2 & D2): Exclude `aggregated: true` parent dispatch summary rows when computing KPI totals, slow routes, and status-code distribution so traffic is no longer double-counted across parent/child layers; hide probe latency when an upstream is unreachable.
+    - Topology (V4 & V5): Inherit the source path prefix when dragging from a RULE node to a pathless SERVICE node and reject linking when neither endpoint has a concrete path, preventing silent `'/'` catch-all conditions; remove unused `edgeClick` emit and stale edge-label copy to align with the 4-layer model.
+    - Plugins (O6): Filter auto-populated schema defaults in `PlacementConfigDialog` so only pre-existing overrides and user-modified keys are written to `binding_config`.
+    - Backend & i18n (O7 & D6): Evict deleted route entries and prune stale `gateway4j:upstream:health` Redis hash fields during health probes; align `publishRoute` comment with audit-only persistence; remove unused `ux.command-palette` and `editEdgeRule` locale keys.
+    - Archive Round 2 and Round 3 QA regression reports and evidence under `test-report/`.
+
+diff --git a/gateway4j-admin-ui/src/locales/en-US.ts b/gateway4j-admin-ui/src/locales/en-US.ts
+index 3a7eb9c..5f9d8dd 100644
+--- a/gateway4j-admin-ui/src/locales/en-US.ts
++++ b/gateway4j-admin-ui/src/locales/en-US.ts
+@@ -276,14 +276,6 @@ export default {
+   },
+   // Shared SDK interaction copy (FcFormDraftBanner and friends read these keys)
+   ux: {
+-    'command-palette': {
+-      trigger: 'Command palette',
+-      placeholder: 'Type a command or page name…',
+-      empty: 'No matching commands',
+-      groupNav: 'Navigation',
+-      groupAction: 'Quick actions',
+-      toggleTheme: 'Toggle theme'
+-    },
+     'error-boundary': {
+       title: 'Failed to render this page',
+       fallback: 'This page failed to render. Click retry; contact an administrator if the problem persists.',
+@@ -560,7 +552,7 @@ export default {
+     // single load-failed bar covering both sources)
+     routeTopology: {
+       title: 'Route Topology',
+-      hint: 'Click a route to manage plugins · double-click for details · edge labels show match paths',
++      hint: 'Click a node to edit properties, plugins and filters · drag ports to connect',
+       loadFailed: 'Failed to load topology; the map and route match paths are unavailable',
+       // S26-F3: zoom toolbar and right-panel placeholder copy (passed into the component, never hardcoded)
+       zoomIn: 'Zoom in',
+@@ -586,8 +578,8 @@ export default {
+       pluginCount: 'Plugins:{n}',
+       filterCount: 'Filters:{n}',
+       predicateCount: 'Predicates:{n}',
+-      dragConnectHint: 'Drag to a service or sub-route to add a routing rule',
+-      editEdgeRule: 'Click to edit routing rule',
++      dragConnectHint: 'Drag ports to connect domain → path → service',
++      connectNeedPath: 'Connect via a path node or configure a match path before linking',
+       empty: 'No routes yet; the topology map appears here after you create the first route',
+     },
+     edgeRule: {
+diff --git a/gateway4j-admin-ui/src/locales/zh-CN.ts b/gateway4j-admin-ui/src/locales/zh-CN.ts
+index 8f1f73d..a983d5c 100644
+--- a/gateway4j-admin-ui/src/locales/zh-CN.ts
++++ b/gateway4j-admin-ui/src/locales/zh-CN.ts
+@@ -273,14 +273,6 @@ export default {
+   },
+   // SDK 通用交互文案（FcFormDraftBanner 等组件内置文案走这里的 key）
+   ux: {
+-    'command-palette': {
+-      trigger: '命令面板',
+-      placeholder: '输入命令或页面名称…',
+-      empty: '无匹配命令',
+-      groupNav: '页面跳转',
+-      groupAction: '快捷动作',
+-      toggleTheme: '切换主题'
+-    },
+     'error-boundary': {
+       title: '页面渲染失败',
+       fallback: '当前页面加载出错，请点击重试；若反复失败，请联系管理员。',
+@@ -554,7 +546,7 @@ export default {
+     // S26-F2：路由拓扑页（总览拓扑的去指标变体；页面卡头文案 + 两源合一的加载失败条）
+     routeTopology: {
+       title: '路由拓扑',
+-      hint: '单击路由管理插件 · 双击查看详情 · 连线标签为匹配路径',
++      hint: '单击节点在右侧配置属性、插件与过滤器 · 拖动连线建立层级关系',
+       loadFailed: '拓扑加载失败，地图与路由匹配路径暂不可用',
+       // S26-F3：缩放工具条与右栏占位态（组件不写死文案，经 zoom-labels / 占位槽传入）
+       zoomIn: '放大',
+@@ -579,8 +571,8 @@ export default {
+       pluginCount: '插件:{n}',
+       filterCount: '过滤:{n}',
+       predicateCount: '谓词:{n}',
+-      dragConnectHint: '拖动连线到服务或子路由以添加路由规则',
+-      editEdgeRule: '点击编辑路由规则',
++      dragConnectHint: '拖动连线建立域名 → 路径 → 服务关系',
++      connectNeedPath: '请先通过路径节点连接，或为目标节点配置匹配路径后再连线',
+       empty: '暂无路由，创建第一条路由后这里会显示拓扑地图',
+     },
+     edgeRule: {

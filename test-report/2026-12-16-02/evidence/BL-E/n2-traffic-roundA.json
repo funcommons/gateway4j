@@ -1,0 +1,124 @@
+{
+  "firedAt": "2026-12-16T03:44:51.449Z",
+  "firedMs": 10789,
+  "plan": "order6->user3->demo4",
+  "records": [
+    {
+      "tag": "order",
+      "seq": 1,
+      "path": "/api/order/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 26
+    },
+    {
+      "tag": "order",
+      "seq": 2,
+      "path": "/api/order/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 18
+    },
+    {
+      "tag": "order",
+      "seq": 3,
+      "path": "/api/order/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 27
+    },
+    {
+      "tag": "order",
+      "seq": 4,
+      "path": "/api/order/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 18
+    },
+    {
+      "tag": "order",
+      "seq": 5,
+      "path": "/api/order/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 18
+    },
+    {
+      "tag": "order",
+      "seq": 6,
+      "path": "/api/order/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 19
+    },
+    {
+      "tag": "user",
+      "seq": 1,
+      "path": "/api/user/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 17
+    },
+    {
+      "tag": "user",
+      "seq": 2,
+      "path": "/api/user/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 24
+    },
+    {
+      "tag": "user",
+      "seq": 3,
+      "path": "/api/user/list",
+      "host": "api.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 23
+    },
+    {
+      "tag": "demo",
+      "seq": 1,
+      "path": "/demo/anything",
+      "host": "a.demo.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 17
+    },
+    {
+      "tag": "demo",
+      "seq": 2,
+      "path": "/demo/anything",
+      "host": "a.demo.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 20
+    },
+    {
+      "tag": "demo",
+      "seq": 3,
+      "path": "/demo/anything",
+      "host": "a.demo.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 35
+    },
+    {
+      "tag": "demo",
+      "seq": 4,
+      "path": "/demo/anything",
+      "host": "a.demo.example.com",
+      "status": 502,
+      "code": 50200,
+      "ms": 18
+    }
+  ]
+}

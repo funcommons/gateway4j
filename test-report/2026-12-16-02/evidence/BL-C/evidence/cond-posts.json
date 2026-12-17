@@ -1,0 +1,32 @@
+[
+  {
+    "at": "2026-12-16T03:12:20.832Z",
+    "url": "http://localhost:9302/v1/routes/2133037413896773633/conditions",
+    "body": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4/rule\",\"condition_value\":\"/e2e/blc4/rule\",\"target_route_id\":\"2133037429721882625\",\"priority\":1}",
+    "status": 200
+  },
+  {
+    "at": "2026-12-16T03:12:39.628Z",
+    "url": "http://localhost:9302/v1/routes/2133037429721882625/conditions",
+    "body": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4/rule\",\"condition_value\":\"/e2e/blc4/rule\",\"target_route_id\":\"2133037398033915905\",\"priority\":1}",
+    "status": 200
+  },
+  {
+    "at": "2026-12-16T03:12:58.388Z",
+    "url": "http://localhost:9302/v1/routes/2133037413896773633/conditions",
+    "body": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037398033915905\",\"priority\":1}",
+    "status": 200
+  },
+  {
+    "at": "2026-12-16T03:13:20.910Z",
+    "url": "http://localhost:9302/v1/routes/2133037413896773633/conditions",
+    "body": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037446289383426\",\"priority\":1}",
+    "status": 200
+  },
+  {
+    "at": "2026-12-16T03:13:39.671Z",
+    "url": "http://localhost:9302/v1/routes/2133037413896773633/conditions",
+    "body": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037462865272833\",\"priority\":1}",
+    "status": 200
+  }
+]

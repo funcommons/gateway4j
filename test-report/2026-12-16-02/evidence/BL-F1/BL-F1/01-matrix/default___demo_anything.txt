@@ -1,0 +1,8 @@
+### HOST=default PATH=/demo/anything
+HTTP/1.1 404 Not Found
+X-Trace-Id: 3a766522-8dc2-4fbe-b5e4-3b83a0349a83
+Content-Type: application/json
+Content-Length: 132
+
+--- body ---
+{"code":40400,"message":"无匹配路由","data":null,"success":false,"fail":true,"trace_id":"3a766522-8dc2-4fbe-b5e4-3b83a0349a83"}

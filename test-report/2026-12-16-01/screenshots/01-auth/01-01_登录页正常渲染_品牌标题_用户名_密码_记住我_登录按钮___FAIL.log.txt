@@ -1,0 +1,20 @@
+用例: 01-01_登录页正常渲染_品牌标题_用户名_密码_记住我_登录按钮___FAIL
+时间: 2026-12-16T02:38:41.186Z
+
+--- Console Errors ---
+(无)
+
+--- Page Errors (未捕获异常) ---
+(无)
+
+--- Failed Requests (网络失败) ---
+(无)
+
+--- HTTP >= 400 ---
+(无)
+
+--- 后端 API 调用记录 (status METHOD path) ---
+(无)
+
+--- Extra ---
+失败断言详情见 playwright error-context / results.json

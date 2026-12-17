@@ -1,0 +1,162 @@
+[
+  {
+    "k": "P0-baseline",
+    "ok": true,
+    "detail": "{\"route\":\"10\",\"cond\":\"8\",\"binding\":\"10\",\"auditMax\":\"717\"}（audit max 期望 717）",
+    "at": "2026-12-16T03:11:59.231Z"
+  },
+  {
+    "k": "step01-svc-np",
+    "ok": true,
+    "detail": "id=2133037398033915905 type=BACKEND path=null（无 path 服务）",
+    "at": "2026-12-16T03:12:03.263Z"
+  },
+  {
+    "k": "step01-disp",
+    "ok": true,
+    "detail": "id=2133037413896773633 path=/e2e/blc4/**",
+    "at": "2026-12-16T03:12:07.041Z"
+  },
+  {
+    "k": "step01-rule",
+    "ok": true,
+    "detail": "id=2133037429721882625 path=/e2e/blc4/rule/**",
+    "at": "2026-12-16T03:12:10.813Z"
+  },
+  {
+    "k": "step01-fixtures",
+    "ok": true,
+    "detail": "svc_pub=2133037446289383426 svc_off=2133037462865272833",
+    "at": "2026-12-16T03:12:18.724Z"
+  },
+  {
+    "k": "step01-status",
+    "ok": true,
+    "detail": "svc_pub→PUBLISHED code=0; svc_off→PUBLISHED=0→OFFLINE=0",
+    "at": "2026-12-16T03:12:20.317Z"
+  },
+  {
+    "k": "D1-dispatch-to-rule",
+    "ok": true,
+    "detail": "hover=true toast=\"\" POST=[\"{\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/e2e/blc4/rule\\\",\\\"condition_value\\\":\\\"/e2e/blc4/rule\\\",\\\"target_route_id\\\":\\\"2133037429721882625\\\",\\\"priority\\\":1}\"] DBrow={\"condition_id\":\"78\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4/rule\",\"condition_value\":\"/e2e/blc4/rule\",\"target_route_id\":\"2133037429721882625\",\"priority\":1,\"_src\":\"topology\"}",
+    "at": "2026-12-16T03:12:37.905Z"
+  },
+  {
+    "k": "D2-rule-to-service",
+    "ok": true,
+    "detail": "hover=true toast=\"\" POST=[\"{\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/e2e/blc4/rule\\\",\\\"condition_value\\\":\\\"/e2e/blc4/rule\\\",\\\"target_route_id\\\":\\\"2133037398033915905\\\",\\\"priority\\\":1}\"] DBrow={\"condition_id\":\"79\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4/rule\",\"condition_value\":\"/e2e/blc4/rule\",\"target_route_id\":\"2133037398033915905\",\"priority\":1,\"_src\":\"topology\"}",
+    "at": "2026-12-16T03:12:56.675Z"
+  },
+  {
+    "k": "D3-dispatch-to-service",
+    "ok": true,
+    "detail": "hover=true toast=\"\" POST=[\"{\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/e2e/blc4\\\",\\\"condition_value\\\":\\\"/e2e/blc4\\\",\\\"target_route_id\\\":\\\"2133037398033915905\\\",\\\"priority\\\":1}\"] DBrow={\"condition_id\":\"80\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037398033915905\",\"priority\":1,\"_src\":\"topology\"}",
+    "at": "2026-12-16T03:13:15.456Z"
+  },
+  {
+    "k": "D4-no-path-reject",
+    "ok": true,
+    "info": false,
+    "detail": "hover=true toast=\"请先通过路径节点连接，或为目标节点配置匹配路径后再连线\" POST数=0（期望 0 + 警示） ran=true",
+    "at": "2026-12-16T03:13:19.184Z"
+  },
+  {
+    "k": "D5-to-published",
+    "ok": true,
+    "detail": "hover=true toast=\"\" POST=[\"{\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/e2e/blc4\\\",\\\"condition_value\\\":\\\"/e2e/blc4\\\",\\\"target_route_id\\\":\\\"2133037446289383426\\\",\\\"priority\\\":1}\"] DBrow={\"condition_id\":\"81\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037446289383426\",\"priority\":1,\"_src\":\"topology\"}",
+    "at": "2026-12-16T03:13:37.958Z"
+  },
+  {
+    "k": "D6-to-offline",
+    "ok": true,
+    "detail": "hover=true toast=\"\" POST=[\"{\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/e2e/blc4\\\",\\\"condition_value\\\":\\\"/e2e/blc4\\\",\\\"target_route_id\\\":\\\"2133037462865272833\\\",\\\"priority\\\":1}\"] DBrow={\"condition_id\":\"82\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037462865272833\",\"priority\":1,\"_src\":\"topology\"}",
+    "at": "2026-12-16T03:13:56.731Z"
+  },
+  {
+    "k": "V4-edge-click",
+    "ok": true,
+    "info": true,
+    "detail": "edgeLabels=0 edgeClicked=true dialogsAfter=0（0=无编辑器弹出） tabs=[\"rt-tab-overview\",\"rt-tab-plugins\",\"rt-tab-filters\"]",
+    "at": "2026-12-16T03:13:57.982Z"
+  },
+  {
+    "k": "V4-hover-x-delete",
+    "ok": true,
+    "detail": "xVisible=true confirmShown=0（期望 0=无确认） DELETE=[200] rowGone=true",
+    "at": "2026-12-16T03:14:00.502Z"
+  },
+  {
+    "k": "step03-scg-rows",
+    "ok": true,
+    "detail": "predicates=[\"Method=GET\"] filters=[\"StripPrefix=1\"]",
+    "at": "2026-12-16T03:14:06.318Z"
+  },
+  {
+    "k": "step04-publish",
+    "ok": true,
+    "info": false,
+    "detail": "label=\"变更说明（可选）\" counter=48 / 200 descLen=48 descInBody=true pubBody={\"ids\":[\"2133037413896773633\"],\"change_description\":\"R4-BL-C 发布描述防回归抽查：主验 V5 拖线落点，兼生命周期发布步。2026-12-16\"} gwLog=2026-12-16 11:14:09.069 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=15 (published=9), conditions=12, plugins=9, bindings=10, sharedChain=3, routePredicates",
+    "at": "2026-12-16T03:14:12.590Z"
+  },
+  {
+    "k": "step05-api-tree",
+    "ok": true,
+    "detail": "disp tree children=n/a; myRoutes=e2e_blc4_svc_np:DRAFT, /e2e/blc4/**:PUBLISHED, /e2e/blc4/rule/**:DRAFT, e2e_blc4_svc_pub:PUBLISHED, e2e_blc4_svc_off:OFFLINE",
+    "at": "2026-12-16T03:14:12.608Z"
+  },
+  {
+    "k": "step07-dup-name",
+    "ok": true,
+    "detail": "UI error=\"路由名称已存在\"",
+    "at": "2026-12-16T03:14:15.301Z"
+  },
+  {
+    "k": "step07-bad-host",
+    "ok": true,
+    "detail": "API code=10100 msg=请求参数错误 errors={\"code\":10100,\"message\":\"请求参数错误\",\"data\":null,\"error\":[{\"field\":\"host\",\"code\":\"FORMAT_INVALID\",\"message\":\"域名格式不合法（支持 *、*.example.com 或合法域名/主机名）\",\"rejectedValue\":\"bad_host!\"}],\"trace_id\":\"60263d95-91d9-",
+    "at": "2026-12-16T03:14:15.322Z"
+  },
+  {
+    "k": "step06-disp-offline-delete",
+    "ok": true,
+    "detail": "disp UI 下线+删除后存在=false",
+    "at": "2026-12-16T03:14:30.004Z"
+  },
+  {
+    "k": "cleanup-/e2e/blc4/rule/**",
+    "ok": true,
+    "detail": "DELETE code=-1 status=200",
+    "at": "2026-12-16T03:14:30.036Z"
+  },
+  {
+    "k": "cleanup-e2e_blc4_svc_np",
+    "ok": true,
+    "detail": "DELETE code=-1 status=200",
+    "at": "2026-12-16T03:14:30.479Z"
+  },
+  {
+    "k": "cleanup-e2e_blc4_svc_pub",
+    "ok": true,
+    "detail": "DELETE code=-1 status=200",
+    "at": "2026-12-16T03:14:31.640Z"
+  },
+  {
+    "k": "cleanup-e2e_blc4_svc_off",
+    "ok": true,
+    "detail": "DELETE code=-1 status=200",
+    "at": "2026-12-16T03:14:32.084Z"
+  },
+  {
+    "k": "cleanup-leftover",
+    "ok": true,
+    "detail": "e2e_blc4 leftover=0: ",
+    "at": "2026-12-16T03:14:32.505Z"
+  },
+  {
+    "k": "P8-after",
+    "ok": true,
+    "info": true,
+    "detail": "{\"route\":\"10\",\"cond\":\"8\",\"binding\":\"10\",\"auditMax\":\"742\"}",
+    "at": "2026-12-16T03:14:32.817Z"
+  }
+]

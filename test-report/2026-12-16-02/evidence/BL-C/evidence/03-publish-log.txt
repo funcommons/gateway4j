@@ -1,0 +1,1 @@
+2026-12-16 11:14:09.069 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=15 (published=9), conditions=12, plugins=9, bindings=10, sharedChain=3, routePredicates=2, routeFilters=2

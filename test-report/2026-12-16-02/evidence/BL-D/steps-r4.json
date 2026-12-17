@@ -1,0 +1,194 @@
+{
+  "consoleErrors": [],
+  "pageErrors": [],
+  "badResponses": [],
+  "steps": [
+    {
+      "name": "00 baseline archived",
+      "ok": false,
+      "extra": "chain=9 b2cfg={}"
+    },
+    {
+      "name": "O6-a skeleton after fix is {} (R3 was 9 keys incl mode:\"\")",
+      "ok": true,
+      "extra": "defaultMode=form skeleton=\"{}\" keys=0 hasModeKey=false"
+    },
+    {
+      "name": "O6-b direct skeleton save writes {} (no 9-key pollution, no mode:\"\")",
+      "ok": true,
+      "extra": "binding_config={} keys="
+    },
+    {
+      "name": "O6-c form edit ttlSeconds=30 -> JSON shows only {\"ttlSeconds\":30}",
+      "ok": true,
+      "extra": "json=\"{  \"ttlSeconds\": 30}\" keys=ttlSeconds"
+    },
+    {
+      "name": "O6-d binding_config after form diff save = {\"ttlSeconds\":30} only",
+      "ok": true,
+      "extra": "binding_config={\"ttlSeconds\": 30} keys=ttlSeconds"
+    },
+    {
+      "name": "O6-e reopen keeps pre-existing override, save writes no extra keys",
+      "ok": true,
+      "extra": "mode=form json=\"{  \"ttlSeconds\": 30}\" saved={\"ttlSeconds\": 30}"
+    },
+    {
+      "name": "O6-f binding_config restored {}",
+      "ok": true,
+      "extra": "binding_config={}"
+    },
+    {
+      "name": "O1 footer matches rows in 3 filters + default",
+      "ok": true,
+      "extra": "[\"ALL:rows=9,footer=共 9 条20条/页 1 前往页\",\"type=BUILTIN:rows=9,footer=共 9 条20条/页 1 前往页\",\"status=ENABLED:rows=3,footer=共 3 条20条/页 1 前往页\",\"placement=SHARED:rows=9,footer=共 9 条20条/页 1 前往页\"]"
+    },
+    {
+      "name": "01 groovy created (not enabled) 9->10",
+      "ok": true,
+      "extra": "rows=10 rowId=2133041391103598594"
+    },
+    {
+      "name": "01b groovy deleted 10->9",
+      "ok": true,
+      "extra": "remaining=0"
+    },
+    {
+      "name": "02 shared panel 9 cards",
+      "ok": true,
+      "extra": "cards=5,6,9,1,2,3,4,7,8"
+    },
+    {
+      "name": "03 enable cache (sharedChain 3->4)",
+      "ok": true,
+      "extra": "state=enabled gwlog=1 hasSharedChain4=true"
+    },
+    {
+      "name": "04 disable cache restored (4->3)",
+      "ok": true,
+      "extra": "state=disabled gwlog=1 hasSharedChain3=true"
+    },
+    {
+      "name": "05 shared drag reorder persisted (API)",
+      "ok": true,
+      "extra": "binding_ids=8,5,6,9,1,2,3,4,7 domCards=5,6,9,8,1,2,3,4,7"
+    },
+    {
+      "name": "06 PUT sort restore per archive",
+      "ok": true,
+      "extra": "status=200 order=1,2,3,4,5,6,7,8,9 sort=1:0,2:1,3:2,4:3,5:4,6:5,7:6,8:7,9:8"
+    },
+    {
+      "name": "07 placement override + effective merge",
+      "ok": true,
+      "extra": "effective=\"{\"ttlSeconds\":30}\" err=\"\""
+    },
+    {
+      "name": "08 placement cleared {}",
+      "ok": true,
+      "extra": "effective=\"{}\""
+    },
+    {
+      "name": "09 route panel shows b10",
+      "ok": true,
+      "extra": "cards=rpp-card-10"
+    },
+    {
+      "name": "10 bind cache to route -201",
+      "ok": true,
+      "extra": "newBindingId=35 cards=rpp-card-10,rpp-card-35"
+    },
+    {
+      "name": "11a route override + effective merge",
+      "ok": true,
+      "extra": "effective=\"{\"ttlSeconds\":30}\" err=\"\""
+    },
+    {
+      "name": "11b route override cleared",
+      "ok": true,
+      "extra": "effective=\"{}\""
+    },
+    {
+      "name": "12 invalid JSON blocked",
+      "ok": true,
+      "extra": "err=\"位置配置必须是 JSON 对象\" dialogStillOpen=true fmtDisabled=true"
+    },
+    {
+      "name": "13 unknown key silently accepted",
+      "ok": true,
+      "extra": "err=\"\" effective=\"{\"unknownFieldXyz\":1}\""
+    },
+    {
+      "name": "13b unknown key cleared",
+      "ok": true,
+      "extra": "effective=\"{}\""
+    },
+    {
+      "name": "14 unbind restored",
+      "ok": true,
+      "extra": "cards=rpp-card-10"
+    },
+    {
+      "name": "15 editor unknown id -> load error banner",
+      "ok": true,
+      "extra": "err=\"插件加载失败插件未找到\""
+    },
+    {
+      "name": "safety cache disabled at end",
+      "ok": true,
+      "extra": "plugin_status=DISABLED"
+    }
+  ],
+  "logins": 1,
+  "relogins": 0,
+  "observations": {
+    "O6": {
+      "defaultMode": "form",
+      "hasToggle": true,
+      "hint": "只写要覆盖的键（JSON 对象），留空 {} = 全用定义配置",
+      "directSaveKeys": [],
+      "directSaveBindingConfig": "{}",
+      "formDiffSaveKeys": [
+        "ttlSeconds"
+      ],
+      "formDiffBindingConfig": "{\"ttlSeconds\": 30}",
+      "reopenJsonText": "{  \"ttlSeconds\": 30}",
+      "reopenMode": "form",
+      "reopenSaveBindingConfig": "{\"ttlSeconds\": 30}"
+    },
+    "O1": {
+      "checks": [
+        {
+          "filter": "ALL",
+          "rows": 9,
+          "footer": "共 9 条20条/页 1 前往页",
+          "match": true
+        },
+        {
+          "filter": "type=BUILTIN",
+          "rows": 9,
+          "footer": "共 9 条20条/页 1 前往页",
+          "match": true
+        },
+        {
+          "filter": "status=ENABLED",
+          "rows": 3,
+          "footer": "共 3 条20条/页 1 前往页",
+          "match": true
+        },
+        {
+          "filter": "placement=SHARED",
+          "rows": 9,
+          "footer": "共 9 条20条/页 1 前往页",
+          "match": true
+        }
+      ],
+      "note": "footer total vs actual rows under default + 3 filters"
+    },
+    "O5": {
+      "invalidJsonErr": "位置配置必须是 JSON 对象",
+      "unknownKeyErr": "",
+      "effectiveAfterUnknown": "{\"unknownFieldXyz\":1}"
+    }
+  }
+}

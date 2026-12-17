@@ -1,0 +1,77 @@
+{
+  "baseCounts": {
+    "route": "10",
+    "cond": "8",
+    "binding": "10",
+    "auditMax": "717"
+  },
+  "afterCounts": {
+    "route": "10",
+    "cond": "8",
+    "binding": "10",
+    "auditMax": "742"
+  },
+  "logins": 1,
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "httpAbnormal": [
+    {
+      "url": "http://localhost:9302/v1/routes/2133037413896773633/decision-tree",
+      "status": 404
+    },
+    {
+      "url": "http://localhost:9302/v1/routes/2133037429721882625/decision-tree",
+      "status": 404
+    },
+    {
+      "url": "http://localhost:9302/v1/routes/2133037413896773633/decision-tree",
+      "status": 404
+    },
+    {
+      "url": "http://localhost:9302/v1/routes/2133037413896773633/decision-tree",
+      "status": 404
+    },
+    {
+      "url": "http://localhost:9302/v1/routes/2133037413896773633/decision-tree",
+      "status": 404
+    },
+    {
+      "url": "http://localhost:9302/v1/routes/2133037413896773633/decision-tree",
+      "status": 404
+    },
+    {
+      "url": "http://localhost:9302/v1/routes/2133037413896773633/decision-tree",
+      "status": 404
+    }
+  ],
+  "condPosts": 5,
+  "delConds": 1,
+  "publishPosts": [
+    {
+      "at": "2026-12-16T03:12:18.787Z",
+      "url": "http://localhost:9302/v1/routes/bulk-publish",
+      "body": "{\"ids\":[\"2133037446289383426\"]}",
+      "status": 200
+    },
+    {
+      "at": "2026-12-16T03:12:18.801Z",
+      "url": "http://localhost:9302/v1/routes/bulk-publish",
+      "body": "{\"ids\":[\"2133037462865272833\"]}",
+      "status": 200
+    },
+    {
+      "at": "2026-12-16T03:14:09.069Z",
+      "url": "http://localhost:9302/v1/routes/bulk-publish",
+      "body": "{\"ids\":[\"2133037413896773633\"],\"change_description\":\"R4-BL-C 发布描述防回归抽查：主验 V5 拖线落点，兼生命周期发布步。2026-12-16\"}",
+      "status": 200
+    }
+  ],
+  "notes": []
+}

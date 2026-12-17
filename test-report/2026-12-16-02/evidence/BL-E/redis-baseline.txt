@@ -1,0 +1,7 @@
+== baseline before experiment == ttl=59
+/demo/**#zhujiatiandemacbook-pro.local:9300
+{"total":1,"errors":1,"errors_5xx":1,"latency_ms_sum":1.269084,"latency_count":1,"active":0,"updated_at":1797392680123}
+/api/user/**#zhujiatiandemacbook-pro.local:9300
+{"total":2,"errors":2,"errors_5xx":2,"latency_ms_sum":3.635917,"latency_count":2,"active":0,"updated_at":1797392680123}
+/api/order/**#zhujiatiandemacbook-pro.local:9300
+{"total":2,"errors":2,"errors_5xx":2,"latency_ms_sum":52.925583,"latency_count":2,"active":0,"updated_at":1797392680123}

@@ -1,0 +1,47 @@
+{
+  "drag": {
+    "ran": true,
+    "hoverLit": true,
+    "warnToast": "",
+    "posts": [
+      {
+        "at": "2026-12-16T03:12:58.388Z",
+        "url": "http://localhost:9302/v1/routes/2133037413896773633/conditions",
+        "body": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/e2e/blc4\",\"condition_value\":\"/e2e/blc4\",\"target_route_id\":\"2133037398033915905\",\"priority\":1}",
+        "status": 200
+      }
+    ]
+  },
+  "conds": [
+    {
+      "condition_id": "78",
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/e2e/blc4/rule",
+      "condition_value": "/e2e/blc4/rule",
+      "target_route_id": "2133037429721882625",
+      "priority": 1,
+      "_src": "topology"
+    },
+    {
+      "condition_id": "80",
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/e2e/blc4",
+      "condition_value": "/e2e/blc4",
+      "target_route_id": "2133037398033915905",
+      "priority": 1,
+      "_src": "topology"
+    }
+  ],
+  "row": {
+    "condition_id": "80",
+    "condition_type": "PATH",
+    "operator": "CONTAINS",
+    "condition_key": "/e2e/blc4",
+    "condition_value": "/e2e/blc4",
+    "target_route_id": "2133037398033915905",
+    "priority": 1,
+    "_src": "topology"
+  }
+}

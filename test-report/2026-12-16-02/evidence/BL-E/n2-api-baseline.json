@@ -1,0 +1,235 @@
+{
+  "fetchedAt": "2026-12-16T03:44:40.660Z",
+  "redisTtl": "59",
+  "redisTotal": 5,
+  "rows": [
+    {
+      "route_id": "-100",
+      "route_name": "api.example.com",
+      "route_type": "DISPATCH",
+      "path": "/**",
+      "status": "PUBLISHED",
+      "hits_24h": "4",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "4",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "4"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": true
+    },
+    {
+      "route_id": "-201",
+      "route_name": "/api/user/**",
+      "route_type": "DISPATCH",
+      "path": "/api/user/**",
+      "status": "PUBLISHED",
+      "hits_24h": "2",
+      "qps": 0,
+      "avg_latency_ms": 1.818,
+      "p95_latency_ms": null,
+      "errors": "2",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "2"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    },
+    {
+      "route_id": "-202",
+      "route_name": "/api/order/**",
+      "route_type": "DISPATCH",
+      "path": "/api/order/**",
+      "status": "PUBLISHED",
+      "hits_24h": "2",
+      "qps": 0,
+      "avg_latency_ms": 26.463,
+      "p95_latency_ms": null,
+      "errors": "2",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "2"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    },
+    {
+      "route_id": "-101",
+      "route_name": "*.demo.example.com",
+      "route_type": "DISPATCH",
+      "path": "/**",
+      "status": "PUBLISHED",
+      "hits_24h": "1",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "1",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "1"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": true
+    },
+    {
+      "route_id": "-204",
+      "route_name": "/demo/**",
+      "route_type": "DISPATCH",
+      "path": "/demo/**",
+      "status": "PUBLISHED",
+      "hits_24h": "1",
+      "qps": 0,
+      "avg_latency_ms": 1.269,
+      "p95_latency_ms": null,
+      "errors": "1",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "1"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    },
+    {
+      "route_id": "-203",
+      "route_name": "/api/pay/**",
+      "route_type": "DISPATCH",
+      "path": "/api/pay/**",
+      "status": "DRAFT",
+      "hits_24h": "0",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "0",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "0"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": true
+    },
+    {
+      "route_id": "-301",
+      "route_name": "user_service",
+      "route_type": "BACKEND",
+      "path": "unknown",
+      "status": "PUBLISHED",
+      "hits_24h": "0",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "0",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "0"
+      },
+      "upstream": {
+        "reachable": false,
+        "latency_ms": 1,
+        "checked_at": "1797392678924"
+      },
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    },
+    {
+      "route_id": "-302",
+      "route_name": "order_service",
+      "route_type": "BACKEND",
+      "path": "unknown",
+      "status": "PUBLISHED",
+      "hits_24h": "0",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "0",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "0"
+      },
+      "upstream": {
+        "reachable": false,
+        "latency_ms": 1,
+        "checked_at": "1797392678928"
+      },
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    },
+    {
+      "route_id": "-303",
+      "route_name": "payment_service",
+      "route_type": "BACKEND",
+      "path": "unknown",
+      "status": "DRAFT",
+      "hits_24h": "0",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "0",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "0"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    },
+    {
+      "route_id": "-304",
+      "route_name": "search_service",
+      "route_type": "BACKEND",
+      "path": "unknown",
+      "status": "DRAFT",
+      "hits_24h": "0",
+      "qps": 0,
+      "avg_latency_ms": 0,
+      "p95_latency_ms": null,
+      "errors": "0",
+      "status_codes": {
+        "c2xx": "0",
+        "c4xx": "0",
+        "c5xx": "0"
+      },
+      "upstream": null,
+      "source": "snapshot",
+      "quantile_fallback": false,
+      "degraded": false,
+      "aggregated": false
+    }
+  ]
+}

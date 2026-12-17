@@ -1,0 +1,249 @@
+{
+  "head": "019da6e",
+  "when": "2026-12-16T03:54:34.500Z",
+  "steps": [
+    {
+      "step": "html-state:html-state-login-light",
+      "status": "light",
+      "detail": "className=\"js\" fontTimes=false lang=zh-CN"
+    },
+    {
+      "step": "D-12:登录页深色",
+      "status": "OK",
+      "detail": "pageLum=0.009 cardLum=0.022 inputBg=rgba(0, 0, 0, 0)"
+    },
+    {
+      "step": "html-state:html-state-login-dark",
+      "status": "dark",
+      "detail": "className=\"js dark\" fontTimes=false lang=zh-CN"
+    },
+    {
+      "step": "N1-hover:01-login-corner-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:01-login-corner-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6"
+        }
+      }
+    },
+    {
+      "step": "html-state:html-state-shell-dark",
+      "status": "dark",
+      "detail": "className=\"js dark\" fontTimes=false lang=zh-CN"
+    },
+    {
+      "step": "login:单次登录成功(深色)",
+      "status": "OK",
+      "detail": "http://localhost:9302/v2/routes/topology"
+    },
+    {
+      "step": "N1-hover:02-topbar-trigger-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:02-topbar-trigger-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6"
+        }
+      }
+    },
+    {
+      "step": "N1-hover:03-topology-export-hover",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": false,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6"
+        }
+      }
+    },
+    {
+      "step": "N1-focus:03-topology-export-focus",
+      "status": "OK",
+      "detail": {
+        "matches": {
+          "hover": true,
+          "focus": true,
+          "focusVisible": false
+        },
+        "bg": "rgb(17, 24, 39)",
+        "color": "rgb(243, 244, 246)",
+        "borderColor": "color(srgb 0.215686 0.254902 0.317647 / 0.7)",
+        "vars": {
+          "primaryLight9": "color-mix(in srgb, #ff6b00 16%, #1f2937)",
+          "buttonHoverBg": "#111827",
+          "buttonHoverText": "#f3f4f6"
+        }
+      }
+    },
+    {
+      "step": "step-深色三页",
+      "status": "OK",
+      "detail": "11/12/13"
+    },
+    {
+      "step": "step-主题持久reload(深)",
+      "status": "OK",
+      "detail": {
+        "hasDark": true,
+        "dataTheme": "dark",
+        "themeKeys": "{\"fc-theme-provider\":\"{\\\"v\\\":1,\\\"brand\\\":\\\"ldx2\\\",\\\"theme\\\":\\\"dark\\\"}\"}"
+      }
+    },
+    {
+      "step": "step-语言EN即时(D-11)",
+      "status": "OK",
+      "detail": {
+        "markerAlive": true,
+        "triggerText": "Appearance",
+        "lang": "en-US",
+        "navText": "Route Topology"
+      }
+    },
+    {
+      "step": "step-语言EN持久reload",
+      "status": "OK",
+      "detail": {
+        "triggerText": "Appearance",
+        "lang": "en-US",
+        "stillDark": true
+      }
+    },
+    {
+      "step": "step-语言回zh即时",
+      "status": "OK",
+      "detail": {
+        "markerAlive": true,
+        "triggerText": "外观",
+        "lang": "zh-CN"
+      }
+    },
+    {
+      "step": "html-state:html-state-404-dark",
+      "status": "dark",
+      "detail": "className=\"js dark\" fontTimes=false lang=zh-CN"
+    },
+    {
+      "step": "html-state:html-state-shell-light",
+      "status": "light",
+      "detail": "className=\"js\" fontTimes=false lang=zh-CN"
+    },
+    {
+      "step": "step-切浅色",
+      "status": "OK",
+      "detail": {
+        "hasDark": false,
+        "dataTheme": "light"
+      }
+    },
+    {
+      "step": "step-浅色三页",
+      "status": "OK",
+      "detail": "08/09/10 插件行数=9"
+    },
+    {
+      "step": "html-state:html-state-404-light",
+      "status": "light",
+      "detail": "className=\"js\" fontTimes=false lang=zh-CN"
+    },
+    {
+      "step": "step-⌘K现状",
+      "status": "CHECK",
+      "detail": {
+        "meta": {
+          "dialogs": 5,
+          "popperVisible": 0,
+          "bodyHasCmdk": true,
+          "cmdkText": false
+        },
+        "ctrl": {
+          "dialogs": 5,
+          "popperVisible": 0,
+          "cmdkText": false
+        }
+      }
+    },
+    {
+      "step": "D-03:html.dark 挂载",
+      "status": "OK",
+      "detail": "dark 3 相位挂 + light 3 相位不挂"
+    },
+    {
+      "step": "D-10:全局字体栈",
+      "status": "OK",
+      "detail": "anyTimes=true"
+    }
+  ],
+  "consoleErrors": [],
+  "httpErrors": [],
+  "loadEvents": 11,
+  "kicks": [],
+  "loginCount": 1,
+  "consoleErrorCount": 0,
+  "httpErrorCount": 0
+}

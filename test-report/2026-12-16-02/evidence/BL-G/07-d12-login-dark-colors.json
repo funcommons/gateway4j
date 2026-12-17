@@ -1,0 +1,7 @@
+{
+  "hasDark": true,
+  "authPageBg": "rgb(15, 23, 42)",
+  "loginCardBg": "rgb(31, 41, 55)",
+  "inputBg": "rgba(0, 0, 0, 0)",
+  "cornerBg": "rgb(36, 36, 36)"
+}

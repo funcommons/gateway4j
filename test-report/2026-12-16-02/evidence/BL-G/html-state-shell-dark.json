@@ -1,0 +1,8 @@
+{
+  "className": "js dark",
+  "hasDark": true,
+  "dataTheme": "dark",
+  "lang": "zh-CN",
+  "bodyFont": "-apple-system, \"system-ui\", \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Helvetica Neue\", Helvetic",
+  "bodyIsTimes": false
+}

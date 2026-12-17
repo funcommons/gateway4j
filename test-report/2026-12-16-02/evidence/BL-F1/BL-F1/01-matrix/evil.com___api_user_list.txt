@@ -1,0 +1,8 @@
+### HOST=evil.com PATH=/api/user/list
+HTTP/1.1 404 Not Found
+X-Trace-Id: 1c9dcdc1-742e-4f79-aa65-64f4c4e957d3
+Content-Type: application/json
+Content-Length: 132
+
+--- body ---
+{"code":40400,"message":"无匹配路由","data":null,"success":false,"fail":true,"trace_id":"1c9dcdc1-742e-4f79-aa65-64f4c4e957d3"}

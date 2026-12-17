@@ -1,0 +1,8 @@
+### HOST=api.example.com PATH=/api/user/list
+HTTP/1.1 502 Bad Gateway
+Content-Type: application/json
+Content-Length: 146
+X-Trace-Id: 92e3853b132528c13096d6a575f682f1
+
+--- body ---
+{"code":50200,"message":"上游不可达","data":null,"success":false,"fail":true,"route_id":"-201","trace_id":"92e3853b132528c13096d6a575f682f1"}

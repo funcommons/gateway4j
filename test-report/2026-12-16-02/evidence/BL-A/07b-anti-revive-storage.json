@@ -1,0 +1,23 @@
+{
+  "revived": false,
+  "url": "http://localhost:9302/login?redirect=/v2/overview",
+  "storage": {
+    "localStorage": {},
+    "sessionStorage": {},
+    "flags": {
+      "ls_token_present": false,
+      "ls_refresh_present": false,
+      "ss_refresh_present": false
+    }
+  },
+  "refreshWatch": [
+    {
+      "tag": "spa-kick-A",
+      "t": "2026-12-16T02:45:57.083Z",
+      "status": 401,
+      "url": "http://localhost:9302/v1/auth/refresh",
+      "resBody": "",
+      "req": "{\"refresh_token\":\"eyJhbGciOiJIUzI1NiIsIn"
+    }
+  ]
+}

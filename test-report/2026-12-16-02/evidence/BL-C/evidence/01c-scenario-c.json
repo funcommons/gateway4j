@@ -1,0 +1,8 @@
+{
+  "drag": {
+    "ran": true,
+    "hoverLit": true,
+    "warnToast": "请先通过路径节点连接，或为目标节点配置匹配路径后再连线",
+    "posts": []
+  }
+}
