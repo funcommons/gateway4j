@@ -139,20 +139,27 @@ public class BuiltinPluginTypeRegistry {
                 obj(num("statusCode", "状态码"), str("responseContent", "响应内容"), str("contentType", "内容类型"),
                         mapOfStr("responseHeaders", "响应 Header"))));
         register(new BuiltinType("dingtalk", "钉钉认证插件", List.of("PRE"), "钉钉 SSO OAuth2 登录，用户信息注入 X-User 头",
-                obj(boolDef("enabled", "启用", true),
-                        str("corpId", "企业 CorpId"), str("appKey", "应用 AppKey"), str("appSecret", "应用 AppSecret"),
-                        str("loginServer", "登录主页"), str("cookieName", "Token Cookie 名"),
+                objReq(List.of("appKey", "appSecret", "loginServer"),
+                        boolDef("enabled", "启用", true),
+                        str("corpId", "企业 CorpId"),
+                        str("appKey", "应用 AppKey（Client ID）"),
+                        str("appSecret", "应用 AppSecret（Client Secret）"),
+                        str("loginServer", "登录中心地址（必填，需与钉钉应用回调对应：{loginServer}/_dingtalk/callback）"),
+                        str("cookieName", "Token Cookie 名"),
                         arr("excludePaths", "排除路径"), arr("excludeFileExt", "排除文件扩展名"),
                         pwdEnc("stateSecret", "State CSRF 密钥", "缺省从 appSecret 派生（SHA-256）"),
                         numDef("stateTimeout", "State 时效(秒)", 300),
                         pwdEnc("jwtSecret", "会话 JWT 密钥", "缺省回落 appSecret"),
                         numDef("tokenTimeout", "会话 JWT 有效期(秒)", 43200),
-                        str("basePath", "logout 路径前缀（空=精确匹配 /logout）"),
+                        str("basePath", "logout/SSO 路径前缀（空=默认 /_dingtalk/* 与 /logout）"),
                         str("logoutRedirect", "logout 后跳转地址（空=200 JSON）"),
                         strDef("apiBaseUrl", "出站 API 域名前缀", "https://api.dingtalk.com"))));
-        register(new BuiltinType("watermark", "安全水印插件", List.of("POST"), "HTML 响应注入水印 JS（stripCsp=true 时移除 CSP 头）",
+        register(new BuiltinType("watermark", "安全水印插件", List.of("POST"), "HTML 响应注入水印 JS（支持 SpEL 变量模板与 gzip 解压）",
                 obj(boolDef("enabled", "启用", true),
-                        str("org", "组织名称"), str("color", "水印颜色"),
+                        str("org", "组织名称"),
+                        str("textTemplate", "主文案模板（SpEL，如 #{#org} · #{#header['X-User-Nick'] ?: '访客'}）"),
+                        str("subTextTemplate", "副文案模板（SpEL，如 #{#header['X-User'] ?: #clientIp} #{#date}）"),
+                        str("color", "水印颜色"),
                         num("width", "水印宽度"), num("height", "水印高度"),
                         num("fontSize", "字号"), num("rotate", "旋转角度"), num("maxBodyLength", "注入体长度上限"),
                         str("scriptUrl", "自定义水印脚本 URL"),
@@ -193,6 +200,13 @@ public class BuiltinPluginTypeRegistry {
 
     private String obj(String... fields) {
         return "{\"type\":\"object\",\"properties\":{" + String.join(",", fields) + "}}";
+    }
+
+    private String objReq(List<String> required, String... fields) {
+        String reqJson = required.stream()
+                .map(r -> "\"" + r + "\"")
+                .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+        return "{\"type\":\"object\",\"required\":" + reqJson + ",\"properties\":{" + String.join(",", fields) + "}}";
     }
 
     private String props(String... entries) {

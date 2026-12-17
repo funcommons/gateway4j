@@ -56,6 +56,15 @@
                      available (markup = ScgRoutesForm scg-view-btn twin, per-option testids).
                      Default is the form mode (point-and-pick over hand-typing); the choice lives
                      for the page lifetime only. -->
+                <button
+                  type="button"
+                  class="ped-guide-link"
+                  data-testid="ped-config-guide"
+                  @click="guideOpen = true"
+                >
+                  <FcIcon name="ri-book-open-line" :size="13" />
+                  <span>{{ t('v2.plugins.configGuide') }}</span>
+                </button>
                 <div
                   v-if="hasConfigSchema"
                   class="ped-config-modes"
@@ -210,6 +219,7 @@
         </div>
       </div>
     </FcSectionCard>
+    <PluginGuideDrawer v-model:open="guideOpen" :plugin-type-id="form.plugin_id" />
   </div>
 </template>
 
@@ -307,6 +317,7 @@ import {
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
+import PluginGuideDrawer from '@/views-v2/plugins/components/PluginGuideDrawer.vue'
 import { createPlugin, getPlugin, getBuiltinSchema, listBuiltinTypes, listPlugins, updatePlugin, validateGroovy, type BuiltinTypeMeta, type PluginItem } from '@/api/plugins'
 import { stageBadgeText } from '@/utils/pluginStages'
 import { placementSummaryText } from '@/utils/pluginPlacement'
@@ -317,6 +328,7 @@ const { confirm } = useFcConfirm()
 const { canEdit } = usePermission()
 const route = useRoute()
 const router = useRouter()
+const guideOpen = ref(false)
 
 // ── OPT-5：config 字段封装编辑器（CodeMirror 6 封装）——必须【动态 import】懒加载
 //    （CodeMirror 体量禁止进主 bundle，构建已有 1.36MB chunk advisory）；fs 边界契约
@@ -1143,6 +1155,25 @@ onUnmounted(() => {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.ped-guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-color-primary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-md);
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--app-color-primary) 10%, transparent);
+  }
 }
 
 .ped-save-error {

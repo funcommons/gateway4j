@@ -74,6 +74,11 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
     private static final String HEADER_USER_NICK = "X-User-Nick";
     /** §7 展示专用 cookie 名（非 HttpOnly，值=预脱敏 nick|mobile 的整体 URLEncode，见类头 §7）。 */
     private static final String NICK_COOKIE = "fu-gw-nick";
+    /** 跨域名统一 SSO 控制端点后缀（前缀为 {basePath}，缺省空）。 */
+    public static final String PATH_SSO_LOGIN = "/_dingtalk/login";
+    public static final String PATH_SSO_CALLBACK = "/_dingtalk/callback";
+    public static final String PATH_SSO_LOCAL_LOGIN = "/_dingtalk/local-login";
+    public static final String PATH_SSO_LOGOUT = "/_dingtalk/logout";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private volatile DingTalkPluginConfig config;
@@ -113,6 +118,16 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         }
         if (isLogoutPath(exchange, cfg)) {
             return handleLogout(exchange, cfg);
+        }
+        // 跨域名统一 SSO 控制端点（loginServer 中转模式）：
+        //   /_dingtalk/login       → 中心检查会话，已登免扫码直发 local-login，未登跳钉钉
+        //   /_dingtalk/local-login → 业务域验签 token 并种本地 Cookie，302 回原页
+        //   /_dingtalk/callback    → 钉钉固定回调落点（下方 ?authCode= 统一接管）
+        if (isSsoPath(exchange, cfg, PATH_SSO_LOGIN)) {
+            return handleSsoLogin(exchange, cfg, resourceKey);
+        }
+        if (isSsoPath(exchange, cfg, PATH_SSO_LOCAL_LOGIN)) {
+            return handleSsoLocalLogin(exchange, cfg, resourceKey);
         }
 
         String authCode = exchange.getRequest().getQueryParams().getFirst("authCode");
@@ -191,12 +206,31 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return false;
     }
 
-    private boolean isLogoutPath(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
+    private String normalizedBasePath(DingTalkPluginConfig cfg) {
         String basePath = cfg.getBasePath() == null ? "" : cfg.getBasePath().trim();
         while (basePath.endsWith("/")) {
             basePath = basePath.substring(0, basePath.length() - 1);
         }
-        return (basePath + "/logout").equals(exchange.getRequest().getPath().value());
+        return basePath;
+    }
+
+    private String normalizedLoginServer(DingTalkPluginConfig cfg) {
+        String ls = cfg.getLoginServer() == null ? "" : cfg.getLoginServer().trim();
+        while (ls.endsWith("/")) {
+            ls = ls.substring(0, ls.length() - 1);
+        }
+        return (ls.startsWith("http://") || ls.startsWith("https://")) ? ls : "";
+    }
+
+    private boolean isSsoPath(ServerWebExchange exchange, DingTalkPluginConfig cfg, String suffix) {
+        String path = exchange.getRequest().getPath().value();
+        return (normalizedBasePath(cfg) + suffix).equals(path);
+    }
+
+    private boolean isLogoutPath(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
+        String basePath = normalizedBasePath(cfg);
+        String path = exchange.getRequest().getPath().value();
+        return (basePath + "/logout").equals(path) || (basePath + PATH_SSO_LOGOUT).equals(path);
     }
 
     /** 出站 API 域名前缀：cfg.apiBaseUrl 优先（剥尾 '/' 防拼接双斜杠），空缺省回落 api.dingtalk.com。 */
@@ -235,22 +269,173 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
 
     // ---------------------------------------------------------------- 302 跳登录（§1/§2/§7）
 
+    /**
+     * 解析浏览器实际请求的原始 URL：
+     * 当路由配了 StripPrefix / RewritePath 等 SCG 过滤器时，exchange.getRequest().getURI() 已被改写
+     * （例如 /baidu 被 StripPrefix=1 改为 /），必须优先读取 SCG 保存的 gatewayOriginalRequestUrl，
+     * 否则钉钉回调 redirect_uri 与登录成功后的回跳地址都会丢失原始路径。
+     */
+    private static String resolveOriginalUrl(ServerWebExchange exchange) {
+        Object attr = exchange.getAttribute(
+                "org.springframework.cloud.gateway.support.ServerWebExchangeUtils.gatewayOriginalRequestUrl");
+        if (attr instanceof java.util.Collection<?> uris) {
+            for (Object item : uris) {
+                if (item instanceof URI uri) {
+                    return uri.toString();
+                }
+            }
+        }
+        return exchange.getRequest().getURI().toString();
+    }
+
+    /**
+     * 未登录入口：
+     * <ul>
+     *   <li>配置了 {@code loginServer}：302 到统一登录中心 {@code {loginServer}{basePath}/_dingtalk/login?redirect=原URL}，
+     *       实现不同域名登录一次后全站免登；</li>
+     *   <li>未配置 {@code loginServer}：单域直连钉钉 OAuth2（向后兼容）。</li>
+     * </ul>
+     */
     private Mono<Void> redirectToLogin(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
-        String currentUrl = exchange.getRequest().getURI().toString();
-        String state = buildState(currentUrl, cfg);
-        String redirectUri = URLEncoder.encode(currentUrl, StandardCharsets.UTF_8);
+        String currentUrl = resolveOriginalUrl(exchange);
+        String loginServer = normalizedLoginServer(cfg);
+        String currentOrigin = originOf(exchange.getRequest().getURI());
+        String loginOrigin = loginServer.isEmpty() ? "" : originOf(URI.create(loginServer));
+        // 真正的跨域名请求（业务域 ≠ loginServer）：先跳统一登录中心，已登录则免扫码直接回签本地 Cookie；
+        // 同源请求（已在 loginServer 上，或相对路径单测）直接跳钉钉，省一次多余 302。
+        if (!loginServer.isEmpty() && !currentOrigin.isEmpty() && !currentOrigin.equalsIgnoreCase(loginOrigin)) {
+            String centerLogin = loginServer + normalizedBasePath(cfg) + PATH_SSO_LOGIN
+                    + "?redirect=" + URLEncoder.encode(currentUrl, StandardCharsets.UTF_8);
+            exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+            exchange.getResponse().getHeaders().setLocation(URI.create(centerLogin));
+            return exchange.getResponse().setComplete();
+        }
+        String callbackUrl = (!loginServer.isEmpty() && !currentOrigin.isEmpty())
+                ? loginServer + normalizedBasePath(cfg) + PATH_SSO_CALLBACK
+                : currentUrl;
+        return redirectToDingTalkOAuth(exchange, callbackUrl, currentUrl, cfg);
+    }
+
+    /**
+     * 统一登录中心（{@code {loginServer}/_dingtalk/login?redirect=...}）：
+     * 若中心域已有有效会话 Cookie，直接免扫码下发到目标域 {@code /_dingtalk/local-login}；
+     * 否则跳转钉钉 OAuth2（固定回调 {@code {loginServer}/_dingtalk/callback}）。
+     */
+    private Mono<Void> handleSsoLogin(ServerWebExchange exchange, DingTalkPluginConfig cfg, String resourceKey) {
+        String redirect = decodeQueryParam(exchange.getRequest().getQueryParams().getFirst("redirect"));
+        if (!isHttpUrl(redirect)) {
+            return writeJson(exchange, 400, "invalid redirect");
+        }
+        String existingToken = resolveToken(exchange, cfg);
+        if (existingToken != null && !existingToken.isEmpty()) {
+            Map<String, Object> claims = verifyJwt(existingToken, cfg, resourceKey);
+            if (claims != null) {
+                return redirectAfterAuth(exchange, redirect, existingToken, cfg);
+            }
+        }
+        String loginServer = normalizedLoginServer(cfg);
+        String callbackUrl = (loginServer.isEmpty() ? originOf(exchange.getRequest().getURI()) : loginServer)
+                + normalizedBasePath(cfg) + PATH_SSO_CALLBACK;
+        return redirectToDingTalkOAuth(exchange, callbackUrl, redirect, cfg);
+    }
+
+    /**
+     * 业务域名本地落点（{@code {bizOrigin}/_dingtalk/local-login?token=...&redirect=...}）：
+     * 验签来自登录中心的会话 JWT，在当前业务域写入 Cookie 后 302 回原页面（剥离 URL 中的 token）。
+     */
+    private Mono<Void> handleSsoLocalLogin(ServerWebExchange exchange, DingTalkPluginConfig cfg, String resourceKey) {
+        String token = decodeQueryParam(exchange.getRequest().getQueryParams().getFirst("token"));
+        String redirect = decodeQueryParam(exchange.getRequest().getQueryParams().getFirst("redirect"));
+        if (token == null || token.isEmpty() || !isHttpUrl(redirect)) {
+            return writeJson(exchange, 400, "missing token or redirect");
+        }
+        Map<String, Object> claims = verifyJwt(token, cfg, resourceKey);
+        if (claims == null) {
+            return writeJson(exchange, 401, "invalid sso token");
+        }
+        addSessionCookies(exchange, token, claims, cfg);
+        exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+        exchange.getResponse().getHeaders().setLocation(URI.create(redirect));
+        return exchange.getResponse().setComplete();
+    }
+
+    private static String decodeQueryParam(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return raw;
+        }
+        if (raw.contains("%")) {
+            try {
+                return java.net.URLDecoder.decode(raw, StandardCharsets.UTF_8);
+            } catch (Exception ignored) {
+                return raw;
+            }
+        }
+        return raw;
+    }
+
+    private Mono<Void> redirectToDingTalkOAuth(ServerWebExchange exchange, String callbackUrl,
+                                               String targetRedirectUrl, DingTalkPluginConfig cfg) {
+        String state = buildState(targetRedirectUrl, cfg);
+        String redirectUri = URLEncoder.encode(callbackUrl, StandardCharsets.UTF_8);
         String stateParam = URLEncoder.encode(state, StandardCharsets.UTF_8);
+        String configuredCorpId = cfg.getCorpId();
+        boolean hasCorpId = configuredCorpId != null && !configuredCorpId.isEmpty();
+        String scope = hasCorpId ? "openid%20corpid" : "openid";
         String loginUrl = OAUTH_AUTHORIZE_URL
                 + "?redirect_uri=" + redirectUri
                 + "&response_type=code"
                 + "&client_id=" + cfg.getAppKey()
-                + "&scope=openid"
+                + "&scope=" + scope
                 + "&state=" + stateParam
-                + "&prompt=consent";
+                + "&prompt=consent"
+                + (hasCorpId ? "&corpId=" + URLEncoder.encode(configuredCorpId, StandardCharsets.UTF_8) : "");
 
         exchange.getResponse().setStatusCode(HttpStatus.FOUND);
         exchange.getResponse().getHeaders().setLocation(URI.create(loginUrl));
         return exchange.getResponse().setComplete();
+    }
+
+    /** 认证成功后跳转：同源直跳目标页，跨域名跳目标域 /_dingtalk/local-login 种本地 Cookie。 */
+    private Mono<Void> redirectAfterAuth(ServerWebExchange exchange, String redirect,
+                                         String jwt, DingTalkPluginConfig cfg) {
+        String currentOrigin = originOf(exchange.getRequest().getURI());
+        String targetOrigin = originOf(URI.create(redirect));
+        String location;
+        if (!currentOrigin.isEmpty() && !targetOrigin.isEmpty() && !targetOrigin.equalsIgnoreCase(currentOrigin)) {
+            location = targetOrigin + normalizedBasePath(cfg) + PATH_SSO_LOCAL_LOGIN
+                    + "?token=" + URLEncoder.encode(jwt, StandardCharsets.UTF_8)
+                    + "&redirect=" + URLEncoder.encode(redirect, StandardCharsets.UTF_8);
+        } else {
+            location = redirect;
+        }
+        exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+        exchange.getResponse().getHeaders().setLocation(URI.create(location));
+        return exchange.getResponse().setComplete();
+    }
+
+    private static boolean isHttpUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        try {
+            URI u = URI.create(url.trim());
+            String scheme = u.getScheme();
+            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) && u.getHost() != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String originOf(URI uri) {
+        if (uri == null || uri.getScheme() == null || uri.getHost() == null) {
+            return "";
+        }
+        String scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+        int port = uri.getPort();
+        boolean defaultPort = (port < 0)
+                || ("http".equals(scheme) && port == 80)
+                || ("https".equals(scheme) && port == 443);
+        return scheme + "://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) + (defaultPort ? "" : ":" + port);
     }
 
     private String buildState(String currentUrl, DingTalkPluginConfig cfg) {
@@ -357,12 +542,13 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
                 log.warn("DingTalk token exchange failed: {}", tokenResp);
                 return authFailure(exchange, "dingtalk token exchange failed", cfg);
             }
+            String tokenCorpId = str(tokenResp.get("corpId"));
             Mono<Map> userMono = client.get()
                     .uri(apiBaseUrl(cfg) + USER_PATH)
                     .header("x-acs-dingtalk-access-token", accessToken)
                     .retrieve()
                     .bodyToMono(Map.class);
-            return userSession(exchange, userMono, redirect, cfg, resourceKey)
+            return userSession(exchange, userMono, tokenCorpId, redirect, cfg, resourceKey)
                     .onErrorResume(e -> {
                         log.warn("DingTalk user info error: {}", e.getMessage());
                         return authFailure(exchange, "dingtalk user info fetch failed: " + e.getMessage(), cfg);
@@ -375,33 +561,71 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
     }
 
     /** 用户信息消费落点：corpId 校验 → 签发 JWT → cookie → 302 回原 URL。 */
-    private Mono<Void> userSession(ServerWebExchange exchange, Mono<Map> userMono, String redirect,
-                                   DingTalkPluginConfig cfg, String resourceKey) {
-        return userMono.flatMap(userInfo -> onUserInfo(exchange, userInfo, redirect, cfg, resourceKey));
+    private Mono<Void> userSession(ServerWebExchange exchange, Mono<Map> userMono, String tokenCorpId,
+                                   String redirect, DingTalkPluginConfig cfg, String resourceKey) {
+        return userMono.flatMap(userInfo -> onUserInfo(exchange, userInfo, tokenCorpId, redirect, cfg, resourceKey));
     }
 
-    /** corpId 校验（授权失败，无论浏览器/API 一律 401 JSON）→ 签发 JWT → cookie → 302 回原 URL。 */
-    private Mono<Void> onUserInfo(ServerWebExchange exchange, Map<String, Object> userInfo, String redirect,
-                                  DingTalkPluginConfig cfg, String resourceKey) {
+    /**
+     * corpId 校验（授权失败，无论浏览器/API 一律 401 JSON）→ 签发 JWT → cookie → 302 回原 URL。
+     * 钉钉新版 OAuth2 在 /v1.0/oauth2/userAccessToken 返回 corpId（而非 /v1.0/contact/users/me），
+     * 这里同时兼容 userInfo.corpId 与 tokenResp.corpId。
+     */
+    private Mono<Void> onUserInfo(ServerWebExchange exchange, Map<String, Object> userInfo, String tokenCorpId,
+                                  String redirect, DingTalkPluginConfig cfg, String resourceKey) {
         String configuredCorpId = cfg.getCorpId();
         if (configuredCorpId != null && !configuredCorpId.isEmpty()) {
             String userCorpId = str(userInfo.get("corpId"));
-            if (!configuredCorpId.equals(userCorpId)) {
+            if (userCorpId.isEmpty()) {
+                userCorpId = tokenCorpId != null ? tokenCorpId : "";
+            }
+            if (!configuredCorpId.equalsIgnoreCase(userCorpId)) {
                 log.warn("DingTalk corpId mismatch: expected={}, actual={}", configuredCorpId, userCorpId);
                 return writeJson(exchange, 401,
                         "corpId mismatch: expected " + configuredCorpId + ", got " + userCorpId);
             }
         }
         String jwt = issueJwt(userInfo, cfg, resourceKey);
-        exchange.getResponse().addCookie(ResponseCookie.from(sessionCookieName(cfg), jwt)
-                .path("/").httpOnly(true).build());
+        addSessionCookies(exchange, jwt, userInfo, cfg);
+        return redirectAfterAuth(exchange, redirect, jwt, cfg);
+    }
+
+    private void addSessionCookies(ServerWebExchange exchange, String jwt,
+                                   Map<String, Object> userInfo, DingTalkPluginConfig cfg) {
+        String cookieDomain = resolveCookieDomain(exchange);
+        ResponseCookie.ResponseCookieBuilder tokenCookie = ResponseCookie.from(sessionCookieName(cfg), jwt)
+                .path("/")
+                .httpOnly(true);
         // §7（S11-6）：追加展示 cookie——非 HttpOnly（水印脚本 JS 可读），属性镜像 token cookie（Path=/），
         // 值为服务端预脱敏结果，原始 PII 不进浏览器（契约见类头 §7 与 WatermarkPlugin）
-        exchange.getResponse().addCookie(ResponseCookie.from(NICK_COOKIE, displayCookieValue(userInfo))
-                .path("/").build());
-        exchange.getResponse().setStatusCode(HttpStatus.FOUND);
-        exchange.getResponse().getHeaders().setLocation(URI.create(redirect));
-        return exchange.getResponse().setComplete();
+        ResponseCookie.ResponseCookieBuilder nickCookie = ResponseCookie.from(NICK_COOKIE, displayCookieValue(userInfo))
+                .path("/");
+        if (cookieDomain != null) {
+            tokenCookie.domain(cookieDomain);
+            nickCookie.domain(cookieDomain);
+        }
+        exchange.getResponse().addCookie(tokenCookie.build());
+        exchange.getResponse().addCookie(nickCookie.build());
+    }
+
+    /**
+     * 同根域 Cookie 共享（参考原项目 getRootDomain）：
+     * 多段域名（如 a.lhs11.com → .lhs11.com）自动共享根域 Cookie；localhost / IP / 单段主机名返回 null。
+     */
+    static String resolveCookieDomain(ServerWebExchange exchange) {
+        String host = exchange.getRequest().getURI().getHost();
+        if (host == null || host.isBlank()) {
+            return null;
+        }
+        String h = host.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("localhost".equals(h) || h.contains(":") || h.matches("^\\d+(\\.\\d+){3}$")) {
+            return null;
+        }
+        String[] parts = h.split("\\.");
+        if (parts.length < 2) {
+            return null;
+        }
+        return "." + parts[parts.length - 2] + "." + parts[parts.length - 1];
     }
 
     /**
@@ -530,11 +754,18 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
     }
 
     private void clearSessionCookie(ServerWebExchange exchange, DingTalkPluginConfig cfg) {
-        exchange.getResponse().addCookie(ResponseCookie.from(sessionCookieName(cfg), "")
-                .path("/").httpOnly(true).maxAge(Duration.ZERO).build());
+        String cookieDomain = resolveCookieDomain(exchange);
+        ResponseCookie.ResponseCookieBuilder tokenCookie = ResponseCookie.from(sessionCookieName(cfg), "")
+                .path("/").httpOnly(true).maxAge(Duration.ZERO);
         // §7（S11-6）：展示 cookie 同步过期清除（非 HttpOnly，同一 maxAge=0 手法）
-        exchange.getResponse().addCookie(ResponseCookie.from(NICK_COOKIE, "")
-                .path("/").maxAge(Duration.ZERO).build());
+        ResponseCookie.ResponseCookieBuilder nickCookie = ResponseCookie.from(NICK_COOKIE, "")
+                .path("/").maxAge(Duration.ZERO);
+        if (cookieDomain != null) {
+            tokenCookie.domain(cookieDomain);
+            nickCookie.domain(cookieDomain);
+        }
+        exchange.getResponse().addCookie(tokenCookie.build());
+        exchange.getResponse().addCookie(nickCookie.build());
     }
 
     private String sessionCookieName(DingTalkPluginConfig cfg) {

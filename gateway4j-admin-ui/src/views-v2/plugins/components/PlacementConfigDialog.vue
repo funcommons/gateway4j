@@ -8,8 +8,9 @@ defineOptions({ name: 'V2PlacementConfigDialog' })
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FcButton, FcDialog } from '@/components/sdk'
+import { FcButton, FcDialog, FcIcon } from '@/components/sdk'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
+import PluginGuideDrawer from '@/views-v2/plugins/components/PluginGuideDrawer.vue'
 import { getBuiltinSchema } from '@/api/plugins'
 import { parsePlacementConfig } from '@/utils/pluginPlacement'
 
@@ -55,6 +56,7 @@ const tid = (suffix: string) => `${props.testidPrefix}-placecfg-${suffix}`
 
 const text = ref('')
 const saveErrorStale = ref(true)
+const guideOpen = ref(false)
 
 // ── JSON Schema 表单 / JSON 编辑器双模式 ────────────────────────────────
 const editMode = ref<'form' | 'json'>('json')
@@ -62,6 +64,9 @@ const hasSchema = ref(false)
 const formSeed = ref<Record<string, any>>({})
 /** 与 PluginDynamicForm 同款的 schema 缺省填充值，用于过滤自动补齐的骨架键（修复 O6） */
 const schemaDefaults = ref<Record<string, any>>({})
+const schemaRequired = ref<string[]>([])
+const schemaPropTitles = ref<Record<string, string>>({})
+const requiredError = ref('')
 const seedEpoch = ref(0)
 let schemaEpoch = 0
 
@@ -108,6 +113,9 @@ async function initSchemaMode() {
   const my = ++schemaEpoch
   hasSchema.value = false
   schemaDefaults.value = {}
+  schemaRequired.value = []
+  schemaPropTitles.value = {}
+  requiredError.value = ''
   editMode.value = 'json'
   const pid = (props.pluginTypeId ?? '').trim()
   if (!pid) return
@@ -118,6 +126,14 @@ async function initSchemaMode() {
     if (propMap && typeof propMap === 'object' && Object.keys(propMap).length > 0) {
       hasSchema.value = true
       schemaDefaults.value = buildSchemaDefaults(propMap)
+      schemaRequired.value = Array.isArray(schema?.config_schema?.required)
+        ? schema.config_schema.required.filter((k: unknown): k is string => typeof k === 'string')
+        : []
+      const titles: Record<string, string> = {}
+      for (const [k, v] of Object.entries(propMap)) {
+        titles[k] = typeof (v as any)?.title === 'string' && (v as any).title ? (v as any).title : k
+      }
+      schemaPropTitles.value = titles
       const obj = parseObjectSafe(text.value)
       if (obj) {
         formSeed.value = obj
@@ -159,6 +175,7 @@ watch(
 
 watch(text, () => {
   saveErrorStale.value = true
+  requiredError.value = ''
 })
 
 watch(
@@ -202,15 +219,42 @@ function onFormModel(val: Record<string, any>) {
 }
 
 const invalidMsg = computed(() => (parsePlacementConfig(text.value).ok ? '' : t('v2.chain.placeCfgInvalid')))
-const displayError = computed(() => invalidMsg.value || (saveErrorStale.value ? '' : props.saveError))
+const displayError = computed(() => invalidMsg.value || requiredError.value || (saveErrorStale.value ? '' : props.saveError))
 
 function onCancel() {
   emit('update:open', false)
 }
 
+function validateRequired(rawJson: string): string {
+  if (schemaRequired.value.length === 0) return ''
+  let obj: Record<string, any>
+  try {
+    obj = JSON.parse(rawJson) as Record<string, any>
+  } catch {
+    return ''
+  }
+  // 留空 {} 表示全用定义配置，不拦截覆盖清空
+  if (!obj || Object.keys(obj).length === 0) return ''
+  const missing = schemaRequired.value.filter((k) => {
+    const v = obj[k]
+    if (v === undefined || v === null) return true
+    if (typeof v === 'string' && v.trim() === '') return true
+    if (Array.isArray(v) && v.length === 0) return true
+    return false
+  })
+  if (missing.length === 0) return ''
+  const labels = missing.map((k) => `${k}${schemaPropTitles.value[k] ? `（${schemaPropTitles.value[k].split('（')[0]}）` : ''}`)
+  return `请填写必填项：${labels.join('、')}`
+}
+
 function onSave() {
   const parsed = parsePlacementConfig(text.value)
   if (!parsed.ok) return
+  const reqErr = validateRequired(parsed.value)
+  if (reqErr) {
+    requiredError.value = reqErr
+    return
+  }
   emit('save', parsed.value)
 }
 </script>
@@ -220,6 +264,15 @@ function onSave() {
     <div v-if="open" class="cfg-body" :data-testid="tid('dialog')">
       <div class="placecfg-bar">
         <p class="placecfg-hint" role="note">{{ t('v2.chain.placeCfgHint') }}</p>
+        <button
+          type="button"
+          class="placecfg-guide-link"
+          :data-testid="tid('guide')"
+          @click="guideOpen = true"
+        >
+          <FcIcon name="ri-book-open-line" :size="13" />
+          {{ t('v2.plugins.configGuide') }}
+        </button>
         <div v-if="hasSchema" class="placecfg-modes" role="group">
           <button
             type="button"
@@ -285,6 +338,7 @@ function onSave() {
       <FcButton variant="primary" :loading="saving" :data-testid="tid('save')" @click="onSave">{{ t('common.save') }}</FcButton>
     </template>
   </FcDialog>
+  <PluginGuideDrawer v-model:open="guideOpen" :plugin-type-id="pluginTypeId" />
 </template>
 
 <style scoped lang="scss">
@@ -329,6 +383,25 @@ function onSave() {
   color: var(--app-text-secondary);
   background: var(--app-bg-muted);
   border-radius: var(--app-radius-md);
+}
+
+.placecfg-guide-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-color-primary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-md);
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--app-color-primary) 10%, transparent);
+  }
 }
 
 .placecfg-modes {

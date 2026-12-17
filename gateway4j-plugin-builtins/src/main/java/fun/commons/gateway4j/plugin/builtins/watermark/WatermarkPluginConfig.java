@@ -4,6 +4,10 @@ public class WatermarkPluginConfig {
 
     private boolean enabled = true;
     private String org = "企业";
+    /** 主文案 SpEL 模板（支持 #{#org}、#{#header['X-User-Nick']} 等；留空则沿用默认行为）。 */
+    private String textTemplate;
+    /** 副文案 SpEL 模板（留空则沿用默认行为）。 */
+    private String subTextTemplate;
     private String color = "rgba(200, 128, 128, 0.10)";
     private int width = 360;
     private int height = 180;
@@ -20,6 +24,10 @@ public class WatermarkPluginConfig {
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getOrg() { return org; }
     public void setOrg(String org) { this.org = org; }
+    public String getTextTemplate() { return textTemplate; }
+    public void setTextTemplate(String textTemplate) { this.textTemplate = textTemplate; }
+    public String getSubTextTemplate() { return subTextTemplate; }
+    public void setSubTextTemplate(String subTextTemplate) { this.subTextTemplate = subTextTemplate; }
     public String getColor() { return color; }
     public void setColor(String color) { this.color = color; }
     public int getWidth() { return width; }

@@ -85,9 +85,22 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
                 // NOTE: forward()/chain.filter() complete EMPTY (Mono<Void>), so a plain
                 // switchIfEmpty would fire after successful forwarding; only 404 when
                 // dispatch() itself produced no resolution.
-                .switchIfEmpty(Mono.defer(() -> resolved.get()
-                        ? Mono.empty()
-                        : respondNoBranchMatched(exchange, scgRoute)))
+                .switchIfEmpty(Mono.defer(() -> {
+                    if (resolved.get()) {
+                        return Mono.empty();
+                    }
+                    // OAuth2 回调（?authCode=&state=）或 /logout 落在域名入口 DISPATCH 路由且无子分支时，
+                    // 允许先交给下游 PluginExecutionFilter（如 DingTalkPlugin）短路处理，避免误报 40401。
+                    if (isAuthControlRequest(exchange)
+                            && !configService.composeChain(routeId).isEmpty()) {
+                        exchange.getAttributes().put(GatewayConstants.ROUTE_ID_KEY, routeId);
+                        return chain.filter(exchange)
+                                .then(Mono.defer(() -> exchange.getResponse().isCommitted()
+                                        ? Mono.empty()
+                                        : respondNoBranchMatched(exchange, scgRoute)));
+                    }
+                    return respondNoBranchMatched(exchange, scgRoute);
+                }))
                 // S17-B2：解析期「条件命中但目标不可解析」（草稿/未发布/不存在）→
                 // 502/50202 信封（含目标名）。只接本异常类型——DepthExceeded/
                 // CyclicReference 照旧上抛（管理面口径），转发期上游故障（chain.filter
@@ -113,6 +126,20 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
         log.debug("Dispatch forwarding route={} path={} to upstream={}",
                 resolved.routeId(), resolved.matchedPath(), resolved.upstreamUrl());
         return chain.filter(exchange);
+    }
+
+    private static boolean isAuthControlRequest(ServerWebExchange exchange) {
+        var params = exchange.getRequest().getQueryParams();
+        if (params.containsKey("authCode") && params.containsKey("state")) {
+            return true;
+        }
+        String path = exchange.getRequest().getPath().value();
+        if (path == null) {
+            return false;
+        }
+        return path.equals("/logout")
+                || path.endsWith("/logout")
+                || path.contains("/_dingtalk/");
     }
 
     /** Keeps the original request path/query; swaps scheme://authority to the target upstream. */

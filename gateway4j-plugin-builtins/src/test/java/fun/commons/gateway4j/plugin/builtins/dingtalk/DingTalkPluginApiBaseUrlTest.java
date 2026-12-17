@@ -78,7 +78,7 @@ class DingTalkPluginApiBaseUrlTest {
         Map<String, Object> kv = new LinkedHashMap<>();
         kv.put("appKey", "test-app-key");
         kv.put("appSecret", "test-app-secret");
-        kv.put("loginServer", "http://gw.example.test");
+        kv.put("loginServer", "http://localhost");
         kv.putAll(overrides);
         plugin.onConfigChange(new PluginConfig("dingtalk", JsonUtils.toCompactJson(kv), 1L));
     }

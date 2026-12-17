@@ -3,7 +3,7 @@
   <FcEmpty v-else-if="!schema?.config_schema?.properties || Object.keys(schema.config_schema.properties).length === 0" :title="t('route.noSchema')" />
   <div v-else>
     <div v-for="(value, key) in schema.config_schema.properties" :key="key">
-      <el-form-item class="fc-form-item" :label="value.title || key">
+      <el-form-item class="fc-form-item" :label="value.title || key" :required="isRequired(String(key))">
         <FcSelect
           v-if="value.type === 'string' && value.enum"
           v-model="model[key]"
@@ -12,14 +12,44 @@
         <el-input v-else-if="(value.type || 'string') === 'string'" v-model="model[key]" class="fc-input" :placeholder="value.title" maxlength="500" />
         <el-input-number v-else-if="value.type === 'integer' || value.type === 'number'" v-model="model[key]" :min="value.minimum" :max="value.maximum" :step="value.type === 'number' ? 0.01 : 1" style="width: 100%" />
         <FcSwitch v-else-if="value.type === 'boolean'" v-model="model[key]" />
-        <!-- 无 enum 的 array 字段：逗号分隔文本录入（可键入可整段粘贴，中英文逗号皆收） -->
-        <el-input
+        <!-- 无 enum 的 array 字段：独立项标签数组输入（回车/按钮/失焦逐项添加，不按逗号拆） -->
+        <div
           v-else-if="value.type === 'array' && !(value.items?.enum || []).length"
-          class="fc-input"
-          :model-value="csvText(model[key])"
-          placeholder="1.1.1.1,2.2.2.2"
-          @update:model-value="model[key] = csvToList($event)"
-        />
+          class="pdf-arr"
+          :data-testid="`pdf-arr-${String(key)}`"
+        >
+          <div v-if="toList(model[key]).length > 0" class="pdf-arr-tags">
+            <span
+              v-for="(item, idx) in toList(model[key])"
+              :key="`${String(key)}-${idx}-${item}`"
+              class="pdf-arr-tag"
+            >
+              <span class="pdf-arr-tag-text">{{ item }}</span>
+              <button
+                type="button"
+                class="pdf-arr-tag-del"
+                aria-label="remove"
+                @click="removeArrayItem(String(key), idx)"
+              >×</button>
+            </span>
+          </div>
+          <div class="pdf-arr-input-row">
+            <el-input
+              v-model="arrayDraft[String(key)]"
+              class="fc-input pdf-arr-input"
+              :placeholder="`${value.title || String(key)}（回车添加）`"
+              @keydown.enter.prevent="commitArrayDraft(String(key))"
+              @keydown.backspace="onArrayBackspace(String(key))"
+              @blur="commitArrayDraft(String(key))"
+            />
+            <button
+              type="button"
+              class="pdf-arr-add"
+              @mousedown.prevent
+              @click="commitArrayDraft(String(key))"
+            >+</button>
+          </div>
+        </div>
         <FcSelect
           v-else-if="value.type === 'array'"
           v-model="model[key]"
@@ -57,6 +87,11 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: any): void }>()
 const model = ref<Record<string, any>>({ ...(props.modelValue ?? {}) })
 const schema = ref<any>(null)
 const loading = ref(false)
+
+function isRequired(key: string): boolean {
+  const req = schema.value?.config_schema?.required
+  return Array.isArray(req) && req.includes(key)
+}
 /**
  * S13-U3 返工（2026-11-27）：v-model 回环修复（探针实测复现）。
  * 旧 `syncingFromProp` 守卫是【同步置位】——props 观察器里置 true / 复制 / 置 false 一气呵成，
@@ -93,20 +128,36 @@ watch(model, (v) => {
   }
 }, { deep: true })
 
-/** 无 enum 的 array 字段（items.type:string，安全插件 IP 白/黑名单形态）：逗号分隔文本 ⇄
- *  string[]。FcSelect multiple + 空 options 打不进字也不能建项，表单模式对该字段形同不可用；
- *  逗号分隔可键入可整段粘贴（中英文逗号皆收）。有 enum 的数组字段仍走多选下拉，行为不变。 */
-function csvText(v: unknown): string {
+const arrayDraft = ref<Record<string, string>>({})
+
+function toList(v: unknown): string[] {
   return Array.isArray(v)
-    ? v.map((x) => String(x ?? '').trim()).filter((s) => s !== '').join(',')
-    : ''
+    ? v.map((x) => String(x ?? '').trim()).filter((s) => s !== '')
+    : []
 }
 
-function csvToList(v: unknown): string[] {
-  return String(v ?? '')
-    .split(/[,，]/)
-    .map((s) => s.trim())
-    .filter((s) => s !== '')
+function commitArrayDraft(key: string) {
+  const raw = (arrayDraft.value[key] ?? '').trim()
+  if (!raw) return
+  const current = toList(model.value[key])
+  if (!current.includes(raw)) {
+    model.value[key] = [...current, raw]
+  }
+  arrayDraft.value[key] = ''
+}
+
+function removeArrayItem(key: string, idx: number) {
+  const current = toList(model.value[key])
+  current.splice(idx, 1)
+  model.value[key] = current
+}
+
+function onArrayBackspace(key: string) {
+  if ((arrayDraft.value[key] ?? '') !== '') return
+  const current = toList(model.value[key])
+  if (current.length > 0) {
+    model.value[key] = current.slice(0, -1)
+  }
 }
 
 onMounted(async () => {
@@ -139,6 +190,92 @@ onMounted(async () => {
   }
 })
 </script>
-<style scoped>
+<style scoped lang="scss">
 .loading { padding: 16px; color: var(--app-text-secondary); }
+
+.pdf-arr {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pdf-arr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pdf-arr-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px 2px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-family: var(--app-font-mono, ui-monospace, monospace);
+  color: var(--app-text);
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: 6px;
+}
+
+.pdf-arr-tag-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-arr-tag-del {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--app-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--app-color-danger);
+    background: color-mix(in srgb, var(--app-color-danger) 12%, transparent);
+  }
+}
+
+.pdf-arr-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.pdf-arr-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-arr-add {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--app-text);
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-md);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--app-color-primary);
+    color: var(--app-color-primary);
+  }
+}
 </style>

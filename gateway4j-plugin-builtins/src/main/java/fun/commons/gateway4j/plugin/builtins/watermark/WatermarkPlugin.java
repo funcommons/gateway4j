@@ -95,8 +95,9 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
      * 禁止依赖外部资源，自包含执行。
      */
     private static final String INLINE_SCRIPT_BODY = """
-            var mainText = cfg.org + '内部系统';
-            var subText = '未经授权 禁止外传';
+            var mainText = cfg.mainText !== undefined ? cfg.mainText : (cfg.org + '内部系统');
+            var subText = cfg.subText !== undefined ? cfg.subText : '未经授权 禁止外传';
+            var serverTemplated = cfg.mainText !== undefined || cfg.subText !== undefined;
             var destroyed = false;
             function getCookie(name) {
               var raw = '; ' + document.cookie;
@@ -234,7 +235,9 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
                 return false;
               }
             }
-            resolveIdentity();
+            if (!serverTemplated) {
+              resolveIdentity();
+            }
             if (inTopWindow()) {
               window.addEventListener('message', function (e) {
                 if (e.data && e.data.type === 'watermarkCheck') {
@@ -317,7 +320,16 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         // 解析应用（详见 GatewayConstants 契约）；重试重订阅经 REGISTERED_ONCE_ATTR
         // 收口（只注册一次，水印不注入两次）。
         if (exchange.getAttributes().putIfAbsent(REGISTERED_ONCE_ATTR, Boolean.TRUE) == null) {
-            ResponseDecoration.decorate(exchange, response -> new WatermarkDecorator(response, cfg));
+            boolean hasMainTpl = cfg.getTextTemplate() != null && !cfg.getTextTemplate().isBlank();
+            boolean hasSubTpl = cfg.getSubTextTemplate() != null && !cfg.getSubTextTemplate().isBlank();
+            String resolvedMain = hasMainTpl
+                    ? WatermarkSpelEvaluator.evaluate(cfg.getTextTemplate(), exchange, cfg, cfg.getOrg() + "内部系统")
+                    : null;
+            String resolvedSub = hasSubTpl
+                    ? WatermarkSpelEvaluator.evaluate(cfg.getSubTextTemplate(), exchange, cfg, "未经授权 禁止外传")
+                    : null;
+            ResponseDecoration.decorate(exchange,
+                    response -> new WatermarkDecorator(response, cfg, resolvedMain, resolvedSub));
         }
         return chain.execute(exchange);
     }
@@ -339,26 +351,38 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
     }
 
     String buildScriptTag(WatermarkPluginConfig cfg) {
+        return buildScriptTag(cfg, null, null);
+    }
+
+    String buildScriptTag(WatermarkPluginConfig cfg, String resolvedMainText, String resolvedSubText) {
         String scriptUrl = cfg.getScriptUrl();
         if (scriptUrl != null && !scriptUrl.isEmpty()) {
             return buildExternalBootstrap(scriptUrl, cfg);
         }
-        return "<script>(function(){" + inlineConfigLiteral(cfg) + INLINE_SCRIPT_BODY + "})();</script>";
+        return "<script>(function(){" + inlineConfigLiteral(cfg, resolvedMainText, resolvedSubText) + INLINE_SCRIPT_BODY + "})();</script>";
     }
 
-    /** 内联脚本的 cfg 字面量：org/cookieName/nickCookie/color/width/height/fontSize/rotate/markId。 */
-    private String inlineConfigLiteral(WatermarkPluginConfig cfg) {
-        return "var cfg={"
-                + "org:'" + escape(cfg.getOrg()) + "',"
-                + "cookieName:'" + escape(cfg.getSessionCookieName()) + "',"
-                + "nickCookie:'" + escape(NICK_COOKIE) + "',"
-                + "color:'" + escape(cfg.getColor()) + "',"
-                + "width:" + cfg.getWidth() + ","
-                + "height:" + cfg.getHeight() + ","
-                + "fontSize:" + cfg.getFontSize() + ","
-                + "rotate:" + cfg.getRotate() + ","
-                + "markId:'" + MARK_ID + "'"
-                + "};";
+    /** 内联脚本的 cfg 字面量：org/cookieName/nickCookie/color/width/height/fontSize/rotate/markId (+ 可选服务端求值文案)。 */
+    private String inlineConfigLiteral(WatermarkPluginConfig cfg, String resolvedMainText, String resolvedSubText) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("var cfg={")
+                .append("org:'").append(escape(cfg.getOrg())).append("',");
+        if (resolvedMainText != null) {
+            sb.append("mainText:'").append(escape(resolvedMainText)).append("',");
+        }
+        if (resolvedSubText != null) {
+            sb.append("subText:'").append(escape(resolvedSubText)).append("',");
+        }
+        sb.append("cookieName:'").append(escape(cfg.getSessionCookieName())).append("',")
+                .append("nickCookie:'").append(escape(NICK_COOKIE)).append("',")
+                .append("color:'").append(escape(cfg.getColor())).append("',")
+                .append("width:").append(cfg.getWidth()).append(",")
+                .append("height:").append(cfg.getHeight()).append(",")
+                .append("fontSize:").append(cfg.getFontSize()).append(",")
+                .append("rotate:").append(cfg.getRotate()).append(",")
+                .append("markId:'").append(MARK_ID).append("'")
+                .append("};");
+        return sb.toString();
     }
 
     /**
@@ -382,17 +406,27 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
     }
 
     private String escape(String s) {
-        return s == null ? "" : s.replace("'", "\\'");
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\r", "")
+                .replace("\n", " ")
+                .replace("</", "<\\/");
     }
 
     private class WatermarkDecorator extends ServerHttpResponseDecorator {
 
         /** 生效配置（S24 位置模型：execute 入口捕获，写回时不再回读实例字段）。 */
         private final WatermarkPluginConfig cfg;
+        private final String resolvedMainText;
+        private final String resolvedSubText;
 
-        WatermarkDecorator(ServerHttpResponse response, WatermarkPluginConfig cfg) {
+        WatermarkDecorator(ServerHttpResponse response, WatermarkPluginConfig cfg,
+                           String resolvedMainText, String resolvedSubText) {
             super(response);
             this.cfg = cfg;
+            this.resolvedMainText = resolvedMainText;
+            this.resolvedSubText = resolvedSubText;
         }
 
         @Override
@@ -483,7 +517,7 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         }
 
         private String injectScript(String html) {
-            String scriptTag = buildScriptTag(cfg);
+            String scriptTag = buildScriptTag(cfg, resolvedMainText, resolvedSubText);
             String trimmed = html.trim();
             int index = trimmed.toLowerCase(Locale.ROOT).lastIndexOf("</body>");
             if (index > 0) {

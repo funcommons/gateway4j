@@ -67,6 +67,8 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
      * （S24-B2a A2 收口：原先两个独立 volatile 字段各自发布，有拼接窗口）。
      */
     private volatile ChainIndex chainIndex = ChainIndex.EMPTY;
+    /** 四层模型反向父节点索引（targetRouteId → sourceRouteId，装载期构建，O(1) 回溯祖先插件）。 */
+    private volatile Map<Long, Long> conditionParentByTarget = Map.of();
 
     /**
      * 链索引快照（共享段 + 逐路由路由段）。两个部分均为不可变拷贝；构造时 null 归空。
@@ -155,6 +157,15 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
     public void loadAllConfig() {
         List<Route> routes = routeLoader.get();
         List<RouteCondition> conditions = conditionLoader.get();
+        Map<Long, Long> parentByTarget = new HashMap<>();
+        if (conditions != null) {
+            for (RouteCondition c : conditions) {
+                if (c.getTargetRouteId() != null && c.getRouteId() != null) {
+                    parentByTarget.putIfAbsent(c.getTargetRouteId(), c.getRouteId());
+                }
+            }
+        }
+        this.conditionParentByTarget = Map.copyOf(parentByTarget);
         List<Plugin> plugins = pluginLoader.get();
         List<RoutePluginBinding> bindings = bindingLoader.get();
 
@@ -374,26 +385,83 @@ public class ConfigService implements org.springframework.context.EnvironmentAwa
      * 正是 S14-B4 修的病，在位置模型下的等价物）。{@code routeId = null} → 只有共享段。
      */
     public List<ChainEntry> composeChain(Long routeId) {
+        return composeChainForPath(routeId == null ? List.of() : List.of(routeId));
+    }
+
+    /**
+     * 四层模型多级链路插件装配（网关共享段 → 祖先域名 → 路径节点 → 服务节点）：
+     * 按传入的 {@code routeChain}（外→内）并沿 parentRouteId / gw_route_condition 自动补齐祖先节点，
+     * 逐层合并插件绑定，内层同插件定义（rowId）覆盖外层位置与生效配置。
+     */
+    public List<ChainEntry> composeChainForPath(List<Long> routeChain) {
         ChainIndex snapshot = chainIndex;
         List<ChainEntry> shared = snapshot.shared();
-        List<ChainEntry> routeSegment = routeId == null
-                ? List.of()
-                : snapshot.routes().getOrDefault(routeId, List.of());
-        if (routeSegment.isEmpty()) {
+        if (routeChain == null || routeChain.isEmpty()) {
             return shared;
         }
-        Set<Long> coveredRowIds = new LinkedHashSet<>();
-        for (ChainEntry entry : routeSegment) {
-            coveredRowIds.add(entry.rowId());
-        }
-        List<ChainEntry> composed = new ArrayList<>(shared.size() + routeSegment.size());
-        for (ChainEntry entry : shared) {
-            if (!coveredRowIds.contains(entry.rowId())) {
-                composed.add(entry);
+        // 沿首节点向上回溯祖先（parentRouteId 优先，其次 condition 反向边），保证从子路径入口进入时
+        // 也能继承父域名节点上绑定的插件（如 * 上的 dingtalk / watermark）。
+        List<Long> fullPath = new ArrayList<>();
+        Set<Long> visited = new LinkedHashSet<>();
+        Long head = routeChain.get(0);
+        if (head != null) {
+            List<Long> ancestors = new ArrayList<>();
+            Long cur = findParentRouteId(head);
+            while (cur != null && visited.add(cur)) {
+                ancestors.add(cur);
+                cur = findParentRouteId(cur);
+            }
+            for (int i = ancestors.size() - 1; i >= 0; i--) {
+                fullPath.add(ancestors.get(i));
             }
         }
-        composed.addAll(routeSegment);
+        for (Long id : routeChain) {
+            if (id != null && visited.add(id)) {
+                fullPath.add(id);
+            }
+        }
+
+        List<List<ChainEntry>> layers = new ArrayList<>(fullPath.size() + 1);
+        layers.add(shared);
+        boolean hasRoutePlugin = false;
+        for (Long id : fullPath) {
+            List<ChainEntry> seg = snapshot.routes().getOrDefault(id, List.of());
+            if (!seg.isEmpty()) {
+                layers.add(seg);
+                hasRoutePlugin = true;
+            }
+        }
+        if (!hasRoutePlugin) {
+            return shared;
+        }
+
+        // 从内向外记录已被内层覆盖的插件 rowId，外层只保留未被覆盖的项
+        List<List<ChainEntry>> filteredReversed = new ArrayList<>(layers.size());
+        Set<Long> coveredRowIds = new LinkedHashSet<>();
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            List<ChainEntry> layer = layers.get(i);
+            List<ChainEntry> kept = new ArrayList<>(layer.size());
+            for (ChainEntry entry : layer) {
+                if (coveredRowIds.add(entry.rowId())) {
+                    kept.add(entry);
+                }
+            }
+            filteredReversed.add(kept);
+        }
+        List<ChainEntry> composed = new ArrayList<>();
+        for (int i = filteredReversed.size() - 1; i >= 0; i--) {
+            composed.addAll(filteredReversed.get(i));
+        }
         return List.copyOf(composed);
+    }
+
+    /** 查找路由的父节点 ID：优先 parent_route_id，缺省再查 condition 指向该节点的源路由（O(1)）。 */
+    private Long findParentRouteId(Long routeId) {
+        Route r = routeCache.getRoute(routeId);
+        if (r != null && r.getParentRouteId() != null) {
+            return r.getParentRouteId();
+        }
+        return conditionParentByTarget.get(routeId);
     }
 
     /**

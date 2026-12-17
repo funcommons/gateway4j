@@ -50,34 +50,38 @@ async function factory(modelValue: Record<string, unknown>) {
   return wrapper
 }
 
-describe('PluginDynamicForm — 无 enum array 字段（逗号分隔录入）', () => {
-  it('录入 2 个自由值 → emit [\'1.1.1.1\',\'2.2.2.2\']（trim + 中英文逗号皆收）', async () => {
+describe('PluginDynamicForm — 无 enum array 字段（逐项数组标签录入）', () => {
+  it('回车逐项录入 2 个自由值 → emit [\'1.1.1.1\',\'2.2.2.2\']（含逗号的值不拆断）', async () => {
     const wrapper = await factory({ whitelist: [] })
     const emitted = wrapper.emitted('update:modelValue') ?? []
     const before = emitted.length
-    // whitelist 是 schema 首字段 → 表单里第一个 input（FcInput 原生输入）
-    const input = wrapper.find('input')
-    expect(input.exists(), '无 enum array 字段渲染为文本输入而非空下拉').toBe(true)
+    const input = wrapper.find('.pdf-arr-input input')
+    expect(input.exists(), '无 enum array 字段渲染为数组标签输入').toBe(true)
     expect(wrapper.findAll('.fc-select').length, '有 enum 的数组字段仍是多选下拉').toBe(1)
-    await input.setValue('1.1.1.1, 2.2.2.2')
+
+    await input.setValue('1.1.1.1')
+    await input.trigger('keydown.enter')
     await flushPromises()
+    await input.setValue('2.2.2.2')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+
     const calls = wrapper.emitted('update:modelValue') ?? []
     expect(calls.length).toBeGreaterThan(before)
     expect(calls.at(-1)?.[0]).toEqual({ whitelist: ['1.1.1.1', '2.2.2.2'], tags: [] })
   })
 
-  it('回显已有值（数组 → 逗号串）与清空回落 []', async () => {
+  it('回显已有值（标签渲染）并支持点击 × 移除回落 []', async () => {
     const wrapper = await factory({ whitelist: ['10.0.0.1', '10.0.0.2'] })
-    const input = wrapper.find('input')
-    expect((input.element as HTMLInputElement).value).toBe('10.0.0.1,10.0.0.2')
-    await input.setValue('')
+    const tags = wrapper.findAll('.pdf-arr-tag-text')
+    expect(tags.map((t) => t.text().trim())).toEqual(['10.0.0.1', '10.0.0.2'])
+
+    await wrapper.findAll('.pdf-arr-tag-del')[0].trigger('click')
     await flushPromises()
+    await wrapper.findAll('.pdf-arr-tag-del')[0].trigger('click')
+    await flushPromises()
+
     const calls = wrapper.emitted('update:modelValue') ?? []
     expect(calls.at(-1)?.[0]).toEqual({ whitelist: [], tags: [] })
-    // 中文逗号同收
-    await input.setValue('1.1.1.1，2.2.2.2')
-    await flushPromises()
-    const calls2 = wrapper.emitted('update:modelValue') ?? []
-    expect(calls2.at(-1)?.[0]).toEqual({ whitelist: ['1.1.1.1', '2.2.2.2'], tags: [] })
   })
 })

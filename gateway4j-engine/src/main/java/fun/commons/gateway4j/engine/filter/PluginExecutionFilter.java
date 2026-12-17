@@ -195,6 +195,10 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
             log.debug("Response committed before forward, skipping forward");
             return Mono.empty();
         }
+        if (forwarding.getAttribute(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR) == null) {
+            // 无上游转发目标（例如 DISPATCH 无分支放行给认证插件但插件未短路）：交回外层兜底 40401
+            return Mono.empty();
+        }
         applyRewrite(forwarding);
         return chain.filter(forwarding)
                 .doOnSubscribe(s -> clearForwardFailureMarkers(entry))
@@ -314,7 +318,16 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
      */
     private List<GatewayPlugin> compose(Long routeId, ServerWebExchange exchange) {
         List<GatewayPlugin> composed = new ArrayList<>();
-        appendInstances(composed, configService.composeChain(routeId), exchange);
+        List<Long> chain = null;
+        Object resolvedAttr = exchange.getAttribute(GatewayConstants.RESOLVED_ROUTE_KEY);
+        if (resolvedAttr instanceof fun.commons.gateway4j.engine.route.dispatcher.ResolvedRoute resolved
+                && resolved.dispatchPath() != null
+                && !resolved.dispatchPath().isEmpty()) {
+            chain = resolved.dispatchPath();
+        } else if (routeId != null) {
+            chain = List.of(routeId);
+        }
+        appendInstances(composed, configService.composeChainForPath(chain), exchange);
         return composed;
     }
 

@@ -133,8 +133,8 @@
       </ul>
     </div>
 
-    <!-- 生命周期操作区（发布 / 下线 / 复制 / 删除） -->
-    <div class="ov-actions" data-testid="rt-overview-actions">
+    <!-- 生命周期操作区（发布 / 下线 / 复制 / 删除；存在未保存修改时互斥隐藏，先保存或重置） -->
+    <div v-if="!(canSaveEdit && dirty)" class="ov-actions" data-testid="rt-overview-actions">
       <FcButton
         v-for="item in menuItems"
         :key="item.key"
