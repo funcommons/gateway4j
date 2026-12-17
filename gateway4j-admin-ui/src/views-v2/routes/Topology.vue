@@ -965,9 +965,14 @@ function normalizeConditionPrefix(raw?: string | null): string {
   return stripped && stripped !== '/' ? stripped : ''
 }
 
-// ── 拖线一步直连：域名 → 路径 / 路径 → 服务；悬停连线中点 × 一键断开 ───────
+// ── 拖线一步直连：域名 → 路径 / N 路径 → 1 服务（换绑自动替换旧服务连线） ───
 async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> {
   if (!canEditRoutePerm.value || !source.routeId || !target.routeId) return
+  if (source.routeId === target.routeId) return
+
+  const existingFromSource = edges.value.filter((e) => e.editable && e.from === source.routeId)
+  if (existingFromSource.some((e) => e.to === target.routeId)) return
+
   // 优先取目标路径（域名 → 路径）；目标无路径（如路径 → 服务）时继承源路径节点的前缀；
   // 两者均无具体路径（如域名直接拖线到无路径服务）则拒绝静默兜 '/'，避免产生吞全流量的条件。
   const targetPrefix = normalizeConditionPrefix(routeInfo.value.get(target.routeId)?.path)
@@ -977,6 +982,17 @@ async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> 
     toast.warning(t('v2.routeTopology.connectNeedPath'))
     return
   }
+
+  // N 路径 → 1 服务：单条路径最多指向 1 个服务；连向新服务时自动替换旧服务连线。
+  const isTargetService =
+    target.nodeRole === 'service' || routeById.value.get(target.routeId)?.route_type === 'BACKEND'
+  const oldServiceEdges = isTargetService
+    ? existingFromSource.filter((e) => {
+        const node = nodes.value.find((n) => n.routeId === e.to)
+        return node?.nodeRole === 'service' || routeById.value.get(e.to)?.route_type === 'BACKEND'
+      })
+    : []
+
   try {
     await addCondition(source.routeId, {
       condition_type: 'PATH',
@@ -986,7 +1002,32 @@ async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> 
       target_route_id: target.routeId,
       priority: 1
     })
-    toast.success(t('common.success'))
+
+    if (oldServiceEdges.length > 0) {
+      let treeBranches: any[] | null = null
+      for (const oldEdge of oldServiceEdges) {
+        let condId = oldEdge.conditionId
+        if (!condId) {
+          if (treeBranches == null) {
+            try {
+              const tree = await fetchDecisionTree(source.routeId)
+              treeBranches = Array.isArray(tree?.children) ? tree.children : []
+            } catch {
+              treeBranches = []
+            }
+          }
+          const match = treeBranches.find((b: any) => String(b?.target_route_id ?? '') === oldEdge.to)
+          const rawId = match?.condition_id ?? match?.id
+          if (rawId != null) condId = String(rawId)
+        }
+        if (condId) {
+          await deleteCondition(source.routeId, condId)
+        }
+      }
+      toast.success(t('v2.routeTopology.connectSwitched'))
+    } else {
+      toast.success(t('common.success'))
+    }
     await reloadAll()
   } catch (e: any) {
     toast.error(e?.message || t('common.saveFailed'))

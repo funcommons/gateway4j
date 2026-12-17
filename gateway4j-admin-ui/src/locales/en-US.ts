@@ -580,6 +580,7 @@ export default {
       predicateCount: 'Predicates:{n}',
       dragConnectHint: 'Drag ports to connect domain → path → service',
       connectNeedPath: 'Connect via a path node or configure a match path before linking',
+      connectSwitched: 'Target service switched',
       empty: 'No routes yet; the topology map appears here after you create the first route',
     },
     edgeRule: {

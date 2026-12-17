@@ -573,6 +573,7 @@ export default {
       predicateCount: '谓词:{n}',
       dragConnectHint: '拖动连线建立域名 → 路径 → 服务关系',
       connectNeedPath: '请先通过路径节点连接，或为目标节点配置匹配路径后再连线',
+      connectSwitched: '已切换目标服务',
       empty: '暂无路由，创建第一条路由后这里会显示拓扑地图',
     },
     edgeRule: {
