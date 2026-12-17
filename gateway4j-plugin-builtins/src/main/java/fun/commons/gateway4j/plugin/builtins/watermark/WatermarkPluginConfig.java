@@ -20,6 +20,23 @@ public class WatermarkPluginConfig {
     /** 是否剥离 Content-Security-Policy 响应头；缺省 false=保留，仅在注入路径生效。 */
     private boolean stripCsp = false;
 
+    /** 是否启用隐藏暗水印（极小字号 + 肉眼不可见微色差，机器通道增强可见）。 */
+    private boolean blindEnabled = false;
+    /** 暗水印文案 SpEL 模板（默认：用户ID + 服务端时间）。 */
+    private String blindTemplate = "#{#header['X-User'] ?: #clientIp} #{#now}";
+    /** 暗水印透明度（8-bit 有效下限 ~0.004，推荐 0.012~0.02，对应 3~5 色阶）。 */
+    private double blindAlpha = 0.015;
+    /** 暗水印基色（默认纯蓝 #0000ff：人眼对蓝通道最不敏感且深浅色背景均有色差）。 */
+    private String blindColor = "#0000ff";
+    /** 暗水印小字号（px）。 */
+    private int blindFontSize = 11;
+    /** 暗水印密铺单元格宽（px）。 */
+    private int blindWidth = 180;
+    /** 暗水印密铺单元格高（px）。 */
+    private int blindHeight = 80;
+    /** 暗水印旋转角度（小角度更利于 OCR 识别）。 */
+    private int blindRotate = -10;
+
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getOrg() { return org; }
@@ -46,4 +63,20 @@ public class WatermarkPluginConfig {
     public void setSessionCookieName(String sessionCookieName) { this.sessionCookieName = sessionCookieName; }
     public boolean isStripCsp() { return stripCsp; }
     public void setStripCsp(boolean stripCsp) { this.stripCsp = stripCsp; }
+    public boolean isBlindEnabled() { return blindEnabled; }
+    public void setBlindEnabled(boolean blindEnabled) { this.blindEnabled = blindEnabled; }
+    public String getBlindTemplate() { return blindTemplate; }
+    public void setBlindTemplate(String blindTemplate) { this.blindTemplate = blindTemplate; }
+    public double getBlindAlpha() { return blindAlpha; }
+    public void setBlindAlpha(double blindAlpha) { this.blindAlpha = blindAlpha; }
+    public String getBlindColor() { return blindColor; }
+    public void setBlindColor(String blindColor) { this.blindColor = blindColor; }
+    public int getBlindFontSize() { return blindFontSize; }
+    public void setBlindFontSize(int blindFontSize) { this.blindFontSize = blindFontSize; }
+    public int getBlindWidth() { return blindWidth; }
+    public void setBlindWidth(int blindWidth) { this.blindWidth = blindWidth; }
+    public int getBlindHeight() { return blindHeight; }
+    public void setBlindHeight(int blindHeight) { this.blindHeight = blindHeight; }
+    public int getBlindRotate() { return blindRotate; }
+    public void setBlindRotate(int blindRotate) { this.blindRotate = blindRotate; }
 }

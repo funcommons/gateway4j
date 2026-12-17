@@ -146,6 +146,7 @@ public class BuiltinPluginTypeRegistry {
                         str("appSecret", "应用 AppSecret（Client Secret）"),
                         str("loginServer", "登录中心地址（必填，需与钉钉应用回调对应：{loginServer}/_dingtalk/callback）"),
                         str("cookieName", "Token Cookie 名"),
+                        boolDef("stripGatewayCookies", "转发上游前剥离网关 Cookie（防止上游获取 fu-gw-token / fu-gw-nick）", true),
                         arr("excludePaths", "排除路径"), arr("excludeFileExt", "排除文件扩展名"),
                         pwdEnc("stateSecret", "State CSRF 密钥", "缺省从 appSecret 派生（SHA-256）"),
                         numDef("stateTimeout", "State 时效(秒)", 300),
@@ -164,7 +165,15 @@ public class BuiltinPluginTypeRegistry {
                         num("fontSize", "字号"), num("rotate", "旋转角度"), num("maxBodyLength", "注入体长度上限"),
                         str("scriptUrl", "自定义水印脚本 URL"),
                         strDef("sessionCookieName", "会话 Cookie 名", "fu-gw-token"),
-                        boolDef("stripCsp", "剥离 CSP 头", false))));
+                        boolDef("stripCsp", "剥离 CSP 头", false),
+                        boolDef("blindEnabled", "启用隐藏暗水印（微色差肉眼不可见，机器可还原）", false),
+                        strDef("blindTemplate", "暗水印模板（SpEL，默认用户ID+时间）", "#{#header['X-User'] ?: #clientIp} #{#now}"),
+                        numDecDef("blindAlpha", "暗水印透明度（0.005~0.15，默认 0.015 约 4 色阶）", 0.015),
+                        strDef("blindColor", "暗水印通道基色（默认 #0000ff 蓝通道，深浅背景通用）", "#0000ff"),
+                        numDef("blindFontSize", "暗水印小字号(px)", 11),
+                        numDef("blindWidth", "暗水印密铺宽(px)", 180),
+                        numDef("blindHeight", "暗水印密铺高(px)", 80),
+                        numDef("blindRotate", "暗水印旋转角度", -10))));
     }
 
     public List<BuiltinType> listAll() {
@@ -254,6 +263,10 @@ public class BuiltinPluginTypeRegistry {
 
     private String numDef(String name, String title, long def) {
         return field(name, title, "{\"type\":\"integer\",\"title\":\"@t\",\"default\":" + def + "}");
+    }
+
+    private String numDecDef(String name, String title, double def) {
+        return field(name, title, "{\"type\":\"number\",\"title\":\"@t\",\"default\":" + def + "}");
     }
 
     private String boolDef(String name, String title, boolean def) {

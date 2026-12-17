@@ -79,6 +79,10 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
 
     /** 水印图层 DOM id。 */
     private static final String MARK_ID = "gw-watermark";
+    /** 隐藏暗水印图层 DOM id。 */
+    private static final String BLIND_MARK_ID = "gw-blind-watermark";
+    /** 默认暗水印 SpEL 模板（用户ID + 服务端时间）。 */
+    private static final String DEFAULT_BLIND_TEMPLATE = "#{#header['X-User'] ?: #clientIp} #{#now}";
     /** 外链引导引用的全局构造器名（保持既有 scriptUrl 用户兼容）。 */
     private static final String EXTERNAL_GLOBAL_NAME = "FuSecurityWatermark";
     /** 外链引导的防重复实例化全局开关名。 */
@@ -183,14 +187,43 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
               ctx.fillText(subText, canvas.width / 2, canvas.height / 2 + cfg.fontSize / 1.8);
               return canvas.toDataURL();
             }
-            function render() {
-              if (destroyed) {
-                return null;
+            function blindRgba(hex, alpha) {
+              var a = Math.max(0.005, Math.min(0.15, Number(alpha) || 0.015));
+              if (hex && hex.indexOf('rgb') === 0) {
+                return hex;
               }
-              var layer = document.getElementById(cfg.markId);
+              var h = String(hex || '#0000ff').replace('#', '');
+              if (h.length === 3) {
+                h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+              }
+              var r = parseInt(h.slice(0, 2), 16) || 0;
+              var g = parseInt(h.slice(2, 4), 16) || 0;
+              var b = parseInt(h.slice(4, 6), 16);
+              if (isNaN(b)) b = 255;
+              return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+            }
+            function createBlindPattern() {
+              var bw = Math.max(80, Number(cfg.blindWidth) || 180);
+              var bh = Math.max(40, Number(cfg.blindHeight) || 80);
+              var canvas = document.createElement('canvas');
+              canvas.width = bw;
+              canvas.height = bh;
+              var ctx = canvas.getContext('2d');
+              ctx.font = (Number(cfg.blindFontSize) || 11) + 'px monospace';
+              ctx.fillStyle = blindRgba(cfg.blindColor, cfg.blindAlpha);
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.translate(bw / 2, bh / 2);
+              ctx.rotate((Number(cfg.blindRotate) || 0) * Math.PI / 180);
+              ctx.translate(-bw / 2, -bh / 2);
+              ctx.fillText(cfg.blindText, bw / 2, bh / 2);
+              return canvas.toDataURL();
+            }
+            function ensureLayer(id, zIndex) {
+              var layer = document.getElementById(id);
               if (!layer) {
                 layer = document.createElement('div');
-                layer.id = cfg.markId;
+                layer.id = id;
                 var s = layer.style;
                 s.position = 'fixed';
                 s.top = '0';
@@ -198,11 +231,22 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
                 s.width = '100%';
                 s.height = '100%';
                 s.pointerEvents = 'none';
-                s.zIndex = '99999';
+                s.zIndex = zIndex;
                 s.backgroundRepeat = 'repeat';
                 document.body.appendChild(layer);
               }
+              return layer;
+            }
+            function render() {
+              if (destroyed) {
+                return null;
+              }
+              var layer = ensureLayer(cfg.markId, '99999');
               layer.style.backgroundImage = 'url(' + createPattern() + ')';
+              if (cfg.blindText && cfg.blindMarkId) {
+                var blind = ensureLayer(cfg.blindMarkId, '99998');
+                blind.style.backgroundImage = 'url(' + createBlindPattern() + ')';
+              }
               return layer;
             }
             function observeDOM() {
@@ -213,7 +257,8 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
                 for (var i = 0; i < mutations.length; i++) {
                   var removed = mutations[i].removedNodes;
                   for (var j = 0; j < removed.length; j++) {
-                    if (removed[j] && removed[j].id === cfg.markId) {
+                    var node = removed[j];
+                    if (node && (node.id === cfg.markId || (cfg.blindMarkId && node.id === cfg.blindMarkId))) {
                       render();
                       return;
                     }
@@ -226,6 +271,12 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
               var layer = document.getElementById(cfg.markId);
               if (layer) {
                 layer.remove();
+              }
+              if (cfg.blindMarkId) {
+                var blind = document.getElementById(cfg.blindMarkId);
+                if (blind) {
+                  blind.remove();
+                }
               }
             }
             function inTopWindow() {
@@ -328,8 +379,16 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
             String resolvedSub = hasSubTpl
                     ? WatermarkSpelEvaluator.evaluate(cfg.getSubTextTemplate(), exchange, cfg, "未经授权 禁止外传")
                     : null;
+            String resolvedBlind = null;
+            if (cfg.isBlindEnabled()) {
+                String blindTpl = (cfg.getBlindTemplate() != null && !cfg.getBlindTemplate().isBlank())
+                        ? cfg.getBlindTemplate()
+                        : DEFAULT_BLIND_TEMPLATE;
+                resolvedBlind = WatermarkSpelEvaluator.evaluate(blindTpl, exchange, cfg, "");
+            }
+            String finalBlind = resolvedBlind;
             ResponseDecoration.decorate(exchange,
-                    response -> new WatermarkDecorator(response, cfg, resolvedMain, resolvedSub));
+                    response -> new WatermarkDecorator(response, cfg, resolvedMain, resolvedSub, finalBlind));
         }
         return chain.execute(exchange);
     }
@@ -355,15 +414,23 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
     }
 
     String buildScriptTag(WatermarkPluginConfig cfg, String resolvedMainText, String resolvedSubText) {
+        return buildScriptTag(cfg, resolvedMainText, resolvedSubText, null);
+    }
+
+    String buildScriptTag(WatermarkPluginConfig cfg, String resolvedMainText,
+                          String resolvedSubText, String resolvedBlindText) {
         String scriptUrl = cfg.getScriptUrl();
         if (scriptUrl != null && !scriptUrl.isEmpty()) {
             return buildExternalBootstrap(scriptUrl, cfg);
         }
-        return "<script>(function(){" + inlineConfigLiteral(cfg, resolvedMainText, resolvedSubText) + INLINE_SCRIPT_BODY + "})();</script>";
+        return "<script>(function(){"
+                + inlineConfigLiteral(cfg, resolvedMainText, resolvedSubText, resolvedBlindText)
+                + INLINE_SCRIPT_BODY + "})();</script>";
     }
 
-    /** 内联脚本的 cfg 字面量：org/cookieName/nickCookie/color/width/height/fontSize/rotate/markId (+ 可选服务端求值文案)。 */
-    private String inlineConfigLiteral(WatermarkPluginConfig cfg, String resolvedMainText, String resolvedSubText) {
+    /** 内联脚本的 cfg 字面量：org/cookieName/nickCookie/color/width/height/fontSize/rotate/markId (+ 可选服务端求值文案与暗水印)。 */
+    private String inlineConfigLiteral(WatermarkPluginConfig cfg, String resolvedMainText,
+                                       String resolvedSubText, String resolvedBlindText) {
         StringBuilder sb = new StringBuilder();
         sb.append("var cfg={")
                 .append("org:'").append(escape(cfg.getOrg())).append("',");
@@ -372,6 +439,17 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         }
         if (resolvedSubText != null) {
             sb.append("subText:'").append(escape(resolvedSubText)).append("',");
+        }
+        if (resolvedBlindText != null && !resolvedBlindText.isEmpty()) {
+            double clampedAlpha = Math.max(0.005, Math.min(0.15, cfg.getBlindAlpha()));
+            sb.append("blindText:'").append(escape(resolvedBlindText)).append("',")
+                    .append("blindAlpha:").append(clampedAlpha).append(",")
+                    .append("blindColor:'").append(escape(cfg.getBlindColor() != null ? cfg.getBlindColor() : "#0000ff")).append("',")
+                    .append("blindFontSize:").append(cfg.getBlindFontSize()).append(",")
+                    .append("blindWidth:").append(cfg.getBlindWidth()).append(",")
+                    .append("blindHeight:").append(cfg.getBlindHeight()).append(",")
+                    .append("blindRotate:").append(cfg.getBlindRotate()).append(",")
+                    .append("blindMarkId:'").append(BLIND_MARK_ID).append("',");
         }
         sb.append("cookieName:'").append(escape(cfg.getSessionCookieName())).append("',")
                 .append("nickCookie:'").append(escape(NICK_COOKIE)).append("',")
@@ -420,13 +498,15 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         private final WatermarkPluginConfig cfg;
         private final String resolvedMainText;
         private final String resolvedSubText;
+        private final String resolvedBlindText;
 
         WatermarkDecorator(ServerHttpResponse response, WatermarkPluginConfig cfg,
-                           String resolvedMainText, String resolvedSubText) {
+                           String resolvedMainText, String resolvedSubText, String resolvedBlindText) {
             super(response);
             this.cfg = cfg;
             this.resolvedMainText = resolvedMainText;
             this.resolvedSubText = resolvedSubText;
+            this.resolvedBlindText = resolvedBlindText;
         }
 
         @Override
@@ -517,7 +597,7 @@ public class WatermarkPlugin extends AbstractGatewayPlugin {
         }
 
         private String injectScript(String html) {
-            String scriptTag = buildScriptTag(cfg, resolvedMainText, resolvedSubText);
+            String scriptTag = buildScriptTag(cfg, resolvedMainText, resolvedSubText, resolvedBlindText);
             String trimmed = html.trim();
             int index = trimmed.toLowerCase(Locale.ROOT).lastIndexOf("</body>");
             if (index > 0) {

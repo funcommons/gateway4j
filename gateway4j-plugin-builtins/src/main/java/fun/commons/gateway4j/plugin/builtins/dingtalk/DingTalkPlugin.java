@@ -12,6 +12,7 @@ import fun.commons.gateway4j.plugin.builtins.common.PluginConfigs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpCookie;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
@@ -72,6 +73,7 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
     private static final long DEFAULT_TOKEN_TIMEOUT_SECONDS = 43200;
     private static final String HEADER_USER = "X-User";
     private static final String HEADER_USER_NICK = "X-User-Nick";
+    private static final String HEADER_USER_MOBILE = "X-User-Mobile";
     /** §7 展示专用 cookie 名（非 HttpOnly，值=预脱敏 nick|mobile 的整体 URLEncode，见类头 §7）。 */
     private static final String NICK_COOKIE = "fu-gw-nick";
     /** 跨域名统一 SSO 控制端点后缀（前缀为 {basePath}，缺省空）。 */
@@ -147,7 +149,7 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
             return authFailure(exchange, "session token invalid or expired", cfg);
         }
 
-        ServerHttpRequest mutatedRequest = injectUserHeaders(exchange, claims);
+        ServerHttpRequest mutatedRequest = injectUserHeaders(exchange, claims, cfg);
         return chain.execute(exchange.mutate().request(mutatedRequest).build());
     }
 
@@ -253,18 +255,55 @@ public class DingTalkPlugin extends AbstractGatewayPlugin {
         return cookie != null ? cookie.getValue() : null;
     }
 
-    private ServerHttpRequest injectUserHeaders(ServerWebExchange exchange, Map<String, Object> claims) {
+    private ServerHttpRequest injectUserHeaders(ServerWebExchange exchange,
+                                                Map<String, Object> claims,
+                                                DingTalkPluginConfig cfg) {
         ServerHttpRequest.Builder builder = exchange.getRequest().mutate();
         // 先移除客户端自带的同名头，防伪造透传，再以下发会话 claims 为准
         builder.headers(headers -> {
             headers.remove(HEADER_USER);
             headers.remove(HEADER_USER_NICK);
+            headers.remove(HEADER_USER_MOBILE);
+            if (cfg.isStripGatewayCookies()) {
+                stripGatewayCookiesFromHeader(headers, cfg.getCookieName());
+            }
         });
         String unionId = nullable(claims.get("unionId"));
         String nick = nullable(claims.get("nick"));
+        String maskedMobile = maskMobileForDisplay(nullable(claims.get("mobile")));
         if (unionId != null) builder.header(HEADER_USER, unionId);
         if (nick != null) builder.header(HEADER_USER_NICK, nick);
+        if (!maskedMobile.isEmpty()) builder.header(HEADER_USER_MOBILE, maskedMobile);
         return builder.build();
+    }
+
+    /**
+     * 剥离 Cookie 头中的网关自有 Cookie（token cookie 与展示用 fu-gw-nick），保留业务上游 Cookie。
+     */
+    private static void stripGatewayCookiesFromHeader(HttpHeaders headers, String tokenCookieName) {
+        java.util.List<String> rawCookies = headers.get(HttpHeaders.COOKIE);
+        if (rawCookies == null || rawCookies.isEmpty()) {
+            return;
+        }
+        String tokenName = (tokenCookieName == null || tokenCookieName.isBlank()) ? "fu-gw-token" : tokenCookieName;
+        java.util.List<String> kept = new java.util.ArrayList<>();
+        for (String headerVal : rawCookies) {
+            if (headerVal == null || headerVal.isBlank()) continue;
+            for (String part : headerVal.split(";")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) continue;
+                int eq = trimmed.indexOf('=');
+                String name = (eq > 0 ? trimmed.substring(0, eq) : trimmed).trim();
+                if (tokenName.equals(name) || NICK_COOKIE.equals(name)) {
+                    continue;
+                }
+                kept.add(trimmed);
+            }
+        }
+        headers.remove(HttpHeaders.COOKIE);
+        if (!kept.isEmpty()) {
+            headers.set(HttpHeaders.COOKIE, String.join("; ", kept));
+        }
     }
 
     // ---------------------------------------------------------------- 302 跳登录（§1/§2/§7）

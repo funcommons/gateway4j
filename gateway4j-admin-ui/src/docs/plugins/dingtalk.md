@@ -50,15 +50,17 @@
 | `basePath` | string | 否 | 空 | 登出路径前缀；为空时精确匹配 `/logout`，配 `/oa` 时匹配 `/oa/logout` |
 | `logoutRedirect` | string | 否 | 空 | 登出后 302 跳转地址；留空则返回 `200` JSON |
 | `apiBaseUrl` | string | 否 | `https://api.dingtalk.com` | 钉钉出站 API 域名前缀（内网代理或测试 Mock 时可覆盖） |
+| `stripGatewayCookies` | boolean | 否 | `true` | 转发上游前自动剥离网关自身 Cookie（`fu-gw-token` / `fu-gw-nick`），防止不可信上游窃取登录态；业务 Cookie 正常保留 |
 
 ## 三、跨域名 SSO 流程与下游契约
 
 1. **一次登录、全域名免登（配置 `loginServer` 后自动开启）**：
    - 同根域子域名（如 `a.example.com` / `b.example.com`）：Cookie 自动设置根域 `Domain=.example.com`，直接共享登录态；
    - 不同顶级域名（如 `app-a.foo.com` → `app-b.bar.com`）：未登录域自动 302 到 `{loginServer}/_dingtalk/login` → 中心已登则**免扫码**直接 302 回 `业务域/_dingtalk/local-login` 种本地 Cookie 并跳回原页面。
-2. **防伪造注入请求头**：放行前先清除客户端自带的同名头，再写入可信头：
+2. **防伪造注入请求头**：放行前先清除客户端自带的同名头，再写入可信头（不向上游透传明文手机号）：
    - `X-User`：钉钉用户 `unionId`
    - `X-User-Nick`：用户昵称
+   - `X-User-Mobile`：**已脱敏**手机号（如 `138****1234`）
 3. **双源凭证校验**：同时支持 `Authorization: Bearer <token>` 与 Cookie（`cookieName`），适合页面和接口混用的系统。
 4. **登出端点**：访问 `{basePath}/logout` 或 `{basePath}/_dingtalk/logout` 自动清除会话 Cookie（若配了 `logoutRedirect` 则 302 跳转）。
 5. **直通规则**：`OPTIONS` 预检请求、`excludePaths`、`excludeFileExt` 自动免登放行。
@@ -105,8 +107,8 @@
 ```json
 {
   "org": "研发中心",
-  "textTemplate": "#{#org}内部数据 · #{#maskName(#urlDecode(#header['X-User-Nick'])) ?: '访客'}",
-  "subTextTemplate": "#{#header['X-User'] ?: #clientIp} #{#date} #{#crc16(#header['X-User'] ?: '')}"
+  "textTemplate": "#{#org}内部数据 严禁外泄",
+  "subTextTemplate": "#{#maskName(#urlDecode(#header['X-User-Nick'])) ?: '访客'} #{#header['X-User-Mobile'] ?: ''} #{#daysSince2000} #{#crc16((#maskName(#urlDecode(#header['X-User-Nick'])) ?: '') + ' ' + (#header['X-User-Mobile'] ?: '') + ' ' + #daysSince2000)}"
 }
 ```
 

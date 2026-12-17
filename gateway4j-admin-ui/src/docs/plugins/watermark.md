@@ -15,6 +15,13 @@
 | `fontSize` | number | 主文案字号（px，副文案为 0.8 倍） | `24` |
 | `rotate` | number | 旋转角度（度） | `-20` |
 | `stripCsp` | boolean | 注入时是否移除 `Content-Security-Policy` 头 | `false` |
+| `blindEnabled` | boolean | **启用隐藏暗水印**（小字 + 微色差肉眼不可见，机器通道增强可见） | `false` |
+| `blindTemplate` | string | 暗水印文案 SpEL 模板（服务端求值，客户端不可篡改时间） | `#{#header['X-User'] ?: #clientIp} #{#now}` |
+| `blindAlpha` | number | 暗水印透明度（`0.005 ~ 0.15`，默认 `0.015` 约 4 色阶，肉眼不可见且不丢失） | `0.015` |
+| `blindColor` | string | 暗水印通道基色（默认 `#0000ff` 纯蓝：人眼最不敏感且深浅色背景均有色差） | `#0000ff` |
+| `blindFontSize` | number | 暗水印小字号（px） | `11` |
+| `blindWidth` / `blindHeight` | number | 暗水印密铺单元格尺寸（px，防局部裁切） | `180` / `80` |
+| `blindRotate` | number | 暗水印旋转角度（小角度更利于 OCR） | `-10` |
 
 ## SpEL 变量与安全函数
 
@@ -68,3 +75,18 @@
 ```
 
 > 提示：若目标站点带严格的 `Content-Security-Policy` 导致内联脚本被拦截，可将 `stripCsp` 设为 `true`。
+
+## 隐藏暗水印（微色差溯源）
+
+开启 `blindEnabled: true` 后，网关会在明水印下方叠加一层独立的密铺微色差层（`#gw-blind-watermark`），同样受 `MutationObserver` 防删除保护：
+
+- **肉眼不可见**：默认 `#0000ff` + `blindAlpha: 0.015`（8-bit 约 4 色阶），人眼对蓝通道敏感度最低，在白底与黑底页面上都几乎无法察觉。
+- **离线显影还原**：可用 Photoshop（色阶/曲线拉高蓝通道）或一行 Python 脚本离线还原泄露截图：
+
+```python
+from PIL import Image
+img = Image.open("screenshot.png").convert("RGB")
+out = Image.new("L", img.size)
+out.putdata([max(0, 255 - abs(b - (r + g) // 2) * 50) for r, g, b in img.getdata()])
+out.save("revealed.png")
+```

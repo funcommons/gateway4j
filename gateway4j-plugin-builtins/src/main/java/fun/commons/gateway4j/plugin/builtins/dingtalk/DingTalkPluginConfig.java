@@ -26,6 +26,8 @@ public class DingTalkPluginConfig {
     private String logoutRedirect;
     /** 出站 API 域名前缀，缺省 https://api.dingtalk.com（路径不变，仅前缀可配；尾 '/' 拼接前剥除防双斜杠）。 */
     private String apiBaseUrl = "https://api.dingtalk.com";
+    /** 转发上游前是否剥离网关自身 Cookie（token cookie 与 fu-gw-nick），默认开启防上游窃取网关登录态。 */
+    private boolean stripGatewayCookies = true;
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -57,4 +59,6 @@ public class DingTalkPluginConfig {
     public void setLogoutRedirect(String logoutRedirect) { this.logoutRedirect = logoutRedirect; }
     public String getApiBaseUrl() { return apiBaseUrl; }
     public void setApiBaseUrl(String apiBaseUrl) { this.apiBaseUrl = apiBaseUrl; }
+    public boolean isStripGatewayCookies() { return stripGatewayCookies; }
+    public void setStripGatewayCookies(boolean stripGatewayCookies) { this.stripGatewayCookies = stripGatewayCookies; }
 }

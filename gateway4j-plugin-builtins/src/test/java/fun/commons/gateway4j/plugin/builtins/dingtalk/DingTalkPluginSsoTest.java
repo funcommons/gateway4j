@@ -127,6 +127,64 @@ class DingTalkPluginSsoTest {
                 MockServerWebExchange.from(MockServerHttpRequest.get("http://127.0.0.1:9300/baidu").build())));
     }
 
+    @Test
+    void injectUserHeadersAddsMaskedMobileAndStripsGatewayCookiesByDefault() {
+        String jwt = issueValidJwt();
+        MockServerWebExchange ex = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://app.biz.com/home")
+                        .header("X-User-Mobile", "19999999999")
+                        .header("Cookie", "fu-gw-token=" + jwt + "; fu-gw-nick=foo%7Cbar; biz_sid=xyz123")
+                        .cookie(new HttpCookie("fu-gw-token", jwt))
+                        .build());
+
+        java.util.concurrent.atomic.AtomicReference<org.springframework.http.server.reactive.ServerHttpRequest> forwarded =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        PluginChain captureChain = e -> {
+            forwarded.set(e.getRequest());
+            return Mono.empty();
+        };
+
+        plugin.execute(ex, captureChain).block();
+
+        assertNotNull(forwarded.get());
+        assertEquals("u1", forwarded.get().getHeaders().getFirst("X-User"));
+        assertEquals("张三", forwarded.get().getHeaders().getFirst("X-User-Nick"));
+        assertEquals("138****8000", forwarded.get().getHeaders().getFirst("X-User-Mobile"));
+        assertEquals("biz_sid=xyz123", forwarded.get().getHeaders().getFirst("Cookie"));
+    }
+
+    @Test
+    void stripGatewayCookiesFalsePreservesGatewayCookiesForUpstream() {
+        plugin.onConfigChange(new PluginConfig("dingtalk", """
+                {
+                  "enabled": true,
+                  "appKey": "ding-key",
+                  "appSecret": "ding-secret-value-for-sso-test",
+                  "loginServer": "https://sso.center.com",
+                  "stripGatewayCookies": false
+                }
+                """, 1L));
+        String jwt = issueValidJwt();
+        MockServerWebExchange ex = MockServerWebExchange.from(
+                MockServerHttpRequest.get("https://app.biz.com/home")
+                        .header("Cookie", "fu-gw-token=" + jwt + "; biz_sid=xyz123")
+                        .cookie(new HttpCookie("fu-gw-token", jwt))
+                        .build());
+
+        java.util.concurrent.atomic.AtomicReference<org.springframework.http.server.reactive.ServerHttpRequest> forwarded =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        plugin.execute(ex, e -> {
+            forwarded.set(e.getRequest());
+            return Mono.empty();
+        }).block();
+
+        assertNotNull(forwarded.get());
+        String cookieHeader = forwarded.get().getHeaders().getFirst("Cookie");
+        assertNotNull(cookieHeader);
+        assertTrue(cookieHeader.contains("fu-gw-token=" + jwt));
+        assertTrue(cookieHeader.contains("biz_sid=xyz123"));
+    }
+
     private String issueValidJwt() {
         try {
             var m = DingTalkPlugin.class.getDeclaredMethod("issueJwt", Map.class, DingTalkPluginConfig.class, String.class);
