@@ -12,12 +12,14 @@
 // 全部聚合到此, 不再需要 copy.
 
 @use 'mixins' as *;
+@use 'themes' as *;
+@use 'app-aliases' as *;
+@use 'brand-overrides';
+// brands 必须在 app-aliases 与 brand-overrides 之后加载，确保品牌专属变量/覆写赢过通用默认值
 @use 'brands';
 @use 'element-classes';
 @use 'button-classes';
 @use 'scrollbar';
-@use 'themes' as *;
-@use 'app-aliases' as *;
 
 // 防止 Element Plus (el-dialog / el-drawer) 锁滚动时给 body 加 overflow: hidden
 // 导致 .fc-sidebar / .fc-header 的 position: sticky 在页面滚动后失效并移出视口

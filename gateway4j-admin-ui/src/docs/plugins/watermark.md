@@ -81,7 +81,7 @@
 开启 `blindEnabled: true` 后，网关会在明水印下方叠加一层独立的密铺微色差层（`#gw-blind-watermark`），同样受 `MutationObserver` 防删除保护：
 
 - **肉眼不可见**：默认 `#0000ff` + `blindAlpha: 0.015`（8-bit 约 4 色阶），人眼对蓝通道敏感度最低，在白底与黑底页面上都几乎无法察觉。
-- **离线显影还原**：可用 Photoshop（色阶/曲线拉高蓝通道）或一行 Python 脚本离线还原泄露截图：
+- **离线显影还原**：直接用浏览器打开仓库内置的单文件工具 `tools/blind-watermark-extractor.html`（拖入或 `Cmd/Ctrl + V` 粘贴截图即可本地显影），或用 5 行 Python 脚本还原：
 
 ```python
 from PIL import Image

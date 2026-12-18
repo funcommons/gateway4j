@@ -17,7 +17,6 @@
     :class="{ 'is-full': fullH != null }"
     :style="fullH != null ? { height: `${fullH}px` } : undefined"
   >
-    <FcSection>
       <!-- Both topology and route-list must succeed before drawing; either failing shows one
            error bar with a retry that reloads both sources. -->
       <LoadErrorBar v-if="failed" testid="rt-error" message-key="v2.routeTopology.loadFailed" @retry="reloadAll" />
@@ -54,6 +53,17 @@
               >
                 <FcIcon name="ri-download-2-line" :size="13" />
                 <span>{{ t('common.export') }}</span>
+              </FcButton>
+              <FcButton
+                v-if="!failed"
+                variant="secondary"
+                size="sm"
+                :loading="ymlLoading"
+                data-testid="rt-view-yml"
+                @click="onOpenYmlConfig"
+              >
+                <FcIcon name="ri-file-code-line" :size="13" />
+                <span>查看配置</span>
               </FcButton>
               <FcButton
                 v-if="!failed && canEditRoutePerm"
@@ -283,7 +293,6 @@
           </div>
         </div>
       </div>
-    </FcSection>
     <!-- S27-W1: route node context menu (teleported; entries from buildRouteMenu,
          execution shared with the overview panel via onRouteAction) -->
     <RouteNodeMenu
@@ -343,6 +352,26 @@
         </FcButton>
       </template>
     </FcDialog>
+    <FcDialog
+      v-model:open="ymlDialogOpen"
+      title="路由拓扑配置（YAML）"
+      width="760px"
+    >
+      <div class="rt-yml-body" data-testid="rt-yml-dialog">
+        <pre class="rt-yml-pre">{{ ymlText }}</pre>
+      </div>
+      <template #footer>
+        <FcButton variant="secondary" @click="ymlDialogOpen = false">{{ t('common.close') }}</FcButton>
+        <FcButton variant="secondary" @click="onCopyYml">
+          <FcIcon name="ri-file-copy-line" :size="13" />
+          复制 YML
+        </FcButton>
+        <FcButton variant="primary" @click="onDownloadYml">
+          <FcIcon name="ri-download-2-line" :size="13" />
+          下载 .yml
+        </FcButton>
+      </template>
+    </FcDialog>
     <RouteImportDialog
       v-model:open="importDialogOpen"
       @imported="reloadAll"
@@ -375,10 +404,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcDialog, FcEmpty, FcIcon, FcSection, FcSkeleton, toast } from '@/components'
+import { FcButton, FcDialog, FcEmpty, FcIcon, FcSkeleton, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
 import { addCondition, deleteCondition, exportRoutes, listRoutes, sortRoutes, type RouteNode } from '@/api/routes'
+import { toYaml } from '@/utils/yamlDump'
 import { fetchDecisionTree } from '@/api/v2'
 import { withTransientRetry } from '@/api/http'
 // S25-F2b：路由插件侧栏面板（自包含组件，自己取数自己发写请求；本页只管选中态与事件编排）
@@ -632,6 +662,7 @@ const routeInfo = computed(() => {
     for (const n of list ?? []) {
       const host = (n.host ?? '').trim() || extractHostFromPredicates(n.predicates)
       const upstreamUrl = (n.upstream_url ?? '').trim()
+      const remark = (n.remark ?? '').trim()
       const filters = (n.filters ?? []).map((f) => String(f ?? '').trim()).filter(Boolean)
       const predicates = (n.predicates ?? [])
         .map((p) => String(p ?? '').trim())
@@ -641,6 +672,7 @@ const routeInfo = computed(() => {
         path: n.path,
         ...(host ? { host } : {}),
         ...(upstreamUrl ? { upstreamUrl } : {}),
+        ...(remark ? { remark } : {}),
         ...(filters.length > 0 ? { filterCount: filters.length, filterTitle: filters.join(' → ') } : {}),
         ...(predicates.length > 0 ? { predicateCount: predicates.length, predicateTitle: predicates.join(' · ') } : {}),
         ...shadowInfo(n)
@@ -910,9 +942,46 @@ const syncRef = ref<InstanceType<typeof SyncStatusChip> | null>(null)
 
 // S30-U1：工具条两钮与空状态按钮的新建入口统一为页内窗体（不再跳页）——与「＋」入口共用
 // openCreateDialog 一份打开与收口逻辑，窗体内容 / 校验 / 成功失败处理完全一致（URL 不变）。
-// ── JSON 导入 / 导出 ─────────────────────────────────────────────────────
+// ── JSON 导入 / 导出 & YAML 配置查看 ──────────────────────────────────────
 const exporting = ref(false)
 const importDialogOpen = ref(false)
+const ymlDialogOpen = ref(false)
+const ymlLoading = ref(false)
+const ymlText = ref('')
+
+async function onOpenYmlConfig(): Promise<void> {
+  if (ymlLoading.value) return
+  ymlLoading.value = true
+  try {
+    const pkg = await exportRoutes()
+    ymlText.value = toYaml(pkg)
+    ymlDialogOpen.value = true
+  } catch (e: any) {
+    toast.error(e?.message || t('common.exportFailed'))
+  } finally {
+    ymlLoading.value = false
+  }
+}
+
+async function onCopyYml(): Promise<void> {
+  if (!ymlText.value) return
+  await navigator.clipboard.writeText(ymlText.value)
+  toast.success('已复制 YAML 配置')
+}
+
+function onDownloadYml(): void {
+  if (!ymlText.value) return
+  const blob = new Blob([ymlText.value], { type: 'text/yaml;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  a.href = url
+  a.download = `gateway4j-topology-${ts}.yml`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
 
 async function onExportJson(): Promise<void> {
   if (exporting.value) return
@@ -1492,37 +1561,22 @@ function onOverviewAction(key: string): void {
 .v2-route-topology {
   --ov-violet: var(--app-secondary);
   min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
-/* S26-F3 追加 ②：高度用满 —— 桌面（JS 量出 fullH）把根钉到视口，链路
-   root → fc-section → fc-section__body → rt-grid 全部拉伸，页面不出纵向滚动条 */
 .v2-route-topology.is-full {
   display: flex;
   flex-direction: column;
-
-  > .fc-section {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    /* S26-FV3 修复：高度用满收口 —— FcSection 自带 16px 四向 padding 会把地图卡片底边
-       顶离视口底 33px（16 外壳 + 16 section + 1 边框），票面口径是「只留外壳既有内边距」；
-       is-full 下收掉 section 底部 padding（卡片底边 = 视口底 − 外壳 16 − 边框 1）。
-       窄屏自然流（无 is-full）不受影响；不改动 FcSection 组件与全局样式。 */
-    padding-bottom: 0;
-  }
-  :deep(.fc-section__body) {
-    flex: 1;
-    min-height: 0;
-  }
 }
 
-/* —— 主栅格：桌面固定两列（地图 + 336px 右栏，S26-F3 追加 A 起常驻不随选中变化）；
-   窄视口（≤1100px）单列、面板排在地图下方（自然流，不「用满」）—— */
+/* —— 主栅格：桌面满屏两列（左画布吃满剩余视口 + 右 340px 属性栏，无嵌套 FcSection）—— */
 .rt-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 0;
   flex: 1;
   min-height: 0;
 }
@@ -1533,11 +1587,8 @@ function onOverviewAction(key: string): void {
   display: flex;
   flex-direction: column;
   background: var(--app-bg-card);
-  border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-lg);
-  box-shadow: var(--app-shadow-sm);
 
-  /* 拓扑页专属：地图吃掉卡头之外的剩余高度（is-full 链路的终点；自然流下为 no-op） */
+  /* 拓扑页专属：地图吃掉卡头之外的剩余高度 */
   :deep(.topo-scroll) {
     flex: 1;
     min-height: 0;
@@ -1546,9 +1597,12 @@ function onOverviewAction(key: string): void {
 .rt-side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
+  padding: 12px;
+  background: var(--app-bg-page);
+  border-left: 1px solid var(--app-separator);
   /* 桌面同高列内滚动（内容过长不把页面撑长）；自然流下高度自适应无效果 */
   overflow-y: auto;
 }
@@ -1721,6 +1775,21 @@ function onOverviewAction(key: string): void {
     font-size: 12px;
     text-align: center;
   }
+}
+
+.rt-yml-pre {
+  margin: 0;
+  padding: 12px 14px;
+  max-height: 62vh;
+  overflow: auto;
+  border-radius: var(--app-radius-md);
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-extra-light);
+  font-size: 12px;
+  line-height: 1.55;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--app-text-primary);
+  white-space: pre;
 }
 
 /* 窄视口：侧栏下沉单列（选中后滚入视野由 selectRouteNode 负责）；占位态高度收小 */

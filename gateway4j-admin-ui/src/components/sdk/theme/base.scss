@@ -5,11 +5,12 @@
 //   import '@funcommons/fc-web-sdk/themes/brands/mchuan.css'
 
 @use 'mixins' as *;
+@use 'themes' as *;
+@use 'app-aliases' as *;
+@use 'brand-overrides';
 @use 'element-classes';
 @use 'button-classes';
 @use 'scrollbar';
-@use 'themes' as *;
-@use 'app-aliases' as *;
 
 html:has(> body.el-popup-parent--hidden) {
   overflow: hidden !important;

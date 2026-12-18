@@ -20,6 +20,8 @@ export interface TopologyRouteInfo {
   host?: string
   /** 服务上游地址（游离服务无 path 时在节点副标题展示） */
   upstreamUrl?: string
+  /** 节点备注（可空；非空时在拓扑节点卡片上展示） */
+  remark?: string
   /** 四层节点角色：domain（域名）/ rule（路径/条件）/ service（服务） */
   nodeRole?: 'domain' | 'rule' | 'service'
   /** 过滤器数量与悬停详情 */
@@ -46,6 +48,8 @@ export interface LaidNode {
   icon: string
   /** 路由匹配域名（Host 谓词或分发路由 Host 条件；缺省空串不渲染） */
   host?: string
+  /** 节点备注（可空；非空时在拓扑节点上显示） */
+  remark?: string
   meta: string
   showStats: boolean
   qpsText: string
@@ -476,10 +480,11 @@ export function useTopologyLayout(
       // 域名（配置模式优先 routeInfo.host，回退 topology.node.host）；域名节点标题直接显示域名，不再重复渲染 host 行
       const host = (isMetric ? '' : (infoOf(raw.id)?.host || raw.host || '')).trim()
       const showHostRow = host !== '' && nodeRole !== 'domain'
-      // S26-F3 追加 C / S29-U1：高度照旧（52/84 基础 + 域名 18 + 上游 34 + 插件 22）；y = 树布局中心 − h/2
+      const remark = (isMetric ? '' : (infoOf(raw.id)?.remark || (raw as { remark?: string }).remark || '')).trim()
+      // S26-F3 追加 C / S29-U1：高度照旧（52/84 基础 + 域名 18 + 备注 18 + 上游 34 + 插件 22）；y = 树布局中心 − h/2
       const nodeH = compact
-        ? 52 + (showHostRow ? 18 : 0) + (hasPlugins ? 22 : 0)
-        : 84 + (showHostRow ? 18 : 0) + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
+        ? 52 + (showHostRow ? 18 : 0) + (remark ? 18 : 0) + (hasPlugins ? 22 : 0)
+        : 84 + (showHostRow ? 18 : 0) + (remark ? 18 : 0) + (up ? 34 : 0) + (hasPlugins ? 22 : 0)
       const center = centerBy.get(raw.id)
       const info = infoOf(raw.id)
       const nodeIcon =
@@ -505,6 +510,7 @@ export function useTopologyLayout(
         typeLabel: '',
         icon: nodeIcon,
         ...(showHostRow ? { host } : {}),
+        ...(remark ? { remark } : {}),
         meta: displayMeta,
         showStats: isMetric,
         qpsText: isMetric ? formatQps(s) : '',

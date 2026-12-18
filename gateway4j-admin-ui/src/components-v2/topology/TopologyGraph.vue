@@ -103,6 +103,7 @@
           <FcIcon name="ri-global-line" :size="11" />
           <span class="tn-host-text">{{ n.host }}</span>
         </div>
+        <div v-if="n.remark" class="tn-remark" :data-testid="`topo-remark-${n.eid}`" :title="n.remark">{{ n.remark }}</div>
         <div v-if="n.meta || (n.pluginCount ?? 0) > 0 || (n.filterCount ?? 0) > 0 || (n.predicateCount ?? 0) > 0" class="tn-sub">
           <span v-if="n.meta" class="tn-meta">{{ n.meta }}</span>
           <span
@@ -474,9 +475,13 @@ watch(() => props.nodes, (list) => {
 // S26-F1 新增（S26-F2 用）：refitKey 变化 → nextTick 后清 latch 重新量宽一次（放得下回到不缩放），此后恢复 latch。
 watch(() => props.refitKey, () => {
   if (props.panZoom) {
-    // S26-F3：panzoom 模式的 refitKey = 重新适应（按容器宽高取较小比例）；固定两列下页面不再传
+    // S26-F3：panzoom 模式的 refitKey = 重新适应（按节点真实包围盒自适应缩放居中）
+    pzUserInteracted = false
     void nextTick(() => {
-      if (pzMeasure()) pzFitNow()
+      if (pzMeasure()) {
+        pzFitDone = true
+        pzFitNow()
+      }
     })
     return
   }
@@ -509,6 +514,8 @@ const pzViewW = ref(0)
 const pzViewH = ref(0)
 const pzPanning = ref(false)
 let pzFitDone = false
+let pzUserInteracted = false
+let pzResizeObserver: ResizeObserver | null = null
 let pzClickSuppressed = false
 let pzPointerId: number | null = null
 let pzStartX = 0
@@ -552,19 +559,51 @@ function pzClampPan(): void {
     : Math.min(pzViewH.value - PZ_EDGE, Math.max(PZ_EDGE - sh, pzTy.value))
 }
 
-/** 回到「适应」：宽高取较小比例（下限 0.2、留 16px 内边距、上限 1 只缩小不放大），居中 */
+/** 计算节点真实包围盒，用于精确自适应缩放与居中 */
+function computeNodesBounds(): { minX: number; minY: number; w: number; h: number } {
+  const list = props.nodes
+  if (!list || list.length === 0) {
+    return { minX: 0, minY: 0, w: Math.max(1, props.canvasW), h: Math.max(1, props.canvasH) }
+  }
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const n of list) {
+    const p = renderedPos(n)
+    if (p.x < minX) minX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.x + n.w > maxX) maxX = p.x + n.w
+    if (p.y + n.h > maxY) maxY = p.y + n.h
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    return { minX: 0, minY: 0, w: Math.max(1, props.canvasW), h: Math.max(1, props.canvasH) }
+  }
+  return {
+    minX,
+    minY,
+    w: Math.max(1, maxX - minX),
+    h: Math.max(1, maxY - minY)
+  }
+}
+
+/** 回到「适应」：按节点真实包围盒自适应缩放（留内边距、只缩小不模糊放大），并精确居中 */
 function pzFitNow(): void {
   if (pzViewW.value <= 0 || pzViewH.value <= 0) return
-  const ratio = Math.max(PZ_MIN, Math.min(1, Math.min((pzViewW.value - PZ_PAD * 2) / props.canvasW, (pzViewH.value - PZ_PAD * 2) / props.canvasH)))
+  const pad = Math.max(PZ_PAD, 28)
+  const box = computeNodesBounds()
+  const availW = Math.max(80, pzViewW.value - pad * 2)
+  const availH = Math.max(80, pzViewH.value - pad * 2)
+  const ratio = Math.max(PZ_MIN, Math.min(1, Math.min(availW / box.w, availH / box.h)))
   pzScale.value = ratio
-  pzTx.value = (pzViewW.value - props.canvasW * ratio) / 2
-  pzTy.value = (pzViewH.value - props.canvasH * ratio) / 2
-  pzClampPan()
+  pzTx.value = (pzViewW.value - box.w * ratio) / 2 - box.minX * ratio
+  pzTy.value = (pzViewH.value - box.h * ratio) / 2 - box.minY * ratio
 }
 
 /** 以 (cx,cy)（视口坐标）为缩放中心乘上 factor；缩放后越界自动收回合法范围 */
 function pzZoomAt(cx: number, cy: number, factor: number): void {
   if (pzViewW.value <= 0 || pzViewH.value <= 0) return
+  pzUserInteracted = true
   const s0 = pzScale.value
   const s1 = Math.min(PZ_MAX, Math.max(PZ_MIN, s0 * factor))
   pzTx.value = cx - ((cx - pzTx.value) / s0) * s1
@@ -630,6 +669,7 @@ function onPzPointerMove(e: PointerEvent): void {
       pzNodeBase = (n && props.positions?.[n.key]) ?? (n ? { x: n.x, y: n.y } : { x: 0, y: 0 })
     }
     pzPanning.value = pzNodeDragKey == null && !pzOnNode
+    if (pzPanning.value) pzUserInteracted = true
     if (!pzOnNode || pzNodeDragKey != null) {
       try {
         viewportEl.value?.setPointerCapture?.(e.pointerId)
@@ -957,16 +997,32 @@ onMounted(() => {
   window.addEventListener('resize', onPzResize)
   window.addEventListener('blur', onPzBlur) // S27-FV-b：失焦收尾兜底
   // v-if 等数据到达后才挂载组件时，props.nodes watch 不会触发；挂载后主动量一次并适应视口
-  if (props.panZoom && !pzFitDone && props.nodes.some((n) => n.routeId != null)) {
+  if (props.panZoom && props.nodes.some((n) => n.routeId != null)) {
     void nextTick(() => {
       if (!pzMeasure()) return
       pzFitDone = true
       pzFitNow()
     })
   }
+  if (props.panZoom && typeof ResizeObserver !== 'undefined' && topoScrollEl.value) {
+    pzResizeObserver = new ResizeObserver(() => {
+      if (!pzMeasure()) return
+      if (!pzUserInteracted && props.nodes.some((n) => n.routeId != null)) {
+        pzFitDone = true
+        pzFitNow()
+      } else {
+        pzClampPan()
+      }
+    })
+    pzResizeObserver.observe(topoScrollEl.value)
+  }
 })
 
 onBeforeUnmount(() => {
+  if (pzResizeObserver) {
+    pzResizeObserver.disconnect()
+    pzResizeObserver = null
+  }
   window.removeEventListener('resize', onPzResize)
   window.removeEventListener('blur', onPzBlur)
   pzPointerId = null
@@ -1348,6 +1404,16 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+.tn-remark {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--app-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .tn-sub {
   display: flex;

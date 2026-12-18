@@ -1,6 +1,6 @@
 <template>
-  <div class="auth-page">
-    <div class="auth-corner">
+  <div class="auth-page login-page">
+    <div class="login-corner">
       <FcThemeSwitcher :locales="localeOptions" :locale="currentLocale" @update:locale="onLocaleChange" />
     </div>
     <div class="login-card">
@@ -14,9 +14,17 @@
         <p class="form-subtitle">{{ t('auth.loginToContinue') }}</p>
 
         <!-- S13-U1：被登出可见提示（http.ts 登出前置 sessionStorage 旗标，挂载消费、用后即清） -->
-        <p v-if="kicked" class="auth-notice auth-notice--warn" data-testid="auth-kicked" role="alert">
+        <el-alert
+          v-if="kicked"
+          type="warning"
+          :closable="false"
+          show-icon
+          role="alert"
+          data-testid="auth-kicked"
+          style="margin-bottom: 16px"
+        >
           {{ t('auth.sessionExpired') }}
-        </p>
+        </el-alert>
 
         <el-form
           :model="form"
@@ -46,9 +54,16 @@
             <el-checkbox v-model="remember" :label="t('auth.remember')" />
           </div>
 
-          <p v-if="error" class="auth-notice auth-notice--error" role="alert">
+          <el-alert
+            v-if="error"
+            type="error"
+            :closable="false"
+            show-icon
+            role="alert"
+            style="margin-bottom: 16px"
+          >
             {{ error }}
-          </p>
+          </el-alert>
 
           <el-form-item class="fc-form-item">
             <FcButton
@@ -122,10 +137,6 @@ const rules = {
 }
 
 async function submit() {
-  // Trim username to reject whitespace-only inputs. Password is NOT trimmed
-  // for submission because passwords can legitimately contain leading/trailing
-  // spaces, but we DO trim for the empty-check so all-whitespace passwords
-  // are rejected as "empty".
   const username = (form.value.username || '').trim()
   const password = form.value.password || ''
   if (!username || !password.trim()) {
@@ -148,8 +159,6 @@ async function submit() {
 
 <style scoped lang="scss">
 .auth-page {
-  /* S27-FV-X2：border-box —— content-box 会把上下 24px padding 排在 100vh 之外
-   * （900+48=948），登录卡整体偏下 24px 且页面凭空多 48px 纵向滚动。 */
   position: relative;
   box-sizing: border-box;
   min-height: 100vh;
@@ -157,16 +166,14 @@ async function submit() {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background-color: var(--app-bg-page);
-  background-image: linear-gradient(
+  background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--app-primary) 12%, var(--app-bg-page)) 0%,
-    var(--app-bg-page) 55%,
-    color-mix(in srgb, var(--app-primary) 7%, var(--app-bg-subtle)) 100%
+    color-mix(in srgb, var(--app-primary) 10%, var(--app-bg-page)) 0%,
+    var(--app-bg-page) 100%
   );
 }
 
-.auth-corner {
+.login-corner {
   position: absolute;
   top: 16px;
   right: 20px;
@@ -177,8 +184,7 @@ async function submit() {
   max-width: 100%;
   box-sizing: border-box;
   background: var(--app-bg-card);
-  border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-xl, 16px);
+  border-radius: var(--app-radius-card, 16px);
   padding: 40px 36px 28px;
   box-shadow: var(--app-shadow-lg, 0 10px 40px rgba(15, 23, 42, 0.08));
 }
@@ -210,7 +216,7 @@ async function submit() {
   margin: 0 0 4px;
   font-size: 20px;
   font-weight: 600;
-  color: var(--app-text);
+  color: var(--app-text-primary);
 }
 
 .form-subtitle {
@@ -222,28 +228,11 @@ async function submit() {
 .remember-row {
   display: flex;
   align-items: center;
-  margin: -4px 0 18px;
-}
-
-.auth-notice {
-  margin: 0 0 16px;
-  padding: 8px 12px;
-  border-radius: var(--app-radius-sm, 6px);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.auth-notice--warn {
-  background: color-mix(in srgb, var(--app-warning) 14%, transparent);
-  color: var(--app-color-warning-text);
-}
-
-.auth-notice--error {
-  background: color-mix(in srgb, var(--app-danger) 12%, transparent);
-  color: var(--app-color-danger-text-on-tint);
+  margin: -4px 0 16px;
 }
 
 .submit-btn {
+  width: 100%;
   font-weight: 600;
   letter-spacing: 2px;
 }
@@ -252,19 +241,15 @@ async function submit() {
   margin-top: 12px;
   text-align: center;
   font-size: 12px;
-  color: var(--app-text-muted);
+  color: var(--app-text-tertiary);
 }
 
 @media (max-width: 480px) {
   .login-card {
     padding: 32px 24px 20px;
-    border-radius: var(--app-radius-lg, 12px);
+    border-radius: 12px;
   }
-  .brand-title {
-    font-size: 20px;
-  }
-  .form-title {
-    font-size: 18px;
-  }
+  .brand-title { font-size: 20px; }
+  .form-title { font-size: 18px; }
 }
 </style>

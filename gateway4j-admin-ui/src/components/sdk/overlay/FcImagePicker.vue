@@ -297,7 +297,7 @@
 export type { FcImagePickerProps, FcImagePickerServerConfig } from './FcImagePicker.types'
 </script>
 
-<script setup lang="ts">
+<script setup lang="ts">defineOptions({ name: 'FcImagePicker' })
 /**
  * FcImagePicker — 通用图片选择器 (SDK).
  *
@@ -322,8 +322,6 @@ import { convertImage, downscaleToMaxEdge, useRecentProvider, createLocalStorage
 import { serverUpload } from './imagePickerServerUpload'
 import { useImagePickerI18n } from './useImagePickerI18n'
 import type { FcImagePickerProps } from './FcImagePicker.types'
-
-defineOptions({ name: 'FcImagePicker' })
 
 // 内联最小 logger (替代 @/utils/logger, 消除 SDK 外部依赖)
 // 只用 warn/error 两个方法; 等价于 console 原生输出, 无 dev-only gating.

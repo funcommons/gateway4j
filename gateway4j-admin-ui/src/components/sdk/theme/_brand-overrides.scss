@@ -1,0 +1,10 @@
+// sdk/theme/_brand-overrides.scss
+// 通用品牌组件覆写（含深色侧栏 .el-menu 透明底与文字色等）。
+// 独立拆成 partial 以便在 theme.scss / base.scss 中排在 @use 'brands' 之前，
+// 确保具体品牌（html[data-brand='mchuan'] / 'ldx2' 等）可无冲突覆写默认规则。
+
+@use 'mixins' as *;
+
+html[data-brand] {
+  @include brand-overrides;
+}

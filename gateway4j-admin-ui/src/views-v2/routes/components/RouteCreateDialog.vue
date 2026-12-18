@@ -50,6 +50,7 @@ const name = ref('')
 const host = ref('*')
 const path = ref('')
 const upstream = ref('')
+const remark = ref('')
 
 const touched = reactive<Record<string, boolean>>({})
 watch(name, () => (touched.name = true))
@@ -134,6 +135,8 @@ async function submit(): Promise<void> {
     }
     if (props.parent) payload.parent_route_id = props.parent.id
     if (role === 'SERVICE') payload.upstream_url = upstream.value.trim()
+    const trimmedRemark = remark.value.trim()
+    if (trimmedRemark) payload.remark = trimmedRemark
 
     const created = await createRoute(payload)
     const newId = created?.id ? String(created.id) : ''
@@ -205,6 +208,7 @@ watch(
     host.value = effectiveRole.value === 'DOMAIN' ? '*' : ''
     path.value = ''
     upstream.value = ''
+    remark.value = ''
     for (const k of Object.keys(touched)) touched[k] = false
     createError.value = ''
     attachFailed.value = null
@@ -212,7 +216,7 @@ watch(
   { immediate: true }
 )
 
-defineExpose({ name, host, path, upstream, attachFailed })
+defineExpose({ name, host, path, upstream, remark, attachFailed })
 </script>
 
 <template>
@@ -247,6 +251,16 @@ defineExpose({ name, host, path, upstream, attachFailed })
         <el-input id="rcd-name" v-model="name" class="fc-input" data-testid="rcd-name" :placeholder="t('v2.routeCreate.serviceNameOptionalPlaceholder')" />
         <p v-if="nameError" class="fc-input__error rcd-field-error" role="alert">{{ nameError }}</p>
       </template>
+
+      <label class="rcd-label" for="rcd-remark">{{ t('route.remark') }}</label>
+      <el-input
+        id="rcd-remark"
+        v-model="remark"
+        class="fc-input"
+        data-testid="rcd-remark"
+        maxlength="200"
+        placeholder="可选，填写后将在拓扑节点上显示"
+      />
 
       <template v-if="attachPlanText">
         <p class="rcd-hint" data-testid="rcd-attach-plan" role="note">{{ attachPlanText }}</p>

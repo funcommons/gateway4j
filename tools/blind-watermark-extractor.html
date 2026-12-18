@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>暗水印离线显影工具 · Gateway4j Watermark</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2329;
+      --muted: #646a73;
+      --border: #dee0e3;
+      --primary: #3370ff;
+      --primary-soft: rgba(51, 112, 255, 0.1);
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14161a;
+        --card: #1d2026;
+        --text: #e8eaed;
+        --muted: #9aa0a6;
+        --border: #2e323b;
+        --primary: #5b8cff;
+        --primary-soft: rgba(91, 140, 255, 0.16);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 20px 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .dropzone {
+      border: 1.5px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+      color: var(--muted);
+    }
+    .dropzone.compact { padding: 10px 14px; font-size: 13px; }
+    .dropzone:hover, .dropzone.over {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--text);
+    }
+    .dropzone strong { color: var(--text); }
+    .dropzone small { display: block; margin-top: 4px; font-size: 12px; opacity: .85; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-top: 14px;
+      font-size: 13px;
+    }
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      background: var(--bg);
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 11px;
+      font-size: 12.5px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: var(--card);
+      color: var(--primary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    }
+    .ctrl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+    }
+    .ctrl input[type="range"] { width: 130px; accent-color: var(--primary); }
+    .ctrl span.val {
+      min-width: 38px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text);
+    }
+    .spacer { flex: 1; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn.primary:hover { opacity: .92; color: #fff; }
+    .stage {
+      margin-top: 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 72vh;
+      background: #fff;
+      text-align: center;
+    }
+    canvas { display: block; margin: 0 auto; }
+    canvas.fit { max-width: 100%; height: auto; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>
+        <span>暗水印离线显影工具</span>
+        <span class="badge">纯浏览器本地处理 · 零上传 · 适配 #0000ff 微色差暗水印</span>
+      </h1>
+      <div id="actions" class="hidden" style="display:flex;gap:8px;">
+        <button class="btn" id="btnCompare" type="button">按住看原图</button>
+        <button class="btn" id="btnZoom" type="button">原始 1:1 像素</button>
+        <button class="btn primary" id="btnDownload" type="button">下载显影图 (PNG)</button>
+        <button class="btn" id="btnClear" type="button">清空</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <div id="dropzone" class="dropzone">
+        <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" class="hidden" />
+        <div id="dropHint">
+          <div>点击选择 / 拖入截图，或直接按 <strong>Ctrl / Cmd + V</strong> 粘贴截图</div>
+          <small>建议使用 PNG 无损截图；开启暗水印后可瞬间还原肉眼不可见的 UID 与时间</small>
+        </div>
+        <div id="fileMeta" class="hidden"></div>
+      </div>
+
+      <div id="toolbar" class="toolbar hidden">
+        <div class="seg" role="group" aria-label="显影模式">
+          <button type="button" data-mode="blue-diff" class="active">蓝通道色差</button>
+          <button type="button" data-mode="channel-boost">全通道拉伸</button>
+          <button type="button" data-mode="threshold">二值化 OCR</button>
+        </div>
+
+        <label class="ctrl" id="gainWrap">
+          <span>增益</span>
+          <input id="gainInput" type="range" min="10" max="150" step="5" value="50" />
+          <span class="val" id="gainVal">50×</span>
+        </label>
+
+        <label class="ctrl hidden" id="threshWrap">
+          <span>阈值</span>
+          <input id="threshInput" type="range" min="1" max="20" step="1" value="2" />
+          <span class="val" id="threshVal">2</span>
+        </label>
+
+        <label class="ctrl" style="cursor:pointer;">
+          <input id="invertInput" type="checkbox" />
+          <span>反相</span>
+        </label>
+        <div class="spacer"></div>
+      </div>
+
+      <div id="stage" class="stage hidden">
+        <canvas id="canvas" class="fit"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var dropzone = document.getElementById('dropzone');
+      var fileInput = document.getElementById('fileInput');
+      var dropHint = document.getElementById('dropHint');
+      var fileMeta = document.getElementById('fileMeta');
+      var toolbar = document.getElementById('toolbar');
+      var actions = document.getElementById('actions');
+      var stage = document.getElementById('stage');
+      var canvas = document.getElementById('canvas');
+      var ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+      var gainWrap = document.getElementById('gainWrap');
+      var gainInput = document.getElementById('gainInput');
+      var gainVal = document.getElementById('gainVal');
+      var threshWrap = document.getElementById('threshWrap');
+      var threshInput = document.getElementById('threshInput');
+      var threshVal = document.getElementById('threshVal');
+      var invertInput = document.getElementById('invertInput');
+      var btnCompare = document.getElementById('btnCompare');
+      var btnZoom = document.getElementById('btnZoom');
+      var btnDownload = document.getElementById('btnDownload');
+      var btnClear = document.getElementById('btnClear');
+      var modeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
+
+      var state = {
+        img: null,
+        mode: 'blue-diff',
+        gain: 50,
+        threshold: 2,
+        invert: false,
+        showOriginal: false,
+        fit: true
+      };
+
+      function loadFile(file) {
+        if (!file || !file.type || file.type.indexOf('image/') !== 0) return;
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(url);
+          state.img = img;
+          dropzone.classList.add('compact');
+          dropHint.classList.add('hidden');
+          fileMeta.classList.remove('hidden');
+          fileMeta.textContent = (file.name || 'pasted-screenshot.png') + '（' + img.naturalWidth + ' × ' + img.naturalHeight + '）· 点击或粘贴可更换截图';
+          toolbar.classList.remove('hidden');
+          actions.classList.remove('hidden');
+          stage.classList.remove('hidden');
+          render();
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); };
+        img.src = url;
+      }
+
+      function render() {
+        var img = state.img;
+        if (!img) return;
+        var w = img.naturalWidth;
+        var h = img.naturalHeight;
+        canvas.width = w;
+        canvas.height = h;
+        ctx.drawImage(img, 0, 0, w, h);
+        if (state.showOriginal) return;
+
+        var imgData = ctx.getImageData(0, 0, w, h);
+        var d = imgData.data;
+        var mode = state.mode;
+        var gain = state.gain;
+        var thresh = state.threshold;
+        var inv = state.invert;
+
+        for (var i = 0; i < d.length; i += 4) {
+          var r = d[i], g = d[i + 1], b = d[i + 2];
+          var out = 255;
+          if (mode === 'blue-diff') {
+            var diff = Math.abs(b - ((r + g) >> 1));
+            var boosted = Math.min(255, diff * gain);
+            out = inv ? boosted : 255 - boosted;
+          } else if (mode === 'channel-boost') {
+            var luma = (r * 77 + g * 150 + b * 29) >> 8;
+            var dist = Math.min(luma, 255 - luma);
+            var boosted2 = Math.min(255, dist * gain);
+            out = inv ? boosted2 : 255 - boosted2;
+          } else {
+            var diff2 = Math.abs(b - ((r + g) >> 1));
+            var hit = diff2 >= thresh;
+            out = (hit !== inv) ? 0 : 255;
+          }
+          d[i] = out;
+          d[i + 1] = out;
+          d[i + 2] = out;
+          d[i + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      dropzone.addEventListener('click', function () { fileInput.click(); });
+      fileInput.addEventListener('change', function (e) {
+        loadFile(e.target.files && e.target.files[0]);
+        fileInput.value = '';
+      });
+      dropzone.addEventListener('dragover', function (e) { e.preventDefault(); dropzone.classList.add('over'); });
+      dropzone.addEventListener('dragleave', function () { dropzone.classList.remove('over'); });
+      dropzone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropzone.classList.remove('over');
+        loadFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+      });
+      window.addEventListener('paste', function (e) {
+        var items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].type && items[i].type.indexOf('image/') === 0) {
+            loadFile(items[i].getAsFile());
+            break;
+          }
+        }
+      });
+
+      modeButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.mode = btn.getAttribute('data-mode');
+          modeButtons.forEach(function (b) { b.classList.toggle('active', b === btn); });
+          var isThresh = state.mode === 'threshold';
+          gainWrap.classList.toggle('hidden', isThresh);
+          threshWrap.classList.toggle('hidden', !isThresh);
+          render();
+        });
+      });
+
+      gainInput.addEventListener('input', function () {
+        state.gain = Number(gainInput.value);
+        gainVal.textContent = state.gain + '×';
+        render();
+      });
+      threshInput.addEventListener('input', function () {
+        state.threshold = Number(threshInput.value);
+        threshVal.textContent = String(state.threshold);
+        render();
+      });
+      invertInput.addEventListener('change', function () {
+        state.invert = invertInput.checked;
+        render();
+      });
+
+      btnCompare.addEventListener('mousedown', function () { state.showOriginal = true; render(); });
+      btnCompare.addEventListener('mouseup', function () { state.showOriginal = false; render(); });
+      btnCompare.addEventListener('mouseleave', function () { if (state.showOriginal) { state.showOriginal = false; render(); } });
+      btnZoom.addEventListener('click', function () {
+        state.fit = !state.fit;
+        canvas.classList.toggle('fit', state.fit);
+        btnZoom.textContent = state.fit ? '原始 1:1 像素' : '适配窗口';
+      });
+      btnDownload.addEventListener('click', function () {
+        if (!state.img) return;
+        var a = document.createElement('a');
+        a.download = 'blind-watermark-revealed-' + Date.now() + '.png';
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+      });
+      btnClear.addEventListener('click', function () {
+        state.img = null;
+        dropzone.classList.remove('compact');
+        dropHint.classList.remove('hidden');
+        fileMeta.classList.add('hidden');
+        toolbar.classList.add('hidden');
+        actions.classList.add('hidden');
+        stage.classList.add('hidden');
+      });
+    })();
+  </script>
+</body>
+</html>
