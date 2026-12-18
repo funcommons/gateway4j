@@ -10,7 +10,7 @@ import org.springframework.web.server.ServerWebExchange;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S11a 插件级执行统计的影子守卫 —— 契约 docs/ui-v2/实施契约.md S11 裁决细则②：
+ * S11a 插件级执行统计的影子守卫 —— 契约 docs/archive/ui-v2/实施契约.md S11 裁决细则②：
  * 影子请求（exchange 带 {@link GatewayConstants#SHADOW_KEY} attr）的插件级
  * 统计不记（Micrometer meter 与 Redis runtime catalog 的 stats 对象都不受
  * 调试流量污染）；非影子请求照常记。

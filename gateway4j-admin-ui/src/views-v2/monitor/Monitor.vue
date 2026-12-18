@@ -1,15 +1,21 @@
 <template>
   <div class="v2-monitor" data-testid="mon-page">
-    <FcSection>
-      <!-- Page head: main title reuses v2.page.monitor + monitor-specific subtitle -->
-      <div class="mon-head">
-        <h1>{{ t('v2.page.monitor') }}</h1>
-        <p class="mon-head-sub">{{ t('v2.monitor.subtitle') }}</p>
-      </div>
-      <!-- Realtime stream bar (P4b-3): SSE summary lives HERE, never over the traffic-fed KPI five
-           (different field/source per contract). Degraded polling clears stale pushed summaries
-           (old Index watch(streamMode) precedent) — polling state never fakes a pushed summary.
-           FcSwitch inheritAttrs:false swallows data-testid → pinned on wrapper (Index label precedent). -->
+    <FcSectionHeader :title="t('v2.page.monitor')" :subtitle="t('v2.monitor.subtitle')">
+      <template #actions>
+        <div class="mon-header-actions">
+          <FcSegmented v-model="timeRange" :options="rangeOpts" size="sm" data-testid="mon-range-seg" @change="loadTimeseries" />
+          <FcTag v-if="tsSource" size="sm" :color="tsSource === 'snapshot' ? 'warning' : 'success'" data-testid="mon-ts-source" :data-state="tsSource">
+            {{ tsSource === 'snapshot' ? t('v2.monitor.sourceSnapshot') : t('v2.monitor.sourcePrometheus') }}
+          </FcTag>
+          <label class="mon-autorefresh" data-testid="mon-autorefresh-switch">
+            <FcSwitch v-model="autoRefresh" size="small" />
+            <span>{{ t('v2.monitor.autoRefresh') }}</span>
+          </label>
+        </div>
+      </template>
+    </FcSectionHeader>
+
+    <FcSectionCard padding="sm" shadow="sm" class="mon-stream-card">
       <div class="mon-stream" data-testid="mon-stream-badge" :data-state="streamState">
         <span class="mon-stream-title">{{ t('v2.monitor.streamSummaryTitle') }}</span>
         <span class="mon-stream-state">{{ streamState === 'live' ? t('v2.monitor.streamLive') : t('v2.monitor.streamPolling') }}</span>
@@ -17,8 +23,6 @@
           <span class="mon-badge-lb">{{ t('v2.monitor.streamRoutes') }}</span>
           <b class="mon-badge-val">{{ badgeRoutes }}</b>
         </span>
-        <!-- S17-U4 S-3: renamed "error routes" — backend error_count already counts routes
-             (error rate > 5%); title explains the metric, testid unchanged -->
         <span class="mon-badge" data-testid="mon-badge-errors" :title="t('v2.monitor.streamErrorsTip')">
           <span class="mon-badge-lb">{{ t('v2.monitor.streamErrors') }}</span>
           <b class="mon-badge-val">{{ badgeErrors }}</b>
@@ -27,39 +31,96 @@
           <span class="mon-badge-lb">{{ t('v2.monitor.streamRequests') }}</span>
           <b class="mon-badge-val">{{ badgeRequests }}</b>
         </span>
+        <MetricSourceBadge v-if="showSnapshotHint" testid="mon-source-hint" class="mon-src-badge" />
         <span class="mon-last-refresh" data-testid="mon-last-refresh">{{ t('v2.monitor.lastRefresh', { time: lastRefresh }) }}</span>
-        <label class="mon-autorefresh" data-testid="mon-autorefresh-switch">
-          <FcSwitch v-model="autoRefresh" size="small" />
-          <span>{{ t('v2.monitor.autoRefresh') }}</span>
-        </label>
       </div>
-      <!-- Snapshot fallback hint: shown whenever ANY row reports source=snapshot (S3/S6 lenient rule).
-           S13-U1: full-width banner collapsed into a compact source badge (detail in popover); the
-           monitor page keeps it inside the persistent stream bar instead of a dedicated banner row -->
-      <MetricSourceBadge v-if="showSnapshotHint" testid="mon-source-hint" class="mon-src-badge" />
-      <!-- Traffic metrics load failure: error bar + retry; traffic-fed zones degrade, upstream zone stays live -->
-      <LoadErrorBar v-if="trafficFailed" testid="mon-error" message-key="v2.monitor.loadFailed" @retry="loadTraffic" />
-      <!-- S16-U3: backend metrics degraded banner (SSE metrics event degraded:true; LoadErrorBar
-           style, no retry button — degraded is a status, not a failure; gone on next degraded:false
-           beat. KPI/badge sources untouched) -->
-      <LoadErrorBar
-        v-if="streamDegraded"
-        testid="mon-degraded"
-        :retryable="false"
-        :message="degradedBannerText"
-      />
+    </FcSectionCard>
 
-      <!-- KPI row: 5 aggregate cards -->
-      <div class="kpi-grid">
-        <div v-for="k in kpiCards" :key="k.tid" class="kpi-card" :data-testid='k.tid'>
-          <span class="kpi-lb"><FcIcon :name="k.icon" :size="13" />{{ k.label }}</span>
-          <span class="kpi-v">{{ k.value }}</span>
+    <LoadErrorBar v-if="trafficFailed" testid="mon-error" message-key="v2.monitor.loadFailed" @retry="loadTraffic" />
+    <LoadErrorBar
+      v-if="streamDegraded"
+      testid="mon-degraded"
+      :retryable="false"
+      :message="degradedBannerText"
+    />
+    <LoadErrorBar v-if="tsFailed" testid="mon-ts-error" message-key="v2.monitor.tsLoadFailed" @retry="loadTimeseries" />
+    <div v-if="tsQuantileFallback" class="hint-banner is-warn" data-testid="mon-quantile-fallback" role="status">
+      <FcIcon name="ri-error-warning-line" :size="14" />
+      <span>{{ t('v2.monitor.quantileFallbackHint') }}</span>
+    </div>
+
+    <!-- KPI row (StatisticsDemo.vue FcSectionCard style) -->
+    <div class="kpi-grid">
+      <FcSectionCard
+        v-for="k in kpiCards"
+        :key="k.tid"
+        padding="md"
+        shadow="sm"
+        hover
+        :data-testid="k.tid"
+      >
+        <div class="kpi-lb"><FcIcon :name="k.icon" :size="13" />{{ k.label }}</div>
+        <div class="kpi-v">{{ k.value }}</div>
+      </FcSectionCard>
+      <FcSectionCard padding="md" shadow="sm" hover data-testid="mon-kpi-peak">
+        <div class="kpi-lb"><FcIcon name="ri-arrow-up-line" :size="13" />{{ t('v2.monitor.peakQps') }}</div>
+        <div class="kpi-v">{{ peakText }}</div>
+      </FcSectionCard>
+    </div>
+
+    <!-- Charts row (StatisticsDemo.vue 2-column chart-row) -->
+    <div class="mon-two-col">
+      <FcSection data-testid="mon-chart-qps">
+        <template #header>
+          <div class="mon-sec-hd">
+            <span class="mon-sec-title">{{ t('v2.monitor.chartQpsTitle') }}</span>
+            <span class="mon-card-hint">{{ t('v2.monitor.chartQpsHint') }}</span>
+          </div>
+        </template>
+        <div class="mon-card-b">
+          <svg v-if="qpsValues.length" class="ts-chart" viewBox="0 0 320 120" role="img" :aria-label="t('v2.monitor.chartQpsTitle')">
+            <line class="ts-grid" x1="0" y1="30" x2="320" y2="30" />
+            <line class="ts-grid" x1="0" y1="60" x2="320" y2="60" />
+            <line class="ts-grid" x1="0" y1="90" x2="320" y2="90" />
+            <path class="ts-area" :d="qpsArea" fill="currentColor" />
+            <polyline class="ts-line is-primary" :points="qpsPointsStr" />
+          </svg>
+          <span v-else-if="!tsFailed" class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
         </div>
-      </div>
+      </FcSection>
 
-      <!-- Upstream health: single-upstream semantics, Overview up-row shape (no instance matrix) -->
-      <div class="mon-card" data-testid="mon-upstream-card">
-        <div class="mon-card-h"><b>{{ t('v2.monitor.upstreamTitle') }}</b></div>
+      <FcSection data-testid="mon-chart-latency">
+        <template #header>
+          <div class="mon-sec-hd">
+            <span class="mon-sec-title">{{ t('v2.monitor.chartLatencyTitle') }}</span>
+            <span class="mon-card-hint">{{ t('v2.monitor.chartLatencyHint') }}</span>
+            <span v-if="quantileLines.length" class="ts-legend">
+              <span v-for="q in quantileLines" :key="q.attr" class="ts-legend-item">
+                <i class="ts-legend-dot" :class="q.cls" aria-hidden="true"></i>{{ q.label }}
+              </span>
+            </span>
+          </div>
+        </template>
+        <div class="mon-card-b">
+          <svg v-if="quantileLines.length" class="ts-chart" viewBox="0 0 320 120" role="img" :aria-label="t('v2.monitor.chartLatencyTitle')">
+            <line class="ts-grid" x1="0" y1="30" x2="320" y2="30" />
+            <line class="ts-grid" x1="0" y1="60" x2="320" y2="60" />
+            <line class="ts-grid" x1="0" y1="90" x2="320" y2="90" />
+            <polyline v-for="q in quantileLines" :key="q.attr" class="ts-line" :class="q.cls" :data-quantile="q.attr" :points="q.points" />
+          </svg>
+          <span v-else-if="!tsFailed" class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
+        </div>
+      </FcSection>
+    </div>
+
+    <!-- Upstream health + Status code donut -->
+    <div class="mon-two-col">
+      <FcSection data-testid="mon-upstream-card">
+        <template #header>
+          <div class="mon-sec-hd">
+            <span class="mon-sec-title">{{ t('v2.monitor.upstreamTitle') }}</span>
+          </div>
+        </template>
         <div class="mon-card-b">
           <LoadErrorBar v-if="statusFailed" testid="mon-upstream-error" message-key="v2.monitor.upstreamFailed" @retry="loadStatus" />
           <template v-else>
@@ -79,48 +140,15 @@
             <span v-if="!upRows.length" class="mon-empty" data-testid="mon-upstream-empty">{{ t('v2.monitor.upstreamEmpty') }}</span>
           </template>
         </div>
-      </div>
+      </FcSection>
 
-      <!-- Slow routes Top5: p95 desc; bar width relative to list max; hot >= 300ms / warm < 300ms; null = no bar -->
-      <div class="mon-card" data-testid="mon-slow-card">
-        <div class="mon-card-h">
-          <b>{{ t('v2.monitor.slowTitle') }}</b>
-          <span class="mon-card-hint">{{ t('v2.monitor.slowHint') }}</span>
-        </div>
-        <div class="mon-card-b">
-          <!-- OPT-1 drilldown: row id IS route_id, single click / Enter opens route detail
-               (openRouteDetail guards empty id). Contract: Monitor.drilldown.test.ts.
-               P3-c: accessible name rides the clickable row itself (named interpolation of the
-               route name, shared v2.routes.viewDetail key with Overview nodes). -->
-          <div
-            v-for="(r, i) in slowRows"
-            :key="r.id"
-            class="slow-row"
-            :data-testid='"mon-slow-row-" + r.id'
-            tabindex="0"
-            :aria-label="t('v2.routes.viewDetail', { name: r.name })"
-            @click="openRouteDetail(r.id)"
-            @keydown.enter="openRouteDetail(r.id)"
-          >
-            <span class="slow-rank">{{ i + 1 }}</span>
-            <span class="slow-name">{{ r.name }}</span>
-            <span class="slow-path">{{ r.path }}</span>
-            <span class="slow-val" :data-testid='"mon-slow-val-" + r.id'>{{ r.val }}</span>
-            <span class="slow-bar" aria-hidden="true">
-              <i v-if="r.barPct" class="slow-bar-fill" :class="r.cls" :data-testid='"mon-slow-pbar-" + r.id' :style="{ width: r.barPct }"></i>
-            </span>
+      <FcSection data-testid="mon-donut">
+        <template #header>
+          <div class="mon-sec-hd">
+            <span class="mon-sec-title">{{ t('v2.monitor.donutTitle') }}</span>
+            <span class="mon-card-hint">{{ t('v2.monitor.donutHint') }}</span>
           </div>
-          <!-- S13-U1: no empty-state copy when traffic failed (mon-error + retry already degrade it) -->
-          <span v-if="!trafficFailed && !slowRows.length" class="mon-empty" data-testid="mon-slow-empty">{{ t('v2.monitor.slowEmpty') }}</span>
-        </div>
-      </div>
-
-      <!-- Status code donut: SVG stroke-dasharray ring (Detail.vue dtl-ring precedent), three aggregate buckets -->
-      <div class="mon-card" data-testid="mon-donut">
-        <div class="mon-card-h">
-          <b>{{ t('v2.monitor.donutTitle') }}</b>
-          <span class="mon-card-hint">{{ t('v2.monitor.donutHint') }}</span>
-        </div>
+        </template>
         <div class="mon-card-b">
           <div v-if="donut" class="donut-body">
             <svg class="mon-ring" viewBox="0 0 74 74" role="img" :aria-label="t('v2.monitor.donutTitle')" data-testid="mon-ring">
@@ -139,79 +167,44 @@
               </div>
             </div>
           </div>
-          <!-- S13-U1: no empty-state copy when traffic failed (mon-error + retry already degrade it) -->
           <span v-else-if="!trafficFailed" class="mon-empty" data-testid="mon-donut-empty">{{ t('v2.monitor.donutEmpty') }}</span>
         </div>
-      </div>
+      </FcSection>
+    </div>
 
-      <!-- Gateway timeseries zone (P4b-2b): range seg + peak KPI + two hand-drawn SVG charts.
-           Gateway level has NO legacy route-scoped endpoint to fall back to — failure is a
-           banner + empty charts + peak dash, no hybrid legacy source. -->
-      <div class="ts-zone">
-        <LoadErrorBar v-if="tsFailed" testid="mon-ts-error" message-key="v2.monitor.tsLoadFailed" @retry="loadTimeseries" />
-        <div v-if="tsQuantileFallback" class="hint-banner is-warn" data-testid="mon-quantile-fallback" role="status">
-          <FcIcon name="ri-error-warning-line" :size="14" />
-          <span>{{ t('v2.monitor.quantileFallbackHint') }}</span>
+    <!-- Slow routes Top5 -->
+    <FcSection data-testid="mon-slow-card">
+      <template #header>
+        <div class="mon-sec-hd">
+          <span class="mon-sec-title">{{ t('v2.monitor.slowTitle') }}</span>
+          <span class="mon-card-hint">{{ t('v2.monitor.slowHint') }}</span>
         </div>
-        <div class="ts-toolbar">
-          <span class="ts-range-label">{{ t('v2.monitor.rangeLabel') }}</span>
-          <FcSegmented v-model="timeRange" :options="rangeOpts" size="sm" data-testid="mon-range-seg" @change="loadTimeseries" />
-          <span v-if="tsSource" class="ts-source" data-testid="mon-ts-source" :data-state="tsSource">
-            {{ tsSource === 'snapshot' ? t('v2.monitor.sourceSnapshot') : t('v2.monitor.sourcePrometheus') }}
+      </template>
+      <div class="mon-card-b">
+        <div
+          v-for="(r, i) in slowRows"
+          :key="r.id"
+          class="slow-row"
+          :data-testid='"mon-slow-row-" + r.id'
+          tabindex="0"
+          :aria-label="t('v2.routes.viewDetail', { name: r.name })"
+          @click="openRouteDetail(r.id)"
+          @keydown.enter="openRouteDetail(r.id)"
+        >
+          <span class="slow-rank">{{ i + 1 }}</span>
+          <span class="slow-name">{{ r.name }}</span>
+          <span class="slow-path">{{ r.path }}</span>
+          <span class="slow-val" :data-testid='"mon-slow-val-" + r.id'>{{ r.val }}</span>
+          <span class="slow-bar" aria-hidden="true">
+            <i v-if="r.barPct" class="slow-bar-fill" :class="r.cls" :data-testid='"mon-slow-pbar-" + r.id' :style="{ width: r.barPct }"></i>
           </span>
         </div>
-        <div class="kpi-card ts-peak" data-testid="mon-kpi-peak">
-          <span class="kpi-lb"><FcIcon name="ri-arrow-up-line" :size="13" />{{ t('v2.monitor.peakQps') }}</span>
-          <span class="kpi-v">{{ peakText }}</span>
-        </div>
-        <div class="ts-charts">
-          <!-- QPS area chart: gateway total series, SINGLE line (upstream side of the prototype
-               dual-line has no endpoint — no fabricated series) + closed area path (prototype 08) -->
-          <div class="mon-card" data-testid="mon-chart-qps">
-            <div class="mon-card-h">
-              <b>{{ t('v2.monitor.chartQpsTitle') }}</b>
-              <span class="mon-card-hint">{{ t('v2.monitor.chartQpsHint') }}</span>
-            </div>
-            <div class="mon-card-b">
-              <svg v-if="qpsValues.length" class="ts-chart" viewBox="0 0 320 120" role="img" :aria-label="t('v2.monitor.chartQpsTitle')">
-                <line class="ts-grid" x1="0" y1="30" x2="320" y2="30" />
-                <line class="ts-grid" x1="0" y1="60" x2="320" y2="60" />
-                <line class="ts-grid" x1="0" y1="90" x2="320" y2="90" />
-                <path class="ts-area" :d="qpsArea" fill="currentColor" />
-                <polyline class="ts-line is-primary" :points="qpsPointsStr" />
-              </svg>
-              <!-- S13-U1: no empty-state copy when ts failed (mon-ts-error + retry already degrade it) -->
-              <span v-else-if="!tsFailed" class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
-            </div>
-          </div>
-          <!-- Latency quantile chart: p50/p95/p99 three lines (Detail scaling precedent);
-               quantile_fallback=true means avg-degraded values (drawable, not null placeholders) -->
-          <div class="mon-card" data-testid="mon-chart-latency">
-            <div class="mon-card-h">
-              <b>{{ t('v2.monitor.chartLatencyTitle') }}</b>
-              <span class="mon-card-hint">{{ t('v2.monitor.chartLatencyHint') }}</span>
-              <span v-if="quantileLines.length" class="ts-legend">
-                <span v-for="q in quantileLines" :key="q.attr" class="ts-legend-item">
-                  <i class="ts-legend-dot" :class="q.cls" aria-hidden="true"></i>{{ q.label }}
-                </span>
-              </span>
-            </div>
-            <div class="mon-card-b">
-              <svg v-if="quantileLines.length" class="ts-chart" viewBox="0 0 320 120" role="img" :aria-label="t('v2.monitor.chartLatencyTitle')">
-                <line class="ts-grid" x1="0" y1="30" x2="320" y2="30" />
-                <line class="ts-grid" x1="0" y1="60" x2="320" y2="60" />
-                <line class="ts-grid" x1="0" y1="90" x2="320" y2="90" />
-                <polyline v-for="q in quantileLines" :key="q.attr" class="ts-line" :class="q.cls" :data-quantile="q.attr" :points="q.points" />
-              </svg>
-              <span v-else-if="!tsFailed" class="mon-empty">{{ t('v2.monitor.chartEmpty') }}</span>
-            </div>
-          </div>
-        </div>
+        <span v-if="!trafficFailed && !slowRows.length" class="mon-empty" data-testid="mon-slow-empty">{{ t('v2.monitor.slowEmpty') }}</span>
       </div>
-
-      <!-- 最近错误日志（gateway + admin 双端汇聚，支持点击 trace_id 查看 framework4j-tracelog 完整链路） -->
-      <RecentErrorLogsCard />
     </FcSection>
+
+    <!-- 最近错误日志（gateway + admin 双端汇聚，支持点击 trace_id 查看 framework4j-tracelog 完整链路） -->
+    <RecentErrorLogsCard />
   </div>
 </template>
 
@@ -219,7 +212,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { FcIcon, FcSection, FcSegmented, FcSwitch } from '@/components'
+import { FcIcon, FcSection, FcSectionCard, FcSectionHeader, FcSegmented, FcSwitch, FcTag } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import RecentErrorLogsCard from './components/RecentErrorLogsCard.vue'
@@ -232,7 +225,7 @@ import { listRouteStatus, type RouteStatusItem } from '@/api/misc'
 import { withTransientRetry } from '@/api/http'
 
 /**
- * P4b-1C：v2 监控大盘静态版（契约 docs/ui-v2/实施契约.md §4 P4b 行 P4b-1；视觉参照原型 08）。
+ * P4b-1C：v2 监控大盘静态版（契约 docs/archive/ui-v2/实施契约.md §4 P4b 行 P4b-1；视觉参照原型 08）。
  * 两源两区独立降级（Overview 先例）：fetchTrafficSummary（KPI 四卡 + 慢路由 Top5 + donut）与
  * listRouteStatus（上游健康卡 + Σactive_connections）互不拖垮；砍除项（告警/环境/delta/实例矩阵）缺口不造数。
  * P4b-3C：实时化 —— useMonitorStream 零改动复用（页面只消费回调与 ref）；页头实时摘要条三徽标
@@ -655,12 +648,11 @@ onUnmounted(() => {
 }
 .mon-head-sub { margin: 4px 0 0; font-size: 12px; color: var(--app-text-tertiary); }
 
-/* —— 实时摘要条（P4b-3：SSE 摘要三徽标 + 最近刷新 + 自动刷新开关）—— */
+/* —— 实时摘要条（单层卡片内联，不套双层灰框）—— */
 .mon-stream {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
-  padding: 8px 12px; margin-bottom: 12px;
-  font-size: 12px; border-radius: var(--app-radius-md);
-  background: var(--app-bg-muted); border: 1px solid var(--app-border-extra-light);
+  padding: 2px 4px;
+  font-size: 12.5px;
 }
 .mon-stream-title { font-weight: 600; color: var(--app-text); }
 .mon-src-badge { margin-left: auto; }
@@ -700,34 +692,59 @@ onUnmounted(() => {
   }
 }
 
-/* —— KPI 5 卡 —— */
+/* —— KPI 卡行（对齐 StatisticsDemo.vue）—— */
+.v2-monitor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-block-mb, 16px);
+}
+.mon-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mon-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--app-block-mb, 16px);
+}
+.mon-sec-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+.mon-sec-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
 .kpi-grid {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--app-block-mb, 16px);
 }
-.kpi-card {
-  display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; min-width: 0;
-  background: var(--app-bg-card); border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-lg); box-shadow: var(--app-shadow-sm);
+@media (max-width: 1200px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
-.kpi-lb { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-text-secondary); }
-.kpi-v { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--app-text); font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.kpi-lb { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--app-text-secondary); margin-bottom: 8px; }
+.kpi-v { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--app-text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* —— 卡片通用（上游健康 / 慢路由 / donut）—— */
-.mon-card {
-  background: var(--app-bg-card); border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-lg); box-shadow: var(--app-shadow-sm);
-
-  & + .mon-card { margin-top: 14px; }
-}
-.mon-card-h {
-  display: flex; align-items: center; gap: 8px; padding: 12px 16px;
-  border-bottom: 1px solid var(--app-border-extra-light);
-
-  b { font-size: 13px; color: var(--app-text); }
-}
 .mon-card-hint { margin-left: auto; font-size: 11.5px; color: var(--app-text-tertiary); }
-.mon-card-b { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+.mon-card-b { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
 .mon-empty { font-size: 12px; color: var(--app-text-tertiary); }
+
+@media (max-width: 960px) {
+  .mon-two-col {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* —— 上游健康：Overview up-row 同形态 —— */
 .up-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }

@@ -1,6 +1,6 @@
 # Changelog
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S29 各冲刺批次（批次号与契约小节引自 `docs/ui-v2/实施契约.md`）。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式；内容覆盖 S13–S29 各冲刺批次（批次号与契约小节引自 `docs/archive/ui-v2/实施契约.md`，历史归档）。
 
 ## 版本策略（建议，未执行）
 
@@ -15,6 +15,7 @@
 
 ### Added
 
+- **文档治理（批次 1）** 项目门面与治理文档落地：根 `README.md`、`LICENSE`（MIT）、`CONTRIBUTING.md`、`SECURITY.md`、`docs/README.md` 总索引（含国标/CMMI 裁剪说明）；新增 quickstart、配置参考、插件开发指南、测试指南、术语表、管理台 v2 事实源（docs/ui）、ADR 索引与模板、deploy/scripts README、`.github/` PR / Issue 模板
 - **S13** 路由读写模型补 SCG 三件套：`GET /v1/routes/{id}` 与列表树返回 `predicates/filters/metadata`，`PATCH` 支持且提供 predicates 时 `Path=` 为 path 唯一真相源（契约 §11）
 - **S13** SCG 诊断能力三接口：`GET /v1/routes/scg-capabilities`、`POST /v1/routes/scg-validate`、`POST /v1/routes/scg-shadow-check`，列表 / 详情带 `shadow_warnings` 遮蔽预警（契约 §11）
 - **S13** 路由模拟器重写：逐谓词真值表、转发预览（`forward_preview`）、候选草稿、无 Path 路由支持（契约 §11）
@@ -74,6 +75,7 @@
 
 ### Changed
 
+- **文档治理（批次 1）** 文档结构重构与纠偏：`PRODUCT.md` 迁至 `docs/product/prd.md` 并按现状修订（RBAC 改写为 YML 单管理员模型、Spring Boot 3.5.16、DoD 覆盖率对齐质量门禁、契约引用改指仓库内 `docs/reference/api-contract.md`、原型占位清理、配置推送叙述对齐 Redis pub/sub）；核心文档迁入 `docs/{product,architecture,reference,operations,archive}` 分类目录（旧大写命名退役，ADR 原路径不动）；`CLAUDE.md` 文档索引、导航描述与代码规范声明对齐代码实情（3 主页 + 开发者两页、引擎 Caffeine 缓存无 TTL、幂等/敏感加密当前未接线、MyBatis-Plus ASSIGN_ID）
 - **S13** 路由生命周期连带 / 级联：复制连带谓词 / 过滤器 / metadata，删除级联（谓词 / 过滤器 / 画布），路由包与回滚快照携带 SCG 行（契约 §11）
 - **S13** 健康探测 HEAD 非 2xx/3xx 兜底 GET、以 GET 为准（HEAD 405 / GET 200 的上游不再误判不可达）（契约 §11）
 - **S13** 监控接口降级显式：`topology` / `traffic-summary` / `timeseries` / `sync-status` 等响应恒带 `degraded` 与 `degraded_reason`（契约 §11）
@@ -115,6 +117,7 @@
 
 ### Removed
 
+- **文档治理（批次 1）** `test-report/` 历史证据目录已于 2026-12-18 清除，测试证据改经 CI artifact 留存（仓库不再把过程证据随源码入库，`docs/testing/README.md` 为证据规范入口）
 - **S23-B4a** `3b6ce65` `gw_plugin.plugin_phase` 列与索引 `idx_plugin_scope_phase`、字典 `PLUGIN_PHASE`（改名 `PLUGIN_STAGE`）、`-post` 后缀 `plugin_id`（不再合法，存量行由 V1.8.0 合并 / 改名）；`GET /v1/routes/{id}/plugin-chain` 响应的 `pre_chain` / `post_chain` 字段（随 §11.6 单链化移除）；模拟链路与目录条目的 `plugin_phase` 字段（改 `stages`）（契约 §16.6 目标模型 7）
 - **S24-B2a** `b608aaa` `gw_plugin.scope` / `sort_order` 两列与索引 `idx_plugin_scope_sort`（行 = 定义：作用域与顺序退场，顺序只属于位置）、字典 `PLUGIN_SCOPE` 与枚举 `PluginScope`（全仓无消费者，查询该 dict_code → 10400）；插件行请求 / 响应中的 `scope` / `sort_order` 字段（入参可缺省、给了也忽略——Deprecated 兼容旧脚本）；导入包 `PluginNode` 的行级旧键 `scope` 随 `plugin_phase` 一并豁免忽略（**`sort_order` 是绑定节点活字段，不豁免**）（契约 §16.7 目标模型 1）
 

@@ -25,7 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * 路由决策树聚合服务单测 —— 对应契约 §4 S7a（docs/ui-v2/实施契约.md + S7a 已裁决接口契约）。
+ * 路由决策树聚合服务单测 —— 对应契约 §4 S7a（docs/archive/ui-v2/实施契约.md + S7a 已裁决接口契约）。
  *
  * <p><b>测试先行</b>：被测类尚未实现时本文件会使 admin 测试编译失败——这是预期流程，
  * C-agent 按本文件实现 {@code RouteDecisionTreeService} 后由 R-agent 跑。</p>

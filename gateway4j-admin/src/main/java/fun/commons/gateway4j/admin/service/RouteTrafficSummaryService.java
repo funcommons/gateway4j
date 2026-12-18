@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
- * 路由流量聚合（UI v2 列表页，见 docs/ui-v2/实施契约.md §4 S2）：
+ * 路由流量聚合（UI v2 列表页，见 docs/archive/ui-v2/实施契约.md §4 S2）：
  * 全量路由一次产出行级 hits_24h/qps/avg/p95/errors/状态码分布 + 上游健康。
  *
  * <p>P3 待办：30-60s 缓存（framework4j-cache）。</p>

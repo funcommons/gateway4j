@@ -1,7 +1,7 @@
 /**
  * S27-P3-T：UI 布局服务端存储 API 客户端契约测试（RED 先行，C 步落 src/api/uiLayout.ts）。
  *
- * 契约（docs/API_CONTRACT.md §22 + /tmp/s27/ticket-p3-server-store.md，勿私改）：
+ * 契约（docs/reference/api-contract.md §22 + /tmp/s27/ticket-p3-server-store.md，勿私改）：
  *  - GET    /v1/ui/layouts/{key} → 读布局（缺记录 = 空记录 version "0"，不报错）
  *  - PATCH  /v1/ui/layouts/{key}，body { positions: { <nodeKey>: {x,y} | null } }（合并写）
  *  - DELETE /v1/ui/layouts/{key} → 重置（幂等，回空记录）

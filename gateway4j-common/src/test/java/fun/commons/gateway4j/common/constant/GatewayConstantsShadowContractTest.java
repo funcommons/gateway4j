@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S11a 影子转发跨 JVM 契约（docs/ui-v2/实施契约.md S11 裁决细则①）。
+ * S11a 影子转发跨 JVM 契约（docs/archive/ui-v2/实施契约.md S11 裁决细则①）。
  *
  * <p>admin 侧 DebugReplayService 以 {@code X-Gw4j-Shadow} 头携带共享口令
  * （{@code gateway4j.debug.shadow-token}）转发到网关；引擎侧

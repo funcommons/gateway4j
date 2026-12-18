@@ -1,11 +1,14 @@
 <template>
   <div ref="pageEl" class="ped-page" data-testid="ped-page">
-    <!-- S23-U2: read-only stage badge next to the title for BUILTIN types (catalog stages derived;
-         custom plugins / catalog misses render nothing) -->
-    <h1 class="ped-title">
-      {{ isEdit ? t('v2.plugins.editTitle') : t('v2.plugins.createTitle') }}
-      <FcTag v-if="titleStageBadge" color="primary" size="sm" :data-testid="`ped-stage-${form.plugin_id}`">{{ titleStageBadge }}</FcTag>
-    </h1>
+    <FcSectionHeader
+      :title="isEdit ? t('v2.plugins.editTitle') : t('v2.plugins.createTitle')"
+      :back="true"
+      @back="cancel"
+    >
+      <template #actions>
+        <FcTag v-if="titleStageBadge" color="primary" size="sm" :data-testid="`ped-stage-${form.plugin_id}`">{{ titleStageBadge }}</FcTag>
+      </template>
+    </FcSectionHeader>
 
     <!-- Load failed: i18n headline + raw server message; tabs stay unmounted -->
     <div v-if="loadError" class="hint-banner is-error ped-banner" data-testid="ped-load-error" role="alert">
@@ -17,7 +20,7 @@
     <!-- Edit fetch pending: skeleton instead of tabs; create mode never loads -->
     <FcSkeleton v-else-if="loading" variant="text" :rows="5" data-testid="ped-skeleton" />
 
-    <FcSectionCard v-else padding="none">
+    <FcSection v-else>
       <!-- Single-pane editor: the basic tab is the full form and is permanently the active tab;
            the type tabs are section quick-nav (click scrolls to the section, no pane swap) -->
       <FcTabsPanel :model-value="'basic'" :tabs="tabs" data-testid="ped-tabs" @tab-click="scrollToSection">
@@ -218,7 +221,7 @@
           >{{ t('common.save') }}</FcButton>
         </div>
       </div>
-    </FcSectionCard>
+    </FcSection>
     <PluginGuideDrawer v-model:open="guideOpen" :plugin-type-id="form.plugin_id" />
   </div>
 </template>
@@ -232,7 +235,7 @@
  * utils/pluginPlacement.ts；创建态提示「创建后到链路页放置」+ /v2/plugins/chain 链接）。
  * 下文涉及 scope/sort_order 的历史裁决自本票起失效（保留存档）。
  *
- * P4a-1-C：v2 插件编辑器页（契约 docs/ui-v2/实施契约.md §4 P4 表 P4a 行①，2026-11-07）。
+ * P4a-1-C：v2 插件编辑器页（契约 docs/archive/ui-v2/实施契约.md §4 P4 表 P4a 行①，2026-11-07）。
  * 移植自旧 src/views/plugins/Editor.vue（旧树零改动，语义随迁），裁决与收紧点：
  * - 路由 /v2/plugins/editor/:id?（V2PluginEditor）：:id 缺省或保留字 'new' = create 模式（不发
  *   getPlugin）；其余 id = edit 模式，getPlugin 用【gw_plugin 行主键】（Chain 市场管理钮深链）。
@@ -313,7 +316,7 @@ import { useI18n } from 'vue-i18n'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
-  FcButton, FcDropZone, FcIcon, FcSectionCard, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, FcTag, toast
+  FcButton, FcDropZone, FcIcon, FcSection, FcSectionHeader, FcSegmented, FcSelect, FcSkeleton, FcTabsPanel, FcTag, toast
 } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'

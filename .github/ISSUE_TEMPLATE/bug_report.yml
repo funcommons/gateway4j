@@ -1,0 +1,55 @@
+name: 缺陷报告（Bug Report）
+description: 报告 gateway4j 的功能或行为缺陷。安全漏洞请勿在此提交，走 SECURITY.md 私密渠道。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢报告缺陷。请先检索是否已有重复 Issue；**安全漏洞不要在这里描述细节**，按 [SECURITY.md](../blob/main/SECURITY.md) 私密报告。
+  - type: input
+    id: version-commit
+    attributes:
+      label: 版本 / 提交
+      description: git rev-parse HEAD 的输出或所运行的构建版本
+      placeholder: "如 main@eceb7d3"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响面
+      options:
+        - 网关数据面（gateway-boot 9300）
+        - 管理面后端（admin-boot 9301）
+        - 管理前端（admin-ui 9302）
+        - 插件机制（内置 / JAR / Groovy）
+        - 部署 / CI / 脚本
+        - 文档
+    validations:
+      required: true
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象与期望
+      description: 实际发生了什么、期望是什么
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 最小复现路径；路由 / 插件配置可附 JSON（脱敏后）
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 日志 / 截图
+      description: 相关日志片段（脱敏：去掉 token / 密钥 / 内网地址）或截图
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 已尝试的规避方式与影响

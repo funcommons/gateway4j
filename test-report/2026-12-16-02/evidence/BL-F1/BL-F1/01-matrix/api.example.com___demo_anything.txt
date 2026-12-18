@@ -1,8 +1,0 @@
-### HOST=api.example.com PATH=/demo/anything
-HTTP/1.1 404 Not Found
-Content-Type: application/json
-Content-Length: 162
-X-Trace-Id: bfd2ca5a-1839-494f-bd3c-24c98ff7c8ee
-
---- body ---
-{"code":40401,"message":"分发路由无匹配分支","data":null,"success":false,"fail":true,"route_id":"-100","trace_id":"bfd2ca5a-1839-494f-bd3c-24c98ff7c8ee"}

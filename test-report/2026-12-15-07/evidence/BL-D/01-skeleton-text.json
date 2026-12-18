@@ -1,5 +1,0 @@
-{
-  "defaultMode": "form(default, has schema)",
-  "switched": true,
-  "skeleton": "{  \"ttlSeconds\": 0,  \"maxBodySize\": 0,  \"mode\": \"\",  \"cacheKeyTemplate\": \"\",  \"methods\": [],  \"statusCodes\": [],  \"keyHeaders\": [],  \"respectCacheHeaders\": true,  \"maxEntries\": 10000}"
-}

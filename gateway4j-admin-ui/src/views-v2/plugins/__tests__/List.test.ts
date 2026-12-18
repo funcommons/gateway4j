@@ -1,5 +1,5 @@
 /**
- * P4a-2-T：v2 插件管理列表页测试 —— 契约 docs/ui-v2/实施契约.md §4 P4 表 P4a-2 行
+ * P4a-2-T：v2 插件管理列表页测试 —— 契约 docs/archive/ui-v2/实施契约.md §4 P4 表 P4a-2 行
  * （独立管理列表页 /v2/plugins，plugin:read，旧 List.vue 等价；2026-11-07）。
  * 先红是预期：页面由 P4a-2-C 实现（当前 src/views-v2/plugins/List.vue 不存在，
  * RED 形态 = Failed to resolve import，vitest 与 vue-tsc(TS2307) 同理，合规先红）。

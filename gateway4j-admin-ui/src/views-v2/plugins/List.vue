@@ -1,21 +1,18 @@
 <template>
   <div class="plg-page" data-testid="plg-page">
-    <FcSection>
-      <FcFilterBar block>
-        <el-input
-          v-model="keywordInput"
-          class="fc-input"
-          :placeholder="t('v2.plugins.searchPlaceholder')"
-          :aria-label="t('v2.plugins.searchPlaceholder')"
-          clearable
-          data-testid="plg-f-keyword"
-          style="max-width: 240px"
-        />
-        <FcFilterBarDivider />
-        <FcSegmented v-model="typeFilter" :options="typeOpts" size="sm" data-testid="plg-f-type" />
-        <FcSegmented v-model="statusFilter" :options="statusOpts" size="sm" data-testid="plg-f-status" />
-        <FcSegmented v-model="placementFilter" :options="placementOpts" size="sm" data-testid="plg-f-placement" />
-        <div class="plg-filter-actions">
+    <FcSectionHeader :title="t('v2.page.pluginList')">
+      <template #actions>
+        <div class="plg-header-actions">
+          <el-input
+            v-model="keywordInput"
+            class="fc-input plg-search-input"
+            :placeholder="t('v2.plugins.searchPlaceholder')"
+            :aria-label="t('v2.plugins.searchPlaceholder')"
+            clearable
+            data-testid="plg-f-keyword"
+          >
+            <template #prefix><i class="ri-search-line" aria-hidden="true" /></template>
+          </el-input>
           <FcButton variant="text" size="sm" data-testid="plg-view-toggle" @click="toggleView">
             {{ viewMode === 'table' ? t('v2.plugins.groupedView') : t('v2.plugins.tableView') }}
           </FcButton>
@@ -29,10 +26,22 @@
             data-testid="plg-create"
             @click="router.push('/v2/plugins/editor/new')"
           >
-            {{ t('v2.plugins.create') }}
+            <i class="ri-add-line" aria-hidden="true" />
+            <span>{{ t('v2.plugins.create') }}</span>
           </FcButton>
         </div>
-      </FcFilterBar>
+      </template>
+    </FcSectionHeader>
+
+    <FcFilterBar>
+      <FcSegmented v-model="typeFilter" :options="typeOpts" size="sm" data-testid="plg-f-type" />
+      <FcFilterBarDivider />
+      <FcSegmented v-model="statusFilter" :options="statusOpts" size="sm" data-testid="plg-f-status" />
+      <FcFilterBarDivider />
+      <FcSegmented v-model="placementFilter" :options="placementOpts" size="sm" data-testid="plg-f-placement" />
+    </FcFilterBar>
+
+    <FcSection>
 
       <p v-if="!canEdit('plugin')" class="plg-readonly" data-testid="plg-readonly-hint" role="status">
         {{ t('v2.plugins.readonlyHint') }}
@@ -204,7 +213,7 @@ import { useDebounce } from '@/composables'
 import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 import {
-  FcSection, FcFilterBar, FcFilterBarDivider, FcSegmented, FcTag, FcStatusBadge,
+  FcSection, FcSectionHeader, FcFilterBar, FcFilterBarDivider, FcSegmented, FcTag, FcStatusBadge,
   FcButton, FcDialog, FcIcon, FcPagination, FcEmpty, FcSkeleton, toast
 } from '@/components'
 import SharedChainPanel from '@/views-v2/plugins/components/SharedChainPanel.vue'
@@ -435,6 +444,20 @@ async function onDelete(row: PluginRow) {
 </script>
 
 <style scoped>
+.plg-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-block-mb, 16px);
+}
+.plg-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plg-search-input {
+  width: 220px;
+}
 /* —— 只读提示条 —— */
 .plg-readonly {
   color: var(--app-text-secondary);
@@ -477,18 +500,30 @@ async function onDelete(row: PluginRow) {
   font-size: 13px;
 }
 .plg-table th {
-  padding: 8px 12px; text-align: left;
-  font-size: 12px; font-weight: 600;
+  padding: 10px 12px; text-align: left;
+  font-size: 12.5px; font-weight: 600;
   color: var(--app-text-secondary);
   background: var(--app-bg-muted);
   border-bottom: 1px solid var(--app-separator);
   white-space: nowrap;
 }
+.plg-table th:first-child {
+  border-top-left-radius: var(--app-radius-sm, 8px);
+}
+.plg-table th:last-child {
+  border-top-right-radius: var(--app-radius-sm, 8px);
+}
+.plg-table th.plg-col-actions {
+  text-align: right;
+}
 .plg-table td {
-  padding: 10px 12px;
+  padding: 12px 12px;
   border-bottom: 1px solid var(--app-border-extra-light);
   color: var(--app-text);
   vertical-align: middle;
+}
+.plg-row:nth-child(even) {
+  background: color-mix(in srgb, var(--app-bg-muted) 45%, transparent);
 }
 .plg-row:hover {
   background: var(--app-bg-muted);

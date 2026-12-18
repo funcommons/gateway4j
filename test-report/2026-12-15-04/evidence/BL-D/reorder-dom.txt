@@ -1,2 +1,0 @@
-before=scp-card-5,scp-card-6,scp-card-9,scp-card-1,scp-card-2,scp-card-3,scp-card-4,scp-card-7,scp-card-8
-after=scp-card-5,scp-card-6,scp-card-9,scp-card-8,scp-card-1,scp-card-2,scp-card-3,scp-card-4,scp-card-7

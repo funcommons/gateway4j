@@ -7,6 +7,11 @@ import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.web.ApiException;
 import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.UiLayoutService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -33,6 +38,7 @@ import java.util.regex.Pattern;
 @RestController
 @RequestMapping("/v1/ui/layouts")
 @RequiresToken("BEARER")
+@Tag(name = "画布布局", description = "路由拓扑画布节点坐标的读写与重置")
 public class UiLayoutController {
 
     /** 布局键白名单（票面 {@code ^[a-z0-9][a-z0-9_-]{0,39}$}，总长 ≤ 40 = 列宽 VARCHAR(40)）。 */
@@ -44,9 +50,30 @@ public class UiLayoutController {
         this.uiLayoutService = uiLayoutService;
     }
 
-    /** 读布局（缺记录 = 空记录 version "0"，不报错；data 形状见 UiLayoutService#recordOf）。 */
+    @Operation(
+            summary = "读取拓扑画布节点布局",
+            description = "按布局键读取服务端持久化的节点坐标（多用户共享同一份视图布局）。记录不存在时返回空布局 `version=\"0\"`。",
+            responses = {
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "返回节点坐标映射",
+                            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                                    {
+                                      "code": 0,
+                                      "message": "success",
+                                      "data": {
+                                        "layout_key": "route-topology",
+                                        "version": "5",
+                                        "positions": {"2133463966228357122": {"x": 320, "y": 140}},
+                                        "updated_by": "admin"
+                                      },
+                                      "success": true
+                                    }
+                                    """)))
+            }
+    )
     @GetMapping("/{key}")
-    public ApiResponse<Map<String, Object>> get(@PathVariable("key") String key) {
+    public ApiResponse<Map<String, Object>> get(
+            @Parameter(description = "布局标识键（须匹配 ^[a-z0-9][a-z0-9_-]{0,39}$）", example = "route-topology")
+            @PathVariable("key") String key) {
         requireValidKey(key);
         return ApiResponse.success(uiLayoutService.get(key));
     }
@@ -57,18 +84,37 @@ public class UiLayoutController {
      * {@code JsonNode}——positions 缺失 / 非对象等一切坏形状都由 Service 层
      * LayoutPositions 统一转 10100（不产生 400 / 500 裸错）。
      */
+    @Operation(
+            summary = "增量合并保存画布节点坐标",
+            description = "将请求体 `positions` 中的节点坐标增量合并到服务端布局中（值为 `null` 表示删除该节点坐标）。不触发网关配置同步与审计。",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "节点坐标补丁对象，key 为路由 ID，value 为 {x, y} 或 null",
+                    content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                            {
+                              "positions": {
+                                "2133463966228357122": {"x": 360, "y": 180}
+                              }
+                            }
+                            """))
+            )
+    )
     @RateLimit(limit = 60, window = "1m", scope = "ip")
     @PatchMapping("/{key}")
-    public ApiResponse<Map<String, Object>> patch(@PathVariable("key") String key,
-                                                  @RequestBody JsonNode body) {
+    public ApiResponse<Map<String, Object>> patch(
+            @Parameter(description = "布局标识键", example = "route-topology") @PathVariable("key") String key,
+            @RequestBody JsonNode body) {
         requireValidKey(key);
         return ApiResponse.success(uiLayoutService.patch(key, body));
     }
 
-    /** 重置布局（幂等：记录不存在也返回成功；回到空记录 version "0"）。 */
+    @Operation(
+            summary = "重置画布布局",
+            description = "清空指定布局键的所有手工拖拽坐标，恢复为自动排版状态（幂等操作，记录不存在同样返回成功）。"
+    )
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     @DeleteMapping("/{key}")
-    public ApiResponse<Map<String, Object>> reset(@PathVariable("key") String key) {
+    public ApiResponse<Map<String, Object>> reset(
+            @Parameter(description = "布局标识键", example = "route-topology") @PathVariable("key") String key) {
         requireValidKey(key);
         return ApiResponse.success(uiLayoutService.reset(key));
     }

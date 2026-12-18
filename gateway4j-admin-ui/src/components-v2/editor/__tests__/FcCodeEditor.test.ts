@@ -1,6 +1,6 @@
 /**
  * OPT-5-T：插件 config 编辑器 FcCodeEditor（CodeMirror 6 封装）—— v2 优化建议 #4
- * （对标 APISIX 表单/JSON 双模，docs/ui-v2/gateway4j-v2优化.md §三.4）。
+ * （对标 APISIX 表单/JSON 双模，docs/archive/ui-v2/gateway4j-v2优化.md §三.4）。
  * 先红是预期（RED 类型：组件缺失）——FcCodeEditor 由 OPT-5-C 实现。对缺失组件采用
  * 「变量路径动态导入」（见 CDE_PATH 处注释）：字面量路径会在 vite import-analysis 的
  * transform 阶段炸掉整文件收集（OPT-5-T 探针实证），变量路径才能得到「运行时模块解析

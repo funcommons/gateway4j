@@ -1,6 +1,6 @@
 /**
  * S10-4-C：分发路由「规则卡」路径映射数据层（MSE 口径：域名 + 路径映射）。
- * 契约：docs/ui-v2/实施契约.md §8.1 + RouteEditForm.layout.test.ts 头注（T 步钉死）。
+ * 契约：docs/archive/ui-v2/实施契约.md §8.1 + RouteEditForm.layout.test.ts 头注（T 步钉死）。
  *
  * 为何独立模块：RouteEditForm.vue 的 @/api/routes import 白名单被既有源码契约测试
  * （RouteEditForm.test.ts「API import 白名单」用例）钉死 6 成员（createRoute 不在——

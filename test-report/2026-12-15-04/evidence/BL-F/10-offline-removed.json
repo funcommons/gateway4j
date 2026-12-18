@@ -1,7 +1,0 @@
-{
-  "path": "/e2e/blf/fwd/probe",
-  "status": 404,
-  "trace_hdr": "fac2436d-75e9-4135-902f-a2ac272b4abc",
-  "body": "{\"code\":40400,\"message\":\"无匹配路由\",\"data\":null,\"success\":false,\"fail\":true,\"trace_id\":\"fac2436d-75e9-4135-902f-a2ac272b4abc\"}",
-  "offline_to_reload_ms": 58
-}

@@ -28,6 +28,7 @@ defineOptions({ name: 'FcConfirm' })
 import { computed, watch, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FcDialog from './FcDialog.vue'
+import FcButton from '../form/FcButton.vue'
 import { useFcLocale } from '../theme/locale'
 
 type ConfirmVariant = 'default' | 'danger' | 'primary'
@@ -141,15 +142,15 @@ const confirmButtonType = computed<'primary' | 'danger'>(() =>
     </div>
 
     <template #footer>
-      <el-button :disabled="loading" @click="close('cancel')">{{ resolvedCancel }}</el-button>
-      <el-button
-        :type="confirmButtonType"
+      <FcButton variant="secondary" :disabled="loading" @click="close('cancel')">{{ resolvedCancel }}</FcButton>
+      <FcButton
+        :variant="confirmButtonType"
         :loading="loading"
         :disabled="disabled"
         @click="close('confirm')"
       >
         {{ resolvedConfirm }}
-      </el-button>
+      </FcButton>
     </template>
   </FcDialog>
 </template>

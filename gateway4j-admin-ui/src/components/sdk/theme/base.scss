@@ -5,6 +5,7 @@
 //   import '@funcommons/fc-web-sdk/themes/brands/mchuan.css'
 
 @use 'mixins' as *;
+@use 'layout';
 @use 'themes' as *;
 @use 'app-aliases' as *;
 @use 'brand-overrides';

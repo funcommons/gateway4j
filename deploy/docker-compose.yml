@@ -2,9 +2,10 @@
 # docker-compose.yml — gateway4j 生产形态编排（PG17 / Redis7 / admin / gateway / 可选 prometheus）
 #
 # 用途  : 单机/单 compose 项目形态的完整技术栈。部署顺序硬约束【admin 先起】写在
-#         编排里：gateway depends_on admin 的 service_healthy——admin 的 Flyway 19
-#         个迁移跑完且 health UP 后，gateway 才允许启动（数据面启动期第一次
-#         loadAllConfig() 无 try/catch，表不存在会直接退出，见 RUNBOOK §部署顺序）。
+#         编排里：gateway depends_on admin 的 service_healthy——admin 的 Flyway
+#         迁移（压扁后仅 V1.0.0 + V1.1.0 两个）跑完且 health UP 后，gateway 才允许
+#         启动（数据面启动期第一次 loadAllConfig() 无 try/catch，表不存在会直接退出，
+#         见 docs/operations/runbook.md §部署顺序）。
 #
 # 用法  :
 #           cd deploy
@@ -201,7 +202,7 @@ services:
       - admin
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ../docs/alerts/gateway4j-alerts.yml:/etc/prometheus/gateway4j-alerts.yml:ro
+      - ../docs/operations/alerts/gateway4j-alerts.yml:/etc/prometheus/gateway4j-alerts.yml:ro
       - gw4j_promdata:/prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml

@@ -1,9 +1,0 @@
-# measure.py stdout 全样本（每行: label http time_total delta_ms status routes_line）
-pubA http=200 time_total=0.020616 delta_ms=+7.6  status=PUBLISHED(json) routes=12 (published=8)
-offA http=200 time_total=0.020963 delta_ms=+15.6 status=OFFLINE(json) routes=12 (published=7)
-pubB http=200 time_total=0.013568 delta_ms=+16.5 status=PUBLISHED(json) routes=12 (published=8)
-offB http=200 time_total=0.013227 delta_ms=+10.7 status=OFFLINE(json) routes=12 (published=7)
-pubC http=200 time_total=0.014233 delta_ms=+10.9 status=PUBLISHED(json) routes=12 (published=8)
-offC http=200 time_total=0.012566 delta_ms=+9.6  status=OFFLINE(json) routes=12 (published=7)
-pubD (03-evict 轮) http=200 time_total=0.025831 delta_ms=+19.5 routes=12 (published=8)
-# 每个 Config loaded 新行恰 1 行/事件，无双打；52→68 全程 16 事件逐一对应

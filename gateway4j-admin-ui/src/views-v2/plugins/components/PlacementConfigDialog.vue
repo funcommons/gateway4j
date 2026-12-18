@@ -266,7 +266,7 @@ function onSave() {
         <p class="placecfg-hint" role="note">{{ t('v2.chain.placeCfgHint') }}</p>
         <button
           type="button"
-          class="placecfg-guide-link"
+          class="placecfg-guide-link fc-button-ghost"
           :data-testid="tid('guide')"
           @click="guideOpen = true"
         >
@@ -276,7 +276,7 @@ function onSave() {
         <div v-if="hasSchema" class="placecfg-modes" role="group">
           <button
             type="button"
-            class="placecfg-mode-btn"
+            class="placecfg-mode-btn fc-button-ghost"
             :class="{ 'is-on': editMode === 'form' }"
             :aria-pressed="editMode === 'form'"
             :data-testid="tid('mode-form')"
@@ -284,7 +284,7 @@ function onSave() {
           >{{ t('v2.plugins.configModeForm') }}</button>
           <button
             type="button"
-            class="placecfg-mode-btn"
+            class="placecfg-mode-btn fc-button-ghost"
             :class="{ 'is-on': editMode === 'json' }"
             :aria-pressed="editMode === 'json'"
             :data-testid="tid('mode-json')"

@@ -1,9 +1,10 @@
 -- =============================================================================
 -- plugins.lua — wrk 场景 2：全局插件链全开
 --
--- 用途  : 打 bench_plugins 路由（全局插件链处于启用态：种子 metrics（PRE）+
---         metrics-post（POST）在跑，bench.sh --full 时再加 security/cache/
---         rate-limiter/sharing/logging/tracing 全家桶），测插件链开销对比 direct。
+-- 用途  : 打 bench_plugins 路由（全局插件链处于启用态：种子仅 metrics 一个全局
+--         插件在跑——S23 单链化已合并成对 -post 行、不存在 metrics-post；
+--         bench.sh --full 时再加 security/cache/rate-limiter/sharing/logging/
+--         tracing 全家桶），测插件链开销对比 direct。
 -- 用法  : 由 bench.sh 调用（也可手工）：
 --           wrk -t2 -c200 -d60s --latency -s scripts/bench/plugins.lua \
 --               http://127.0.0.1:9300/bench-plugins/echo

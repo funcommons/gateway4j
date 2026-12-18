@@ -1,7 +1,14 @@
 <template>
   <div class="auth-page login-page">
     <div class="login-corner">
-      <FcThemeSwitcher :locales="localeOptions" :locale="currentLocale" @update:locale="onLocaleChange" />
+      <FcButton
+        variant="text"
+        size="sm"
+        :aria-label="t('v2.topbar.lang')"
+        @click="toggleLocale"
+      >
+        <FcIcon name="ri-translate-2" :size="15" />
+      </FcButton>
     </div>
     <div class="login-card">
       <div class="brand-area">
@@ -90,7 +97,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { User, Lock } from '@element-plus/icons-vue'
-import { FcButton, FcThemeSwitcher } from '@/components/sdk'
+import { FcButton, FcIcon } from '@/components/sdk'
 import { useAuthStore } from '@/store/auth'
 import { KICKED_KEY } from '@/api/http'
 
@@ -101,13 +108,8 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 
-const localeOptions = [
-  { id: 'zh-CN', name: '中文' },
-  { id: 'en-US', name: 'English' }
-]
-const currentLocale = computed(() => String(locale.value || 'zh-CN'))
-function onLocaleChange(lang: string): void {
-  const next = lang === 'en-US' ? 'en-US' : 'zh-CN'
+function toggleLocale(): void {
+  const next = locale.value === 'zh-CN' ? 'en-US' : 'zh-CN'
   locale.value = next
   try {
     localStorage.setItem('gw4j_lang', next)

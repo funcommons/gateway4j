@@ -1,5 +1,5 @@
 /**
- * S27-P3：UI 布局服务端存储 API 客户端（/v1/ui/layouts/{key}，契约 docs/API_CONTRACT.md §22）。
+ * S27-P3：UI 布局服务端存储 API 客户端（/v1/ui/layouts/{key}，契约 docs/reference/api-contract.md §22）。
  * 后端（S27-B1）统一 ApiResponse 信封（HTTP 200，code!==0 抛 BusinessError）；多用户共用一份
  * 布局，写权限由前端按 route:edit 控制；version 是字符串（Long→String 防精度丢失，缺记录 "0"）。
  */

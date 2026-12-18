@@ -223,7 +223,7 @@ class GatewayBootApplicationSmokeTest {
     /**
      * S19-B5 自观测 gauge：{@code gateway4j_in_flight} 与配置水位年龄注册在数据面
      * MeterRegistry，且经 /actuator/prometheus 真实可抓（deploy/prometheus.yml 与
-     * docs/alerts 的两条 S19-B5 告警规则的序列事实源）。
+     * docs/operations/alerts 的两条 S19-B5 告警规则的序列事实源）。
      */
     @Test
     void observabilityGaugesRegisteredOnMeterRegistry() {

@@ -26,7 +26,7 @@ import java.util.Set;
 
 /**
  * S12-7b：管理面批量建路由服务（SCG {@code RouteDefinition} 1:1 形态，
- * 契约 docs/API_CONTRACT.md §19.1 / docs/ui-v2/实施契约.md §10.1）。
+ * 契约 docs/API_CONTRACT.md §19.1 / docs/archive/ui-v2/实施契约.md §10.1）。
  *
  * <p>取代 S12-3 的 {@code RouteIngressService}（K8s Ingress 形态已随本票删除，
  * 避免双真相源）。编排骨架（一个事务、重名预检、AFTER_COMMIT 配置变更事件）

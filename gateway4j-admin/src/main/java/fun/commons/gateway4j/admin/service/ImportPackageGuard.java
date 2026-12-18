@@ -18,7 +18,7 @@ import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * S18-B4 导入包安全门（docs/ui-v2/实施契约.md §16.1 S18-B4）：管理台
+ * S18-B4 导入包安全门（docs/archive/ui-v2/实施契约.md §16.1 S18-B4）：管理台
  * {@code /v1/routes/import(/validate)} 与开放 API {@code /v1/open/routes/import(/validate)}
  * 共用的三道前置检查——
  *

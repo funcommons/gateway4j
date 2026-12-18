@@ -122,7 +122,7 @@ public class MonitorTimeseriesService {
     }
 
     /**
-     * 网关级聚合时序（P4b-2a，docs/ui-v2/实施契约.md §4 P4 表）：与
+     * 网关级聚合时序（P4b-2a，docs/archive/ui-v2/实施契约.md §4 P4 表）：与
      * {@link #timeseries(Long, String, String)} 同一套 6 序列 query_range 组装
      * （total / errors / avg 合并单 query / q0.5 / q0.95 / q0.99），但全部查询为
      * <b>网关级 sum 单序列聚合</b> —— 不带 path 过滤、不带 {@code by (path)} 分组

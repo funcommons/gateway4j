@@ -2,7 +2,7 @@
 # prometheus.yml — deploy/docker-compose.yml observability profile 的抓取配置
 #
 # 用途  : Prometheus 抓 gateway（9300）与 admin（9301）的 /actuator/prometheus，
-#         并加载 docs/alerts/gateway4j-alerts.yml 告警规则（compose 已挂载）。
+#         并加载 docs/operations/alerts/gateway4j-alerts.yml 告警规则（compose 已挂载）。
 # 用法  : 由 compose observability profile 自动挂载到 /etc/prometheus/prometheus.yml：
 #           docker compose --profile observability up -d prometheus
 #         本地校验配置语法（轻量，不起服务）：

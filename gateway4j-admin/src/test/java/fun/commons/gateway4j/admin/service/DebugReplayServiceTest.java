@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
 
 /**
- * S11a 影子回放服务单测 —— 契约 docs/ui-v2/实施契约.md S11（2026-11-05 已裁决）。
+ * S11a 影子回放服务单测 —— 契约 docs/archive/ui-v2/实施契约.md S11（2026-11-05 已裁决）。
  * JDK 内置 HttpServer 起本地真端口充当「假网关」（UpstreamHealthProbeTest 先例），
  * 验证转发头 / 口令 / 超时路径与响应 Map 契约；RouteService/RouteSimulateService
  * 全 mock，纯 JUnit5 + Mockito，无 Spring 容器。

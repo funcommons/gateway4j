@@ -8,7 +8,7 @@
 
 - **后端**：Java 17、Spring Boot 3.5.16、Spring Cloud Gateway 4.3.2、framework4j v1.10.1、MyBatis-Plus、PostgreSQL 16+、Groovy 4.0
 - **基础框架**：framework4j v1.10.1（鉴权/签名/限流/缓存/审计/脱敏/幂等/ID/多Redis/多DataSource/ApiResponse）
-- **前端**：Vue 3、TypeScript、Element Plus、Pinia、CodeMirror 6（极简 4 页导航：路由拓扑 / 路由列表 / 插件管理 / 监控大盘）
+- **前端**：Vue 3、TypeScript、Element Plus、Pinia、fc-web-sdk 组件壳、CodeMirror 6、自研拓扑画布（无 Vue Flow；极简 3 主页导航：路由拓扑 / 插件管理 / 监控大盘，另有开发者门户两页：在线 API 文档 / SKILL）
 - **监控**：Micrometer + Prometheus
 - **构建**：Maven（后端）、Vite（前端）
 
@@ -64,14 +64,14 @@ cd gateway4j-admin-ui && npm run build
 - 插件必须实现 `GatewayPlugin` 接口（gateway4j-plugin-api 模块）
 - 插件间通过 `PluginContext`（ServerWebExchange attributes 封装）传递数据，禁止直接引用
 - JAR 插件使用独立 ClassLoader，Groovy 插件运行于沙箱
-- 写操作必须支持幂等（framework4j-idempotency: Idempotency-Key Header）
+- 写操作幂等设计上要求 Idempotency-Key Header（framework4j-idempotency 语义）：前端已自动携带，后端幂等校验当前未接线、待启用
 - 管理后台接口使用 `@RequiresToken` 保护（framework4j-accesstoken），管理员账号密码通过 `application.yml` 中 `gateway4j.admin.username` / `gateway4j.admin.password`（环境变量 `GATEWAY4J_ADMIN_USERNAME` / `GATEWAY4J_ADMIN_PASSWORD`，支持明文或 BCrypt）配置，无数据库用户/角色管理表
 - 统一响应格式使用 `ApiResponse`（framework4j-web + framework4j-api）
 - 错误码使用 `ApiCode`（framework4j-api）
-- 路由/插件配置缓存使用 `CacheService`（framework4j-cache）
-- 敏感配置加密使用 `EncryptedFieldTypeHandler`（framework4j-sensitive）
+- 引擎配置缓存为自研 Caffeine 快照（`RouteConfigCache` / `PluginConfigCache`），无 TTL，仅装载显式刷新（ADR-021）
+- 敏感字段加密由 framework4j-sensitive 提供（预留，当前未接线）
 - 审计日志使用 `@Auditable`（framework4j-audit）
-- 分布式 ID 使用 `SnowflakeDistributor`（framework4j-id）
+- 分布式 ID 使用 MyBatis-Plus 雪花 ID（`@TableId(type = ASSIGN_ID)`）
 - 异常统一通过 `BusinessException` + 错误码处理
 
 ## 核心概念
@@ -85,11 +85,31 @@ cd gateway4j-admin-ui && npm run build
 
 | 文档 | 路径 |
 |---|---|
-| PRD | PRODUCT.md |
-| 技术方案 | docs/TECHNICAL_DESIGN.md |
-| 数据库设计 | docs/DATABASE_DESIGN.md |
-| API 契约 | docs/API_CONTRACT.md |
-| 项目结构 | docs/PROJECT_STRUCTURE.md |
+| 项目 README（门面） | README.md |
+| 贡献指南 | CONTRIBUTING.md |
+| 安全政策 | SECURITY.md |
+| 变更记录 | CHANGELOG.md |
+| 文档总索引（权威表 + 角色路径 + 裁剪说明） | docs/README.md |
+| PRD | docs/product/prd.md |
+| 架构总览 | docs/architecture/overview.md |
+| 技术方案 | docs/architecture/technical-design.md |
+| 数据库设计 | docs/architecture/database.md |
+| 项目结构 | docs/architecture/repository-structure.md |
+| API 契约 | docs/reference/api-contract.md |
+| 配置参考 | docs/reference/configuration.md |
+| 插件开发指南 | docs/reference/plugin-development.md |
+| 快速上手 | docs/getting-started/quickstart.md |
+| 测试指南 | docs/testing/README.md |
+| 管理台 v2 事实源 | docs/ui/README.md |
+| 术语表 | docs/glossary.md |
+| 运维手册 | docs/operations/runbook.md |
+| CI 说明 | docs/operations/ci.md |
+| 密钥轮换 | docs/operations/secret-rotation.md |
+| 性能基线 | docs/operations/performance.md |
+| 视觉回归 | docs/operations/visual-regression.md |
+| 告警规则 | docs/operations/alerts/ |
+| UI v2 历史归档 | docs/archive/ui-v2/ |
+| ADR 索引与模板 | docs/adr/README.md / docs/adr/TEMPLATE.md |
 | ADR-001 SCG 选型 | docs/adr/ADR-001-spring-cloud-gateway-as-base.md |
 | ADR-002 配置同步推送（Redis pub/sub 主通道 + 60s 轮询兜底；WebSocket 方案归档未实现） | docs/adr/ADR-002-websocket-config-sync.md |
 | ADR-003 JAR ClassLoader | docs/adr/ADR-003-jar-plugin-classloader.md |
@@ -103,7 +123,7 @@ cd gateway4j-admin-ui && npm run build
 | ADR-011 启动密钥 fail-fast（EnvironmentPostProcessor 级拒启） | docs/adr/ADR-011-startup-secret-fail-fast.md |
 | ADR-012 部署顺序硬约束（admin 先起，Flyway 只在 admin-boot） | docs/adr/ADR-012-deploy-order-admin-first.md |
 | ADR-013 E2E 证据入库策略与脱敏 | docs/adr/ADR-013-e2e-evidence-policy-and-redaction.md |
-| ADR-014 插件链作用域隔离（全局只看只改全局、路由级只看只改绑定） | docs/adr/ADR-014-plugin-chain-scope-isolation.md |
+| ADR-014 插件链段隔离（原「作用域隔离」，已被 ADR-023 改述为共享段/路由段） | docs/adr/ADR-014-plugin-chain-scope-isolation.md |
 | ADR-015 失败请求进计量与错误出口统一信封 | docs/adr/ADR-015-failed-request-metrics-and-error-envelope.md |
 | ADR-016 CI 安全门禁（gitleaks 全历史 + trivy fs） | docs/adr/ADR-016-ci-security-gates.md |
 | ADR-017 质量门禁（SpotBugs / PMD / JaCoCo / CPD profile `quality`，豁免纪律与基线冻结） | docs/adr/ADR-017-quality-gates-spotbugs-pmd-jacoco-cpd.md |

@@ -1,9 +1,0 @@
-{
-  "localStorage": {},
-  "sessionStorage": {},
-  "flags": {
-    "ls_token_present": false,
-    "ls_refresh_present": false,
-    "ss_refresh_present": false
-  }
-}

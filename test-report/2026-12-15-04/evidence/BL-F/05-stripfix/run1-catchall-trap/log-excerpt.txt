@@ -1,5 +1,0 @@
-2026-12-15 13:48:44.873 INFO  [gw4j-config-push-1] [] f.c.g.engine.config.ConfigService - Config loaded: environment=default, routes=14 (published=11), conditions=10, plugins=9, bindings=10, sharedChain=3, routePredicates=1, routeFilters=1
-2026-12-15 13:48:45.228 INFO  [reactor-http-nio-2] [] f.c.g.e.r.dispatcher.RouteDispatcher - Dispatch route -100 resolved no target from 3 condition(s)
-2026-12-15 13:48:45.228 INFO  [reactor-http-nio-2] [] f.c.g.e.filter.DispatchRoutingFilter - Dispatch route 2132714455732023298 matched path /e2e/blf/strip/abc but no branch matched, returning 404/40401
-2026-12-15 13:48:45.231 INFO  [reactor-http-nio-3] [] f.c.g.e.r.dispatcher.RouteDispatcher - Dispatch route -100 resolved no target from 3 condition(s)
-2026-12-15 13:48:45.231 INFO  [reactor-http-nio-3] [] f.c.g.e.filter.DispatchRoutingFilter - Dispatch route 2132714455773966337 matched path /e2e/blf/nostrip/abc but no branch matched, returning 404/40401

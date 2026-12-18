@@ -558,7 +558,7 @@ describe('P4f① 源码契约 — List.vue fs 抽查（testid + 门禁字面量�
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// OPT-3 — 路由列表批量操作（v2 优化建议 #2，对标 APISIX；docs/ui-v2/gateway4j-v2优化.md §三-2）
+// OPT-3 — 路由列表批量操作（v2 优化建议 #2，对标 APISIX；docs/archive/ui-v2/gateway4j-v2优化.md §三-2）
 //
 // P3-d【契约演进·本段头注】：批量执行从「客户端逐条循环单条端点」切换为「后端 bulk 端点单请求」。
 //   背景：OPT-3 实装时后端 bulk 端点已存在（bulkPublishRoutes / bulkOfflineRoutes /
@@ -1151,7 +1151,7 @@ describe('OPT-3 源码契约 — List.vue fs 抽查（testid + bulk 端点接入
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// LOW-3 — 路由列表树形上下文（父子缩进 + 折叠组；docs/ui-v2/gateway4j-v2优化.md 低优先级 #9，对标 APISIX）
+// LOW-3 — 路由列表树形上下文（父子缩进 + 折叠组；docs/archive/ui-v2/gateway4j-v2优化.md 低优先级 #9，对标 APISIX）
 // RED：行为未实现（List.vue 真实存在、mount 成功，只是没有折叠钮/折叠态），本段应先红。
 //
 // 语义契约（T 步裁决固化，C 按此实现）：

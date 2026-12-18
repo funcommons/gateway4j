@@ -20,7 +20,7 @@ public enum ErrorCode {
     PLUGIN_NOT_FOUND(10608, "插件未找到"),
     PLUGIN_EXECUTION_FAILED(10602, "插件执行失败"),
     /**
-     * S18-B2 出站地址守卫（docs/ui-v2/实施契约.md §16.1）：调试台真实回放的目标地址
+     * S18-B2 出站地址守卫（docs/archive/ui-v2/实施契约.md §16.1）：调试台真实回放的目标地址
      * 命中 CIDR 黑名单（link-local / 云元数据段）或非 http/https → 发请求前阻断，
      * 回业务错「目标地址被安全策略禁止」。
      * <p>S20-B1 错误码卫生：从 10100（framework4j {@code PARAM_ERROR} 同码异义，
@@ -65,8 +65,7 @@ public enum ErrorCode {
     /**
      * S20-B1 错误码卫生：已发布路由不可直接修改（须先下线）。原借
      * CONFIG_SYNC_FAILED(10605)——同码异义收口。触发点
-     * {@code RouteService#updateRouteWithBindings}、
-     * {@code RouteCanvasApplyService#applyCanvas}（画布保存）。
+     * {@code RouteService#updateRouteWithBindings}。
      */
     PUBLISHED_ROUTE_IMMUTABLE(10616, "已发布路由不可直接修改，请先下线"),
     /**
@@ -118,7 +117,7 @@ public enum ErrorCode {
      * S14-B7 数据面上游失败错误码：管理面错误码集中在 10xxxx 段，而数据面网关自答
      * （上游连不上/读超时）落在 <b>5xxxx = HTTP 5xx 镜像段</b>——50200/50400 镜像
      * HTTP 502/504，段位即语义，与管理面 10xxxx 段互不重叠（唯一性契约见
-     * ErrorCodeTest）。契约见 docs/API_CONTRACT.md §2.5 错误码表。
+     * ErrorCodeTest）。契约见 docs/reference/api-contract.md §2.5 错误码表。
      * 上游连接建立失败（连接拒绝 {@code ConnectException}，含实测的
      * {@code AnnotatedConnectException} / {@code io.netty.channel.ConnectTimeoutException}）
      * 网关回 HTTP 502，body code=50200。

@@ -537,11 +537,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     /**
      * 删除路由（仅 DRAFT/OFFLINE；已发布不可删、被其它分发路由引用不可删——既有规则）。
      * <p>S13-B2 删除级联：条件行、插件绑定行（既有处理）之外，连带<b>逻辑删除</b>该路由的
-     * 谓词行（gw_route_predicate）、filter 行（gw_route_filter，经
-     * {@link RouteScgService#deleteDefinitions}）与画布行（gw_route_canvas，
-     * @TableLogic → UPDATE is_deleted=1），不再留孤儿行。
-     * 批量删除（POST /v1/routes/bulk-delete）与画布「应用到路由树」的删除分支都复用本方法，
-     * 级联自然覆盖。</p>
+     * 谓词行（gw_route_predicate）与 filter 行（gw_route_filter，均经
+     * {@link RouteScgService#deleteDefinitions}，@TableLogic → UPDATE is_deleted=1），
+     * 不再留孤儿行。批量删除（POST /v1/routes/bulk-delete）复用本方法，级联自然覆盖。</p>
      */
     @Transactional
     public void deleteRoute(Long routeId) {

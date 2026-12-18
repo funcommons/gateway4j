@@ -1,3 +1,0 @@
-/api/order/**#zhujiatiandemacbook-pro.local:9300
-/api/user/**#zhujiatiandemacbook-pro.local:9300
-/demo/**#zhujiatiandemacbook-pro.local:9300

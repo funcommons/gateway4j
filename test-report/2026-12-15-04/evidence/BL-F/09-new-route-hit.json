@@ -1,6 +1,0 @@
-{
-  "path": "/e2e/blf/fwd/probe",
-  "status": 502,
-  "trace_hdr": "dc3e4b111da1f843994246a18ee51f56",
-  "body": "{\"code\":50200,\"message\":\"上游不可达\",\"data\":null,\"success\":false,\"fail\":true,\"route_id\":\"2132716029690736641\",\"trace_id\":\"dc3e4b111da1f843994246a18ee51f56\"}"
-}

@@ -23,7 +23,7 @@ import java.time.Duration;
 import java.util.Map;
 
 /**
- * S18-B2 数据面出站守卫（docs/ui-v2/实施契约.md §16.1 S18-B2 数据面部分）：对
+ * S18-B2 数据面出站守卫（docs/archive/ui-v2/实施契约.md §16.1 S18-B2 数据面部分）：对
  * <b>最终上游 URL</b>（{@code GATEWAY_REQUEST_URL_ATTR}——BACKEND 由
  * RouteToRequestUrlFilter 从路由 upstream 生成；DISPATCH 由
  * {@link DispatchRoutingFilter} 解析分支目标后覆写；插件链还可能经 RewritePlugin

@@ -1,5 +1,5 @@
 /**
- * P4a-1-T：v2 插件编辑器页测试 —— 契约 docs/ui-v2/实施契约.md §4 P4 表 P4a 行（2026-11-07 侦察裁决）。
+ * P4a-1-T：v2 插件编辑器页测试 —— 契约 docs/archive/ui-v2/实施契约.md §4 P4 表 P4a 行（2026-11-07 侦察裁决）。
  * 先红是预期：页面由 P4a-1-C 实现（当前 src/views-v2/plugins/Editor.vue 不存在，
  * RED 形态 = Failed to resolve import，vitest 与 vue-tsc(TS2307) 同理，合规先红）。
  * 移植源头 = 旧 src/views/plugins/Editor.vue（407 行：四 tab 语义/手写字段校验/FormData

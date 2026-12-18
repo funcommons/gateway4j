@@ -1,8 +1,0 @@
-{
-  "wentForm": true,
-  "wentJson2": true,
-  "diffJson": "{  \"ttlSeconds\": 30}",
-  "diffKeys": [
-    "ttlSeconds"
-  ]
-}

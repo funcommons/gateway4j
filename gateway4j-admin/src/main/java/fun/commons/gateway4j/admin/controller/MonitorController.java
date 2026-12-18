@@ -12,6 +12,12 @@ import fun.commons.gateway4j.admin.service.TopologyChainService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,6 +26,7 @@ import java.util.*;
 @RestController
 @RequestMapping("/v1/monitor")
 @RequiresToken("BEARER")
+@Tag(name = "监控与拓扑", description = "路由流量汇总、时序指标、拓扑图、路由匹配模拟、错误/链路日志及 SSE 实时推送")
 public class MonitorController {
 
     private final RouteService routeService;
@@ -48,8 +55,13 @@ public class MonitorController {
         this.topologyChainService = topologyChainService;
     }
 
+    @Operation(
+            summary = "查询路由实时状态与上游健康",
+            description = "返回全部或指定路由的实时请求量、错误率、活跃连接数及定时探测得到的上游健康状态；Redis 不可用时通过 `degraded=true` 明确标记降级。"
+    )
     @GetMapping("/routes/status")
-    public List<Map<String, Object>> listRouteStatus(@RequestParam(name = "route_id", required = false) String routeId) {
+    public List<Map<String, Object>> listRouteStatus(
+            @Parameter(description = "可选，按路由 ID 过滤单条记录", example = "2133463966228357122") @RequestParam(name = "route_id", required = false) String routeId) {
         List<Route> routes;
         if (routeId != null) {
             Route route = routeService.getById(Long.valueOf(routeId));
@@ -70,10 +82,35 @@ public class MonitorController {
     }
 
     /**
-     * 路由流量聚合（v2 列表页聚合，见 docs/ui-v2/实施契约.md §4 S2）：
+     * 路由流量聚合（v2 列表页聚合，见 docs/archive/ui-v2/实施契约.md §4 S2）：
      * 近 24h hits/qps/p95/errors/状态码分布 + sparkline + 单上游健康，
      * Prometheus 优先、快照兜底，任何外部依赖异常不抛不 500。
      */
+    @Operation(
+            summary = "查询路由 24 小时流量汇总",
+            description = "聚合各路由近 24 小时请求数（hits）、QPS、P95 延迟、错误数、状态码分布与迷你趋势图（sparkline），优先读取 Prometheus，不可用时回退 Redis 快照。",
+            responses = {
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "返回各路由流量汇总列表",
+                            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                                    {
+                                      "code": 0,
+                                      "message": "success",
+                                      "data": [
+                                        {
+                                          "route_id": "2133463966228357122",
+                                          "route_name": "user_service",
+                                          "hits": 1240,
+                                          "qps": 0.42,
+                                          "p95_ms": 28.5,
+                                          "errors": 2,
+                                          "error_rate": 0.0016
+                                        }
+                                      ],
+                                      "success": true
+                                    }
+                                    """)))
+            }
+    )
     @GetMapping("/routes/traffic-summary")
     public ApiResponse<List<Map<String, Object>>> routeTrafficSummary() {
         return ApiResponse.success(trafficSummaryService.summary());
@@ -86,6 +123,25 @@ public class MonitorController {
      * REMOTE_ADDR 条件；candidate 为未保存草稿（按顶层路由参与排序，可赢可输）。
      * 全部入参可选。
      */
+    @Operation(
+            summary = "模拟请求路由匹配（谁会接这个 URL）",
+            description = "使用与数据面完全同源的 SCG 谓词工厂与分发决策引擎，模拟一个 HTTP 请求最终命中的路由节点、逐条谓词真值表与转发预览。可附带 `candidate` 未保存草稿参与仲裁排序。",
+            responses = {
+                    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "返回匹配结果、决策路径与逐谓词求值明细",
+                            content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+                                    {
+                                      "matched": true,
+                                      "matched_route_id": "2133463966228357122",
+                                      "matched_route_name": "user_service",
+                                      "upstream_url": "http://user-service:8080",
+                                      "forwarded_path": "/users/1",
+                                      "trace": [
+                                        {"route_id": "2133463966228357120", "matched": true, "reason": "Host=* 命中"}
+                                      ]
+                                    }
+                                    """)))
+            }
+    )
     @PostMapping("/route-simulate")
     public Map<String, Object> routeSimulate(@RequestBody RouteSimulateRequest request) {
         RouteSimulateService.Candidate candidate = null;
@@ -123,10 +179,15 @@ public class MonitorController {
      * 时序合成本体已平移至 {@link MonitorTimeseriesService}（snapshot 路径复用），
      * Prometheus 优先的新端点见 {@link #timeseries}。
      */
+    @Operation(
+            summary = "查询单路由指标时序（兼容端点）",
+            description = "按路由 ID 查询历史指标平铺点位（兼容旧版前端契约），新场景建议使用 `/v1/monitor/timeseries`。"
+    )
     @GetMapping("/routes/{id}/metrics")
-    public Map<String, Object> routeMetrics(@PathVariable Long id,
-                                            @RequestParam(name = "time_range", defaultValue = "1h") String timeRange,
-                                            @RequestParam(defaultValue = "1m") String granularity) {
+    public Map<String, Object> routeMetrics(
+            @Parameter(description = "路由主键 ID", example = "2133463966228357122") @PathVariable Long id,
+            @Parameter(description = "时间范围（如 15m / 1h / 6h / 24h）", example = "1h") @RequestParam(name = "time_range", defaultValue = "1h") String timeRange,
+            @Parameter(description = "时间粒度（如 1m / 5m / 15m）", example = "1m") @RequestParam(defaultValue = "1m") String granularity) {
         Route route = routeService.getById(id);
         String path = route != null ? route.getPath() : null;
 
@@ -150,15 +211,20 @@ public class MonitorController {
      * 契约：{"source":"prometheus|snapshot","data_points":[{timestamp(ISO),
      * total_requests,error_count,error_rate,avg_latency_ms,p50/p95/p99_latency_ms}]}。
      */
+    @Operation(
+            summary = "查询单路由时序指标（Prometheus 优先）",
+            description = "优先查询 Prometheus 返回各时间点的请求数、错误率、平均与 P50/P95/P99 延迟（`source=prometheus`）；Prometheus 不可达时自动回退 Redis 快照（`source=snapshot`）。"
+    )
     @GetMapping("/timeseries")
-    public Map<String, Object> timeseries(@RequestParam Long routeId,
-                                          @RequestParam(defaultValue = "1h") String timeRange,
-                                          @RequestParam(defaultValue = "1m") String granularity) {
+    public Map<String, Object> timeseries(
+            @Parameter(description = "路由主键 ID", required = true, example = "2133463966228357122") @RequestParam Long routeId,
+            @Parameter(description = "时间范围（15m / 1h / 6h / 24h）", example = "1h") @RequestParam(defaultValue = "1h") String timeRange,
+            @Parameter(description = "聚合步长（1m / 5m / 15m）", example = "1m") @RequestParam(defaultValue = "1m") String granularity) {
         return timeseriesService.timeseries(routeId, timeRange, granularity);
     }
 
     /**
-     * 网关级聚合时序（P4b-2a，docs/ui-v2/实施契约.md §4 P4 表）：6 条 range query
+     * 网关级聚合时序（P4b-2a，docs/archive/ui-v2/实施契约.md §4 P4 表）：6 条 range query
      * 全部网关级 sum 单序列聚合（无 path 过滤/分组、无 routeId 输入），Prometheus
      * 优先、快照兜底，service 侧语义见
      * {@link MonitorTimeseriesService#gatewayTimeseries}。返回 ApiResponse.success
@@ -170,10 +236,14 @@ public class MonitorController {
      * 填充</b>（有值，可直接画线）；S2 traffic-summary 侧 p95 缺失 = null 占位
      * （前端须判空）。监控大盘 v2 的文案与判空逻辑不得混用两种语义。</p>
      */
+    @Operation(
+            summary = "查询网关全局聚合时序指标",
+            description = "返回整个网关维度的 QPS、错误率与延迟分位时序曲线（不区分路由），Prometheus 优先、Redis 快照兜底。"
+    )
     @GetMapping("/gateway/timeseries")
     public ApiResponse<Map<String, Object>> gatewayTimeseries(
-            @RequestParam(name = "time_range", defaultValue = "1h") String timeRange,
-            @RequestParam(name = "granularity", defaultValue = "1m") String granularity) {
+            @Parameter(description = "时间范围（15m / 1h / 6h / 24h）", example = "1h") @RequestParam(name = "time_range", defaultValue = "1h") String timeRange,
+            @Parameter(description = "聚合步长（1m / 5m / 15m）", example = "1m") @RequestParam(name = "granularity", defaultValue = "1m") String granularity) {
         return ApiResponse.success(timeseriesService.gatewayTimeseries(timeRange, granularity));
     }
 
@@ -189,6 +259,10 @@ public class MonitorController {
      * {@code global_chain=null} + {@code plugins_degraded:true} + 节点空链，拓扑其余部分
      * 照常。{@code plugins_degraded} 与既有 {@code degraded}（指标快照语义）互不相干。</p>
      */
+    @Operation(
+            summary = "获取路由拓扑图数据（节点、连线与插件链）",
+            description = "返回完整拓扑图所需的 `nodes[]`、`edges[]`、`global_chain[]`（全局共享插件链）及各节点的 `route_plugins[]` 与健康状态。"
+    )
     @GetMapping("/topology")
     public Map<String, Object> getTopology() {
         List<Route> routes = routeService.listRoutes(null, null, null);
@@ -350,12 +424,16 @@ public class MonitorController {
     }
 
     /** 最近错误/告警日志（gateway + admin 双端汇聚，兼容 framework4j-tracelog）。 */
+    @Operation(
+            summary = "查询最近错误与告警日志",
+            description = "汇聚网关数据面（gateway）与管理面（admin）双端最近的 ERROR / WARN 日志（基于 framework4j-tracelog），支持按级别、应用名、关键词筛选，每条带 `trace_id` 可下钻查看完整链路。"
+    )
     @GetMapping("/error-logs")
     public ApiResponse<List<Map<String, Object>>> recentErrorLogs(
-            @RequestParam(defaultValue = "ERROR") String level,
-            @RequestParam(required = false) String app,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(defaultValue = "50") int limit) {
+            @Parameter(description = "日志级别过滤（ERROR / WARN / ALL）", example = "ERROR") @RequestParam(defaultValue = "ERROR") String level,
+            @Parameter(description = "可选，按来源应用筛选（gateway / admin）", example = "gateway") @RequestParam(required = false) String app,
+            @Parameter(description = "可选，日志内容或路径关键词模糊匹配", example = "timeout") @RequestParam(required = false) String keyword,
+            @Parameter(description = "最多返回条数（1~200，默认 50）", example = "50") @RequestParam(defaultValue = "50") int limit) {
         if (recentErrorLogService == null) {
             return ApiResponse.success(List.of());
         }
@@ -363,11 +441,15 @@ public class MonitorController {
     }
 
     /** 按 traceId 查询完整链路日志（委托 framework4j-tracelog TraceLogStore）。 */
+    @Operation(
+            summary = "按 traceId 查询完整请求链路日志",
+            description = "根据单次请求的 `trace_id`（响应体或 `X-Trace-Id` 头）检索该请求在网关与管理端产生的全量结构化日志。"
+    )
     @GetMapping("/trace-logs/{traceId}")
     public ApiResponse<List<Map<String, Object>>> traceLogs(
-            @PathVariable String traceId,
-            @RequestParam(required = false) String level,
-            @RequestParam(required = false) String keyword) {
+            @Parameter(description = "链路追踪 ID", example = "cca86aea-8b6e-41fe-82e7-e3ca83b1384d") @PathVariable String traceId,
+            @Parameter(description = "可选，按日志级别过滤", example = "ERROR") @RequestParam(required = false) String level,
+            @Parameter(description = "可选，关键词过滤") @RequestParam(required = false) String keyword) {
         if (recentErrorLogService == null) {
             return ApiResponse.success(List.of());
         }
@@ -379,25 +461,26 @@ public class MonitorController {
      * 四要素；remote_address 驱动 RemoteAddr 类谓词与条件；candidate 为未保存草稿
      * （route_id 指向已发布路由时继承其 upstream_url；parent_route_id 只回显）。
      */
+    @Schema(description = "路由匹配模拟请求体（所有字段均为可选）")
     public record RouteSimulateRequest(
-            String path,
-            String method,
-            Map<String, String> headers,
-            Map<String, String> query,
-            String remote_address,
-            CandidateDto candidate
+            @Schema(description = "模拟请求路径", example = "/api/users/1") String path,
+            @Schema(description = "HTTP 方法（默认 GET）", example = "GET") String method,
+            @Schema(description = "模拟请求头（如 Host、X-Env）", example = "{\"Host\":\"api.example.com\"}") Map<String, String> headers,
+            @Schema(description = "模拟查询参数", example = "{\"version\":\"v2\"}") Map<String, String> query,
+            @Schema(description = "模拟客户端来源 IP（驱动 RemoteAddr 谓词）", example = "127.0.0.1") String remote_address,
+            @Schema(description = "可选，参与模拟仲裁的未保存草稿路由") CandidateDto candidate
     ) {
-        /** 嵌套草稿（键名 snake_case 直通 JSON）。 */
+        @Schema(description = "未保存候选草稿路由")
         public record CandidateDto(
-                String route_id,
-                String route_name,
-                String route_type,
-                String path,
-                java.util.List<String> predicates,
-                java.util.List<String> filters,
-                Integer order,
-                String parent_route_id,
-                String upstream_url
+                @Schema(description = "可选，已有路由 ID", example = "2133463966228357122") String route_id,
+                @Schema(description = "草稿路由名称", example = "canary_user") String route_name,
+                @Schema(description = "路由类型：DISPATCH / BACKEND", example = "BACKEND") String route_type,
+                @Schema(description = "路径模式", example = "/api/users/**") String path,
+                @Schema(description = "SCG 谓词定义列表", example = "[\"Header=X-Canary,true\"]") java.util.List<String> predicates,
+                @Schema(description = "SCG 过滤器定义列表", example = "[\"StripPrefix=1\"]") java.util.List<String> filters,
+                @Schema(description = "排序优先级", example = "5") Integer order,
+                @Schema(description = "父级分发路由 ID") String parent_route_id,
+                @Schema(description = "上游服务地址", example = "http://user-canary:8080") String upstream_url
         ) {}
     }
 }

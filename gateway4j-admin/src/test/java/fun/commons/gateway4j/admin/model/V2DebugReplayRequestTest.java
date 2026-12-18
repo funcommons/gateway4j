@@ -7,7 +7,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S11a 调试回放请求体 DTO 形状契约 —— docs/ui-v2/实施契约.md S11：
+ * S11a 调试回放请求体 DTO 形状契约 —— docs/archive/ui-v2/实施契约.md S11：
  * {@code record V2DebugReplayRequest(path, method, headers, query, body)}。
  *
  * <p>S11b 前端调试台（POST /v1/v2/debug/replay 的 JSON body）与

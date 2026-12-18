@@ -9,7 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B4 导入包结构校验（docs/ui-v2/实施契约.md §16.1）：名称/路径/上游正则复用
+ * S18-B4 导入包结构校验（docs/archive/ui-v2/实施契约.md §16.1）：名称/路径/上游正则复用
  * 创建口径、嵌套深度 ≤5、子路由数量上限；importRoutes 与 validateImport 同一入口。
  * 直接打 {@link RouteTransferService#checkPackageStructure}（package-private，
  * 无 DB 依赖）。

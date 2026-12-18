@@ -21,7 +21,6 @@
       </template>
 
       <template #actions>
-        <span data-testid="v2-theme-switch"><FcThemeSwitcher /></span>
         <FcButton
           variant="text"
           size="sm"
@@ -106,7 +105,6 @@ import {
   FcMain,
   FcSidebar,
   FcSidebarNav,
-  FcThemeSwitcher,
   useResponsive,
   type NavItem
 } from '@/components/sdk'
@@ -225,6 +223,12 @@ async function onLogout() {
   flex: 1;
   padding: var(--app-block-pad, 16px);
   min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .app-page {
+    padding: 24px 28px;
+  }
 }
 
 .app-page--bleed {

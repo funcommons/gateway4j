@@ -33,6 +33,18 @@ html[data-brand] {
   --app-section-desc-color: var(--brand-text-secondary);
 
   // === FcHeader ===
+  --app-header-height: 56px;
+  --app-header-padding: 0 16px;
+  --app-header-gap: 16px;
+  --app-header-gap-left: 12px;
+  --app-header-gap-right: 4px;
+  --app-header-gap-logo: 8px;
+  --app-header-touch-target: 40px;
+  --app-header-logo-size: 24px;
+  --app-header-search-max-width: 480px;
+  --app-header-border-width: 1px;
+  --app-header-backdrop: none;
+  --app-header-user-hover-bg: var(--el-fill-color-light);
   --app-header-bg: var(--brand-bg-card);
   --app-header-border-color: var(--brand-separator);
   --app-header-shadow: none;

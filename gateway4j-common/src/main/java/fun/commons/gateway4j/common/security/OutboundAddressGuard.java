@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * S18-B2 出站地址守卫（docs/ui-v2/实施契约.md §16.1 S18-B2）：管理面一切
+ * S18-B2 出站地址守卫（docs/archive/ui-v2/实施契约.md §16.1 S18-B2）：管理面一切
  * 「按用户给的 URL 发出站请求」的入口（上游探测、调试台真实回放）先过
  * {@link #blocked(String)}，把 link-local / 云元数据地址挡在真实网络请求之前。
  *

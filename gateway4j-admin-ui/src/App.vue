@@ -1,6 +1,6 @@
 <template>
   <el-config-provider :locale="epLocale">
-    <FcThemeProvider :locale="fcLocale">
+    <FcThemeProvider brand="apple" theme="light" :persist="false" :locale="fcLocale">
       <router-view />
     </FcThemeProvider>
   </el-config-provider>

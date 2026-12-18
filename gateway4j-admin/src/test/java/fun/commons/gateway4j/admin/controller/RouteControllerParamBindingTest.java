@@ -20,8 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * P4f-2 T 步（RED）：路由端点 snake_case 绑定回归钉（同款隐患清单 #8/#9）。
  *
- * <p>契约（API_CONTRACT.md 4.1 L167）为 GET /v1/routes 文档化 route_type 查询参数；
- * 14.1 GET /v1/routes/export 契约 route_ids 且前端 routes.ts exportRoutes 实发 route_ids（L254）。
+ * <p>契约（docs/reference/api-contract.md §4.1 L297）为 GET /v1/routes 文档化 route_type 查询参数；
+ * 14.1 GET /v1/routes/export 契约 route_ids 且前端 routes.ts exportRoutes 实发 route_ids（L374）。
  * RouteController 对应形参 camelCase（routeType/routeIds，无显式 name=）→ 绑不上 → 过滤/指定导出静默失效。</p>
  */
 class RouteControllerParamBindingTest {

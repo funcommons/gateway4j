@@ -42,17 +42,17 @@ const { isMobile } = useResponsive()
 
 <style scoped>
 .fc-header {
-  height: var(--app-header-height);
+  height: var(--app-header-height, 56px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--app-header-padding);
-  gap: var(--app-header-gap);
-  background: var(--app-header-bg);
-  border-bottom: var(--app-header-border-width) solid var(--app-header-border-color);
-  box-shadow: var(--app-header-shadow);
-  backdrop-filter: var(--app-header-backdrop);
-  -webkit-backdrop-filter: var(--app-header-backdrop);
+  padding: var(--app-header-padding, 0 16px);
+  gap: var(--app-header-gap, 16px);
+  background: var(--app-header-bg, var(--el-bg-color));
+  border-bottom: var(--app-header-border-width, 1px) solid var(--app-header-border-color, var(--el-border-color-extra-light));
+  box-shadow: var(--app-header-shadow, none);
+  backdrop-filter: var(--app-header-backdrop, none);
+  -webkit-backdrop-filter: var(--app-header-backdrop, none);
   flex-shrink: 0;
   position: sticky;
   top: 0;
@@ -62,31 +62,31 @@ const { isMobile } = useResponsive()
 .fc-header__left {
   display: flex;
   align-items: center;
-  gap: var(--app-header-gap-left);
+  gap: var(--app-header-gap-left, 12px);
   flex-shrink: 0;
 }
 
 .fc-header__hamburger {
-  width: var(--app-header-touch-target);
-  height: var(--app-header-touch-target);
+  width: var(--app-header-touch-target, 40px);
+  height: var(--app-header-touch-target, 40px);
   padding: 0;
-  font-size: var(--app-header-logo-size);
+  font-size: var(--app-header-logo-size, 24px);
   font-weight: 700;
 }
 .fc-header__hamburger :deep(.ri-menu-line) {
-  font-size: var(--app-header-logo-size);
+  font-size: var(--app-header-logo-size, 24px);
   font-weight: 700;
 }
 
 .fc-header__center {
   flex: 1;
-  max-width: var(--app-header-search-max-width);
+  max-width: var(--app-header-search-max-width, 480px);
 }
 
 .fc-header__right {
   display: flex;
   align-items: center;
-  gap: var(--app-header-gap-right);
+  gap: var(--app-header-gap-right, 4px);
   flex-shrink: 0;
 }
 

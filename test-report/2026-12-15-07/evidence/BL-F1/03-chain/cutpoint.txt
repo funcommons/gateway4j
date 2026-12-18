@@ -1,2 +1,0 @@
-log lines before chain probe:      136
-log lines after:      148

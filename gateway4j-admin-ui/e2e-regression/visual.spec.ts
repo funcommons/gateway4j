@@ -16,7 +16,7 @@ import type { Page } from '@playwright/test'
  *   # UI 有意改版后更新基线：加 --update-snapshots 重跑同命令
  *
  * 何时比对：改任何模板/样式/主题/组件库升级之后，本地跑一轮看 diff。
- * 详细说明见 docs/VISUAL_REGRESSION.md。
+ * 详细说明见 docs/operations/visual-regression.md。
  *
  * 关键态选取（8 个，P4e 步 5 随全量迁移打到 v2 —— 旧基线已全作废重制）：
  * 登录页（共享页，v1=v2 同一组件）、路由列表 /v2/routes、监控大盘 /v2/monitor（light+dark）、

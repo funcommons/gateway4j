@@ -233,8 +233,7 @@ public class RouteScgService {
     /**
      * S13-B2 删除级联：逻辑删除某路由的全部谓词行与 filter 行
      *（{@code delete} 走 @TableLogic → UPDATE is_deleted=1，与 conditions/bindings
-     * 既有删除同口径）。画布行不归本服务（gw_route_canvas 由 RouteService 级联）。
-     * 调用方（RouteService.deleteRoute）已在事务内。
+     * 既有删除同口径）。调用方（RouteService.deleteRoute）已在事务内。
      */
     public void deleteDefinitions(Long routeId) {
         predicateMapper.delete(new LambdaQueryWrapper<RoutePredicate>()

@@ -1,16 +1,26 @@
 <script setup lang="ts">
 defineOptions({ name: 'V2DeveloperSkill' })
 import { computed, ref } from 'vue'
-import { FcButton, FcIcon, FcSegmented } from '@/components/sdk'
+import { useI18n } from 'vue-i18n'
+import { FcButton, FcIcon, FcSection, FcSectionCard, FcSectionHeader, FcSegmented, FcTag } from '@/components/sdk'
 import { toast } from '@/components'
 import { renderGuideMarkdown } from '@/utils/pluginGuides'
 import rawSkillMd from '@/docs/developer/SKILL.md?raw'
 
+const { t } = useI18n()
 const viewMode = ref<'preview' | 'raw'>('preview')
 
 const adminUrl = computed(() => window.location.origin)
 const skillContent = computed(() => rawSkillMd.replaceAll('{{ADMIN_URL}}', adminUrl.value))
-const renderedHtml = computed(() => renderGuideMarkdown(skillContent.value))
+const renderedHtml = computed(() => {
+  const withoutFrontmatter = skillContent.value.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, '')
+  return renderGuideMarkdown(withoutFrontmatter)
+})
+
+const modeOptions = computed(() => [
+  { label: t('v2.developer.modePreview'), value: 'preview' },
+  { label: t('v2.developer.modeRaw'), value: 'raw' }
+])
 
 const installPaths = [
   { tool: 'Claude Code', path: '~/.claude/skills/gateway4j/SKILL.md' },
@@ -20,7 +30,7 @@ const installPaths = [
 
 async function copySkill() {
   await navigator.clipboard.writeText(skillContent.value)
-  toast.success('已复制 SKILL.md 内容')
+  toast.success(t('v2.developer.skillCopied'))
 }
 
 function downloadSkill() {
@@ -36,44 +46,38 @@ function downloadSkill() {
 
 <template>
   <div class="sk-page" data-testid="developer-skill">
-    <header class="sk-head">
-      <div class="sk-head-left">
-        <h1 class="sk-title">AI Agent SKILL</h1>
-        <span class="sk-chip">SKILL.md</span>
-        <span class="sk-sub">让 Claude Code / Antigravity / Cursor 直接通过 Admin API 管理本网关</span>
-      </div>
-      <div class="sk-head-acts">
-        <FcSegmented
-          v-model="viewMode"
-          size="sm"
-          :options="[
-            { label: '预览', value: 'preview' },
-            { label: '源码', value: 'raw' }
-          ]"
-        />
+    <FcSectionHeader
+      :title="t('v2.developer.skillTitle')"
+      :subtitle="t('v2.developer.skillSubtitle')"
+    >
+      <template #actions>
+        <FcTag size="sm" color="primary">{{ t('v2.developer.skillBadge') }}</FcTag>
+        <FcSegmented v-model="viewMode" size="sm" :options="modeOptions" />
         <FcButton size="sm" variant="secondary" data-testid="skill-copy" @click="copySkill">
           <FcIcon name="ri-file-copy-line" :size="13" />
-          复制 SKILL.md
+          {{ t('v2.developer.copySkill') }}
         </FcButton>
         <FcButton size="sm" variant="primary" data-testid="skill-download" @click="downloadSkill">
           <FcIcon name="ri-download-2-line" :size="13" />
-          下载 SKILL.md
+          {{ t('v2.developer.downloadSkill') }}
         </FcButton>
-      </div>
-    </header>
+      </template>
+    </FcSectionHeader>
 
     <section class="sk-install">
-      <div v-for="item in installPaths" :key="item.tool" class="sk-install-item">
-        <span class="sk-install-tool">{{ item.tool }}</span>
-        <code class="sk-install-path">{{ item.path }}</code>
-      </div>
+      <FcSectionCard v-for="item in installPaths" :key="item.tool" padding="sm" shadow="sm" hover>
+        <div class="sk-install-item">
+          <span class="sk-install-tool">{{ item.tool }}</span>
+          <code class="sk-install-path">{{ item.path }}</code>
+        </div>
+      </FcSectionCard>
     </section>
 
-    <section class="sk-card">
+    <FcSection>
       <!-- eslint-disable-next-line vue/no-v-html -->
       <article v-if="viewMode === 'preview'" class="sk-md" v-html="renderedHtml" />
       <pre v-else class="sk-raw">{{ skillContent }}</pre>
-    </section>
+    </FcSection>
   </div>
 </template>
 
@@ -81,67 +85,20 @@ function downloadSkill() {
 .sk-page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 1080px;
-  margin: 0 auto;
-}
-
-.sk-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.sk-head-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.sk-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--app-text-primary);
-}
-
-.sk-chip {
-  padding: 2px 8px;
-  font-size: 11.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--app-accent-text);
-  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
-  border-radius: 999px;
-}
-
-.sk-sub {
-  font-size: 12.5px;
-  color: var(--app-text-secondary);
-}
-
-.sk-head-acts {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: var(--app-block-mb, 16px);
+  width: 100%;
 }
 
 .sk-install {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 8px;
+  gap: var(--app-block-mb, 16px);
 }
 
 .sk-install-item {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 12px;
-  background: var(--app-bg-card);
-  border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-md);
 }
 
 .sk-install-tool {
@@ -152,16 +109,9 @@ function downloadSkill() {
 
 .sk-install-path {
   font-size: 11.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, monospace);
   color: var(--app-text-secondary);
   word-break: break-all;
-}
-
-.sk-card {
-  padding: 20px 24px;
-  background: var(--app-bg-card);
-  border: 1px solid var(--app-border-extra-light);
-  border-radius: var(--app-radius-md);
 }
 
 .sk-raw {
@@ -170,7 +120,7 @@ function downloadSkill() {
   word-break: break-word;
   font-size: 12.5px;
   line-height: 1.6;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, monospace);
   color: var(--app-text-primary);
 }
 
@@ -208,11 +158,11 @@ function downloadSkill() {
     border: 1px solid var(--app-border-extra-light);
     font-size: 12px;
     line-height: 1.55;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--app-font-mono, ui-monospace, monospace);
   }
 
   :deep(code) {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--app-font-mono, ui-monospace, monospace);
     font-size: 12px;
     padding: 1px 5px;
     border-radius: 4px;

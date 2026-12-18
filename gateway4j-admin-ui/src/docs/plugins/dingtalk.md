@@ -1,6 +1,10 @@
 # 钉钉认证插件（dingtalk）配置指南
 
+> 适用插件 id：`dingtalk` ｜ 配置键以 `gateway4j-plugin-builtins` 的 `DingTalkPluginConfig` 为准（与管理台 configSchema 一致）
+
 基于钉钉 OAuth2 SSO 保护网关后的任意内部系统（无需业务系统改代码）。未登录浏览器请求自动 302 跳转钉钉扫码/免登，登录成功后签发 HttpOnly 会话 JWT Cookie，并向下游请求头注入可信用户身份；API 请求未登录返回 HTTP `401` JSON。
+
+> **空配置警告**：该插件定义行若无任何配置（`{}`），`enabled` 缺省为 `true` 且 `appKey` / `loginServer` 均为空，浏览器请求会异常 302 到钉钉登录——创建定义后请保持 DISABLED 直到配齐必填项再启用。
 
 ## 一、钉钉开放平台配置指南（前置步骤）
 
@@ -21,7 +25,7 @@
 | 生产环境 | `https://sso.example.com` | `https://sso.example.com/_dingtalk/callback` |
 | 自定义 `basePath=/oa` | `https://sso.example.com` | `https://sso.example.com/oa/_dingtalk/callback` |
 
-> **关键说明**：`loginServer` 为必填项，需包含协议（`http://` 或 `https://`）与非默认端口，**不要带尾部 `/`**。钉钉后台只需配置这 **1 个** 固定回调地址，后续通过网关接入的其他所有业务域名均由 `loginServer` 统一中转免登，无需再去钉钉后台追加域名。
+> **关键说明**：`loginServer` 为必填项，需包含协议前缀（`http://` 或 `https://`），**不要带尾部 `/`**（端口是否使用非默认端口与解析无关）。钉钉后台只需配置这 **1 个** 固定回调地址，后续通过网关接入的其他所有业务域名均由 `loginServer` 统一中转免登，无需再去钉钉后台追加域名。
 
 ### 3. 开通接口权限
 进入应用详情 →「**开发配置 → 权限管理**」→ 搜索并申请开通：
@@ -41,13 +45,13 @@
 | `appSecret` | string | **是** | — | 钉钉应用 `AppSecret`（Client Secret） |
 | `loginServer` | string | **是** | — | 网关对外回调基准地址（如 `https://gw.example.com`），钉钉授权后带 `?authCode=...&state=...` 回调至此 |
 | `cookieName` | string | 否 | `fu-gw-token` | 会话 JWT Cookie 名称（HttpOnly） |
-| `excludePaths` | string[] | 否 | `[]` | 免认证放行路径列表（支持前缀/通配，如 `/health`、`/public/**`） |
-| `excludeFileExt` | string[] | 否 | `[]` | 免认证放行的静态资源扩展名（如 `css`、`js`、`png`、`ico`） |
+| `excludePaths` | string[] | 否 | `[]` | 免认证放行路径列表；**`startsWith` 前缀匹配**，不展开 `/public/**` 通配——写 `/public` 才能放行 `/public/x`（写 `/public/**` 只匹配字面前缀） |
+| `excludeFileExt` | string[] | 否 | `[]` | 免认证放行的静态资源扩展名；按 `path.endsWith(ext)` 匹配，`png` 与 `.png` 均可 |
 | `stateSecret` | string | 否 | 派生自 `appSecret` | OAuth2 `state` 防 CSRF 的 HMAC-SHA256 密钥（多实例无共享存储）；留空自动取 `SHA-256(appSecret)` |
 | `stateTimeout` | number | 否 | `300` | 登录 `state` 有效期（秒），默认 5 分钟 |
 | `jwtSecret` | string | 否 | 回落 `appSecret` | 网关自签会话 JWT（HS256）的密钥；**生产强烈建议独立配置 32 位以上随机串** |
 | `tokenTimeout` | number | 否 | `43200` | 会话 JWT 有效期（秒），默认 12 小时 |
-| `basePath` | string | 否 | 空 | 登出路径前缀；为空时精确匹配 `/logout`，配 `/oa` 时匹配 `/oa/logout` |
+| `basePath` | string | 否 | 空 | 登出与 **SSO 控制端点**（`_dingtalk/login`、`local-login`、`callback`、`logout`）及回调 URL 的共同路径前缀；为空时使用 `/_dingtalk/*` 与 `/logout`，配 `/oa` 时为 `/oa/_dingtalk/login`、`/oa/logout` 等 |
 | `logoutRedirect` | string | 否 | 空 | 登出后 302 跳转地址；留空则返回 `200` JSON |
 | `apiBaseUrl` | string | 否 | `https://api.dingtalk.com` | 钉钉出站 API 域名前缀（内网代理或测试 Mock 时可覆盖） |
 | `stripGatewayCookies` | boolean | 否 | `true` | 转发上游前自动剥离网关自身 Cookie（`fu-gw-token` / `fu-gw-nick`），防止不可信上游窃取登录态；业务 Cookie 正常保留 |
@@ -61,9 +65,10 @@
    - `X-User`：钉钉用户 `unionId`
    - `X-User-Nick`：用户昵称
    - `X-User-Mobile`：**已脱敏**手机号（如 `138****1234`）
-3. **双源凭证校验**：同时支持 `Authorization: Bearer <token>` 与 Cookie（`cookieName`），适合页面和接口混用的系统。
-4. **登出端点**：访问 `{basePath}/logout` 或 `{basePath}/_dingtalk/logout` 自动清除会话 Cookie（若配了 `logoutRedirect` 则 302 跳转）。
-5. **直通规则**：`OPTIONS` 预检请求、`excludePaths`、`excludeFileExt` 自动免登放行。
+3. **展示 Cookie `fu-gw-nick`**：登录成功时随会话 Cookie 一并下发第二个**非 HttpOnly** 的展示 Cookie（值 = 服务端**预脱敏**的「昵称|手机号」整体 URLEncode，原始 PII 不进浏览器），供水印脚本 JS 读取渲染个性化文案；`stripGatewayCookies=true` 时该 Cookie 同样不会转发到上游。
+4. **双源凭证校验**：同时支持 `Authorization: Bearer <token>` 与 Cookie（`cookieName`），适合页面和接口混用的系统。
+5. **登出端点**：访问 `{basePath}/logout` 或 `{basePath}/_dingtalk/logout` 自动清除会话 Cookie（若配了 `logoutRedirect` 则 302 跳转）。
+6. **直通规则**：`OPTIONS` 预检请求、`excludePaths`（前缀匹配）、`excludeFileExt` 自动免登放行。
 
 ## 四、配置样例
 
@@ -89,7 +94,7 @@
   "appSecret": "your-dingtalk-app-secret",
   "loginServer": "https://portal.example.com",
   "cookieName": "fu-gw-token",
-  "excludePaths": ["/actuator/health", "/api/public/**", "/favicon.ico"],
+  "excludePaths": ["/actuator/health", "/api/public", "/favicon.ico"],
   "excludeFileExt": ["css", "js", "png", "jpg", "svg", "woff2", "ico"],
   "stateSecret": "change-me-32-chars-random-state-key",
   "stateTimeout": 300,

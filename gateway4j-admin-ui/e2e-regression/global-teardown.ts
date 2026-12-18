@@ -1,5 +1,5 @@
 /**
- * S15-1 E2E 套件自清理 —— globalTeardown（契约 docs/ui-v2/实施契约.md §13 S15-1）。
+ * S15-1 E2E 套件自清理 —— globalTeardown（契约 docs/archive/ui-v2/实施契约.md §13 S15-1）。
  *
  * 独立职责（无浏览器会话，自己用全局 fetch 登录 admin-boot 9301，不走 9302 vite 代理）：
  *   ① e2e_ 路由清理：GET /v1/routes（树，展平 + 深度标记）→ route_name 以 e2e_ 开头的

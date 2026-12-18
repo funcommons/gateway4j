@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * S18-B9 打回（docs/ui-v2/实施契约.md §16.1）：{@code /v1/open/**} 的 HMAC 签名必须
+ * S18-B9 打回（docs/archive/ui-v2/实施契约.md §16.1）：{@code /v1/open/**} 的 HMAC 签名必须
  * <b>绑定 body</b>。实播证据：改掉 body 沿用旧签名（甚至按空 body md5 计算的签名）
  * 照样通过预检——framework4j-signature 1.10.1 的 {@code SignatureService.computeBodyMd5}
  * 从请求包装链上找 {@code ContentCachingRequestWrapper} 读 {@code getContentAsByteArray()}，
@@ -135,7 +135,7 @@ class OpenApiSignatureBodyBindingTest {
         }
     }
 
-    /** 与 docs/API_CONTRACT.md / b7_open.py 同一口径：Base64(HMAC(secret, "METHOD\nURI\nts\nnonce\nmd5(body)"))。 */
+    /** 与 docs/reference/api-contract.md / b7_open.py 同一口径：Base64(HMAC(secret, "METHOD\nURI\nts\nnonce\nmd5(body)"))。 */
     private static String signedHeadersBody(String body, String md5Override) {
         String ts = String.valueOf(System.currentTimeMillis());
         String nonce = UUID.randomUUID().toString().replace("-", "");

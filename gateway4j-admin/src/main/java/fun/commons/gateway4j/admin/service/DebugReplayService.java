@@ -25,7 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * S11a 影子回放服务（UI v2 契约 docs/ui-v2/实施契约.md S11，2026-11-05 已裁决）：
+ * S11a 影子回放服务（UI v2 契约 docs/archive/ui-v2/实施契约.md S11，2026-11-05 已裁决）：
  * 把调试台构造的请求<b>真实转发</b>到网关数据面（携带 {@code X-Gw4j-Shadow} 口令头，
  * 引擎据此豁免统计、插件链照跑），并内嵌 {@link RouteSimulateService} 的静态预测段。
  *

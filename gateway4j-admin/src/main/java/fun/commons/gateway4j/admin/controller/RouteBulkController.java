@@ -12,6 +12,9 @@ import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.RouteBatchService;
 import fun.commons.gateway4j.admin.service.RouteService;
 import fun.commons.gateway4j.common.exception.BusinessException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -38,6 +41,7 @@ import java.util.function.Consumer;
 @RestController
 @RequestMapping("/v1/routes")
 @RequiresToken("BEARER")
+@Tag(name = "路由批量操作", description = "SCG RouteDefinition 批量建路由，以及批量发布、下线与删除")
 public class RouteBulkController {
 
     private final RouteService routeService;
@@ -61,6 +65,10 @@ public class RouteBulkController {
      * 全量回滚；返回 {@code data.created[] = {route_id, route_name, uri, path,
      * predicates_count, filters_count}}。</p>
      */
+    @Operation(
+            summary = "批量创建 SCG 路由",
+            description = "按 Spring Cloud Gateway RouteDefinition 1:1 形态一次性事务性创建多条后端路由（任意一条校验失败整体回滚）。`predicates` 中的 `Path=` 会自动抽取落入路由 `path` 字段。"
+    )
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     @PostMapping("/batch")
     @Auditable(action = "CREATE_ROUTES_BATCH", targetType = "ROUTE")
@@ -71,6 +79,10 @@ public class RouteBulkController {
 
     /** 批量发布（逐个执行单条逻辑：仅 DRAFT/OFFLINE 可发布），返回 {succeeded, failed}；
      * 请求体 change_description 透传至各路由发布快照（缺省 null）。 */
+    @Operation(
+            summary = "批量发布路由",
+            description = "逐条发布指定 ID 列表中的路由（仅 DRAFT / OFFLINE 状态可发布），采用部分成功语义，返回 `succeeded[]` 与 `failed[]`。"
+    )
     @PostMapping("/bulk-publish")
     @Auditable(action = "BULK_PUBLISH_ROUTES", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -80,6 +92,10 @@ public class RouteBulkController {
     }
 
     /** 批量下线（仅 PUBLISHED 可下线）。 */
+    @Operation(
+            summary = "批量下线路由",
+            description = "逐条下线指定 ID 列表中的路由（仅 PUBLISHED 状态可下线），返回 `succeeded[]` 与 `failed[]`。"
+    )
     @PostMapping("/bulk-offline")
     @Auditable(action = "BULK_OFFLINE_ROUTES", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -88,6 +104,10 @@ public class RouteBulkController {
     }
 
     /** 批量删除（PUBLISHED 不可删、被引用不可删——同单条逻辑，失败记入 failed）。 */
+    @Operation(
+            summary = "批量删除路由",
+            description = "逐条逻辑删除指定 ID 列表中的路由（已发布或仍被子路由/条件引用的路由会记入 `failed[]`）。"
+    )
     @PostMapping("/bulk-delete")
     @Auditable(action = "BULK_DELETE_ROUTES", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -149,69 +169,72 @@ public class RouteBulkController {
      * 已随本票删除。</p>
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
+    @Schema(description = "批量建路由请求体")
     public record BatchCreateRequest(
             @NotEmpty(message = "routes 不能为空（至少一条路由）")
             @Valid
+            @Schema(description = "待创建的路由定义列表（至少 1 条）", requiredMode = Schema.RequiredMode.REQUIRED)
             @JsonProperty("routes") List<BatchRouteRequest> routes
     ) {}
 
-    /**
-     * 一条路由 = 一条 SCG {@code RouteDefinition}：
-     * {@code name/uri/predicates[]/filters[]/order/metadata/environment/remark/tags}。
-     *
-     * <p>字段级校验 → framework4j 统一 {@code 10100}（REQUIRED_MISSING/FORMAT_INVALID，
-     * AdminGlobalExceptionHandler 口径）；结构级（Path= 唯一性、定义串长度）在
-     * {@link RouteBatchService} 内前置拒收，同 10100。</p>
-     */
     @JsonIgnoreProperties(ignoreUnknown = true)
+    @Schema(description = "单条 SCG 路由定义")
     public record BatchRouteRequest(
             @NotBlank(message = "路由名称不能为空")
             @Pattern(regexp = "^[a-zA-Z0-9_]{2,50}$", message = "路由名称须为 2-50 位字母、数字或下划线")
+            @Schema(description = "路由名称（2~50 位字母、数字或下划线）", requiredMode = Schema.RequiredMode.REQUIRED, example = "order_service")
             @JsonProperty("name") String name,
             @NotBlank(message = "上游地址不能为空")
             @Pattern(regexp = "^https?://\\S+$",
                     message = "上游地址须为 http:// 或 https:// 开头的完整上游地址（例：http://user-service:8080）")
+            @Schema(description = "上游目标服务地址", requiredMode = Schema.RequiredMode.REQUIRED, example = "http://order-service:8080")
             @JsonProperty("uri") String uri,
-            /** SCG 原生谓词定义串；{@code Path=} 谓词被抽取落 gw_route.path（§19.1.3），不落谓词行。 */
+            @Schema(description = "SCG 谓词定义列表（Path= 会自动抽取为路由路径）", example = "[\"Path=/api/orders/**\",\"Method=GET,POST\"]")
             @JsonProperty("predicates") List<String> predicates,
-            /** SCG 原生 filter 定义串（如 {@code AddRequestHeader=X-Foo, bar}），逐条落 gw_route_filter。 */
+            @Schema(description = "SCG 过滤器定义列表", example = "[\"StripPrefix=1\"]")
             @JsonProperty("filters") List<String> filters,
-            /** 与 SCG {@code RouteDefinition.order} 同名同义；缺省 0 → gw_route.sort_order。 */
+            @Schema(description = "排序优先级（缺省 0，越小越优先）", example = "10")
             @JsonProperty("order") Integer order,
-            /** SCG {@code RouteDefinition.metadata} 同形（JSON object）→ gw_route.metadata（JSONB）。 */
+            @Schema(description = "扩展元数据 JSON 对象")
             @JsonProperty("metadata") JsonNode metadata,
             @Pattern(regexp = "^[a-z0-9_-]{1,20}$", message = "环境标识须为 1-20 位小写字母、数字、下划线或中划线")
+            @Schema(description = "所属环境标识（默认 default）", example = "default")
             @JsonProperty("environment") String environment,
             @Size(max = 200, message = "备注最长 200 字符")
+            @Schema(description = "备注说明", example = "订单服务接口")
             @JsonProperty("remark") String remark,
             @Size(max = 200, message = "标签最长 200 字符")
+            @Schema(description = "逗号分隔的标签", example = "prod,order")
             @JsonProperty("tags") String tags
     ) {}
 
-    /** 响应 data：本次批量创建成功的路由清单。 */
+    @Schema(description = "批量建路由响应数据")
     public record BatchCreateResult(
+            @Schema(description = "创建成功的路由摘要列表")
             @JsonProperty("created") List<BatchCreatedRoute> created
     ) {}
 
-    /**
-     * 单条创建结果（route_id 序列化为字符串，雪花 ID → String 契约）；
-     * {@code path} = 抽取出的 {@code Path=} 谓词值（无 Path 谓词时为 null）。
-     */
+    @Schema(description = "单条批量创建结果")
     public record BatchCreatedRoute(
+            @Schema(description = "新路由主键 ID", example = "2133463966228357200")
             @JsonProperty("route_id") Long routeId,
+            @Schema(description = "路由名称", example = "order_service")
             @JsonProperty("route_name") String routeName,
+            @Schema(description = "上游地址", example = "http://order-service:8080")
             @JsonProperty("uri") String uri,
+            @Schema(description = "抽取的路径模式", example = "/api/orders/**")
             @JsonProperty("path") String path,
+            @Schema(description = "落库谓词条数", example = "1")
             @JsonProperty("predicates_count") int predicatesCount,
+            @Schema(description = "落库过滤器条数", example = "1")
             @JsonProperty("filters_count") int filtersCount
     ) {}
 
-    /**
-     * 阶段二 T3：批量操作请求（ids 为路由 id 数组）。
-     * P2-4 流程档轻量：可选 change_description 随请求进入审计行 args_json
-     * （action=BULK_PUBLISH_ROUTES），缺省兼容旧调用。
-     */
-    public record BulkIdsRequest(List<Long> ids, String changeDescription) {
+    @Schema(description = "批量操作请求体")
+    public record BulkIdsRequest(
+            @Schema(description = "待操作的路由 ID 列表", requiredMode = Schema.RequiredMode.REQUIRED, example = "[2133463966228357122]") List<Long> ids,
+            @Schema(description = "可选，发布变更说明（仅批量发布时记录至审计日志）", example = "双十一前全量发布") String changeDescription
+    ) {
         /** 旧单参构造（存量调用方兼容）。 */
         public BulkIdsRequest(List<Long> ids) {
             this(ids, null);

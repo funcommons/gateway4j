@@ -105,14 +105,17 @@ html[data-brand='microsoft'] {
   }
 
   // Fluent input — bottom accent on focus (signature Fluent text-field)
-  .el-input__wrapper {
+  .el-input__wrapper,
+  .el-textarea__inner {
     border-radius: 4px;
     box-shadow: inset 0 0 0 1px var(--brand-separator);
     background-color: #ffffff;
+    border: none;
     position: relative;
   }
   .el-input__wrapper.is-focus,
-  .el-input__wrapper:focus-within {
+  .el-input__wrapper:focus-within,
+  .el-textarea__inner:focus {
     box-shadow: inset 0 0 0 1px var(--brand-separator),
                 inset 0 -2px 0 0 var(--brand-primary);
   }
@@ -151,13 +154,15 @@ html[data-brand='microsoft'][data-theme='orange-black'] {
   --app-header-bg: rgba(31, 41, 55, 0.78);
   --app-header-border-color: #374151;
 
-  // Dark Fluent input: dark gray fill, white bottom stroke on focus
-  .el-input__wrapper {
+  // Dark Fluent input: dark gray fill, accent bottom stroke on focus
+  .el-input__wrapper,
+  .el-textarea__inner {
     background-color: #1f2937;
     box-shadow: inset 0 0 0 1px #374151;
   }
   .el-input__wrapper.is-focus,
-  .el-input__wrapper:focus-within {
+  .el-input__wrapper:focus-within,
+  .el-textarea__inner:focus {
     box-shadow: inset 0 0 0 1px #374151,
                 inset 0 -2px 0 0 var(--brand-primary);
   }

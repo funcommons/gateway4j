@@ -1,8 +1,0 @@
-### 40400 probe: default host /demo/anything @ 10:52:27
-HTTP/1.1 404 Not Found
-X-Trace-Id: 18bdd054-4736-4a60-a561-d1e322212c06
-Content-Type: application/json
-Content-Length: 132
-
---- body ---
-{"code":40400,"message":"无匹配路由","data":null,"success":false,"fail":true,"trace_id":"18bdd054-4736-4a60-a561-d1e322212c06"}

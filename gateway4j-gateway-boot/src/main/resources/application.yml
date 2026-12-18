@@ -73,7 +73,7 @@ spring:
             #                               # metadata 非数字串解析失败则同样回退全局）
             # connect-timeout 的 metadata 数值原样透传 Netty CONNECT_TIMEOUT_MILLIS
             # （≤0 时 Netty 不挂连接超时任务），没有「-1 绕过全局」分支。
-            # 路由级覆盖示例见 docs/TECHNICAL_DESIGN.md §7.3。
+            # 路由级覆盖示例见 docs/architecture/technical-design.md §7.3。
 
 logging:
   level:

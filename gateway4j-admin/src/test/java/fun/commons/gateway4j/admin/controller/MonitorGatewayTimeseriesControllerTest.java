@@ -39,7 +39,7 @@ import static org.mockito.Mockito.*;
  * <p><b>测试先行</b>：{@code gatewayTimeseries} 方法尚未实现时本文件使 admin 测试
  * 编译失败 —— 预期 RED，C-agent 按本文件实现后由 R-agent 跑绿。</p>
  *
- * <p><b>期望端点形态（契约原文钉死，docs/ui-v2/实施契约.md §4.5 P4 表 P4b-2a）</b>：
+ * <p><b>期望端点形态（契约原文钉死，docs/archive/ui-v2/实施契约.md §4.5 P4 表 P4b-2a）</b>：
  * <pre>
  * &#64;GetMapping("/gateway/timeseries")   // 挂在既有 MonitorController（类级 /v1/monitor）
  * public ApiResponse&lt;Map&lt;String, Object&gt;&gt; gatewayTimeseries(

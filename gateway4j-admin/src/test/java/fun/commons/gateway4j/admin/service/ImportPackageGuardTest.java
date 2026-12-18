@@ -17,7 +17,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B4 导入包安全（docs/ui-v2/实施契约.md §16.1 S18-B4）：未知字段拒收
+ * S18-B4 导入包安全（docs/archive/ui-v2/实施契约.md §16.1 S18-B4）：未知字段拒收
  * （FAIL_ON_UNKNOWN_PROPERTIES，含嵌套 RouteNode）、体积上限 2MB、可选 HMAC 签名头
  * {@code X-Package-Signature: sha256=<hex>}（密钥 {@code gateway4j.import.signing-key}，
  * 配置了就强制，未配置则 WARN 一次不强制）。

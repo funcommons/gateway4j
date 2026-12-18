@@ -63,7 +63,7 @@
                 @click="onOpenYmlConfig"
               >
                 <FcIcon name="ri-file-code-line" :size="13" />
-                <span>查看配置</span>
+                <span>{{ t('v2.routeTransfer.viewYml') }}</span>
               </FcButton>
               <FcButton
                 v-if="!failed && canEditRoutePerm"
@@ -199,13 +199,13 @@
              with the shared-chain entry button. -->
         <div class="rt-side" data-testid="rt-side" @keydown.esc="onSideEsc">
           <template v-if="sel?.kind === 'route'">
-            <!-- 可折叠分栏属性面板：概览 / 插件 / 过滤器 -->
+            <!-- 可折叠分栏属性面板：概览 / SCG 谓词 / 过滤器 / 插件 -->
             <div class="rt-sections" data-testid="rt-sections">
               <!-- 分栏 1：概览（基础信息 + 生命周期操作） -->
               <section class="rt-sec" :class="{ 'is-open': secOpen.overview }">
                 <button
                   type="button"
-                  class="rt-sec-head"
+                  class="rt-sec-head fc-button-ghost"
                   :aria-expanded="secOpen.overview"
                   data-testid="rt-tab-overview"
                   @click="secOpen.overview = !secOpen.overview"
@@ -230,11 +230,57 @@
                 </div>
               </section>
 
-              <!-- 分栏 2：插件 -->
+              <!-- 分栏 2：SCG 谓词（仅路径/条件节点展示） -->
+              <section v-if="selectedRoute && selectedNodeRole === 'rule'" class="rt-sec" :class="{ 'is-open': secOpen.predicates }">
+                <button
+                  type="button"
+                  class="rt-sec-head fc-button-ghost"
+                  :aria-expanded="secOpen.predicates"
+                  data-testid="rt-tab-predicates"
+                  @click="secOpen.predicates = !secOpen.predicates"
+                >
+                  <FcIcon :name="secOpen.predicates ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
+                  <span class="rt-sec-title">{{ t('v2.routeFilter.predicatesTitle') }}</span>
+                </button>
+                <div v-show="secOpen.predicates" class="rt-sec-body">
+                  <RouteFilterPanel
+                    :route="selectedRoute"
+                    :node-role="selectedNodeRole"
+                    :can-edit="canEditRoutePerm"
+                    mode="predicates"
+                    @changed="reloadAll"
+                  />
+                </div>
+              </section>
+
+              <!-- 分栏 3：过滤器 -->
+              <section v-if="selectedRoute" class="rt-sec" :class="{ 'is-open': secOpen.filters }">
+                <button
+                  type="button"
+                  class="rt-sec-head fc-button-ghost"
+                  :aria-expanded="secOpen.filters"
+                  data-testid="rt-tab-filters"
+                  @click="secOpen.filters = !secOpen.filters"
+                >
+                  <FcIcon :name="secOpen.filters ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
+                  <span class="rt-sec-title">{{ t('v2.routeTopology.tabFilters') }}</span>
+                </button>
+                <div v-show="secOpen.filters" class="rt-sec-body">
+                  <RouteFilterPanel
+                    :route="selectedRoute"
+                    :node-role="selectedNodeRole"
+                    :can-edit="canEditRoutePerm"
+                    mode="filters"
+                    @changed="reloadAll"
+                  />
+                </div>
+              </section>
+
+              <!-- 分栏 4：插件 -->
               <section class="rt-sec" :class="{ 'is-open': secOpen.plugins }">
                 <button
                   type="button"
-                  class="rt-sec-head"
+                  class="rt-sec-head fc-button-ghost"
                   :aria-expanded="secOpen.plugins"
                   data-testid="rt-tab-plugins"
                   @click="secOpen.plugins = !secOpen.plugins"
@@ -249,28 +295,6 @@
                     :show-header="false"
                     plain
                     @close="closeRoutePanel"
-                    @changed="reloadAll"
-                  />
-                </div>
-              </section>
-
-              <!-- 分栏 3：过滤器（路由节点含 SCG 谓词，服务节点仅过滤器） -->
-              <section v-if="selectedRoute" class="rt-sec" :class="{ 'is-open': secOpen.filters }">
-                <button
-                  type="button"
-                  class="rt-sec-head"
-                  :aria-expanded="secOpen.filters"
-                  data-testid="rt-tab-filters"
-                  @click="secOpen.filters = !secOpen.filters"
-                >
-                  <FcIcon :name="secOpen.filters ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
-                  <span class="rt-sec-title">{{ t('v2.routeTopology.tabFilters') }}</span>
-                </button>
-                <div v-show="secOpen.filters" class="rt-sec-body">
-                  <RouteFilterPanel
-                    :route="selectedRoute"
-                    :node-role="selectedNodeRole"
-                    :can-edit="canEditRoutePerm"
                     @changed="reloadAll"
                   />
                 </div>
@@ -354,7 +378,7 @@
     </FcDialog>
     <FcDialog
       v-model:open="ymlDialogOpen"
-      title="路由拓扑配置（YAML）"
+      :title="t('v2.routeTransfer.ymlTitle')"
       width="760px"
     >
       <div class="rt-yml-body" data-testid="rt-yml-dialog">
@@ -364,11 +388,11 @@
         <FcButton variant="secondary" @click="ymlDialogOpen = false">{{ t('common.close') }}</FcButton>
         <FcButton variant="secondary" @click="onCopyYml">
           <FcIcon name="ri-file-copy-line" :size="13" />
-          复制 YML
+          {{ t('v2.routeTransfer.copyYml') }}
         </FcButton>
         <FcButton variant="primary" @click="onDownloadYml">
           <FcIcon name="ri-download-2-line" :size="13" />
-          下载 .yml
+          {{ t('v2.routeTransfer.downloadYml') }}
         </FcButton>
       </template>
     </FcDialog>
@@ -966,7 +990,7 @@ async function onOpenYmlConfig(): Promise<void> {
 async function onCopyYml(): Promise<void> {
   if (!ymlText.value) return
   await navigator.clipboard.writeText(ymlText.value)
-  toast.success('已复制 YAML 配置')
+  toast.success(t('v2.routeTransfer.ymlCopied'))
 }
 
 function onDownloadYml(): void {
@@ -1465,8 +1489,9 @@ function onMenuSelect(key: string): void {
 // ══ S27-W1（C/D）：右栏可折叠分栏 + 操作执行 ══════════════════════════════════
 const secOpen = reactive({
   overview: true,
-  plugins: true,
-  filters: true
+  predicates: true,
+  filters: true,
+  plugins: true
 })
 
 /** 概览面板数据源：选中路由的配置行（拓扑到了清单未到的窗口期为 null，面板暂缺） */
@@ -1601,7 +1626,7 @@ function onOverviewAction(key: string): void {
   min-width: 0;
   min-height: 0;
   padding: 12px;
-  background: var(--app-bg-page);
+  background: var(--app-bg-card);
   border-left: 1px solid var(--app-separator);
   /* 桌面同高列内滚动（内容过长不把页面撑长）；自然流下高度自适应无效果 */
   overflow-y: auto;
@@ -1609,17 +1634,16 @@ function onOverviewAction(key: string): void {
 .rt-card-h {
   display: flex;
   align-items: center;
-  /* S27-X1: the card header now also hosts the sync chip (far right) — wrap instead of
-     overlap on narrow single-column viewports; the hint+chip pair wraps as a right-aligned
-     unit (see .rt-card-h-right) */
   flex-wrap: wrap;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 10px 16px;
+  background: var(--app-bg-card);
   border-bottom: 1px solid var(--app-border-extra-light);
 
   b {
-    font-size: 13px;
-    color: var(--app-text);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--app-text-primary);
   }
 }
 /* S27-X1: hint + sync chip live in one right-aligned wrapper — desktop identical to the

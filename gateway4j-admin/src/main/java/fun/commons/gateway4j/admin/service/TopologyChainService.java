@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 拓扑接口的插件链单链数据（S23-B4a 单链化，docs/ui-v2/实施契约.md §16.6；S24-B3 起
+ * 拓扑接口的插件链单链数据（S23-B4a 单链化，docs/archive/ui-v2/实施契约.md §16.6；S24-B3 起
  * 位置模型口径）：
  * 顶层 {@code global_chain} = 名字列表（gw_route_plugin_binding 中 route_id IS NULL 的
  * <b>共享段位置</b> ∧ 定义 status=ENABLED ∧ 未逻辑删除，执行的外→内序 = 位置 sort_order

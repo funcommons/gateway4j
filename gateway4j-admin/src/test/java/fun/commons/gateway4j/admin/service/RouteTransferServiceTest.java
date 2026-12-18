@@ -306,7 +306,7 @@ class RouteTransferServiceTest {
     // errors（「路由已发布，请先下线再导入覆盖」），不写库、不改状态、不清子行，
     // 其余节点语义不动（沿用按节点收集 errors 的既有做法，非整包原子拒绝）。
     // 配套：预检 validateImport 以 published_conflicts 显式标注（is_valid 不受影响，
-    // 见 validateImportFlagsPublishedConflicts）；契约见 docs/API_CONTRACT.md §14.2/§14.3。
+    // 见 validateImportFlagsPublishedConflicts）；契约见 docs/reference/api-contract.md §14.2/§14.3。
     // ------------------------------------------------------------------
 
     /** OVERWRITE 命中 PUBLISHED：该节点被拒（errors 含路由名与「请先下线」），

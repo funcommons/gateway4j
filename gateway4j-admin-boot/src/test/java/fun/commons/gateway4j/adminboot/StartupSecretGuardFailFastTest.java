@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * S19-B1 admin-boot 启动密钥守卫钉（docs/ui-v2/实施契约.md §16.2 S19-B1）。
+ * S19-B1 admin-boot 启动密钥守卫钉（docs/archive/ui-v2/实施契约.md §16.2 S19-B1）。
  *
  * <p><b>拒启时机</b>：守卫是 {@code EnvironmentPostProcessor}，在
  * {@code SpringApplication.prepareEnvironment} 阶段抛异常——早于任何 bean 创建 /

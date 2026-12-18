@@ -1,6 +1,0 @@
-HTTP/1.1 502 Bad Gateway
-Content-Type: application/json
-Content-Length: 199
-X-Trace-Id: c26dd3fb-2b4c-4c5f-95f1-3b4b0c6eea2d
-
-{"code":50202,"message":"分支目标未注册：/api/pay/**","data":null,"success":false,"fail":true,"route_id":"-100","target_route":"/api/pay/**","trace_id":"c26dd3fb-2b4c-4c5f-95f1-3b4b0c6eea2d"}

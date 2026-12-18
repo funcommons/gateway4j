@@ -21,7 +21,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B3 写端点限流钉（docs/ui-v2/实施契约.md §16.1 S18-B3）：所有「变更端点」
+ * S18-B3 写端点限流钉（docs/archive/ui-v2/实施契约.md §16.1 S18-B3）：所有「变更端点」
  * （@PostMapping/@PutMapping/@PatchMapping/@DeleteMapping）必须带
  * {@code @RateLimit}（framework4j-rate-limit，Redis 滑动窗口，scope=ip 信任
  * X-Forwarded-For 第一跳；scope=app 按 X-Access-Key——OpenAPI 用）。

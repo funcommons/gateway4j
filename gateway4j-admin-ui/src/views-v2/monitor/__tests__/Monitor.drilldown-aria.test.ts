@@ -1,6 +1,6 @@
 /**
  * P3-c T（写测试，先红为预期）：大盘下钻入口可访问名 —— monitor 慢路由 Top5 行 aria-label。
- * 票据：docs/ui-v2/实施契约.md §6 P3 池「下钻 aria-label」（OPT-1 V 轮遗留：落地时按
+ * 票据：docs/archive/ui-v2/实施契约.md §6 P3 池「下钻 aria-label」（OPT-1 V 轮遗留：落地时按
  * 「零新增 i18n」裁决未加 aria-label，行成为「无可访问名称的可点元素」反模式 ——
  * tabindex="0" 可聚焦、可回车下钻，却对读屏匿名）。本票补齐；
  * LOW-1（Settings.auditFilterByValue，'按此值筛选：{value}'）已立「命名插值 aria-label」

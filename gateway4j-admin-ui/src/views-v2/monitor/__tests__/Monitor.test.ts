@@ -1,5 +1,5 @@
 /**
- * P4b-1T：v2 监控大盘静态版测试（契约 docs/ui-v2/实施契约.md §4 P4b 行 P4b-1；视觉参照
+ * P4b-1T：v2 监控大盘静态版测试（契约 docs/archive/ui-v2/实施契约.md §4 P4b 行 P4b-1；视觉参照
  * prototype-v2/shots/08-monitoring.png）。先红是预期：页面由 P4b-1C 实现（当前 Monitor.vue 为
  * 10 行 V2PagePlaceholder 占位 stub，原地替换，路由/侧栏已挂 V2Monitor 不动表）。
  *

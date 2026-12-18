@@ -1,9 +1,0 @@
-{
-  "code": 10400,
-  "message": "请求资源不存在",
-  "data": null,
-  "trace_id": "ff2265f8-f2b9-4ebd-9ff2-d0e60932a901",
-  "timestamp": "1797330665088",
-  "success": false,
-  "fail": true
-}

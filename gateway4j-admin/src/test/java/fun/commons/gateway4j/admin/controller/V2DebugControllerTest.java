@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * V2 调试回放控制器单测 —— 对应契约 §4 S11a（docs/ui-v2/实施契约.md，
+ * V2 调试回放控制器单测 —— 对应契约 §4 S11a（docs/archive/ui-v2/实施契约.md，
  * 2026-11-05 已裁决细则⑤）。
  *
  * <p><b>测试先行</b>：被测类尚未实现时本文件会使 admin 测试编译失败——预期流程，

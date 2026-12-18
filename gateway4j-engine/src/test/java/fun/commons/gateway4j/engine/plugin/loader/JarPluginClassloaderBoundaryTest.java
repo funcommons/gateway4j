@@ -17,7 +17,7 @@ import java.util.Enumeration;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B1 JAR 插件类加载器边界钉（ADR-003 / docs/ui-v2/实施契约.md §16.1 S18-B1）。
+ * S18-B1 JAR 插件类加载器边界钉（ADR-003 / docs/archive/ui-v2/实施契约.md §16.1 S18-B1）。
  *
  * <p>口径与 {@link JarPluginLoaderTest#sandboxedParentHidesEngineInternals} 不同：
  * 那里钉的是<b>受过滤的父加载器</b>本身，这里走真实加载链 —— 用 {@link JarPluginLoader}

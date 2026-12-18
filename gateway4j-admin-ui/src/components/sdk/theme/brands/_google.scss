@@ -114,14 +114,16 @@ html[data-brand='google'] {
   }
 
   // M3 filled text-field — bottom underline, top-rounded fill
-  .el-input__wrapper {
+  .el-input__wrapper,
+  .el-textarea__inner {
     background-color: #f5f0f4;       // surface-container-low fill
     box-shadow: inset 0 -1px 0 0 var(--brand-text-tertiary);
     border-radius: 4px 4px 0 0;
     border: none;
   }
   .el-input__wrapper.is-focus,
-  .el-input__wrapper:focus-within {
+  .el-input__wrapper:focus-within,
+  .el-textarea__inner:focus {
     box-shadow: inset 0 -2px 0 0 var(--brand-primary);
     background-color: rgba(103, 80, 164, 0.05);
   }
@@ -184,12 +186,14 @@ html[data-brand='google'][data-theme='orange-black'] {
   --brand-sidebar-active-text: #eaddff; // on-secondary-container (dark)
 
   // M3 dark filled text-field
-  .el-input__wrapper {
+  .el-input__wrapper,
+  .el-textarea__inner {
     background-color: #2b2930;
     box-shadow: inset 0 -1px 0 0 var(--brand-text-tertiary);
   }
   .el-input__wrapper.is-focus,
-  .el-input__wrapper:focus-within {
+  .el-input__wrapper:focus-within,
+  .el-textarea__inner:focus {
     box-shadow: inset 0 -2px 0 0 var(--brand-primary);
     background-color: rgba(208, 188, 255, 0.06);
   }

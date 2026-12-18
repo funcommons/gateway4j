@@ -37,7 +37,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * S12-7b：管理面批量建路由服务单测（SCG {@code RouteDefinition} 1:1 形态，
- * 契约 docs/API_CONTRACT.md §19.1 / docs/ui-v2/实施契约.md §10.1）。
+ * 契约 docs/API_CONTRACT.md §19.1 / docs/archive/ui-v2/实施契约.md §10.1）。
  *
  * <p>契约要点（实现须与本文件一致）：</p>
  * <ul>

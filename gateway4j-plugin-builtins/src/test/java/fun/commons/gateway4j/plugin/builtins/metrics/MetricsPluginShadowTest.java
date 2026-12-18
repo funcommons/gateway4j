@@ -15,7 +15,7 @@ import reactor.test.StepVerifier;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S11a MetricsPlugin 影子早退 —— 契约 docs/ui-v2/实施契约.md S11 裁决细则②：
+ * S11a MetricsPlugin 影子早退 —— 契约 docs/archive/ui-v2/实施契约.md S11 裁决细则②：
  * 影子请求（exchange 带 {@link GatewayConstants#SHADOW_KEY} attr）在
  * {@code MetricsPlugin.execute()} 直通早退，路由计数 / 时延 / 错误全部不记；
  * 非影子请求照常记（对照）。同文件内一并固化：非指标类插件不受影响（影子

@@ -11,13 +11,13 @@ import org.springframework.context.event.EventListener;
 
 /**
  * S19-B5：数据面自观测 gauge——把原本只在内存/Redis 里可见的两个运维水位导出到
- * {@code /actuator/prometheus}（deploy/prometheus.yml 抓取，docs/alerts 告警）：
+ * {@code /actuator/prometheus}（deploy/prometheus.yml 抓取，docs/operations/alerts 告警）：
  *
  * <ul>
  *   <li>{@code gateway4j.in_flight} → Prometheus {@code gateway4j_in_flight}：
  *       {@link InFlightRequestTracker} 全桶在途合计。影子回放请求在 tracker 层已被
  *       豁免（PluginExecutionFilter），不计入。<b>单实例口径</b>——每实例导出自己的
- *       序列，聚合告警写 {@code sum(gateway4j_in_flight)}（docs/alerts 的
+ *       序列，聚合告警写 {@code sum(gateway4j_in_flight)}（docs/operations/alerts 的
  *       GatewayInFlightBacklog 用 max by(instance) 逐实例判）。</li>
  *   <li>{@code gateway4j.config.sync.watermark.seconds} → Prometheus
  *       {@code gateway4j_config_sync_watermark_seconds}：now − 最近一次成功<b>同步

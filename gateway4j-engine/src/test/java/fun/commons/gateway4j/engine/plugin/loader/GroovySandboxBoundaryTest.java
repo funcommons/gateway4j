@@ -8,7 +8,7 @@ import org.opentest4j.AssertionFailedError;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B1 沙箱边界攻击样本矩阵（docs/ui-v2/实施契约.md §16.1 S18-B1）。
+ * S18-B1 沙箱边界攻击样本矩阵（docs/archive/ui-v2/实施契约.md §16.1 S18-B1）。
  *
  * <p>每个攻击样本都用<b>合法插件骨架</b>（实现 plugin-api {@link GatewayPlugin}）包住、
  * 只把攻击代码放进 {@code execute} 方法体，断言样本在<b>编译期被拒</b>（fail-closed：

@@ -1,12 +1,12 @@
 # CI —— PR / main 推送门槛
 #
 # 六个独立 job，全部必须绿（无 continue-on-error 容忍）：
-#   frontend          前端 ESLint + type-check + Vitest 全量单测（1681 例）
+#   frontend          前端 ESLint + type-check + Vitest 全量单测（约 1955 例）
 #   backend           后端全仓质量门禁（S20-B3 profile：单测 + JaCoCo + SpotBugs + PMD + CPD）
 #   guards            权限码差集 + 接口契约护栏（纯 Node 脚本，零依赖）
 #   security-secrets  gitleaks 全历史密钥扫描（S18-B6）
 #   security-vuln     trivy 仓库 fs 漏洞/密钥/错误配置扫描（S18-B6）
-#   e2e-regression    E2E 双套件（数据面 15 例 + 全量回归 114 例，S21-F9；needs frontend+backend）
+#   e2e-regression    E2E 双套件（数据面 19 例 + 全量回归 109 例、其中 8 条视觉门控默认 skip，S21-F9；needs frontend+backend）
 #
 # TODO(P1-8/H2)：scripts/check-write-guardrails.mjs 落地后加入 guards job
 # （写操作护栏脚本校验，具体步骤等该脚本合入后由主 agent 决定接线方式）。
@@ -42,7 +42,7 @@ on:
       - 'scripts/**'
       - '.github/workflows/ci.yml'
 
-# 同 PR / 同分支的新推跑取消旧跑（「连续 5 次全绿」只数最近 5 次，见 docs/RUNBOOK.md §8）
+# 同 PR / 同分支的新推跑取消旧跑（「连续 5 次全绿」只数最近 5 次，见 docs/operations/runbook.md §8）
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -322,7 +322,7 @@ jobs:
         working-directory: gateway4j-admin-ui
         run: npx playwright install --with-deps chromium
 
-      # 串行两套件，先数据面：gateway 套件 15 例约 2 分钟、纯 HTTP 无浏览器，
+      # 串行两套件，先数据面：gateway 套件 19 例约 2 分钟、纯 HTTP 无浏览器，
       # 先跑能在烧约 16 分钟的全量回归之前快速暴露环境级故障（栈/登录/网关）。
       # CLI 一律不传 --reporter：config 的 json reporter（results.json）会被 CLI
       # 整体覆盖；teardown 在 json 落盘前执行属已知时序（设计如此）。

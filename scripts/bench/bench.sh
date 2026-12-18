@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # =============================================================================
-# bench.sh — wrk 性能基线（S19-B6）：direct / plugins / dispatch 三场景 → docs/PERF.md
+# bench.sh — wrk 性能基线（S19-B6）：direct / plugins / dispatch 三场景 → docs/operations/performance.md
 #
 # 用途  : 对目标栈（dev 本机 9300/9301 或 compose 19300/19301）跑三场景压测并把
-#         p50/p99/req/s 追加进 docs/PERF.md 结果表。路由造数与清理走 admin API
+#         p50/p99/req/s 追加进 docs/operations/performance.md 结果表。路由造数与清理走 admin API
 #         （fixtures 名前缀 bench_，测完 offline + delete；插件启停状态测完还原）。
 #
 # 场景  :
 #           direct   一条无插件直通路由（临时停用种子全局 metrics 插件，测完还原）
-#           plugins  全局插件链全开（种子 metrics + metrics-post；--full 再启用
-#                    security/cache/rate-limiter/sharing/logging/tracing 全家桶）
+#           plugins  全局插件链全开（种子仅 metrics 单链单插件——S23 单链化已合并
+#                    成对 -post 行；--full 再启用 security/cache/rate-limiter/
+#                    sharing/logging/tracing 全家桶）
 #           dispatch 分发路由 bench_dispatch → 两个后置子路由（a/b 轮转）
 #
 # 用法  :
@@ -28,7 +29,7 @@
 # 前置  : 目标栈已起且能登录 admin/admin123；上游 python3 deploy/bench-upstream.py
 #         由本脚本自动拉起并随 trap 结束；wrk 未装 → 退出码 3（brew install wrk）。
 #
-# 退出码 : 0 = 全部场景完成并已写 PERF.md
+# 退出码 : 0 = 全部场景完成并已写 docs/operations/performance.md
 #          1 = 断言/运行失败（造数、路由未生效、wrk socket 错误率异常等）
 #          2 = 超时（路由发布后 30s 未生效 / 登录重试耗尽）
 #          3 = 环境问题（wrk / jq / curl / python3 缺失，上游端口被占等）
@@ -38,15 +39,15 @@
 #           python3 deploy/bench-upstream.py &                 # 或由脚本自动拉起
 #           scripts/bench/bench.sh --duration 10; echo "exit=$?"   # 冒烟口径先短跑
 #           scripts/bench/bench.sh                              # 正式 60s×2档×3场景
-#           tail -8 docs/PERF.md                                # 追加行落档确认
+#           tail -8 docs/operations/performance.md              # 追加行落档确认
 #
 # 注意  : 每档结束立即 offline+delete fixtures；终态 = 仓库路由表回到基线
-#         （7 条种子）。全局插件行（metrics/metrics-post）状态测后还原。
+#         （V1.1.0 种子）。全局插件行（metrics）状态测后还原。
 # =============================================================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PERF_MD="$ROOT/docs/PERF.md"
+PERF_MD="$ROOT/docs/operations/performance.md"
 UPSTREAM_PY="$ROOT/deploy/bench-upstream.py"
 
 SCENARIO="all"
@@ -136,14 +137,15 @@ api() { # $1=method $2=path $3..=curl 额外参数（body 等）；输出 body
 }
 
 # ------------------------------------------------------- 全局插件状态管理 ----
-# 种子全局插件 plugin_id（V1.3.3 迁移，跨环境稳定；行主键 id 由 Snowflake 生成）：
-#   metrics (PRE) + metrics-post (POST) —— 默认 ENABLED，是「全局插件链」的基线。
-# V1.0.0 内置行（-1..-10，默认 DISABLED）只在 --full 时启用。
-METRICS_PRE="metrics"
-METRICS_POST="metrics-post"
+# 种子全局观测插件 plugin_id = metrics（V1.0.0__init_schema.sql 初始种子，行主键
+#   id 202610280001）——默认 ENABLED，是「全局插件链」的基线。S23 单链化（ADR-022）
+#   已合并成对 -post 行：种子只有 metrics 一个全局插件（不存在 metrics-post）。
+# V1.0.0 内置行（security/cache/rate-limiter/sharing/logging/tracing/dingtalk/
+#   watermark，默认 DISABLED）只在 --full 时启用。
+METRICS="metrics"
 declare -A PLUGIN_STATE_SAVE   # plugin_id -> 原状态（ENABLED/DISABLED）
 
-save_plugin_state() { # $1=plugin_id 字符串（如 metrics / metrics-post）
+save_plugin_state() { # $1=plugin_id 字符串（如 metrics）
   local st
   # GET /v1/plugins/global 返回裸 List<Plugin>（实体含 plugin_id/status）
   st="$(api GET /v1/plugins/global | jq -r --arg pid "$1" '
@@ -302,9 +304,8 @@ curl -fsS -o /dev/null "http://127.0.0.1:${GW_PORT}/actuator/health" \
 ensure_upstream
 
 # 插件状态先保存（无论场景，direct/plugins 都会动种子行）
-save_plugin_state "$METRICS_PRE"
-save_plugin_state "$METRICS_POST"
-log "全局插件状态已记录：metrics=${PLUGIN_STATE_SAVE[$METRICS_PRE]} metrics-post=${PLUGIN_STATE_SAVE[$METRICS_POST]}"
+save_plugin_state "$METRICS"
+log "全局插件状态已记录：metrics=${PLUGIN_STATE_SAVE[$METRICS]}"
 
 create_fixtures
 
@@ -322,25 +323,22 @@ run_scenario() { # $1=scenario $2=probe path $3=expect code
     printf '  req/s=%s  p50=%sms  p99=%sms  %s\n' "$req_s" "$p50" "$p99" "$errs"
     append_perf_row "$sc_out" "$conc_out" "$req_s" "$p50" "$p99" "$errs"
   done
-  ok "场景 ${sc} 完成并已追加 docs/PERF.md"
+  ok "场景 ${sc} 完成并已追加 docs/operations/performance.md"
 }
 
 if [[ "$SCENARIO" == "all" || "$SCENARIO" == "direct" ]]; then
   log "direct：临时停用全局 metrics 插件（裸直通）"
-  set_plugin "$METRICS_PRE" disable
-  set_plugin "$METRICS_POST" disable
+  set_plugin "$METRICS" disable
   sleep 3   # 等配置推送收敛（Redis pub/sub 秒级，留余量）
   run_scenario direct /bench-direct/echo 200
 fi
 
 if [[ "$SCENARIO" == "all" || "$SCENARIO" == "plugins" ]]; then
-  log "plugins：恢复全局插件链（metrics + metrics-post）"
-  set_plugin "$METRICS_PRE" enable
-  set_plugin "$METRICS_POST" enable
+  log "plugins：全局插件链全开（种子 metrics，单链单插件）"
+  set_plugin "$METRICS" enable
   if [[ "$FULL" == "1" ]]; then
-    log "plugins --full：再启用 V1.0.0 内置行（plugin_id 字符串；缺行/缺配置逐条跳过）"
-    for pid in security cache rate-limiter sharing logging tracing \
-               cache-post sharing-post logging-post tracing-post; do
+    log "plugins --full：再启用 V1.0.0 内置行（plugin_id 字符串；单链模型无 -post 行，缺行/缺配置逐条跳过）"
+    for pid in security cache rate-limiter sharing logging tracing; do
       set_plugin "$pid" enable 2>/dev/null || warn "插件行 ${pid} 启用失败（可能缺配置，跳过）"
     done
   fi
@@ -354,5 +352,5 @@ fi
 
 echo
 echo "=============================== BENCH OK ==============================="
-echo "结果已追加 docs/PERF.md；退出码 0"
+echo "结果已追加 docs/operations/performance.md；退出码 0"
 exit 0

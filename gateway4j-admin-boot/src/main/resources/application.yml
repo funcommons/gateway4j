@@ -93,7 +93,7 @@ spring:
     baseline-on-migrate: true
 
 # P2-3 OpenAPI：/v1/api-docs 暴露 OpenAPI JSON（内网管理面口径）；swagger-ui 仅 dev。
-# 安全取舍（详见 docs/API_CONTRACT.md §16）：api-docs 会暴露接口清单，但管理面本身
+# 安全取舍（详见 docs/reference/api-contract.md §16）：api-docs 会暴露接口清单，但管理面本身
 # 处于内网 + 全部业务端点仍需 Bearer Token，暴露面与 Kong Admin API 同级，可接受。
 # env 开关：GATEWAY4J_API_DOCS_ENABLED（默认 true）、GATEWAY4J_SWAGGER_UI_ENABLED（默认 false）。
 springdoc:
@@ -157,7 +157,7 @@ framework4j:
     enabled: true
     # P2-9：JWT 签名密钥（HS256，≥32 字符）与 Redis Key 加盐外部化。
     # 生产必须覆盖 GATEWAY4J_JWT_SECRET / GATEWAY4J_JWT_HASH_SALT；
-    # 轮换语义（单 key、轮换=全量登出）见 docs/SECRET_ROTATION.md。
+    # 轮换语义（单 key、轮换=全量登出）见 docs/operations/secret-rotation.md。
     secret-key: ${GATEWAY4J_JWT_SECRET:gateway4j-dev-secret-key-0123456789abcdef0123456789}
     hash-salt: ${GATEWAY4J_JWT_HASH_SALT:gateway4j-dev-hash-salt}
     expire-time: 7200

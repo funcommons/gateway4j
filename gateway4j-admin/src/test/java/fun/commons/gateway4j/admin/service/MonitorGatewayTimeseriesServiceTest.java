@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * P4b-2a 网关级聚合时序（docs/ui-v2/实施契约.md §4.5 P4 表 P4b-2a）：
+ * P4b-2a 网关级聚合时序（docs/archive/ui-v2/实施契约.md §4.5 P4 表 P4b-2a）：
  * {@code MonitorTimeseriesService} 新增网关级入口 —— 现有 6 序列 query_range
  * <b>去掉 path 过滤</b>即网关级聚合。纯 JUnit5 单测，Prometheus 用本机
  * HttpServer mock（{@link MonitorTimeseriesServiceTest} 同款）。

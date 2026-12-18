@@ -27,10 +27,12 @@
               <span class="pdf-arr-tag-text">{{ item }}</span>
               <button
                 type="button"
-                class="pdf-arr-tag-del"
+                class="pdf-arr-tag-del fc-button-ghost"
                 aria-label="remove"
                 @click="removeArrayItem(String(key), idx)"
-              >×</button>
+              >
+                <FcIcon name="ri-close-line" :size="12" />
+              </button>
             </span>
           </div>
           <div class="pdf-arr-input-row">
@@ -44,10 +46,13 @@
             />
             <button
               type="button"
-              class="pdf-arr-add"
+              class="pdf-arr-add fc-button-ghost"
+              aria-label="add"
               @mousedown.prevent
               @click="commitArrayDraft(String(key))"
-            >+</button>
+            >
+              <FcIcon name="ri-add-line" :size="14" />
+            </button>
           </div>
         </div>
         <FcSelect
@@ -73,7 +78,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FcEmpty, FcSelect, FcSwitch } from '@/components/sdk'
+import { FcEmpty, FcIcon, FcSelect, FcSwitch } from '@/components/sdk'
 import { getBuiltinSchema } from '@/api/plugins'
 
 const { t } = useI18n()

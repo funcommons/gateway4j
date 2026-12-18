@@ -1,8 +1,0 @@
-### HOST=a.demo.example.com PATH=/demo/anything
-HTTP/1.1 502 Bad Gateway
-Content-Type: application/json
-Content-Length: 146
-X-Trace-Id: 905cdd6f2e20deccc5486c842b19d010
-
---- body ---
-{"code":50200,"message":"上游不可达","data":null,"success":false,"fail":true,"route_id":"-204","trace_id":"905cdd6f2e20deccc5486c842b19d010"}

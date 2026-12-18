@@ -143,7 +143,7 @@ public class MonitorStreamService {
             summary.put("reason", degradedReason != null ? degradedReason : "snapshot_read_failed");
         }
         // S19-B4：存活数据面实例数（快照 per-instance field 去重）；0 = 快照不可用。
-        // 前端契约见类注释 metrics 事件说明与 docs/API_CONTRACT.md。
+        // 前端契约见类注释 metrics 事件说明与 docs/reference/api-contract.md。
         summary.put("instance_count", snapshotReader.instanceCount());
         return summary;
     }

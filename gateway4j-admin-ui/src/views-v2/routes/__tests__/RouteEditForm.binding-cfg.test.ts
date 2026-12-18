@@ -1,5 +1,5 @@
 /**
- * S24-U3-T（契约 docs/ui-v2/实施契约.md §16.7）：路由表单「路由段位置」跟随位置模型。
+ * S24-U3-T（契约 docs/archive/ui-v2/实施契约.md §16.7）：路由表单「路由段位置」跟随位置模型。
  *
  * 票面 A 件（先红是预期：C 步落 RouteEditForm.vue + src/api/routes.ts BindingDto）：
  * - 绑定弹窗配置项 label 改「位置配置（覆盖定义配置）」（v2.edit.bindingConfig 改口径）+

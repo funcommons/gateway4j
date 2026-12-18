@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私密报告）
+    url: ../blob/main/SECURITY.md
+    about: 请勿公开提交安全漏洞，按 SECURITY.md 通过维护者私下渠道报告（联系方式待维护者填写）。
+  - name: 使用问题 / 文档
+    url: ../blob/main/docs/README.md
+    about: 先查文档索引与按角色阅读路径；快速上手见 docs/getting-started/quickstart.md。

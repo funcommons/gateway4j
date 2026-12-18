@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B2 数据面出站守卫（docs/ui-v2/实施契约.md §16.1 S18-B2 数据面部分）：
+ * S18-B2 数据面出站守卫（docs/archive/ui-v2/实施契约.md §16.1 S18-B2 数据面部分）：
  * {@link OutboundGuardFilter}（order 10030，在分发解析/插件链之后、Netty 转发之前）
  * 对 {@code GATEWAY_REQUEST_URL_ATTR}（=最终上游 URL，含分发解析目标与 RewritePlugin
  * 改写后形态）做出站 CIDR 黑名单检查——命中在真实外连前自答 502 + 统一信封

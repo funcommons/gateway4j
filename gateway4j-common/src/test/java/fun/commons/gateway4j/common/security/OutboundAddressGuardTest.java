@@ -9,7 +9,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S18-B2 出站地址守卫单测（docs/ui-v2/实施契约.md §16.1 S18-B2）。
+ * S18-B2 出站地址守卫单测（docs/archive/ui-v2/实施契约.md §16.1 S18-B2）。
  *
  * <p>口径：非 http/https 阻断；目标主机解析出的 InetAddress <b>任一</b>命中 CIDR
  * 黑名单即阻断（缺省 {@code 169.254.0.0/16}、{@code fe80::/10}、

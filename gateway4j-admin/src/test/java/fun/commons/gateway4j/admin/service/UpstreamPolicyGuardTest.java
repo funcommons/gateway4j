@@ -24,7 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * S18-B2 管理面写路径守卫（docs/ui-v2/实施契约.md §16.1 S18-B2 管理面部分）：
+ * S18-B2 管理面写路径守卫（docs/archive/ui-v2/实施契约.md §16.1 S18-B2 管理面部分）：
  * upstream_url 为 link-local/云元数据地址（169.254.169.254）时，写路径全部
  * 10611（OUTBOUND_BLOCKED）拒收——创建 / 批量 / PATCH / 导入（包结构校验同入口）/
  * 发布；S20-B2 同义异码收口：原先写路径借 10100（PARAM_ERROR）自造文案，与回放侧

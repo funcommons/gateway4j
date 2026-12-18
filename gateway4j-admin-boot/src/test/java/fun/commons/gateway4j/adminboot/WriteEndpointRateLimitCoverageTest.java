@@ -31,7 +31,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * S18-B3 打回（docs/ui-v2/实施契约.md §16.1）：framework4j-rate-limit 的拦截器只注册在
+ * S18-B3 打回（docs/archive/ui-v2/实施契约.md §16.1）：framework4j-rate-limit 的拦截器只注册在
  * {@code framework4j.rate-limit.path-patterns} 命中的路径上——<b>方法上的 {@code @RateLimit}
  * 只有路径先命中拦截器才会被读取</b>，patterns 没覆盖的注解端点整颗限流注解空转
  * （实播：PATCH /v1/plugins/{id} 连打 31 次零 429）。两层钉：

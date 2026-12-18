@@ -1,5 +1,5 @@
 /**
- * P4c-2-T：RouteEditForm 组件测试 —— 契约 docs/ui-v2/实施契约.md §4.5 P4c 行（P4c-2 段）。
+ * P4c-2-T：RouteEditForm 组件测试 —— 契约 docs/archive/ui-v2/实施契约.md §4.5 P4c 行（P4c-2 段）。
  * 路由编辑入口方案 a：抽独立 RouteEditForm.vue（旧 src/views/routes/Editor.vue 661 行四 Tab
  * 收敛为 basic+conditions+bindings 三区 + chain 只读预览常驻段）嵌入 Detail 页；
  * dtl-action-edit 同步修正（Detail.vue:406-409 现跳旧画布 /routes/:id/canvas → 改开编辑态，

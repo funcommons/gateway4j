@@ -1,4 +1,4 @@
-# Nightly —— 每日全量回归（默认 108 条 Playwright 用例；--list 收集 116 含 8 条 GW_VISUAL 门控）
+# Nightly —— 每日全量回归（默认 101 条 Playwright 用例；--list 收集 109 含 8 条 GW_VISUAL 门控）
 #
 # 环境：postgres:17 + redis:7 service 容器（账号/库名与 application.yml 一致），
 # 每次运行都是全新容器 → 回归用例写库后天然隔离，无需清库脚本。
@@ -6,7 +6,7 @@
 #       → playwright 回归矩阵 → 无论成败上传 artifacts。
 #
 # UTC 18:35 = 北京时间次日 02:35，避开整点高峰。
-# 本地等价跑法见 README-CI.md。
+# 本地等价跑法见 docs/operations/ci.md。
 
 name: Nightly Regression
 

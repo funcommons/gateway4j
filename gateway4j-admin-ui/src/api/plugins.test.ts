@@ -165,7 +165,7 @@ describe('plugins api — builtin + validation', () => {
 })
 
 // ═══ P4a-1-T 追加：六桥接函数契约补全（getPlugin + create/update 的 FormData 形态）═══
-// 契约：docs/ui-v2/实施契约.md §4 P4 表 P4a 行裁决③ —— v2 编辑器页/市场区依赖的桥接面。
+// 契约：docs/archive/ui-v2/实施契约.md §4 P4 表 P4a 行裁决③ —— v2 编辑器页/市场区依赖的桥接面。
 // getPlugin / validateConfig / validateGroovy / getBuiltinSchema / updatePlugin(JSON) /
 // deletePlugin 端点既有用例已覆盖；本段补：getPlugin 端点 + JSON 之外的 FormData 分支
 // （JAR 上传走 multipart：create=POST、update=PATCH，Content-Type 显式 multipart/form-data）。

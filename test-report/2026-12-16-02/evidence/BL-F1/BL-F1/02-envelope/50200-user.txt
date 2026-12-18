@@ -1,8 +1,0 @@
-### 50200 probe: Host=api.example.com /api/user/list @ 10:52:27
-HTTP/1.1 502 Bad Gateway
-Content-Type: application/json
-Content-Length: 146
-X-Trace-Id: fc92df57778972911646f7612e373d75
-
---- body ---
-{"code":50200,"message":"上游不可达","data":null,"success":false,"fail":true,"route_id":"-201","trace_id":"fc92df57778972911646f7612e373d75"}

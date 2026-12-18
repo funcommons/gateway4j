@@ -3,7 +3,7 @@ import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { http, getToken, setToken, setOnTokenRefresh, BusinessError } from './http'
 
 /**
- * S13-U1-T：刷新 token 的瞬时故障重试（契约 docs/ui-v2/实施契约.md §11 S13-U1）。
+ * S13-U1-T：刷新 token 的瞬时故障重试（契约 docs/archive/ui-v2/实施契约.md §11 S13-U1）。
  *
  * 背景（实拍 2026-11-25）：本机后端偶发瞬时故障（刷新接口 HTTP 500 或信封 code:10001
  * 系统繁忙）时，用户被直接登出、表单内容全丢。票面裁决：

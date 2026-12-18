@@ -3,7 +3,7 @@ import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { http, envelope, withTransientRetry, isTransientFailure, getToken, setToken, setOnTokenRefresh, BusinessError } from './http'
 
 /**
- * S14-U3-T：只读首屏/搜索加载的瞬时故障重试（契约 docs/ui-v2/实施契约.md §11 S14-U3）。
+ * S14-U3-T：只读首屏/搜索加载的瞬时故障重试（契约 docs/archive/ui-v2/实施契约.md §11 S14-U3）。
  *
  * 背景（实拍 2026-11-29）：本机 Docker 端口转发抖动 → 后端 Redis/PG 间歇超时，
  * framework4j 兜底成「未知系统异常」。控制台大量 `GET /v1/routes 500`，axios 对非 2xx

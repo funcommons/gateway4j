@@ -1,5 +1,7 @@
 # 安全水印插件（watermark）配置指南
 
+> 适用插件 id：`watermark` ｜ 配置键以 `gateway4j-plugin-builtins` 的 `WatermarkPluginConfig` 为准（与管理台 configSchema 一致）
+
 拦截 `text/html` 响应，在 `</body>` 前自动注入防删除、支持 iframe 协同的 Canvas 水印脚本（自动兼容 `Content-Encoding: gzip` 响应）。
 
 ## 核心字段
@@ -14,6 +16,9 @@
 | `width` / `height` | number | 单个平铺画布宽高（px） | `360` / `180` |
 | `fontSize` | number | 主文案字号（px，副文案为 0.8 倍） | `24` |
 | `rotate` | number | 旋转角度（度） | `-20` |
+| `maxBodyLength` | number | 注入体长度上限（字节），超过则原样透传不注入 | `1048576`（1 MiB） |
+| `scriptUrl` | string | 自定义水印脚本 URL：显式配置时改为外链引导模式（`<script src>` 引入，不再注入内联脚本主体） | 空 |
+| `sessionCookieName` | string | 会话 Cookie 名（脚本据此解析 JWT payload 个性化文案，缺省与钉钉认证插件对齐；实际优先读 `fu-gw-nick` 展示 Cookie，JWT 解析为回退路径） | `fu-gw-token` |
 | `stripCsp` | boolean | 注入时是否移除 `Content-Security-Policy` 头 | `false` |
 | `blindEnabled` | boolean | **启用隐藏暗水印**（小字 + 微色差肉眼不可见，机器通道增强可见） | `false` |
 | `blindTemplate` | string | 暗水印文案 SpEL 模板（服务端求值，客户端不可篡改时间） | `#{#header['X-User'] ?: #clientIp} #{#now}` |
@@ -90,3 +95,12 @@ out = Image.new("L", img.size)
 out.putdata([max(0, 255 - abs(b - (r + g) // 2) * 50) for r, g, b in img.getdata()])
 out.save("revealed.png")
 ```
+
+## 注入边界与注意事项
+
+- **仅注入 `text/html`** 且 `Content-Encoding` 为空 / `identity` / `gzip` 的响应；`br` / `deflate` / `zstd` 等其他压缩编码原样透传，不做注入（避免破坏压缩字节流）。
+- **超限透传**：已声明 `Content-Length` 超过 `maxBodyLength` 的响应原样透传；gzip 响应解压后超限也透传原始 gzip 字节。非 HTML（含 SSE `text/event-stream`）同样透传。
+- **`stripCsp` 仅作用于注入路径**：透传路径一律不动 `Content-Security-Policy` 头；`stripCsp=false`（缺省）时连注入路径也保留 CSP。
+- gzip 注入成功后响应会移除 `Content-Encoding` / `Transfer-Encoding` 并按注入后的内容重算 `Content-Length`。
+- 水印脚本身份来源优先读非 HttpOnly 的 `fu-gw-nick` 展示 Cookie（钉钉认证插件登录后下发，值已服务端预脱敏）；`sessionCookieName` 指向的会话 Cookie 为 HttpOnly 时浏览器侧读不到，JWT payload 解析仅作非 HttpOnly 部署的回退路径。
+

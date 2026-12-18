@@ -11,7 +11,7 @@ Vue 3 + Element Plus + 多品牌多主题的统一组件层。
 | 表单 / 导航值绑定 | `v-model`（`modelValue` + `update:modelValue`） | `FcSelect`、`FcSwitch`、`FcRadioGroup`、`FcSegmented`、`FcTabsPanel` |
 | 浮层显隐控制 | `v-model:open`（或单向 `:active` + `@toggle`） | `FcDialog`、`FcDrawer`、`FcConfirm`、`FcPopover` |
 | 内置国际化 | `FcThemeProvider` 传 `:locale="'zh-CN' \| 'en-US'"`（可选 `:locale-messages` 局部覆写） | `useFcLocale()` 驱动 `FcSelect` / `FcDialog` / `FcConfirm` 等内置文案 |
-| 库打包产物 | `pnpm build:lib` 输出 `dist-lib/index.mjs`、`style.css`、`theme.css`、`types/` | 支持源码拷贝与 npm 包导出双模式；宿主可配合 `unplugin-vue-components` + `ElementPlusResolver` 按需引入 EP 进一步减小体积 |
+| 引入形态 | 无独立库打包（无 `build:lib` 产物）：SDK 以源码形态随宿主一起构建，从 `@/components/sdk`（或子目录 barrel）命名导入组件 | 宿主可配合 `unplugin-vue-components` + `ElementPlusResolver` 按需引入 EP 进一步减小体积 |
 
 ---
 
@@ -168,10 +168,10 @@ export default [
 | 分类 | 组件 |
 |---|---|
 | **section** 区段容器 | FcSection · FcSectionHeader |
-| **display** 展示原子 | FcSectionCard · FcEmpty · FcSkeleton · FcTag · FcTagGroup · FcAvatar · FcImage · FcIcon |
+| **display** 展示原子 | FcSectionCard · FcEmpty · FcSkeleton · FcTag · FcTagGroup · FcAvatar · FcImage · FcIcon · FcKeyValue · FcStatCard |
 | **data** 数据承载 | FcStatusBadge · FcReorderableGrid |
-| **layout** 布局骨架 | FcHeader · FcMain · FcSidebar · FcSidebarNav · FcNavGroup · FcSidePanel |
-| **navigation** 导航筛选 | FcFilterBar · FcFilterBarDivider · FcFilterButton · FcSegmented · FcTabsPanel · FcPagination |
+| **layout** 布局骨架 | FcHeader · FcMain · FcSidebar · FcSidebarNav · FcSidebarToggle · FcNavGroup · FcSidePanel |
+| **navigation** 导航筛选 | FcFilterBar · FcFilterBarDivider · FcFilterButton · FcSegmented · FcTabsPanel · FcPagination · FcBreadcrumb |
 | **overlay** 浮层交互 | FcDialog · FcDrawer · FcPopover · FcTooltip · FcConfirm · FcContextMenu · FcPicker · FcPickerGroup · FcImagePicker |
 | **form** 表单输入 | FcDropZone · FcButton · FcSelect · FcSwitch · FcRadioGroup · FcRadio · FcRadioButton |
 | **form global classes** EP 原生外观 | `el-input.fc-input` · `el-form-item.fc-form-item` · `el-slider.fc-slider` · `el-table.fc-table` |
@@ -366,8 +366,52 @@ emit：`update:tags`。expose：`focus()`。
 
 槽位：`fallback`（错误态自定义内容）。emit：`load` / `error`。
 
----
+### FcKeyValue
 
+去线框化键值详情列表（细分隔线分层，无卡片线框），适合订单详情、账户资料、系统规格。多列时移动端自动退化单列。
+
+```vue
+<FcKeyValue
+  :items="[
+    { label: '实例 ID', value: detail.id },
+    { label: '规格', value: detail.spec },
+    { label: '备注', value: detail.remark, spanFull: true },
+  ]"
+  :columns="2"
+/>
+```
+
+| prop | 类型 | 默认 |
+|---|---|---|
+| `items` | `KeyValueItem[]`（`{ label, value?, key?, spanFull? }`） | — |
+| `columns` | `1 \| 2 \| 3` | `1` |
+| `labelWidth` | `string` | `'120px'` |
+| `emptyText` | `string` | `'—'` |
+| `divided` | `boolean` | `true` |
+
+槽位：`item-{key}`（按 item 自定义取值渲染）。导出类型：`KeyValueItem` / `FcKeyValueProps`。
+
+### FcStatCard
+
+统一 KPI 指标卡（基于 FcSectionCard），适合工作台概览、统计报表；内置趋势涨跌徽标与图标槽位。
+
+```vue
+<FcStatCard label="今日请求" :value="1234567" trend="+12.5%" trend-tone="up" icon="ri-line-chart-line" hint="较昨日" />
+```
+
+| prop | 类型 | 默认 |
+|---|---|---|
+| `label` | `string` | — |
+| `value` | `string \| number` | — |
+| `trend` | `string` | `''` |
+| `trendTone` | `'up' \| 'down' \| 'neutral'` | `'neutral'` |
+| `hint` | `string` | `''` |
+| `icon` | `string`（RemixIcon 类名） | `''` |
+| `clickable` | `boolean` | `false` |
+
+槽位：`icon` / `value` / `footer`。emit：`click`（`clickable` 开启 hover 浮起与手型光标）。导出类型：`FcStatCardProps` / `StatTrendTone`。
+
+---
 ## data — 数据承载
 
 ### FcStatusBadge
@@ -494,7 +538,7 @@ emit：`select` / `reset-width` / `toggle-sidebar` / `update:collapsed` / `updat
 | `defaultPopperClass` | `string` | `'fc-sidebar-popper'` |
 | `accordion` | `boolean` | `true` |
 
-emit：`select: [path]`。
+emit：`select: [path]`。导出类型：`NavLeaf` / `NavGroup` / `NavItem`。
 
 ### FcSidebarToggle (折叠按钮)
 
@@ -629,43 +673,6 @@ const items = buildNavItems({
 
 槽位：默认（替换 router-view）。
 
-### FcSidebar
-
-视觉侧栏壳：折叠 + 鼠标拖拽改宽，header/footer/toggle 槽。
-
-```vue
-<FcSidebar v-model:collapsed="collapsed" v-model:width="width" :enable-drag="true">
-  <template #header>...</template>
-  <template #footer>...</template>
-</FcSidebar>
-```
-
-| prop | 类型 | 默认 |
-|---|---|---|
-| `collapsed` | `boolean` | `false` |
-| `width` / `defaultWidth` / `minWidth` / `maxWidth` / `collapsedWidth` | `number` | — |
-| `forceCollapsed` / `enableDrag` | `boolean` | — |
-
-emit：`update:collapsed` / `update:width` / `reset-width` / `toggle-sidebar`。
-
-### FcSidebarNav
-
-**数据驱动侧栏导航**。接收 `NavItem[]` 树，省去手写 `el-sub-menu`。
-
-```vue
-<FcSidebarNav :items="navItems" :active-path="route.path" :collapse="collapsed" />
-```
-
-| prop | 类型 | 默认 |
-|---|---|---|
-| `items` | `NavItem[]` | — |
-| `activePath` | `string` | — |
-| `collapse` | `boolean` | `false` |
-| `defaultOpeneds` | `string[]` | — |
-| `accordion` | `boolean` | `false` |
-
-emit：`select`。导出类型：`NavLeaf` / `NavGroup` / `NavItem`。
-
 ### FcNavGroup
 
 `el-menu` 薄封装。
@@ -788,8 +795,28 @@ emit：`update:modelValue` / `tab-click`。
 
 emit：`update:currentPage` / `update:pageSize` / `change`。
 
----
+### FcBreadcrumb
 
+轻量面包屑导航，适合多级详情页、层级目录；支持图标、路由跳转与点击事件，末级自动 `aria-current="page"`。
+
+```vue
+<FcBreadcrumb
+  :items="[
+    { label: '路由拓扑', icon: 'ri-route-line' },
+    { label: '订单服务', to: '/v2/routes' },
+  ]"
+  @navigate="(item, index) => router.push(item.to!)"
+/>
+```
+
+| prop | 类型 | 默认 |
+|---|---|---|
+| `items` | `BreadcrumbItem[]`（`{ label, to?, icon? }`） | — |
+| `separator` | `string` | `'/'` |
+
+emit：`navigate`（`[item, index]`，仅非末级且配置了 `to` 的项可点）。导出类型：`BreadcrumbItem` / `FcBreadcrumbProps`。
+
+---
 ## overlay — 浮层交互
 
 ### FcDialog
@@ -1475,7 +1502,7 @@ import { FcSectionHeader, FcSection, FcTabsPanel, FcSkeleton, FcEmpty, FcButton 
 | `<img class="cover">` + 自写加载/失败 | `FcImage` |
 | 自写 `.xxx-card` / `.xxx-tag` | 对应 Fc 组件 |
 
-> ESLint 以 `error` 级拦截：禁止已有 Fc 封装的裸 `el-*`，并检查 `el-input` / `el-form-item` / `el-slider` 是否带对应 `fc-*` class。绕开 SDK 会让 `npm run lint` / `verify` / CI 失败。
+> ESLint 以 `error` 级拦截：禁止已有 Fc 封装的裸 `el-*`，并检查 `el-input` / `el-form-item` / `el-slider` 是否带对应 `fc-*` class。绕开 SDK 会让 `npm run lint` / `npm run type-check` / CI 失败。
 
 ### 2. CSS 写与不写的边界
 
@@ -1564,14 +1591,15 @@ import { FcSectionHeader, FcSection, FcTabsPanel, FcSkeleton, FcEmpty, FcButton 
 
 ## 开发与验证
 
-SDK 改完务必跑 `npm run verify`，三件套一起跑：typecheck + eslint + 测试。
+SDK 改完务必跑三件套：typecheck + eslint + 测试（`package.json` 实有脚本，无 `verify` 聚合脚本）。
 
 ```bash
-npm run verify
-# 等价于依次执行:
-#   1. vue-tsc -b --noEmit      静态类型
-#   2. eslint "src/**/*.vue"    ESLint (error 级, 绕开 SDK 即失败)
-#   3. vitest run              SDK 组件单元测试
+npm run type-check   # vue-tsc -b --noEmit   静态类型
+npm run lint         # eslint .              ESLint (error 级, 绕开 SDK 即失败)
+npm run test         # vitest run            全部单元测试（app + sdk 两个 project）
+
+# 只跑 SDK 侧测试（含 sdk project 的 setup / inline element-plus 配置）:
+npx vitest run --project sdk
 ```
 
 ### 测试结构
@@ -1585,7 +1613,7 @@ npm run verify
 | `css-isolation.test.ts` | CSS 隔离守护：所有 `<style>` 块必须 scoped 或顶层选择器 `.fc-` 前缀 (防止业务页样式污染) |
 | `readme-exports.test.ts` | README 与 SDK 导出面一致性：文档中 barrel import 与 `<Fc*>` 标签引用的名字必须真实存在 |
 
-`vitest.config.ts` 必须通过 `setupFiles: ['src/components/sdk/__tests__/setup.ts']` 加载全局 setup，并将 `element-plus` 配置到 `test.server.deps.inline`；否则 i18n、Pinia、localStorage 等测试环境不会正确初始化。
+测试经 `vitest.workspace.ts` 双 project 组织：`app`（`src/**` 排除 sdk，setup 为 `src/test-utils/app-setup.ts`）与 `sdk`（`src/components/sdk/**`，`setupFiles: ['src/components/sdk/__tests__/setup.ts']` 且 `element-plus` 配置在 `test.server.deps.inline`）。`element-plus` 未 inline 时 i18n、Pinia、localStorage 等测试环境不会正确初始化。
 
 ### 组件级 colocated 测试
 

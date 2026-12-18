@@ -417,7 +417,7 @@ public class RouteTransferService {
 
 
     /**
-     * S18-B4 导入包结构校验（docs/ui-v2/实施契约.md §16.1）：importRoutes 与
+     * S18-B4 导入包结构校验（docs/archive/ui-v2/实施契约.md §16.1）：importRoutes 与
      * validateImport 同一入口（预检拒收的，正式导入必然拒收）。口径复用创建侧：
      * 名称 {@link RouteBatchService#NAME_PATTERN}、路径 {@code ^/\S+$}、上游
      * {@code ^https?://\S+$}；嵌套深度 ≤ {@link GatewayConstants#MAX_DISPATCH_DEPTH}（5）、

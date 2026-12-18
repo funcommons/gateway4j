@@ -5,14 +5,14 @@ import { test, expect, loginV2, writeEvidence, uniq, apiCall, confirmPublishV2, 
  * BL-12 路由 SCG 批量创建主链路（S12-8a，2026-11-23）
  *
  * 被测页面：/v2/routes/new = ScgRoutesForm.vue（S12-7c，纯 SCG RouteDefinition 列表编辑器，
- * 表单 ⇄ YAML 双视图），提交通道 = POST /v1/routes/batch（S12-7b，契约 docs/API_CONTRACT.md §19.1）。
+ * 表单 ⇄ YAML 双视图），提交通道 = POST /v1/routes/batch（S12-7b，契约 docs/reference/api-contract.md §19.1）。
  *
  * 链路：填两条路由（A：双谓词 + filter + order + metadata；B：单谓词）→ YAML 视图逐字段可见
  * → 切回表单数据不丢 → 提交（断言 POST /v1/routes/batch 真实发出 + DRAFT 引导条 + 不自动跳转）
  * → 列表页发布 A → curl 9300 真实流量（Host 谓词命中 200 + 上游回显；错 Host 404 = AND 语义）
  * → 落库形态断言（§19.1.3 映射：Path= 抽取落 gw_route.path、其余谓词落 gw_route_predicate、
  *   filter 落 gw_route_filter、metadata 落 JSONB）→ afterAll 清理 A/B（含谓词/filter 孤儿行，
- *   RouteService#deleteRoute 现不级联这两张表，见 DATABASE_DESIGN.md §5.15/§5.16）。
+ *   RouteService#deleteRoute 现不级联这两张表，见 docs/architecture/database.md §5.15/§5.16）。
  *
  * mock 上游：复用既有 mock_dingtalk.py 的 upstream 形态（127.0.0.1:8091，回显
  * "UPSTREAM OK {path}"，S12-5 实播同款），跑批前置起（e2e 环境已常驻）。
@@ -312,7 +312,7 @@ test.describe('BL-12 路由 SCG 批量创建（S12-8a）', () => {
   test.afterAll(async () => {
     // ── 清理：A（先下线再删，PUBLISHED 不可直删）+ B（DRAFT 直删）+ 谓词/filter 孤儿行 ──
     // RouteService#deleteRoute 现不级联 gw_route_predicate / gw_route_filter
-    // （DATABASE_DESIGN.md §5.15「已知实现缺口」同款），孤儿行由 psql 兜底清除。
+    // （docs/architecture/database.md §5.15「已知实现缺口」同款），孤儿行由 psql 兜底清除。
     const diag = { consoleErrors: [], pageErrors: [], failedRequests: [], httpErrors: [], apiCalls: [] }
     const notes: string[] = []
     try {
@@ -340,7 +340,7 @@ test.describe('BL-12 路由 SCG 批量创建（S12-8a）', () => {
         }
         notes.push(`${name}: DELETE success=${del?.success !== false} (id=${node.id})`)
       }
-      // 谓词 / filter 孤儿行兜底清除：deleteRoute 不级联这两张表（DATABASE_DESIGN.md §5.15
+      // 谓词 / filter 孤儿行兜底清除：deleteRoute 不级联这两张表（docs/architecture/database.md §5.15
       // 「已知实现缺口」同款），且 gw_route 行删掉后按名已反查不到 → 必须用删除前捕获的 id
       const orphanPred = touched.length ? psql(`DELETE FROM gw_route_predicate WHERE route_id IN (${touched.join(',')})`) : 'n/a'
       const orphanFilter = touched.length ? psql(`DELETE FROM gw_route_filter WHERE route_id IN (${touched.join(',')})`) : 'n/a'

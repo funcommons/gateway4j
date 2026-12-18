@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * S20-B1 错误码表生成 + 防漂移钉（docs/API_CONTRACT.md §2.5）：
+ * S20-B1 错误码表生成 + 防漂移钉（docs/reference/api-contract.md §2.5）：
  *
  * <ul>
  *   <li><b>生成块</b>：§2.5 的 {@code <!-- error-codes:begin --> … <!-- error-codes:end -->}
@@ -55,7 +55,7 @@ class ErrorCodeTableTest {
         int begin = markdown.indexOf(BEGIN);
         int end = markdown.indexOf(END);
         assertTrue(begin >= 0 && end > begin,
-                "docs/API_CONTRACT.md 缺少 " + BEGIN + "…" + END + " 生成块标记——"
+                "docs/reference/api-contract.md 缺少 " + BEGIN + "…" + END + " 生成块标记——"
                         + "请以 -Dgateway4j.docgen=true 首次生成（跑法见 ErrorCodeTableTest 类注）");
 
         String generated = String.join("\n", generateTableLines());
@@ -69,7 +69,7 @@ class ErrorCodeTableTest {
         }
 
         assertEquals(normalize(generated), normalize(current),
-                "docs/API_CONTRACT.md §2.5 错误码表与代码漂移（ErrorCode/ApiCode 改动后未刷新文档）。"
+                "docs/reference/api-contract.md §2.5 错误码表与代码漂移（ErrorCode/ApiCode 改动后未刷新文档）。"
                         + "刷新：mvn -pl gateway4j-admin -am test -Dtest=ErrorCodeTableTest "
                         + "-Dsurefire.failIfNoSpecifiedTests=false -Dgateway4j.docgen=true");
     }
@@ -149,19 +149,20 @@ class ErrorCodeTableTest {
 
     // ==================== 定位 ====================
 
-    /** 仓库根：测试工作目录及其父目录中含 docs/API_CONTRACT.md 者（LogbackContractPinTest 同款相对定位）。 */
+    /** 仓库根：测试工作目录及其父目录中含 docs/reference/api-contract.md 者（LogbackContractPinTest 同款相对定位）。 */
     static Path locateRepoRoot() {
         Path cwd = Path.of("").toAbsolutePath();
         for (Path candidate : List.of(cwd, cwd.getParent())) {
-            if (candidate != null && Files.exists(candidate.resolve("docs").resolve("API_CONTRACT.md"))) {
+            if (candidate != null && Files.exists(
+                    candidate.resolve("docs").resolve("reference").resolve("api-contract.md"))) {
                 return candidate;
             }
         }
         throw new IllegalStateException(
-                "找不到仓库根（docs/API_CONTRACT.md 不在 " + cwd + " 及其父目录下）");
+                "找不到仓库根（docs/reference/api-contract.md 不在 " + cwd + " 及其父目录下）");
     }
 
     private static Path locateDoc() {
-        return locateRepoRoot().resolve("docs").resolve("API_CONTRACT.md");
+        return locateRepoRoot().resolve("docs").resolve("reference").resolve("api-contract.md");
     }
 }

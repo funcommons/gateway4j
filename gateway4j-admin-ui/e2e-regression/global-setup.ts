@@ -1,5 +1,5 @@
 /**
- * S15-1 E2E 套件自清理 —— globalSetup（契约 docs/ui-v2/实施契约.md §13 S15-1）。
+ * S15-1 E2E 套件自清理 —— globalSetup（契约 docs/archive/ui-v2/实施契约.md §13 S15-1）。
  *
  * 职责：跑批开始前把 gw_import_snapshot 现存快照 id 集合记录到
  * REPORT_ROOT/snapshots-before.json，供 global-teardown 做「只删本轮新增」的差集清理。

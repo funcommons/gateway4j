@@ -1,6 +1,6 @@
 /**
  * OPT-1 T（写测试，先红为预期）：大盘行点击下钻 —— monitor 慢路由 Top5 行 → 路由详情页。
- * 依据 docs/ui-v2/gateway4j-v2优化.md 建议第 3 条（对标 Gravitee 360° 下钻：「看大盘发现异常
+ * 依据 docs/archive/ui-v2/gateway4j-v2优化.md 建议第 3 条（对标 Gravitee 360° 下钻：「看大盘发现异常
  * → 一跳定位」）；P4e 02-08 裁决「大盘下钻入口归 03 路由组」的已记录缺口闭环。
  * 本文件只落用例：零业务代码改动、不动既有 Monitor.test.ts 用例；C 步接线后转绿。
  *

@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 路由决策树聚合服务（UI v2 决策树视图，契约 §4 S7，docs/ui-v2/实施契约.md）。
+ * 路由决策树聚合服务（UI v2 决策树视图，契约 §4 S7，docs/archive/ui-v2/实施契约.md）。
  *
  * <p>把 gw_route（parentRouteId 邻接表）+ gw_route_condition（分发条件边）+
  * {@link RouteTrafficSummaryService} 流量指标聚成一棵以 target 为边、可嵌套（深 ≤

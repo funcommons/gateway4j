@@ -205,7 +205,7 @@ public class StartupSecretGuard implements EnvironmentPostProcessor, Ordered {
                     + String.join("\n", violations) + "\n"
                     + forcedNote
                     + "生产部署必须设置 env：" + settings + "\n"
-                    + "（生成命令见 docs/RUNBOOK.md §2：DB 口令 openssl rand -base64 24，"
+                    + "（生成命令见 docs/operations/runbook.md §2：DB 口令 openssl rand -base64 24，"
                     + "JWT openssl rand -hex 32，其余 openssl rand -hex 16）";
             // 此刻 slf4j 尚无 appender（见 info/warn 的说明），必须 System.err 直打才
             // 保证运维看到键名清单——消息本身不含任何密钥值，打印是安全的。

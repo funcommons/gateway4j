@@ -1,9 +1,0 @@
-== pre-delete state ==
-t=1797394083.045 HKEYS=-301,-302,2133050824177180673, TTL=67
-== offline ==
-offline http=200 time_total=0.019740
-t=1797394083.229 post-offline HKEYS=-301,-302,2133050824177180673,
-== delete ==
-delete http=200 time_total=0.014663
-t=1797394083.336 post-delete HKEYS=-301,-302, HLEN=2
-t=1797394085.509 +2s HKEYS=-301,-302, TTL=65

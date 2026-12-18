@@ -3,11 +3,14 @@
 [extend]
 useDefault = true
 
-# test-report/ 下 E2E 证据日志（results.json 与 txt 证据按仓库约定入库）内嵌
-# SSE 订阅 URL 的 ?token=<JWT>：均为本地 E2E 运行产生的 dev token（2 小时 TTL，
-# 最新一条 2026-12-02，已全部过期）；写入侧脱敏由 S18-E1 处理，历史不重写。
+# 历史 test-report/ E2E 证据日志内嵌的 SSE 订阅 URL ?token=<JWT>：均为本地 E2E 运行
+# 产生的 dev token（2 小时 TTL，最新一条 2026-12-02，已全部过期）；写入侧脱敏由 S18-E1
+# 处理。2026-12-18 test-report/ 已整体从工作树删除（治理批次 1 / A9），但 git 历史
+# 对象未重写（用户知情保留）；CI security-secrets 为全历史扫描（checkout fetch-depth: 0），
+# 删除本 allowlist 会让历史提交里的同路径文件复红 —— 故本条为历史对象兜底而保留，
+# 仅当未来真正重写历史后才可以移除。
 [[allowlists]]
-description = "test-report E2E 证据日志中的 SSE ?token=<JWT>（dev token，2h TTL，已全部过期；写入侧脱敏走 S18-E1）"
+description = "历史 test-report E2E 证据日志中的 SSE ?token=<JWT>（dev token，2h TTL，已全部过期；2026-12-18 工作树已删、仅历史对象兜底）"
 rules = ['jwt']
 paths = [
   '''^test-report/.*/screenshots/.*\.log\.txt$''',

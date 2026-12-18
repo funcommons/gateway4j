@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * S19-B1 gateway-boot 启动密钥守卫钉（docs/ui-v2/实施契约.md §16.2 S19-B1；与
+ * S19-B1 gateway-boot 启动密钥守卫钉（docs/archive/ui-v2/实施契约.md §16.2 S19-B1；与
  * admin-boot 的 {@code StartupSecretGuardFailFastTest} 同口径，数据面侧被检键少
  * JWT secret / hash salt——gateway-boot 的 yml 不配置 framework4j.access-token）。
  *

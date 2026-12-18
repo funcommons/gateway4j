@@ -4,6 +4,9 @@ import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.common.util.JsonUtils;
 import fun.commons.gateway4j.admin.service.MonitorStreamService;
 import fun.commons.gateway4j.admin.service.SseTokenValidator;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,13 +25,14 @@ import java.nio.charset.StandardCharsets;
  * <p><b>鉴权形态（与全站不同，契约固定）</b>：EventSource 无法携带 Authorization
  * 头，本类不加 @RequiresToken（框架拦截器只认 Header），改用 {@code ?token=}
  * 查询参数 + {@link SseTokenValidator} 手工校验（验签/撤销/Redis nonce 强一致）。
- * 只读监控指标、泄露面小，安全取舍见 SseTokenValidator 与 docs/API_CONTRACT.md。</p>
+ * 只读监控指标、泄露面小，安全取舍见 SseTokenValidator 与 docs/reference/api-contract.md。</p>
  *
  * <p>前端用法（契约）：{@code new EventSource('/v1/monitor/stream?token=' + accessToken)}
  * 后 {@code addEventListener('metrics' | 'config_changed')}，data 为 JSON 字符串。</p>
  */
 @RestController
 @RequestMapping("/v1/monitor")
+@Tag(name = "监控与拓扑", description = "路由流量汇总、时序指标、拓扑图、路由匹配模拟、错误/链路日志及 SSE 实时推送")
 public class MonitorStreamController {
 
     private final MonitorStreamService streamService;
@@ -39,8 +43,14 @@ public class MonitorStreamController {
         this.tokenValidator = tokenValidator;
     }
 
+    @Operation(
+            summary = "订阅实时监控与配置变更事件流（SSE）",
+            description = "建立 Server-Sent Events（text/event-stream）长连接，实时推送 `metrics`（指标快照）与 `config_changed`（路由/插件配置变更）事件。因浏览器 EventSource 无法携带 Authorization 头，鉴权通过 `?token=<access_token>` 查询参数完成。"
+    )
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@RequestParam(value = "token", required = false) String token,
+    public SseEmitter stream(
+            @Parameter(description = "登录获取的 Bearer AccessToken（因 EventSource 不支持自定义请求头，通过 query 传递）", required = true, example = "eyJhbGciOiJIUzI1NiJ9...")
+            @RequestParam(value = "token", required = false) String token,
                              HttpServletResponse response) throws IOException {
         if (!tokenValidator.validate(token)) {
             // 与全站未登录信封同码（10200 UNAUTHORIZED），EventSource 侧仅感知连接失败

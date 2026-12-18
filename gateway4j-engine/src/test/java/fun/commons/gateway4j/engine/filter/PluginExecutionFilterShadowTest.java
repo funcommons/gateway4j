@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * S11a 影子请求在引擎入口（PluginExecutionFilter）的行为 —— 契约
- * docs/ui-v2/实施契约.md S11 裁决细则①：admin 调试回放以
+ * docs/archive/ui-v2/实施契约.md S11 裁决细则①：admin 调试回放以
  * {@code X-Gw4j-Shadow: <gateway4j.debug.shadow-token>} 头标记影子请求。
  *
  * <p><b>测试先行</b>：影子行为尚未实现时本文件会使 engine 测试编译失败——预期

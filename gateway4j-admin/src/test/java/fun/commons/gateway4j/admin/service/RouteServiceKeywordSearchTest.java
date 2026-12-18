@@ -49,7 +49,7 @@ import static org.mockito.Mockito.*;
  * matches(`${route_name} ${path}`)），大小写语义不在此钉死（现 SQL LIKE 于 PG 大小写敏感，
  * 前端兜底过滤保留后大小写差异由客户端消化，C 步可自由选择 like/ilike/内存忽略大小写）。</p>
  *
- * <p><b>「2 查询封顶」语义（实施契约.md S7a 铁律，本票的真实含义）</b>：keyword 过滤
+ * <p><b>「2 查询封顶」语义（docs/archive/ui-v2/实施契约.md S7a 铁律，本票的真实含义）</b>：keyword 过滤
  * <b>不下推 SQL LIKE</b>——listRouteTree 对内改传 keyword=null 全量拉取后<b>内存过滤</b>。
  * 因此「省带宽」= <b>HTTP 响应体变小</b>（只回命中行），<b>不是查询变少</b>：DB 侧查询数
  * 与 keyword 空时完全一致（routes 全量 ×1 + bindings ×1 语义封顶；现实现的

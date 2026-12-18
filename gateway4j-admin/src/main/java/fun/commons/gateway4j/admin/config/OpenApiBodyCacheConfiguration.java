@@ -15,7 +15,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * S18-B9 开放 API 请求体可重复读（docs/ui-v2/实施契约.md §16.1）：仅
+ * S18-B9 开放 API 请求体可重复读（docs/archive/ui-v2/实施契约.md §16.1）：仅
  * {@code /v1/open/*}，最高优先级把请求包成 framework4j-web 的
  * {@link CachedBodyRequestWrapper} 并<b>立即 {@code cacheBody()}</b> 全量读入。
  *

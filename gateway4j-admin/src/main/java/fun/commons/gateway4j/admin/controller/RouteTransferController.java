@@ -7,6 +7,10 @@ import fun.commons.gateway4j.admin.service.ImportPackageGuard;
 import fun.commons.gateway4j.admin.service.ImportSnapshotService;
 import fun.commons.gateway4j.admin.service.RoutePackage;
 import fun.commons.gateway4j.admin.service.RouteTransferService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,6 +28,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/v1/routes")
 @RequiresToken("BEARER")
+@Tag(name = "路由导入导出与快照", description = "路由配置包导出、校验导入、快照存档与安全回滚")
 public class RouteTransferController {
 
     private final RouteTransferService routeTransferService;
@@ -47,19 +52,28 @@ public class RouteTransferController {
         this(routeTransferService, importSnapshotService, null);
     }
 
+    @Operation(
+            summary = "导出路由配置包",
+            description = "将路由及其分发条件、插件绑定、SCG 谓词/过滤器序列化为标准 JSON 配置包（RoutePackage），支持按 ID 列表、状态或环境筛选。"
+    )
     @GetMapping("/export")
-    public RoutePackage exportRoutes(@RequestParam(name = "route_ids", required = false) java.util.List<Long> routeIds,
-                                     @RequestParam(required = false) String status,
-                                     @RequestParam(required = false) String environment) {
+    public RoutePackage exportRoutes(
+            @Parameter(description = "可选，仅导出指定的路由 ID 列表", example = "2133463966228357122") @RequestParam(name = "route_ids", required = false) java.util.List<Long> routeIds,
+            @Parameter(description = "可选，按状态筛选（DRAFT / PUBLISHED / OFFLINE）", example = "PUBLISHED") @RequestParam(required = false) String status,
+            @Parameter(description = "可选，按环境筛选", example = "default") @RequestParam(required = false) String environment) {
         return routeTransferService.exportRoutes(routeIds, status, environment);
     }
 
+    @Operation(
+            summary = "导入路由配置包",
+            description = "解析并导入路由配置包（大小上限 2MB，严格拒绝未知字段）。请求体包含 `data`（导出包对象）、`strategy`（SKIP / OVERWRITE）与可选 `target_environment`。"
+    )
     @PostMapping("/import")
     @Auditable(action = "IMPORT_ROUTES", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     public Map<String, Object> importRoutes(
             @RequestBody String rawBody,
-            @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
+            @Parameter(description = "可选，配置包内容的 HMAC-SHA256 签名") @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
         // S18-B4：体积上限 → 可选验签（配置了就强制）→ 严格解析（未知字段拒收）
         importPackageGuard.checkSize(rawBody);
         importPackageGuard.verifySignature(rawBody, packageSignature);
@@ -68,12 +82,16 @@ public class RouteTransferController {
                 request.targetEnvironment());
     }
 
+    @Operation(
+            summary = "预检路由配置包",
+            description = "在正式导入前执行只读预检，返回新增/冲突/告警清单，不写入数据库。"
+    )
     @PostMapping("/import/validate")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     public Map<String, Object> validateImport(
             @RequestBody String rawBody,
-            @RequestParam(required = false) String environment,
-            @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
+            @Parameter(description = "可选，目标环境标识", example = "default") @RequestParam(required = false) String environment,
+            @Parameter(description = "可选，配置包签名") @RequestHeader(name = "X-Package-Signature", required = false) String packageSignature) {
         // S18-B4：与正式导入同一道安全门（体积/验签/严格解析）
         importPackageGuard.checkSize(rawBody);
         importPackageGuard.verifySignature(rawBody, packageSignature);
@@ -83,6 +101,10 @@ public class RouteTransferController {
     // ==================== 阶段二 T2：导入快照与回滚 ====================
 
     /** 把当前全量路由（含 conditions/bindings/tags）序列化存档，返回 {snapshot_id, route_count}。 */
+    @Operation(
+            summary = "创建当前路由全量快照",
+            description = "在批量导入或重大变更前，将当前全部路由（含条件、绑定、标签）持久化为可回滚快照，返回 `snapshot_id` 与 `route_count`。"
+    )
     @PostMapping("/import/snapshot")
     @Auditable(action = "CREATE_IMPORT_SNAPSHOT", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
@@ -94,6 +116,10 @@ public class RouteTransferController {
      * 事务内清空当前路由数据并按快照恢复（S18-B5：dry_run=true 只读预览不写；
      * 真回滚必须 confirm_snapshot_id 等于快照 id）。2/min/IP——破坏性操作最低额度。
      */
+    @Operation(
+            summary = "按快照预览或回滚路由配置",
+            description = "当 `dry_run=true` 时仅执行只读差异预览；当执行真实回滚时，必须携带与 `snapshot_id` 一致的 `confirm_snapshot_id` 二次确认，在事务内恢复全部路由配置。"
+    )
     @PostMapping("/import/rollback")
     @Auditable(action = "ROLLBACK_IMPORT_SNAPSHOT", targetType = "ROUTE",
             targetIdSpel = "#request.snapshotId()")
@@ -120,7 +146,12 @@ public class RouteTransferController {
      * 不写任何表、不发事件）；真回滚必须 confirm_snapshot_id 等于 snapshot_id，
      * 否则 10100「需确认快照 id」。端点限流 2/min/IP。
      */
-    public record RollbackRequest(Long snapshotId, Boolean dryRun, String confirmSnapshotId) {
+    @Schema(description = "快照回滚请求体")
+    public record RollbackRequest(
+            @Schema(description = "目标快照 ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "1001") Long snapshotId,
+            @Schema(description = "是否只读演练预览（true 仅返回差异，false 执行真实回滚）", example = "true") Boolean dryRun,
+            @Schema(description = "二次确认快照 ID（真实回滚时必填，须等于 snapshot_id 的字符串形式）", example = "1001") String confirmSnapshotId
+    ) {
         /** 旧单参构造（存量调用方兼容：真回滚口径，confirm 未带 → 服务层拒收）。 */
         public RollbackRequest(Long snapshotId) {
             this(snapshotId, null, null);

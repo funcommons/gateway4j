@@ -49,7 +49,7 @@ RUN mkdir -p /app/logs && chown -R gw4j:gw4j /app/logs
 USER gw4j
 EXPOSE 9301
 
-# HEALTHCHECK：start-period 180s —— admin 首启要跑 Flyway 19 个迁移（V1.0.0 较重）
+# HEALTHCHECK：start-period 180s —— admin 首启要跑 Flyway 迁移（压扁后 V1.0.0 较重）
 # 再起 Tomcat，是四个服务里最慢的；期间健康检查失败不计入 retries。
 # 部署顺序硬约束（admin 必须先于 gateway 起，Flyway 只在 admin 侧）由
 # deploy/docker-compose.yml 的 depends_on: {admin: {condition: service_healthy}}

@@ -1,8 +1,0 @@
-{
-  "counter": "0 / 200",
-  "label": "变更说明（可选）",
-  "afterFill": {
-    "valueLength": 200,
-    "counter": "200 / 200"
-  }
-}

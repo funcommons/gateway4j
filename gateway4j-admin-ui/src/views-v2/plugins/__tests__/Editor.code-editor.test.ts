@@ -1,5 +1,5 @@
 /**
- * OPT-5-T：插件编辑器 × FcCodeEditor 接线（v2 优化建议 #4 —— docs/ui-v2/gateway4j-v2优化.md
+ * OPT-5-T：插件编辑器 × FcCodeEditor 接线（v2 优化建议 #4 —— docs/archive/ui-v2/gateway4j-v2优化.md
  * §三.4「插件 config 编辑器升级」，对标 APISIX 表单/JSON 双模）。
  * 先红是预期（RED 类型：行为缺失）——Editor.vue 真实存在，但 config 字段仍是
  * FcInput type="textarea"（data-testid="ped-f-config"），未接封装编辑器。本文件全部断言

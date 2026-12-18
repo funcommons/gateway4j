@@ -52,7 +52,7 @@ async function goHome() {
   font-weight: 700;
   line-height: 1;
   letter-spacing: 4px;
-  color: var(--app-accent-text);
+  color: var(--app-primary);
 }
 .title {
   margin: 16px 0 8px;

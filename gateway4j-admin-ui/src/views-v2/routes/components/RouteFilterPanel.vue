@@ -1,14 +1,15 @@
 <template>
-  <div class="rfp-panel" data-testid="rt-filter-panel">
-    <div class="rfp-head">
-      <b class="rfp-title">{{ t('v2.routeTopology.tabFilters') }}</b>
-      <span class="rfp-count">{{ filters.length }}</span>
-    </div>
-
+  <div class="rfp-panel" :data-testid="mode === 'predicates' ? 'rt-predicate-panel' : 'rt-filter-panel'">
     <p v-if="readonlyReason" class="rfp-notice" role="status">
       <FcIcon name="ri-information-line" :size="13" />
       <span>{{ readonlyReason }}</span>
     </p>
+
+    <template v-if="mode !== 'predicates'">
+    <div v-if="mode === 'all'" class="rfp-head">
+      <b class="rfp-title">{{ t('v2.routeTopology.tabFilters') }}</b>
+      <span class="rfp-count">{{ filters.length }}</span>
+    </div>
 
     <div class="rfp-body">
       <p v-if="filters.length === 0" class="rfp-empty" data-testid="rfp-empty">
@@ -41,7 +42,7 @@
         <div v-if="canModify" class="rfp-actions">
           <button
             type="button"
-            class="rfp-icon-btn"
+            class="rfp-icon-btn fc-button-ghost"
             :title="t('common.edit')"
             :aria-label="t('common.edit')"
             :disabled="saving"
@@ -52,7 +53,7 @@
           </button>
           <button
             type="button"
-            class="rfp-icon-btn is-danger"
+            class="rfp-icon-btn is-danger fc-button-ghost"
             :title="t('common.delete')"
             :aria-label="t('common.delete')"
             :disabled="saving"
@@ -67,7 +68,7 @@
       <button
         v-if="canModify"
         type="button"
-        class="rfp-add"
+        class="rfp-add fc-button-ghost"
         :disabled="saving"
         data-testid="rfp-add"
         @click="openAdd('filter')"
@@ -76,10 +77,11 @@
         <span>{{ t('v2.routeFilter.add') }}</span>
       </button>
     </div>
+    </template>
 
-    <!-- SCG 谓词（仅路径/条件节点展示；域名与服务节点不配置 SCG 谓词） -->
-    <template v-if="nodeRole === 'rule'">
-    <div class="rfp-head rfp-head--sub">
+    <!-- SCG 谓词（独立分栏或仅路径/条件节点展示） -->
+    <template v-if="mode === 'predicates' || (mode === 'all' && nodeRole === 'rule')">
+    <div v-if="mode === 'all'" class="rfp-head rfp-head--sub">
       <b class="rfp-title">{{ t('v2.routeFilter.predicatesTitle') }}</b>
       <span class="rfp-count">{{ predicates.length }}</span>
     </div>
@@ -102,7 +104,7 @@
         <div v-if="canModify" class="rfp-actions">
           <button
             type="button"
-            class="rfp-icon-btn"
+            class="rfp-icon-btn fc-button-ghost"
             :title="t('common.edit')"
             :aria-label="t('common.edit')"
             :disabled="saving"
@@ -112,7 +114,7 @@
           </button>
           <button
             type="button"
-            class="rfp-icon-btn is-danger"
+            class="rfp-icon-btn is-danger fc-button-ghost"
             :title="t('common.delete')"
             :aria-label="t('common.delete')"
             :disabled="saving"
@@ -126,7 +128,7 @@
       <button
         v-if="canModify"
         type="button"
-        class="rfp-add"
+        class="rfp-add fc-button-ghost"
         :disabled="saving"
         data-testid="rfp-pred-add"
         @click="openAdd('pred')"
@@ -232,11 +234,18 @@ import {
 } from '@/views-v2/routes/scgCatalog'
 import { definitionName } from '@/views-v2/routes/scgModel'
 
-const props = defineProps<{
-  route: RouteNode
-  nodeRole?: 'domain' | 'rule' | 'service'
-  canEdit: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    route: RouteNode
+    nodeRole?: 'domain' | 'rule' | 'service'
+    canEdit: boolean
+    mode?: 'all' | 'predicates' | 'filters'
+  }>(),
+  {
+    nodeRole: undefined,
+    mode: 'all'
+  }
+)
 
 const emit = defineEmits<{
   changed: []

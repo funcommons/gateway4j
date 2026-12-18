@@ -1,7 +1,0 @@
-== roundA == ttl=58
-/demo/**#zhujiatiandemacbook-pro.local:9300
-{"total":5,"errors":5,"errors_5xx":5,"latency_ms_sum":5.389792,"latency_count":5,"active":0,"updated_at":1797392695159}
-/api/user/**#zhujiatiandemacbook-pro.local:9300
-{"total":5,"errors":5,"errors_5xx":5,"latency_ms_sum":6.7505,"latency_count":5,"active":0,"updated_at":1797392695159}
-/api/order/**#zhujiatiandemacbook-pro.local:9300
-{"total":8,"errors":8,"errors_5xx":8,"latency_ms_sum":61.743126,"latency_count":8,"active":0,"updated_at":1797392695159}

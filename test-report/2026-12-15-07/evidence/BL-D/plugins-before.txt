@@ -1,9 +1,0 @@
--21|watermark|安全水印插件|BUILTIN|DISABLED|0
--20|dingtalk|钉钉认证插件|BUILTIN|DISABLED|0
--6|tracing|跟踪插件|BUILTIN|ENABLED|0
--5|logging|日志插件|BUILTIN|ENABLED|0
--4|sharing|共享插件|BUILTIN|DISABLED|0
--3|rate-limiter|限流插件|BUILTIN|DISABLED|0
--2|cache|缓存插件|BUILTIN|DISABLED|0
--1|security|安全插件|BUILTIN|DISABLED|0
-202610280001|metrics|指标采集插件|BUILTIN|ENABLED|0

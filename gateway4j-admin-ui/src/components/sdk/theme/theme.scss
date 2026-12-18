@@ -12,6 +12,7 @@
 // 全部聚合到此, 不再需要 copy.
 
 @use 'mixins' as *;
+@use 'layout';
 @use 'themes' as *;
 @use 'app-aliases' as *;
 @use 'brand-overrides';

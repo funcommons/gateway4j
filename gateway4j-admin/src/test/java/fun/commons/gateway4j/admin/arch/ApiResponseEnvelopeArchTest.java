@@ -28,7 +28,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * S20-B1 信封统一钉（docs/API_CONTRACT.md §2.5 信封口径的代码侧锚）：管理后台
+ * S20-B1 信封统一钉（docs/reference/api-contract.md §2.5 信封口径的代码侧锚）：管理后台
  * {@code fun.commons.gateway4j.admin.controller..} 下所有 {@code @RestController} 的
  * {@code @XxxMapping} 端点，返回类型必须是 {@link ApiResponse}（含
  * {@code ResponseEntity<ApiResponse<…>>} 包装形态）——<b>例外只允许走显式 allowlist</b>

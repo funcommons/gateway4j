@@ -1,31 +1,33 @@
 <template>
-  <div class="mon-card mon-err-card" data-testid="mon-error-logs">
-    <div class="mon-card-h mon-err-head">
-      <div class="mon-err-title">
-        <b>{{ t('v2.monitor.errorLogsTitle') }}</b>
-        <span class="mon-err-count">{{ logs.length }}</span>
+  <FcSection data-testid="mon-error-logs">
+    <template #header>
+      <div class="mon-err-head">
+        <div class="mon-err-title">
+          <span class="mon-err-title-text">{{ t('v2.monitor.errorLogsTitle') }}</span>
+          <span class="mon-err-count">{{ logs.length }}</span>
+        </div>
+        <div class="mon-err-controls">
+          <FcSegmented v-model="level" :options="levelOpts" size="sm" data-testid="mon-err-level" />
+          <FcSegmented v-model="app" :options="appOpts" size="sm" data-testid="mon-err-app" />
+          <el-input
+            v-model="keyword"
+            class="fc-input mon-err-search"
+            size="small"
+            clearable
+            :placeholder="t('v2.monitor.errorLogsSearch')"
+            data-testid="mon-err-search"
+            @keyup.enter="loadLogs"
+            @clear="loadLogs"
+          />
+          <FcButton variant="secondary" size="sm" :loading="loading" data-testid="mon-err-refresh" @click="loadLogs">
+            <FcIcon name="ri-refresh-line" :size="13" />
+            {{ t('v2.monitor.errorLogsRefresh') }}
+          </FcButton>
+        </div>
       </div>
-      <div class="mon-err-controls">
-        <FcSegmented v-model="level" :options="levelOpts" size="sm" data-testid="mon-err-level" />
-        <FcSegmented v-model="app" :options="appOpts" size="sm" data-testid="mon-err-app" />
-        <el-input
-          v-model="keyword"
-          class="fc-input mon-err-search"
-          size="small"
-          clearable
-          :placeholder="t('v2.monitor.errorLogsSearch')"
-          data-testid="mon-err-search"
-          @keyup.enter="loadLogs"
-          @clear="loadLogs"
-        />
-        <FcButton variant="secondary" size="small" :loading="loading" data-testid="mon-err-refresh" @click="loadLogs">
-          <FcIcon name="ri-refresh-line" :size="13" />
-          {{ t('v2.monitor.errorLogsRefresh') }}
-        </FcButton>
-      </div>
-    </div>
+    </template>
 
-    <div class="mon-card-b mon-err-body">
+    <div class="mon-err-body">
       <div v-if="logs.length === 0 && !loading" class="mon-empty" data-testid="mon-err-empty">
         {{ t('v2.monitor.errorLogsEmpty') }}
       </div>
@@ -44,7 +46,7 @@
             <button
               v-if="item.trace_id"
               type="button"
-              class="mon-err-trace-btn"
+              class="mon-err-trace-btn fc-button-ghost"
               :title="t('v2.monitor.errorLogsViewTrace')"
               @click.stop="openTrace(item.trace_id)"
             >
@@ -85,13 +87,13 @@
         </div>
       </div>
     </FcDialog>
-  </div>
+  </FcSection>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FcButton, FcDialog, FcIcon, FcSegmented } from '@/components'
+import { FcButton, FcDialog, FcIcon, FcSection, FcSegmented } from '@/components'
 import { fetchRecentErrorLogs, fetchTraceLogs, type ErrorLogItem } from '@/api/v2'
 
 const { t } = useI18n()
@@ -177,22 +179,25 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
-.mon-err-card {
-  margin-top: 14px;
-}
-
 .mon-err-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 10px;
 }
 
 .mon-err-title {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.mon-err-title-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-primary);
 }
 
 .mon-err-count {
@@ -216,7 +221,7 @@ onMounted(() => {
 }
 
 .mon-err-body {
-  padding: 0;
+  padding-top: 10px;
 }
 
 .mon-err-list {
@@ -303,11 +308,11 @@ onMounted(() => {
   border: 1px solid var(--app-border-extra-light);
   border-radius: 4px;
   background: transparent;
-  color: var(--app-color-primary);
+  color: var(--app-primary);
   cursor: pointer;
 
   &:hover {
-    background: color-mix(in srgb, var(--app-color-primary) 10%, transparent);
+    background: color-mix(in srgb, var(--app-primary) 10%, transparent);
   }
 }
 

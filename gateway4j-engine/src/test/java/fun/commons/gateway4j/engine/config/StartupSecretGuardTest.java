@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * S19-B1 {@link StartupSecretGuard} 单元测试（不启 Spring 上下文，直接喂
  * {@link MockEnvironment}）。
  *
- * <p>口径（docs/ui-v2/实施契约.md §16.2 S19-B1）：
+ * <p>口径（docs/archive/ui-v2/实施契约.md §16.2 S19-B1）：
  * ① prod + 任一密钥=开发缺省 → 拒，消息列出 env 键名、不含任何值、附「设置 env」指引；
  * ② prod + 全部非缺省且长度 ≥ 8 → 放行；③ 宽松环境（dev/default/local/test）+ 全缺省
  * → 放行 + INFO 一行；④ 弱口令规则（&lt;8 或常见弱值）在 prod 下拒；⑤

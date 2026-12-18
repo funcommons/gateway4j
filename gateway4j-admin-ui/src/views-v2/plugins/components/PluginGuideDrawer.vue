@@ -46,7 +46,7 @@ const html = computed(() => renderGuideMarkdown(resolved.value.markdown))
           v-for="g in allGuides"
           :key="g.id"
           type="button"
-          class="pg-tab"
+          class="pg-tab fc-button-ghost"
           :class="{ 'is-active': resolved.matchedId === g.id }"
           @click="activeId = g.id"
         >
@@ -54,7 +54,7 @@ const html = computed(() => renderGuideMarkdown(resolved.value.markdown))
         </button>
         <button
           type="button"
-          class="pg-tab"
+          class="pg-tab fc-button-ghost"
           :class="{ 'is-active': resolved.matchedId === '_default' }"
           @click="activeId = '_default'"
         >
