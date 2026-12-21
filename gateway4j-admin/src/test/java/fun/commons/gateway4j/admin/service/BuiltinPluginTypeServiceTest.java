@@ -123,9 +123,12 @@ class BuiltinPluginTypeServiceTest {
         m.put("mock", Set.of("statusCode", "responseContent", "contentType", "responseHeaders"));
         m.put("dingtalk", Set.of("enabled", "corpId", "appKey", "appSecret", "loginServer",
                 "cookieName", "excludePaths", "excludeFileExt", "stateSecret", "stateTimeout",
-                "jwtSecret", "tokenTimeout", "basePath", "logoutRedirect", "apiBaseUrl"));
-        m.put("watermark", Set.of("enabled", "org", "color", "width", "height", "fontSize",
-                "rotate", "maxBodyLength", "scriptUrl", "sessionCookieName", "stripCsp"));
+                "jwtSecret", "tokenTimeout", "basePath", "logoutRedirect", "apiBaseUrl",
+                "stripGatewayCookies"));
+        m.put("watermark", Set.of("enabled", "org", "textTemplate", "subTextTemplate", "color",
+                "width", "height", "fontSize", "rotate", "maxBodyLength", "scriptUrl",
+                "sessionCookieName", "stripCsp", "blindEnabled", "blindTemplate", "blindColor",
+                "blindAlpha", "blindFontSize", "blindWidth", "blindHeight", "blindRotate"));
         EXPECTED_SCHEMA_KEYS = m;
     }
 

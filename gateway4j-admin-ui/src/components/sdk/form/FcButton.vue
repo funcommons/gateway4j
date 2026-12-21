@@ -128,6 +128,12 @@ const listeners = {
   &:active:not(.is-disabled) { transform: scale(0.97); }
 
   &.is-block { width: 100%; display: flex; }
+
+  :deep(> span) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
 }
 
 .fc-button.size-sm { font-size: 12px; }

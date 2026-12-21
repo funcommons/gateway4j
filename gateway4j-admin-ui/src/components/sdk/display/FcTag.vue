@@ -122,11 +122,11 @@ const classes = computed(() => [
   }
   &.color-success {
     --tag-color: var(--app-color-success, #67c23a);
-    --tag-ink: color-mix(in srgb, var(--tag-color) 45%, var(--app-text));
+    --tag-ink: color-mix(in srgb, var(--tag-color) 38%, var(--app-text));
   }
   &.color-warning {
     --tag-color: var(--app-color-warning, #e6a23c);
-    --tag-ink: color-mix(in srgb, var(--tag-color) 45%, var(--app-text));
+    --tag-ink: color-mix(in srgb, var(--tag-color) 38%, var(--app-text));
   }
   &.color-danger {
     --tag-color: var(--app-color-danger, #ff3b30);

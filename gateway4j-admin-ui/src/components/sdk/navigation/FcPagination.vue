@@ -14,7 +14,7 @@ defineOptions({ name: 'FcPagination', inheritAttrs: false })
  *     @change="onPage"
  *   />
  */
-import { useAttrs } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useAttrs } from 'vue'
 
 export interface FcPaginationProps {
   /** 当前页 (1-based). */
@@ -59,15 +59,33 @@ const emit = defineEmits<{
 }>()
 
 const attrs = useAttrs()
+const isNarrow = ref(false)
+let mq: MediaQueryList | null = null
+const onMqChange = (e: MediaQueryListEvent) => { isNarrow.value = e.matches }
 
-const fullLayout = props.layout ?? [
-  props.showTotal && 'total',
-  props.showSize && 'sizes',
-  'prev',
-  'pager',
-  'next',
-  props.showJumper && 'jumper',
-].filter(Boolean).join(', ')
+onMounted(() => {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    mq = window.matchMedia('(max-width: 640px)')
+    isNarrow.value = mq.matches
+    mq.addEventListener?.('change', onMqChange)
+  }
+})
+onBeforeUnmount(() => {
+  mq?.removeEventListener?.('change', onMqChange)
+})
+
+const fullLayout = computed(() => props.layout ?? (
+  isNarrow.value
+    ? [props.showTotal && 'total', 'prev', 'pager', 'next'].filter(Boolean).join(', ')
+    : [
+        props.showTotal && 'total',
+        props.showSize && 'sizes',
+        'prev',
+        'pager',
+        'next',
+        props.showJumper && 'jumper',
+      ].filter(Boolean).join(', ')
+))
 
 function onCurrentPage(p: number) {
   emit('update:currentPage', p)
@@ -99,6 +117,10 @@ function onPageSize(s: number) {
 
 <style scoped lang="scss">
 .fc-pagination {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  max-width: 100%;
+
   :deep(.el-pagination__total) {
     font-size: 13px;
     color: var(--app-text-secondary, #666);

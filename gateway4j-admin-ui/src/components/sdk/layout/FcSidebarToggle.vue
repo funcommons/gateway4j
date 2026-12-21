@@ -72,12 +72,22 @@ function onClick() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--brand-sidebar-text-regular, var(--app-text-secondary, #666));
+  color: var(--app-text-secondary, #666);
   transition: background 0.15s ease, color 0.15s ease;
 
   &:hover:not(.is-disabled) {
-    background: var(--brand-sidebar-hover-bg, var(--app-bg-muted, rgba(0, 0, 0, 0.05)));
-    color: var(--brand-sidebar-text-main, var(--app-text, #333));
+    background: var(--app-bg-muted, rgba(0, 0, 0, 0.05));
+    color: var(--app-text, #333);
+  }
+
+  &.placement-header,
+  &.placement-footer {
+    color: var(--brand-sidebar-text-regular, var(--app-text-secondary, #666));
+
+    &:hover:not(.is-disabled) {
+      background: var(--brand-sidebar-hover-bg, var(--app-bg-muted, rgba(0, 0, 0, 0.05)));
+      color: var(--brand-sidebar-text-main, var(--app-text, #333));
+    }
   }
 
   &:active:not(.is-disabled) {

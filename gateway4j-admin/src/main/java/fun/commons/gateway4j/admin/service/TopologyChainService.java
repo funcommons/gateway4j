@@ -5,6 +5,9 @@ import fun.commons.gateway4j.common.mapper.PluginMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.model.Plugin;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
+import fun.commons.gateway4j.engine.plugin.chain.BypassRule;
+import fun.commons.gateway4j.engine.plugin.chain.EffectiveConfigs;
+import fun.commons.gateway4j.engine.plugin.chain.RequestBypassEvaluator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -78,6 +81,7 @@ public class TopologyChainService {
             // ③ 全局链（S24 位置模型）：共享段位置 = route_id IS NULL 的绑定，ENABLED 定义
             // 才进；顺序即上面排好的位置序（sort_order 升序、binding id 兜底）
             List<String> globalChain = new ArrayList<>();
+            List<String> globalBypassNames = new ArrayList<>();
             for (RoutePluginBinding b : bindings) {
                 if (b.getRouteId() != null) {
                     continue; // 路由段位置不进全局链
@@ -87,12 +91,15 @@ public class TopologyChainService {
                     continue; // 底层插件不存在或非 ENABLED
                 }
                 globalChain.add(plugin.getPluginName());
+                collectBypassNames(plugin, b, globalBypassNames);
             }
 
             // ④ 逐路由链：内存按 route 分组
             Map<Long, List<String>> routeChains = new HashMap<>();
+            Map<Long, List<String>> routeBypassNames = new HashMap<>();
             for (Long id : routeIds) {
                 routeChains.put(id, emptyChain());
+                routeBypassNames.put(id, new ArrayList<>());
             }
             for (RoutePluginBinding b : bindings) {
                 List<String> chain = routeChains.get(b.getRouteId());
@@ -104,8 +111,9 @@ public class TopologyChainService {
                     continue; // 底层插件不存在或非 ENABLED
                 }
                 chain.add(plugin.getPluginName());
+                collectBypassNames(plugin, b, routeBypassNames.get(b.getRouteId()));
             }
-            return new ChainData(globalChain, routeChains, false);
+            return new ChainData(globalChain, routeChains, false, globalBypassNames, routeBypassNames);
         } catch (Exception e) {
             // 降级：插件链整体不可信 → global_chain=null + 各路由空链，拓扑其余部分照常
             log.warn("topology plugin-chain read degraded: {}", e.getMessage(), e);
@@ -117,17 +125,41 @@ public class TopologyChainService {
         }
     }
 
+    private static void collectBypassNames(Plugin plugin, RoutePluginBinding binding, List<String> out) {
+        if (out == null) {
+            return;
+        }
+        String effective = EffectiveConfigs.merge(plugin.getConfig(), binding.getBindingConfig());
+        List<BypassRule> rules = RequestBypassEvaluator.parseEnabledRules(effective);
+        for (BypassRule r : rules) {
+            String label = (r.getName() != null && !r.getName().isBlank())
+                    ? r.getName().trim()
+                    : plugin.getPluginName();
+            out.add(plugin.getPluginName() + ": " + label);
+        }
+    }
+
     /** 空链（单链列表，键恒在、无成员时为空数组）。 */
     public static List<String> emptyChain() {
         return new ArrayList<>();
     }
 
     /**
-     * @param globalChain 全局链名字列表（外→内）；降级时 null
-     * @param routeChains 路由 id → 名字列表（绑定序；键恒在）
-     * @param degraded    插件链读取是否降级（plugins_degraded，≠ 既有指标 degraded）
+     * @param globalChain       全局链名字列表（外→内）；降级时 null
+     * @param routeChains       路由 id → 名字列表（绑定序；键恒在）
+     * @param degraded          插件链读取是否降级（plugins_degraded，≠ 既有指标 degraded）
+     * @param globalBypassNames 全局链启用放行规则摘要清单
+     * @param routeBypassNames  路由 id → 启用放行规则摘要清单
      */
     public record ChainData(List<String> globalChain,
                             Map<Long, List<String>> routeChains,
-                            boolean degraded) {}
+                            boolean degraded,
+                            List<String> globalBypassNames,
+                            Map<Long, List<String>> routeBypassNames) {
+        public ChainData(List<String> globalChain,
+                         Map<Long, List<String>> routeChains,
+                         boolean degraded) {
+            this(globalChain, routeChains, degraded, List.of(), Map.of());
+        }
+    }
 }

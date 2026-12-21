@@ -112,7 +112,7 @@ const wrapperStyle = computed<CSSProperties>(() => {
 
 .fc-skeleton__shape,
 .fc-skeleton__line {
-  background: var(--app-bg-muted, #f5f5f5);
+  background: color-mix(in srgb, var(--app-text, #1d1d1f) 9%, var(--app-bg-card, #fff));
   position: relative;
   overflow: hidden;
 }

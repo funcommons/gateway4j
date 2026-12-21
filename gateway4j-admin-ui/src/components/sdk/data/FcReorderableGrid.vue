@@ -89,7 +89,8 @@ const gridStyle = computed<CSSProperties>(() => {
 })
 
 const slotSizeStyle = computed<CSSProperties>(() => ({
-  width: 'max-content',
+  width: `${props.width}px`,
+  height: `${props.height}px`,
 }))
 
 function normalizeIncoming(v: (string | null)[] | string[] | null | undefined): (string | null)[] {

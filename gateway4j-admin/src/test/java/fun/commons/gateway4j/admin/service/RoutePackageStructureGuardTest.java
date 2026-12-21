@@ -47,9 +47,9 @@ class RoutePackageStructureGuardTest {
     }
 
     @Test
-    void tooShortRouteNameIsRejected() {
+    void blankRouteNameIsRejected() {
         RoutePackage pkg = new RoutePackage("1.0", null,
-                List.of(node("x", "BACKEND", "/x/**", "http://127.0.0.1:9300", null)), null);
+                List.of(node("   ", "BACKEND", "/x/**", "http://127.0.0.1:9300", null)), null);
         assertThrows(ApiException.class, () -> service.checkPackageStructure(pkg));
     }
 

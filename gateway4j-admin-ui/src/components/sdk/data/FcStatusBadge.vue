@@ -90,12 +90,27 @@ const resolvedLabel = computed(() => props.label || (slots.default ? '' : ''))
   color: var(--app-on-primary, #fff);
 }
 
-/* tones */
-.tone-success  { --badge-color: var(--app-color-success, #67c23a); }
-.tone-processing { --badge-color: var(--app-primary, #409eff); }
-.tone-error    { --badge-color: var(--app-color-danger, #ff3b30); }
-.tone-pending  { --badge-color: var(--app-color-warning, #e6a23c); }
-.tone-neutral  { --badge-color: var(--app-text-tertiary, #999); }
+/* tones: 浅底徽标文字混入前景色以保证 WCAG 对比度 */
+.tone-success {
+  --badge-color: var(--app-color-success, #67c23a);
+  --badge-fg: color-mix(in srgb, var(--badge-color) 42%, var(--app-text, #1d1d1f));
+}
+.tone-processing {
+  --badge-color: var(--app-primary, #409eff);
+  --badge-fg: color-mix(in srgb, var(--badge-color) 65%, var(--app-text, #1d1d1f));
+}
+.tone-error {
+  --badge-color: var(--app-color-danger, #ff3b30);
+  --badge-fg: color-mix(in srgb, var(--badge-color) 65%, var(--app-text, #1d1d1f));
+}
+.tone-pending {
+  --badge-color: var(--app-color-warning, #e6a23c);
+  --badge-fg: color-mix(in srgb, var(--badge-color) 42%, var(--app-text, #1d1d1f));
+}
+.tone-neutral {
+  --badge-color: var(--app-text-tertiary, #999);
+  --badge-fg: var(--app-text-secondary, #666);
+}
 
 /* sizes */
 .size-sm {

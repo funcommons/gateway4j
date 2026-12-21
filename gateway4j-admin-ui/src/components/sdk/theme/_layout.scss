@@ -91,3 +91,17 @@
 :where(.fc-main .fc-section) {
   padding: var(--app-block-pad);
 }
+
+// 移动端触控友好：粗指针或移动端视口下适当放大小号按钮最小高度
+@media (pointer: coarse), (max-width: 767px) {
+  :where(.fc-button.size-sm) {
+    min-height: 36px;
+  }
+}
+
+// 移动端存在侧栏浮动按钮时为页面底部留出安全区，避免 FAB 压住末行正文或按钮
+@media (max-width: 768px) {
+  .app-page:has(.fc-side-panel-fab) {
+    padding-bottom: 76px;
+  }
+}

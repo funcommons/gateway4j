@@ -6,6 +6,10 @@
   width: 100%;
 }
 
+.fc-input.el-textarea .el-textarea__inner {
+  resize: none;
+}
+
 .fc-input.el-input.has-error .el-input__wrapper,
 .fc-input.el-input.has-error .el-input__wrapper:hover,
 .fc-input.el-input.has-error .el-input__wrapper.is-focus,
@@ -76,4 +80,8 @@
 
 .fc-table.el-table .el-table__row {
   height: 48px;
+}
+
+.fc-table.el-table :where(.is-scrolling-left, .is-scrolling-middle) [class*="el-table-fixed-column--right"] {
+  box-shadow: -8px 0 10px -6px rgba(0, 0, 0, 0.14);
 }

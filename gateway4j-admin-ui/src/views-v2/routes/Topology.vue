@@ -467,6 +467,8 @@ const route = useRoute()
 const topoNodes = ref<TopologyNode[]>([])
 const topoEdges = ref<TopologyEdge[]>([])
 const globalChain = ref<string[]>([])
+const globalBypassCount = ref(0)
+const globalBypassNames = ref<string[]>([])
 const topoFailed = ref(false)
 const pluginsDegraded = ref(false)
 const routes = ref<RouteNode[]>([])
@@ -621,12 +623,16 @@ async function loadTopology() {
     topoNodes.value = res?.nodes ?? []
     topoEdges.value = res?.edges ?? []
     globalChain.value = Array.isArray(res?.global_chain) ? res.global_chain : []
+    globalBypassCount.value = Number((res as any)?.global_bypass_count ?? 0)
+    globalBypassNames.value = Array.isArray((res as any)?.global_bypass_names) ? (res as any).global_bypass_names : []
     pluginsDegraded.value = res?.plugins_degraded === true
     topoFailed.value = false
   } catch {
     topoNodes.value = []
     topoEdges.value = []
     globalChain.value = []
+    globalBypassCount.value = 0
+    globalBypassNames.value = []
     pluginsDegraded.value = false
     topoFailed.value = true
   }
@@ -753,7 +759,9 @@ const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
   origin: 'gateway',
   compact: true,
   positions,
-  globalChain
+  globalChain,
+  globalBypassCount,
+  globalBypassNames
 })
 
 // ── S27-W1（D）：删除撤销期的乐观移除（节点先从地图拿掉，撤销 / 失败回滚放回）──────

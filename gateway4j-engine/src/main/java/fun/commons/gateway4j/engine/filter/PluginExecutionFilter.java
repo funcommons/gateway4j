@@ -88,6 +88,14 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
     public static final String ROUTE_PATH_PATTERN_ATTR = "gw4j:routePathPattern";
 
     /**
+     * Set by {@link DispatchRoutingFilter} when an auth control request (e.g. OAuth callback
+     * or {@code /logout}) falls through without a matching dispatch branch so downstream
+     * auth plugins can handle it, while preventing the terminal SCG routing filter from
+     * forwarding to a placeholder {@code no://op} URI if no plugin short-circuits.
+     */
+    public static final String SKIP_FORWARD_ATTR = "gw4j:skipForward";
+
+    /**
      * Set at the FORWARD TERMINAL on a forward failure — value is the exception
      * simple name (e.g. {@code AnnotatedConnectException}). Outer plugin
      * post-sections (MetricsPlugin) count upstream errors even though the response
@@ -195,7 +203,7 @@ public class PluginExecutionFilter implements GlobalFilter, org.springframework.
             log.debug("Response committed before forward, skipping forward");
             return Mono.empty();
         }
-        if (forwarding.getAttribute(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR) == null) {
+        if (Boolean.TRUE.equals(forwarding.getAttribute(SKIP_FORWARD_ATTR))) {
             // 无上游转发目标（例如 DISPATCH 无分支放行给认证插件但插件未短路）：交回外层兜底 40401
             return Mono.empty();
         }

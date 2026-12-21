@@ -549,28 +549,30 @@ onMounted(() => {
       :subtitle="t('v2.developer.endpointCount', { n: endpoints.length })"
     >
       <template #actions>
-        <FcTag v-if="specVersion" size="sm" color="gray">{{ specVersion }}</FcTag>
-        <FcButton
-          v-if="specDescription"
-          size="sm"
-          variant="secondary"
-          @click="showOverview = !showOverview"
-        >
-          <FcIcon :name="showOverview ? 'ri-arrow-up-s-line' : 'ri-information-line'" :size="13" />
-          {{ t('v2.developer.overviewToggle') }}
-        </FcButton>
-        <FcButton size="sm" variant="secondary" @click="copySpecUrl">
-          <FcIcon name="ri-link" :size="13" />
-          {{ t('v2.developer.copyOpenApiUrl') }}
-        </FcButton>
-        <FcButton size="sm" variant="secondary" :disabled="!rawSpecJson" @click="downloadSpec">
-          <FcIcon name="ri-download-2-line" :size="13" />
-          {{ t('v2.developer.downloadOpenApi') }}
-        </FcButton>
-        <FcButton size="sm" variant="secondary" :loading="loading" @click="loadSpec">
-          <FcIcon name="ri-refresh-line" :size="13" />
-          {{ t('v2.developer.refresh') }}
-        </FcButton>
+        <div class="api-hd-actions">
+          <FcTag v-if="specVersion" size="sm" color="gray">{{ specVersion }}</FcTag>
+          <FcButton
+            v-if="specDescription"
+            size="sm"
+            variant="secondary"
+            @click="showOverview = !showOverview"
+          >
+            <FcIcon :name="showOverview ? 'ri-arrow-up-s-line' : 'ri-information-line'" :size="13" />
+            {{ t('v2.developer.overviewToggle') }}
+          </FcButton>
+          <FcButton size="sm" variant="secondary" @click="copySpecUrl">
+            <FcIcon name="ri-link" :size="13" />
+            {{ t('v2.developer.copyOpenApiUrl') }}
+          </FcButton>
+          <FcButton size="sm" variant="secondary" :disabled="!rawSpecJson" @click="downloadSpec">
+            <FcIcon name="ri-download-2-line" :size="13" />
+            {{ t('v2.developer.downloadOpenApi') }}
+          </FcButton>
+          <FcButton size="sm" variant="secondary" :loading="loading" @click="loadSpec">
+            <FcIcon name="ri-refresh-line" :size="13" />
+            {{ t('v2.developer.refresh') }}
+          </FcButton>
+        </div>
       </template>
     </FcSectionHeader>
 
@@ -658,49 +660,51 @@ onMounted(() => {
         <!-- Parameters -->
         <div v-if="selected.parameters.length > 0" class="api-section">
           <h2 class="api-sec-title">{{ t('v2.developer.parameters') }}</h2>
-          <table class="api-table">
-            <thead>
-              <tr>
-                <th>{{ t('v2.developer.paramName') }}</th>
-                <th>{{ t('v2.developer.paramIn') }}</th>
-                <th>{{ t('v2.developer.paramType') }}</th>
-                <th>{{ t('v2.developer.paramDesc') }}</th>
-                <th class="api-col-try">{{ t('v2.developer.paramTryValue') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in selected.parameters" :key="`${p.in}:${p.name}`">
-                <td>
-                  <code>{{ p.name }}</code>
-                  <span v-if="p.required" class="api-req">{{ '*' }}</span>
-                </td>
-                <td><span class="api-in">{{ p.in }}</span></td>
-                <td><code>{{ formatSchemaType(p.schema) }}</code></td>
-                <td class="api-desc-cell">
-                  <div v-if="p.description">{{ p.description }}</div>
-                  <div class="api-meta-line">
-                    <span v-if="p.schema?.default !== undefined" class="api-meta-chip">
-                      {{ t('v2.developer.defaultVal', { val: String(p.schema.default) }) }}
-                    </span>
-                    <span v-if="p.example !== undefined" class="api-meta-chip">
-                      {{ t('v2.developer.exampleVal', { val: String(p.example) }) }}
-                    </span>
-                    <span v-if="Array.isArray(p.schema?.enum) && p.schema.enum.length > 0" class="api-meta-chip">
-                      {{ t('v2.developer.enumVal', { val: p.schema.enum.join(' / ') }) }}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <el-input
-                    v-model="paramValues[`${p.in}:${p.name}`]"
-                    class="fc-input"
-                    size="small"
-                    :placeholder="p.example !== undefined ? String(p.example) : (p.description || p.name)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="api-table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr>
+                  <th>{{ t('v2.developer.paramName') }}</th>
+                  <th>{{ t('v2.developer.paramIn') }}</th>
+                  <th>{{ t('v2.developer.paramType') }}</th>
+                  <th>{{ t('v2.developer.paramDesc') }}</th>
+                  <th class="api-col-try">{{ t('v2.developer.paramTryValue') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in selected.parameters" :key="`${p.in}:${p.name}`">
+                  <td class="api-col-nowrap">
+                    <code>{{ p.name }}</code>
+                    <span v-if="p.required" class="api-req">{{ '*' }}</span>
+                  </td>
+                  <td class="api-col-nowrap"><span class="api-in">{{ p.in }}</span></td>
+                  <td class="api-col-nowrap"><code>{{ formatSchemaType(p.schema) }}</code></td>
+                  <td class="api-desc-cell">
+                    <div v-if="p.description">{{ p.description }}</div>
+                    <div class="api-meta-line">
+                      <span v-if="p.schema?.default !== undefined" class="api-meta-chip">
+                        {{ t('v2.developer.defaultVal', { val: String(p.schema.default) }) }}
+                      </span>
+                      <span v-if="p.example !== undefined" class="api-meta-chip">
+                        {{ t('v2.developer.exampleVal', { val: String(p.example) }) }}
+                      </span>
+                      <span v-if="Array.isArray(p.schema?.enum) && p.schema.enum.length > 0" class="api-meta-chip">
+                        {{ t('v2.developer.enumVal', { val: p.schema.enum.join(' / ') }) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <el-input
+                      v-model="paramValues[`${p.in}:${p.name}`]"
+                      class="fc-input"
+                      size="small"
+                      :placeholder="p.example !== undefined ? String(p.example) : (p.description || p.name)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <!-- Request Body -->
@@ -729,38 +733,40 @@ onMounted(() => {
 
           <p v-if="selected.requestBodyDescription" class="api-sub-desc">{{ selected.requestBodyDescription }}</p>
 
-          <table v-if="requestFields.length > 0" class="api-table api-schema-table">
-            <thead>
-              <tr>
-                <th>{{ t('v2.developer.fieldName') }}</th>
-                <th>{{ t('v2.developer.fieldType') }}</th>
-                <th>{{ t('v2.developer.fieldRequired') }}</th>
-                <th>{{ t('v2.developer.fieldDesc') }}</th>
-                <th>{{ t('v2.developer.fieldExample') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="f in requestFields" :key="f.path">
-                <td>
-                  <code :style="{ paddingLeft: `${f.depth * 10}px` }">{{ f.path }}</code>
-                </td>
-                <td><code>{{ f.type }}</code></td>
-                <td>
-                  <FcTag size="sm" :color="f.required ? 'danger' : 'gray'">
-                    {{ f.required ? t('v2.developer.required') : t('v2.developer.optional') }}
-                  </FcTag>
-                </td>
-                <td class="api-desc-cell">{{ f.description || '—' }}</td>
-                <td class="api-example-cell">
-                  <code v-if="f.example">{{ f.example }}</code>
-                  <span v-if="f.enumValues.length > 0" class="api-meta-chip">
-                    {{ f.enumValues.join(' / ') }}
-                  </span>
-                  <span v-if="!f.example && f.enumValues.length === 0">—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-if="requestFields.length > 0" class="api-table-wrap">
+            <table class="api-table api-schema-table">
+              <thead>
+                <tr>
+                  <th>{{ t('v2.developer.fieldName') }}</th>
+                  <th>{{ t('v2.developer.fieldType') }}</th>
+                  <th>{{ t('v2.developer.fieldRequired') }}</th>
+                  <th>{{ t('v2.developer.fieldDesc') }}</th>
+                  <th>{{ t('v2.developer.fieldExample') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="f in requestFields" :key="f.path">
+                  <td class="api-col-nowrap">
+                    <code :style="{ paddingLeft: `${f.depth * 10}px` }">{{ f.path }}</code>
+                  </td>
+                  <td class="api-col-nowrap"><code>{{ f.type }}</code></td>
+                  <td class="api-col-nowrap">
+                    <FcTag size="sm" :color="f.required ? 'danger' : 'gray'">
+                      {{ f.required ? t('v2.developer.required') : t('v2.developer.optional') }}
+                    </FcTag>
+                  </td>
+                  <td class="api-desc-cell">{{ f.description || '—' }}</td>
+                  <td class="api-example-cell">
+                    <code v-if="f.example">{{ f.example }}</code>
+                    <span v-if="f.enumValues.length > 0" class="api-meta-chip">
+                      {{ f.enumValues.join(' / ') }}
+                    </span>
+                    <span v-if="!f.example && f.enumValues.length === 0">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
           <div class="api-sub-label">{{ t('v2.developer.requestSample') }}</div>
           <el-input
@@ -829,30 +835,32 @@ onMounted(() => {
 
               <div v-if="r.fields.length > 0" class="api-res-block">
                 <div class="api-sub-label">{{ t('v2.developer.responseFields') }}</div>
-                <table class="api-table api-schema-table">
-                  <thead>
-                    <tr>
-                      <th>{{ t('v2.developer.fieldName') }}</th>
-                      <th>{{ t('v2.developer.fieldType') }}</th>
-                      <th>{{ t('v2.developer.fieldDesc') }}</th>
-                      <th>{{ t('v2.developer.fieldExample') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="f in r.fields" :key="f.path">
-                      <td>
-                        <code :style="{ paddingLeft: `${f.depth * 10}px` }">{{ f.path }}</code>
-                      </td>
-                      <td><code>{{ f.type }}</code></td>
-                      <td class="api-desc-cell">{{ f.description || '—' }}</td>
-                      <td class="api-example-cell">
-                        <code v-if="f.example">{{ f.example }}</code>
-                        <span v-else-if="f.enumValues.length > 0" class="api-meta-chip">{{ f.enumValues.join(' / ') }}</span>
-                        <span v-else>—</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div class="api-table-wrap">
+                  <table class="api-table api-schema-table">
+                    <thead>
+                      <tr>
+                        <th>{{ t('v2.developer.fieldName') }}</th>
+                        <th>{{ t('v2.developer.fieldType') }}</th>
+                        <th>{{ t('v2.developer.fieldDesc') }}</th>
+                        <th>{{ t('v2.developer.fieldExample') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="f in r.fields" :key="f.path">
+                        <td class="api-col-nowrap">
+                          <code :style="{ paddingLeft: `${f.depth * 10}px` }">{{ f.path }}</code>
+                        </td>
+                        <td class="api-col-nowrap"><code>{{ f.type }}</code></td>
+                        <td class="api-desc-cell">{{ f.description || '—' }}</td>
+                        <td class="api-example-cell">
+                          <code v-if="f.example">{{ f.example }}</code>
+                          <span v-else-if="f.enumValues.length > 0" class="api-meta-chip">{{ f.enumValues.join(' / ') }}</span>
+                          <span v-else>—</span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div v-if="r.sampleJson" class="api-res-block">
@@ -1167,6 +1175,18 @@ onMounted(() => {
   margin-left: 3px;
 }
 
+.api-hd-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.api-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
 .api-table {
   width: 100%;
   border-collapse: collapse;
@@ -1195,9 +1215,7 @@ onMounted(() => {
     border-top-right-radius: var(--app-radius-sm, 8px);
   }
 
-  td:nth-child(1),
-  td:nth-child(2),
-  td:nth-child(3) {
+  td.api-col-nowrap {
     white-space: nowrap;
   }
 

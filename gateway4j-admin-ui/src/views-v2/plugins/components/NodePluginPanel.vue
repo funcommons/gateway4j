@@ -71,6 +71,20 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const pfx = computed(() => props.testidPrefix || 'npp')
 
+function bypassCountOf(card: NodePluginCard): number {
+  const raw = card.effectiveConfig || card.bindingConfig
+  if (!raw || !raw.includes('bypassRules')) return 0
+  try {
+    const parsed = JSON.parse(raw) as Record<string, any>
+    if (!Array.isArray(parsed?.bypassRules)) return 0
+    return parsed.bypassRules.filter(
+      (r: any) => r && r.enabled !== false && Array.isArray(r.conditions) && r.conditions.length > 0
+    ).length
+  } catch {
+    return 0
+  }
+}
+
 // ── 拖拽排序 ─────────────────────────────────────────────────────────────
 const dragIndex = ref<number | null>(null)
 const dragOverIndex = ref<number | null>(null)
@@ -183,6 +197,9 @@ function onDragEnd() {
           </span>
           <b class="npp-card-name" :title="card.name">{{ card.name }}</b>
           <FcTag v-if="card.stage" color="gray" size="sm" :data-testid="`${pfx}-stage-${card.bindingId}`">{{ card.stage }}</FcTag>
+          <FcTag v-if="bypassCountOf(card) > 0" color="success" size="sm" :data-testid="`${pfx}-bypass-${card.bindingId}`">
+            {{ t('v2.routeTopology.bypassCount', { n: bypassCountOf(card) }) }}
+          </FcTag>
 
           <div v-if="canWrite" class="npp-card-actions">
             <span

@@ -44,6 +44,8 @@ public class ConfiguredPlugin implements GatewayPlugin {
     /** 本链位置的生效配置（恒非 null；旧构造委托出 config=null 的空配置）。 */
     private final PluginConfig effective;
     private final String onError;
+    /** 通用动态放行/跳过规则（链装配期解析一次，未配置时为空列表零开销）。 */
+    private final java.util.List<BypassRule> bypassRules;
 
     public ConfiguredPlugin(GatewayPlugin delegate, int order) {
         this(delegate, order, (PluginConfig) null);
@@ -71,6 +73,7 @@ public class ConfiguredPlugin implements GatewayPlugin {
                 ? effective
                 : new PluginConfig(delegate.pluginId(), null, 0L);
         this.onError = extractOnError(this.effective.config());
+        this.bypassRules = RequestBypassEvaluator.parseEnabledRules(this.effective.config());
     }
 
     public GatewayPlugin delegate() {
@@ -126,9 +129,26 @@ public class ConfiguredPlugin implements GatewayPlugin {
         return order;
     }
 
+    public java.util.List<BypassRule> bypassRules() {
+        return bypassRules;
+    }
+
     @Override
     public boolean skip(org.springframework.web.server.ServerWebExchange exchange) {
-        return delegate.skip(exchange);
+        if (delegate.skip(exchange)) {
+            return true;
+        }
+        if (bypassRules.isEmpty() || exchange == null) {
+            return false;
+        }
+        // 钉钉 SSO 控制端点（/_dingtalk/login|callback|local-login|logout）不参与通用放行，防止宽泛规则误跳过登录回调
+        if ("dingtalk".equals(delegate.pluginId())) {
+            String path = exchange.getRequest().getURI().getRawPath();
+            if (path != null && (path.contains("/_dingtalk/") || path.endsWith("/logout"))) {
+                return false;
+            }
+        }
+        return RequestBypassEvaluator.shouldBypass(exchange, bypassRules);
     }
 
     /**

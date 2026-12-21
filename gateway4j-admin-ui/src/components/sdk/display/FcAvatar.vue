@@ -18,6 +18,8 @@ export interface FcAvatarProps {
   src?: string
   name: string
   size?: 'tiny' | 'small' | 'medium' | 'large'
+  /** 可选自定义背景色 / CSS 变量，传入后覆盖按姓名生成的默认渐变 */
+  color?: string
   /** 可选 URL 转换器 (如 CDN 缩图). 接收 (src, size) 返回最终 URL. 不传则原样用 src. */
   urlTransform?: (src: string, size: string) => string
 }
@@ -26,6 +28,7 @@ const props = withDefaults(defineProps<FcAvatarProps>(), {
   src: '',
   name: '',
   size: 'small',
+  color: '',
   urlTransform: undefined,
 })
 
@@ -39,6 +42,7 @@ const firstChar = computed(() => {
 })
 
 const bgColor = computed(() => {
+  if (props.color) return props.color
   if (!props.name || props.name.trim() === '') {
     return 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
   }

@@ -67,6 +67,9 @@ export interface LaidNode {
   /** 当前节点谓词数（仅 > 0 时在节点展示） */
   predicateCount?: number
   predicateTitle?: string
+  /** 当前节点启用放行规则数（全插件聚合，仅 > 0 时在节点显性展示） */
+  bypassCount?: number
+  bypassTitle?: string
   /** S17-U3 S-10：草稿路由（topology.route_status==='DRAFT'，可选字段旧后端缺省 → false）
    *  —— 节点降饱和 + 「草稿」角标；草稿未注册到网关，画成同样执行节点会误导 */
   draft: boolean
@@ -276,6 +279,10 @@ interface TopologyLayoutOptions {
   positions?: Ref<Record<string, NodePosition>>
   /** 网关全局插件链（仅 gateway 起点传入时在网关节点展示插件数） */
   globalChain?: Ref<string[]>
+  /** 网关全局插件链启用的放行规则总数（仅 > 0 时在网关节点显性展示） */
+  globalBypassCount?: Ref<number>
+  /** 网关全局插件链启用的放行规则名称列表（悬停提示） */
+  globalBypassNames?: Ref<string[]>
 }
 interface TopologyLayoutResult { nodes: ComputedRef<LaidNode[]>; edges: ComputedRef<LaidEdge[]>; canvasW: ComputedRef<number>; canvasH: ComputedRef<number> }
 
@@ -324,14 +331,21 @@ export function useTopologyLayout(
       ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, draft: false, routeStatus: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
 
     const gwChain = options.globalChain?.value
+    const gwBypassCount = Number(options.globalBypassCount?.value ?? 0)
+    const gwBypassNames: string[] = Array.isArray(options.globalBypassNames?.value)
+      ? options.globalBypassNames.value
+      : []
     const laid: LaidNode[] = gwOrigin
       // S26-F3 追加 B：gateway 起点 —— 唯一固定节点「网关集群」（传入 globalChain 时展示插件数，h=52 紧凑对齐）
       ? [
           base({
             key: 'gateway', eid: 'gw', kind: 'gateway', name: text('v2.overview.nodeGateway'), icon: 'ri-cpu-line',
-            x: colX(0), w: KIND_W.gateway, h: gwChain != null ? 52 : 40,
+            x: colX(0), w: KIND_W.gateway, h: (gwChain != null || gwBypassCount > 0) ? 52 : 40,
             ...(gwChain != null
               ? { compact: true, pluginCount: gwChain.length, pluginTitle: gwChain.join(' → ') }
+              : {}),
+            ...(gwBypassCount > 0
+              ? { compact: true, bypassCount: gwBypassCount, bypassTitle: gwBypassNames.join('\n') }
               : {})
           })
         ]
@@ -521,6 +535,12 @@ export function useTopologyLayout(
         pluginTitle: hasPlugins ? rp.join(' → ') : '',
         ...(info?.filterCount ? { filterCount: info.filterCount, filterTitle: info.filterTitle } : {}),
         ...(info?.predicateCount ? { predicateCount: info.predicateCount, predicateTitle: info.predicateTitle } : {}),
+        ...(Number((raw as any).bypass_count ?? 0) > 0
+          ? {
+              bypassCount: Number((raw as any).bypass_count),
+              bypassTitle: Array.isArray((raw as any).bypass_names) ? (raw as any).bypass_names.join('\n') : ''
+            }
+          : {}),
         draft,
         routeStatus,
         // S27-F1a：遮蔽预警透传（配置模式 routeInfo 条目；无预警 / 指标模式 → undefined 不渲染）

@@ -321,6 +321,12 @@ public class MonitorController {
             }
             node.put("route_plugins", chains.routeChains()
                     .getOrDefault(route.getId(), TopologyChainService.emptyChain()));
+            List<String> bypassNames = chains.routeBypassNames()
+                    .getOrDefault(route.getId(), List.of());
+            node.put("bypass_count", bypassNames.size());
+            if (!bypassNames.isEmpty()) {
+                node.put("bypass_names", bypassNames);
+            }
             nodes.add(node);
         }
 
@@ -349,6 +355,11 @@ public class MonitorController {
         result.put("nodes", nodes);
         result.put("edges", edges);
         result.put("global_chain", chains.globalChain());
+        List<String> globalBypass = chains.globalBypassNames() != null ? chains.globalBypassNames() : List.of();
+        result.put("global_bypass_count", globalBypass.size());
+        if (!globalBypass.isEmpty()) {
+            result.put("global_bypass_names", globalBypass);
+        }
         result.put("plugins_degraded", chains.degraded());
         result.put("degraded", degraded);
         if (degraded) {

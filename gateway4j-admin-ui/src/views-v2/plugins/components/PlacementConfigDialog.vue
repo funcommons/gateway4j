@@ -10,6 +10,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcButton, FcDialog, FcIcon } from '@/components/sdk'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
+import BypassRulesEditor, { type BypassRuleItem } from '@/components/BypassRulesEditor.vue'
 import PluginGuideDrawer from '@/views-v2/plugins/components/PluginGuideDrawer.vue'
 import { getBuiltinSchema } from '@/api/plugins'
 import { parsePlacementConfig } from '@/utils/pluginPlacement'
@@ -218,6 +219,23 @@ function onFormModel(val: Record<string, any>) {
   text.value = JSON.stringify(filtered, null, 2)
 }
 
+const bypassRulesModel = computed<BypassRuleItem[]>(() => {
+  const obj = parseObjectSafe(text.value)
+  if (!obj || !Array.isArray(obj.bypassRules)) return []
+  return obj.bypassRules as BypassRuleItem[]
+})
+
+function onBypassRulesUpdate(nextRules: BypassRuleItem[]) {
+  const obj = parseObjectSafe(text.value) ?? {}
+  if (nextRules.length > 0) {
+    obj.bypassRules = nextRules
+  } else {
+    delete obj.bypassRules
+  }
+  text.value = JSON.stringify(obj, null, 2)
+  formSeed.value = { ...obj }
+}
+
 const invalidMsg = computed(() => (parsePlacementConfig(text.value).ok ? '' : t('v2.chain.placeCfgInvalid')))
 const displayError = computed(() => invalidMsg.value || requiredError.value || (saveErrorStale.value ? '' : props.saveError))
 
@@ -235,8 +253,14 @@ function validateRequired(rawJson: string): string {
   }
   // 留空 {} 表示全用定义配置，不拦截覆盖清空
   if (!obj || Object.keys(obj).length === 0) return ''
+  // 与已有生效配置（定义配置）合并后再检必填项：仅覆盖 bypassRules 等非必填键时不误拦
+  let merged: Record<string, any> = obj
+  try {
+    const eff = JSON.parse(props.effectiveConfig || '{}') as Record<string, any>
+    if (eff && typeof eff === 'object') merged = { ...eff, ...obj }
+  } catch { /* ignore */ }
   const missing = schemaRequired.value.filter((k) => {
-    const v = obj[k]
+    const v = merged[k]
     if (v === undefined || v === null) return true
     if (typeof v === 'string' && v.trim() === '') return true
     if (Array.isArray(v) && v.length === 0) return true
@@ -327,6 +351,9 @@ function onSave() {
       </template>
 
       <p v-if="displayError" class="hint-banner is-error cfg-error" :data-testid="tid('error')" role="alert">{{ displayError }}</p>
+
+      <!-- 全插件通用：动态放行 / 跳过条件 -->
+      <BypassRulesEditor :model-value="bypassRulesModel" @update:model-value="onBypassRulesUpdate" />
 
       <div class="placecfg-effective">
         <b class="placecfg-effective-h">{{ t('v2.chain.placeCfgEffective') }}</b>

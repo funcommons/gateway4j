@@ -94,6 +94,7 @@ public class DispatchRoutingFilter implements GlobalFilter, org.springframework.
                     if (isAuthControlRequest(exchange)
                             && !configService.composeChain(routeId).isEmpty()) {
                         exchange.getAttributes().put(GatewayConstants.ROUTE_ID_KEY, routeId);
+                        exchange.getAttributes().put(PluginExecutionFilter.SKIP_FORWARD_ATTR, Boolean.TRUE);
                         return chain.filter(exchange)
                                 .then(Mono.defer(() -> exchange.getResponse().isCommitted()
                                         ? Mono.empty()

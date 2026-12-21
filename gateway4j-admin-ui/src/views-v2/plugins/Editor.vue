@@ -152,6 +152,9 @@
               <p v-if="errors.config" class="ped-err" data-testid="ped-err-config" role="alert">{{ errors.config }}</p>
             </div>
             <div class="ped-field ped-field--wide">
+              <BypassRulesEditor :model-value="editorBypassRules" @update:model-value="onEditorBypassRulesUpdate" />
+            </div>
+            <div class="ped-field ped-field--wide">
               <label class="ped-label" for="ped-remark">{{ t('v2.plugins.fieldRemark') }}</label>
               <el-input class="fc-input" id="ped-remark" v-model="form.remark" type="textarea" :rows="3" maxlength="200" data-testid="ped-f-remark" />
               <p v-if="errors.remark" class="ped-err" data-testid="ped-err-remark" role="alert">{{ errors.remark }}</p>
@@ -321,6 +324,7 @@ import {
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import PluginDynamicForm from '@/components/PluginDynamicForm.vue'
 import PluginGuideDrawer from '@/views-v2/plugins/components/PluginGuideDrawer.vue'
+import BypassRulesEditor, { type BypassRuleItem } from '@/components/BypassRulesEditor.vue'
 import { createPlugin, getPlugin, getBuiltinSchema, listBuiltinTypes, listPlugins, updatePlugin, validateGroovy, type BuiltinTypeMeta, type PluginItem } from '@/api/plugins'
 import { stageBadgeText } from '@/utils/pluginStages'
 import { placementSummaryText } from '@/utils/pluginPlacement'
@@ -484,6 +488,25 @@ function enterFormMode(seed: Record<string, unknown>) {
   lastFormObj = seed
   configMode.value = 'form'
   switchError.value = false
+}
+
+const editorBypassRules = computed<BypassRuleItem[]>(() => {
+  const parsed = tryParseJsonObject(form.value.config)
+  if (!parsed.ok || !Array.isArray(parsed.value.bypassRules)) return []
+  return parsed.value.bypassRules as BypassRuleItem[]
+})
+
+function onEditorBypassRulesUpdate(nextRules: BypassRuleItem[]) {
+  const parsed = tryParseJsonObject(form.value.config)
+  const obj: Record<string, any> = parsed.ok ? { ...parsed.value } : {}
+  if (nextRules.length > 0) {
+    obj.bypassRules = nextRules
+  } else {
+    delete obj.bypassRules
+  }
+  form.value.config = JSON.stringify(obj, null, 2)
+  formSeed.value = { ...obj }
+  if (dirtyTracking) dirty.value = true
 }
 
 /** schema 取数（防抖后调用；plugin_id 空 = 取数未发生，不出任何说明） */

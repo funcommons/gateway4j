@@ -137,10 +137,16 @@ button.fc-button-subtle:not(.el-button) {
   }
 }
 
-// ghost: 无样式的逃生 token (本文件刻意不定义任何 CSS).
-// 用于视觉完全自定义的一次性按钮 (画布工具 / 贴合输入框的搜索钮 / 分段选择等),
-// 满足 ESLint prefer-fc-button 规则但不覆盖业务 scoped 样式.
-// 常规按钮严禁使用, 应选上面的语义变体.
+// ghost: 零视觉干扰的逃生 token，仅做最小 UA reset (:where 0 优先级，不覆盖业务 scoped 样式).
+:where(button.fc-button-ghost) {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
 
 /* ====== 尺寸 (md 即基础样式, 可不写) ====== */
 

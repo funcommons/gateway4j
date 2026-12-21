@@ -10,6 +10,8 @@
     :show-index="showIndex"
     :keep-null="keepNull"
     :trailing-empty="trailingEmpty"
+    :width="width"
+    :height="height"
     @change="onGridChange"
     @remove="(i) => $emit('remove', i)"
     @reorder="(from, to) => $emit('reorder', from, to)"
@@ -37,6 +39,10 @@ export interface FcPickerGroupProps {
   keepNull?: boolean
   /** 末尾空槽规则 */
   trailingEmpty?: boolean
+  /** 槽位宽 (px). 默认 80 */
+  width?: number
+  /** 槽位高 (px). 默认 64 */
+  height?: number
 }
 
 const props = withDefaults(defineProps<FcPickerGroupProps>(), {
@@ -48,6 +54,8 @@ const props = withDefaults(defineProps<FcPickerGroupProps>(), {
   showIndex: false,
   keepNull: false,
   trailingEmpty: true,
+  width: 80,
+  height: 64,
 })
 
 const emit = defineEmits<{

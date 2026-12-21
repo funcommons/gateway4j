@@ -248,7 +248,7 @@ const acceptAttr = computed(() => props.accept || undefined)
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px dashed var(--app-border-extra-light, #e0e0e0);
+  border: 2px dashed var(--app-border-base, #d1d5db);
   border-radius: var(--app-radius-md, 12px);
   background: var(--app-bg-card, transparent);
   transition: border-color 0.15s ease, background-color 0.15s ease;

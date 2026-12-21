@@ -41,14 +41,16 @@ const emit = defineEmits<{
 .fc-section-header__back {
   background: none;
   border: none;
-  padding: 4px;
+  padding: 2px 4px;
+  margin-top: 1px;
   cursor: pointer;
   color: var(--app-text);
-  font-size: 28px;
-  line-height: 1;
+  font-size: 24px;
+  line-height: 1.2;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: color 0.2s;
   &:hover {
     color: var(--app-primary);
@@ -63,8 +65,8 @@ const emit = defineEmits<{
 }
 .fc-section-header__main {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 6px;
 }
 .fc-section-header__title {
   margin: 0;
@@ -76,11 +78,19 @@ const emit = defineEmits<{
   margin: 4px 0 0;
   color: var(--app-text-secondary);
   font-size: var(--app-font-size-base);
+  text-wrap: balance;
 }
 .fc-section-header__actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .fc-section-header__actions {
+    width: 100%;
+    flex: 1 1 100%;
+  }
 }
 .fc-section-header__welcome {
   margin-top: 12px;

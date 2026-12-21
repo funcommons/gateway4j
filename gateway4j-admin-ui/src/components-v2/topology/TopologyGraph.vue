@@ -104,7 +104,7 @@
           <span class="tn-host-text">{{ n.host }}</span>
         </div>
         <div v-if="n.remark" class="tn-remark" :data-testid="`topo-remark-${n.eid}`" :title="n.remark">{{ n.remark }}</div>
-        <div v-if="n.meta || (n.pluginCount ?? 0) > 0 || (n.filterCount ?? 0) > 0 || (n.predicateCount ?? 0) > 0" class="tn-sub">
+        <div v-if="n.meta || (n.pluginCount ?? 0) > 0 || (n.filterCount ?? 0) > 0 || (n.predicateCount ?? 0) > 0 || (n.bypassCount ?? 0) > 0" class="tn-sub">
           <span v-if="n.meta" class="tn-meta">{{ n.meta }}</span>
           <span
             v-if="(n.pluginCount ?? 0) > 0"
@@ -132,6 +132,15 @@
           >
             <FcIcon name="ri-equalizer-line" :size="10" />
             <span>{{ t('v2.routeTopology.predicateCount', { n: n.predicateCount }) }}</span>
+          </span>
+          <span
+            v-if="(n.bypassCount ?? 0) > 0"
+            class="tn-badge is-bypass"
+            :data-testid="`topo-bypass-count-${n.eid}`"
+            :title="n.bypassTitle || undefined"
+          >
+            <FcIcon name="ri-shield-check-line" :size="10" />
+            <span>{{ t('v2.routeTopology.bypassCount', { n: n.bypassCount }) }}</span>
           </span>
         </div>
         <!-- S14-U2 / S23-U2: chain node body — one line for the single list (title = full
@@ -1456,6 +1465,10 @@ onBeforeUnmount(() => {
   &.is-predicate {
     color: var(--ov-violet);
     background: color-mix(in srgb, var(--ov-violet) 12%, transparent);
+  }
+  &.is-bypass {
+    color: var(--app-color-success);
+    background: color-mix(in srgb, var(--app-color-success) 14%, transparent);
   }
 }
 .tn-stats {

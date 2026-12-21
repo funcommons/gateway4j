@@ -82,6 +82,7 @@ function toggle() {
         'is-disabled': disabled,
         'is-loading': loading,
         'has-text': !!activeText || !!inactiveText,
+        'has-inline-text': inlinePrompt && (!!activeText || !!inactiveText),
       },
     ]"
     :style="{
@@ -92,16 +93,19 @@ function toggle() {
     }"
     @click="toggle"
   >
-    <span v-if="inactiveText && !isActive" class="fc-switch__label fc-switch__label--inactive">
+    <span v-if="!inlinePrompt && inactiveText && !isActive" class="fc-switch__label fc-switch__label--inactive">
       {{ inactiveText }}
     </span>
     <span class="fc-switch__track">
+      <span v-if="inlinePrompt && (isActive ? activeText : inactiveText)" class="fc-switch__inline-text">
+        {{ isActive ? activeText : inactiveText }}
+      </span>
       <span class="fc-switch__knob">
         <span v-if="loading" class="fc-switch__spinner" />
-        <span v-else-if="inlinePrompt && isActive" class="fc-switch__inline">✓</span>
+        <span v-else-if="inlinePrompt && !activeText && isActive" class="fc-switch__inline">✓</span>
       </span>
     </span>
-    <span v-if="activeText && isActive" class="fc-switch__label fc-switch__label--active">
+    <span v-if="!inlinePrompt && activeText && isActive" class="fc-switch__label fc-switch__label--active">
       {{ activeText }}
     </span>
   </button>
@@ -135,25 +139,46 @@ function toggle() {
 }
 
 .fc-switch__track {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   position: relative;
+  min-width: var(--fc-switch-w, 44px);
   width: var(--fc-switch-w, 44px);
   height: var(--fc-switch-h, 22px);
   border-radius: calc(var(--fc-switch-h, 22px) / 2);
   background: var(--app-separator, #dcdfe6);
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, padding 0.2s ease;
+  box-sizing: border-box;
+}
+
+.fc-switch.has-inline-text .fc-switch__track {
+  width: auto;
+  min-width: calc(var(--fc-switch-w, 44px) + 10px);
+  padding: 0 7px 0 calc(var(--fc-switch-knob, 18px) + 6px);
+}
+
+.fc-switch.has-inline-text.is-active .fc-switch__track {
+  padding: 0 calc(var(--fc-switch-knob, 18px) + 6px) 0 7px;
+}
+
+.fc-switch__inline-text {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
 }
 
 .fc-switch__knob {
   position: absolute;
-  top: 1px;
-  left: 1px;
+  top: 2px;
+  left: 2px;
   width: var(--fc-switch-knob, 18px);
   height: var(--fc-switch-knob, 18px);
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  transition: transform 0.2s ease;
+  transition: left 0.2s ease, transform 0.2s ease;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -165,7 +190,7 @@ function toggle() {
 }
 
 .fc-switch.is-active .fc-switch__knob {
-  transform: translateX(calc(var(--fc-switch-w, 44px) - var(--fc-switch-knob, 18px) - 2px));
+  left: calc(100% - var(--fc-switch-knob, 18px) - 2px);
 }
 
 .fc-switch__label {
