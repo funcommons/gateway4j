@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -70,9 +71,9 @@ public final class RequestBypassEvaluator {
     private RequestBypassEvaluator() {}
 
     /**
-     * 从生效插件配置 JSON 中提取已启用的 {@code bypassRules}（装配期调用一次）。
+     * 从生效插件配置 JSON 中提取全部 {@code bypassRules}（包含未启用的规则，供测试与诊断使用）。
      */
-    public static List<BypassRule> parseEnabledRules(String configJson) {
+    public static List<BypassRule> parseAllRules(String configJson) {
         if (configJson == null || !configJson.contains("bypassRules")) {
             return List.of();
         }
@@ -83,13 +84,16 @@ public final class RequestBypassEvaluator {
                 return List.of();
             }
             List<BypassRule> all = MAPPER.convertValue(node, new TypeReference<>() {});
-            List<BypassRule> enabled = new ArrayList<>();
+            if (all == null || all.isEmpty()) {
+                return List.of();
+            }
+            List<BypassRule> cleaned = new ArrayList<>();
             for (BypassRule r : all) {
-                if (r != null && r.isEnabled() && r.getConditions() != null && !r.getConditions().isEmpty()) {
-                    enabled.add(r);
+                if (r != null) {
+                    cleaned.add(r);
                 }
             }
-            return enabled.isEmpty() ? List.of() : List.copyOf(enabled);
+            return cleaned.isEmpty() ? List.of() : List.copyOf(cleaned);
         } catch (Exception e) {
             log.warn("Failed to parse bypassRules from plugin config: {}", e.getMessage());
             return List.of();
@@ -97,26 +101,82 @@ public final class RequestBypassEvaluator {
     }
 
     /**
-     * 判断当前请求是否命中任意一条启用放行规则。
+     * 将原始 Map 列表转换为 {@link BypassRule} 列表（供在线规则测试接口使用）。
      */
-    public static boolean shouldBypass(ServerWebExchange exchange, List<BypassRule> rules) {
-        if (exchange == null || rules == null || rules.isEmpty()) {
+    public static List<BypassRule> parseRulesFromList(List<Map<String, Object>> rawRules) {
+        if (rawRules == null || rawRules.isEmpty()) {
+            return List.of();
+        }
+        try {
+            List<BypassRule> parsed = MAPPER.convertValue(rawRules, new TypeReference<>() {});
+            if (parsed == null || parsed.isEmpty()) {
+                return List.of();
+            }
+            List<BypassRule> cleaned = new ArrayList<>();
+            for (BypassRule r : parsed) {
+                if (r != null) {
+                    cleaned.add(r);
+                }
+            }
+            return cleaned.isEmpty() ? List.of() : List.copyOf(cleaned);
+        } catch (Exception e) {
+            log.warn("Failed to convert raw bypassRules list: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * 从生效插件配置 JSON 中提取已启用的 {@code bypassRules}（装配期调用一次）。
+     */
+    public static List<BypassRule> parseEnabledRules(String configJson) {
+        List<BypassRule> all = parseAllRules(configJson);
+        if (all.isEmpty()) {
+            return List.of();
+        }
+        List<BypassRule> enabled = new ArrayList<>();
+        for (BypassRule r : all) {
+            if (r.isEnabled() && r.getConditions() != null && !r.getConditions().isEmpty()) {
+                enabled.add(r);
+            }
+        }
+        return enabled.isEmpty() ? List.of() : List.copyOf(enabled);
+    }
+
+    /**
+     * 判断当前请求是否命中单条放行规则（禁用或条件为空直接返回 false）。
+     */
+    public static boolean matchesRule(ServerWebExchange exchange, BypassRule rule) {
+        if (exchange == null || rule == null || !rule.isEnabled()) {
             return false;
         }
         ServerHttpRequest request = exchange.getRequest();
         String host = extractHost(request);
+        if (!matchTarget(host, rule.getTarget())) {
+            return false;
+        }
+        return matchConditions(request, host, rule);
+    }
+
+    /**
+     * 查找当前请求命中的第一条启用放行规则。
+     */
+    public static Optional<BypassRule> findMatchingRule(ServerWebExchange exchange, List<BypassRule> rules) {
+        if (exchange == null || rules == null || rules.isEmpty()) {
+            return Optional.empty();
+        }
         for (BypassRule rule : rules) {
-            if (!rule.isEnabled()) {
-                continue;
-            }
-            if (!matchTarget(host, rule.getTarget())) {
-                continue;
-            }
-            if (matchConditions(request, host, rule)) {
-                return true;
+            if (matchesRule(exchange, rule)) {
+                return Optional.of(rule);
             }
         }
-        return false;
+        return Optional.empty();
+    }
+
+    /**
+     * 判断当前请求是否命中任意一条启用放行规则。
+     */
+    public static boolean shouldBypass(ServerWebExchange exchange, List<BypassRule> rules) {
+        return findMatchingRule(exchange, rules).isPresent();
     }
 
     static boolean matchTarget(String host, String target) {

@@ -8,6 +8,9 @@ import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
 import fun.commons.gateway4j.common.model.RoutePluginBinding;
 import fun.commons.gateway4j.common.util.RoutePathUtils;
+import fun.commons.gateway4j.engine.plugin.chain.BypassRule;
+import fun.commons.gateway4j.engine.plugin.chain.EffectiveConfigs;
+import fun.commons.gateway4j.engine.plugin.chain.RequestBypassEvaluator;
 import fun.commons.gateway4j.engine.route.ScgDefinitionCheck;
 import fun.commons.gateway4j.engine.route.filter.ScgRouteFilterSupport;
 import fun.commons.gateway4j.engine.route.matcher.RouteConditionMatcher;
@@ -223,6 +226,15 @@ public class RouteSimulateService {
         }
         result.put("forward_preview", forwardPreview);
         result.put("skipped_filters", skippedFilters);
+
+        // Full Dry-Run Trace 诊断字段（matched_chain / url_transform / plugin_trace）
+        List<Route> matchedRouteChain = resolveMatchedRouteChain(matched, resolvedDispatchTarget, published);
+        result.put("matched_chain", buildMatchedChain(matchedRouteChain, exchange, requestPath));
+        result.put("url_transform", buildUrlTransform(matchedRouteChain, candidateRoute, definitions,
+                requestPath, exchange));
+        result.put("plugin_trace", buildPluginTrace(matchedRouteChain, candidateRoute,
+                preview.bindingRoute(), preview.routeBindings(), exchange));
+
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("path", requestPath);
         request.put("method", normalizedMethod);
@@ -805,7 +817,9 @@ public class RouteSimulateService {
      *                   {@code plugin_id/plugin_name/binding_id/sort_order}）
      */
     private record ChainPreview(List<Map<String, Object>> plugins,
-                                List<Map<String, Object>> overridden) {
+                                List<Map<String, Object>> overridden,
+                                Route bindingRoute,
+                                List<RoutePluginBinding> routeBindings) {
     }
 
     /**
@@ -889,7 +903,7 @@ public class RouteSimulateService {
         for (RoutePluginBinding binding : routeBindings) {
             appendRouteBinding(bindingRoute, binding, chain);
         }
-        return new ChainPreview(chain, overridden);
+        return new ChainPreview(chain, overridden, bindingRoute, routeBindings);
     }
 
     private void appendRouteBinding(Route route, RoutePluginBinding binding, List<Map<String, Object>> out) {
@@ -920,6 +934,318 @@ public class RouteSimulateService {
      */
     private List<String> stagesOf(Plugin plugin) {
         return builtinPluginTypeRegistry.stagesOf(plugin);
+    }
+
+    // ==================== Full Dry-Run Trace（matched_chain / url_transform / plugin_trace） ====================
+
+    /**
+     * 解析命中路由的完整层级链（domain -> path -> service）：
+     * 沿 {@code parentRouteId} 向上回溯祖先路由（含环保护），再拼入 {@code matched}
+     * 与 DISPATCH 解析出的 {@code resolvedDispatchTarget}。
+     */
+    private List<Route> resolveMatchedRouteChain(Route matched, Route resolvedDispatchTarget,
+                                                 List<Route> published) {
+        if (matched == null) {
+            return List.of();
+        }
+        Map<Long, Route> byId = new LinkedHashMap<>();
+        for (Route r : published) {
+            if (r != null && r.getId() != null) {
+                byId.put(r.getId(), r);
+            }
+        }
+        List<Route> ancestors = new ArrayList<>();
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        if (matched.getId() != null) {
+            visited.add(matched.getId());
+        }
+        Long parentId = matched.getParentRouteId();
+        int guard = 0;
+        while (parentId != null && !visited.contains(parentId) && guard++ < 16) {
+            visited.add(parentId);
+            Route parent = byId.get(parentId);
+            if (parent == null) {
+                parent = routeService.getById(parentId);
+            }
+            if (parent == null) {
+                break;
+            }
+            ancestors.add(parent);
+            parentId = parent.getParentRouteId();
+        }
+        java.util.Collections.reverse(ancestors);
+
+        List<Route> chain = new ArrayList<>(ancestors);
+        chain.add(matched);
+        if (resolvedDispatchTarget != null
+                && (resolvedDispatchTarget.getId() == null || !visited.contains(resolvedDispatchTarget.getId()))) {
+            chain.add(resolvedDispatchTarget);
+        }
+        return chain;
+    }
+
+    /** 构造 matched_chain：gateway -> domain -> path -> service。 */
+    private List<Map<String, Object>> buildMatchedChain(List<Route> routeChain,
+                                                        ServerWebExchange exchange,
+                                                        String requestPath) {
+        if (routeChain.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> nodes = new ArrayList<>(routeChain.size() + 1);
+        String hostHeader = exchange.getRequest().getHeaders().getFirst("Host");
+        Map<String, Object> gw = new LinkedHashMap<>();
+        gw.put("id", "gateway");
+        gw.put("route_name", "Gateway");
+        gw.put("route_type", "GATEWAY");
+        gw.put("host", (hostHeader == null || hostHeader.isBlank()) ? null : hostHeader.trim());
+        gw.put("path", requestPath);
+        gw.put("upstream_url", null);
+        nodes.add(gw);
+
+        for (Route r : routeChain) {
+            Map<String, Object> node = new LinkedHashMap<>();
+            node.put("id", r.getId() != null ? String.valueOf(r.getId()) : "candidate");
+            node.put("route_name", r.getRouteName());
+            node.put("route_type", r.getRouteType());
+            node.put("host", r.getHost());
+            node.put("path", r.getPath());
+            node.put("upstream_url", r.getUpstreamUrl());
+            nodes.add(node);
+        }
+        return nodes;
+    }
+
+    /**
+     * 构造 url_transform：沿命中链路顺序评估 StripPrefix / PrefixPath / RewritePath / SetPath，
+     * 输出 original_path、rewritten_path、applied_filters 与 final_upstream_url。
+     */
+    private Map<String, Object> buildUrlTransform(List<Route> routeChain,
+                                                  Route candidateRoute,
+                                                  Map<Long, RouteScgService.ScgDefinitions> definitions,
+                                                  String originalPath,
+                                                  ServerWebExchange exchange) {
+        String currentPath = originalPath;
+        List<String> appliedFilters = new ArrayList<>();
+        String effectiveUpstream = null;
+
+        for (Route r : routeChain) {
+            if (!isBlank(r.getUpstreamUrl())) {
+                effectiveUpstream = r.getUpstreamUrl().trim();
+            }
+            List<String> routeFilters;
+            if (candidateRoute == r) { // NOPMD CompareObjectsWithEquals 候选同一性判断
+                routeFilters = r.getFilters() == null ? List.of() : r.getFilters();
+            } else if (r.getId() != null) {
+                routeFilters = definitions.getOrDefault(r.getId(), RouteScgService.ScgDefinitions.EMPTY).filters();
+            } else {
+                routeFilters = List.of();
+            }
+            for (String def : routeFilters) {
+                if (isBlank(def)) {
+                    continue;
+                }
+                String transformed = applyPathFilter(currentPath, def);
+                if (transformed != null) {
+                    currentPath = transformed;
+                    appliedFilters.add(def);
+                }
+            }
+        }
+
+        String finalUpstreamUrl = null;
+        if (effectiveUpstream != null) {
+            String base = effectiveUpstream.endsWith("/")
+                    ? effectiveUpstream.substring(0, effectiveUpstream.length() - 1)
+                    : effectiveUpstream;
+            String normalizedRewritten = currentPath.startsWith("/") ? currentPath : "/" + currentPath;
+            String rawQuery = exchange.getRequest().getURI().getRawQuery();
+            finalUpstreamUrl = base + normalizedRewritten
+                    + (rawQuery != null && !rawQuery.isBlank() ? "?" + rawQuery : "");
+        }
+
+        Map<String, Object> transform = new LinkedHashMap<>();
+        transform.put("original_path", originalPath);
+        transform.put("rewritten_path", currentPath);
+        transform.put("applied_filters", appliedFilters);
+        transform.put("final_upstream_url", finalUpstreamUrl);
+        return transform;
+    }
+
+    /**
+     * 评估单条路径改写过滤器（StripPrefix / PrefixPath / RewritePath / SetPath）；
+     * 非路径改写过滤器或参数无效返回 null（不计入 applied_filters）。
+     */
+    static String applyPathFilter(String currentPath, String definition) {
+        FilterDefinition fd;
+        try {
+            fd = new FilterDefinition(definition.trim());
+        } catch (RuntimeException e) {
+            return null;
+        }
+        String name = fd.getName();
+        if (name == null) {
+            return null;
+        }
+        Map<String, String> args = fd.getArgs() == null ? Map.of() : fd.getArgs();
+        return switch (name) {
+            case "StripPrefix" -> {
+                String rawParts = args.getOrDefault("parts", args.get("_genkey_0"));
+                if (rawParts == null) {
+                    yield null;
+                }
+                int parts;
+                try {
+                    parts = Integer.parseInt(rawParts.trim());
+                } catch (NumberFormatException e) {
+                    yield null;
+                }
+                if (parts <= 0) {
+                    yield currentPath;
+                }
+                String[] segments = org.springframework.util.StringUtils.tokenizeToStringArray(currentPath, "/");
+                if (parts >= segments.length) {
+                    yield "/";
+                }
+                StringBuilder sb = new StringBuilder();
+                for (int i = parts; i < segments.length; i++) {
+                    sb.append('/').append(segments[i]);
+                }
+                if (currentPath.endsWith("/") && sb.length() > 1) {
+                    sb.append('/');
+                }
+                yield sb.isEmpty() ? "/" : sb.toString();
+            }
+            case "PrefixPath" -> {
+                String prefix = args.getOrDefault("prefix", args.get("_genkey_0"));
+                if (prefix == null || prefix.isBlank()) {
+                    yield null;
+                }
+                String p = prefix.trim();
+                if (!p.startsWith("/")) {
+                    p = "/" + p;
+                }
+                if (p.endsWith("/") && currentPath.startsWith("/")) {
+                    p = p.substring(0, p.length() - 1);
+                }
+                yield p + (currentPath.startsWith("/") ? currentPath : "/" + currentPath);
+            }
+            case "RewritePath" -> {
+                String regexp = args.getOrDefault("regexp", args.get("_genkey_0"));
+                String replacement = args.getOrDefault("replacement", args.get("_genkey_1"));
+                if (regexp == null || replacement == null) {
+                    yield null;
+                }
+                String normalizedReplacement = replacement.replace("$\\", "$");
+                try {
+                    yield currentPath.replaceAll(regexp, normalizedReplacement);
+                } catch (RuntimeException e) {
+                    yield null;
+                }
+            }
+            case "SetPath" -> {
+                String template = args.getOrDefault("template", args.get("_genkey_0"));
+                if (template == null || template.isBlank()) {
+                    yield null;
+                }
+                String t = template.trim();
+                yield t.startsWith("/") ? t : "/" + t;
+            }
+            default -> null;
+        };
+    }
+
+    /**
+     * 构造 plugin_trace：按 shared -> domain -> path -> service 顺序装配生效插件
+     * （后段同 plugin.id 覆盖前段，与 PluginExecutionFilter / TopologyChainService 同口径），
+     * 并对模拟 exchange 现场求值每个插件的 bypassRules，给出 EXECUTE / BYPASS 决策与命中规则名。
+     */
+    private List<Map<String, Object>> buildPluginTrace(List<Route> routeChain,
+                                                       Route candidateRoute,
+                                                       Route cachedBindingRoute,
+                                                       List<RoutePluginBinding> cachedRouteBindings,
+                                                       ServerWebExchange exchange) {
+        record TraceCandidate(Long pluginDbId, String pluginId, String pluginName,
+                              String scope, String routeId, String effectiveConfig) {}
+
+        List<TraceCandidate> ordered = new ArrayList<>();
+        Map<Long, Integer> indexByPluginDbId = new LinkedHashMap<>();
+
+        // 1. SHARED 段（仅 ENABLED）
+        for (SharedChainService.SharedPlacement placement : sharedChainService.listPlacements()) {
+            Plugin plugin = placement.definition();
+            if (plugin == null || !"ENABLED".equals(plugin.getStatus())) {
+                continue;
+            }
+            RoutePluginBinding pos = placement.position();
+            String effectiveCfg = EffectiveConfigs.merge(plugin.getConfig(),
+                    pos != null ? pos.getBindingConfig() : null);
+            String pid = !isBlank(plugin.getPluginId()) ? plugin.getPluginId()
+                    : (plugin.getId() != null ? String.valueOf(plugin.getId()) : null);
+            int idx = ordered.size();
+            ordered.add(new TraceCandidate(plugin.getId(), pid, plugin.getPluginName(),
+                    "SHARED", null, effectiveCfg));
+            if (plugin.getId() != null) {
+                indexByPluginDbId.put(plugin.getId(), idx);
+            }
+        }
+
+        // 2. ROUTE 段：按 domain -> path -> service 顺序（复用 cachedRouteBindings 避免重复查询）
+        for (Route r : routeChain) {
+            if (r == null || candidateRoute == r || r.getId() == null) { // NOPMD CompareObjectsWithEquals 候选同一性判断
+                continue;
+            }
+            List<RoutePluginBinding> bindings;
+            if (cachedBindingRoute != null && r.getId().equals(cachedBindingRoute.getId())) {
+                bindings = cachedRouteBindings == null ? List.of() : cachedRouteBindings;
+            } else {
+                bindings = bindingMapper.selectList(new LambdaQueryWrapper<RoutePluginBinding>()
+                        .eq(RoutePluginBinding::getRouteId, r.getId())
+                        .orderByAsc(RoutePluginBinding::getSortOrder)
+                        .orderByAsc(RoutePluginBinding::getId));
+            }
+            for (RoutePluginBinding binding : bindings) {
+                Plugin plugin = binding.getPluginId() == null ? null : pluginService.getById(binding.getPluginId());
+                if (plugin != null && !"ENABLED".equals(plugin.getStatus())) {
+                    continue;
+                }
+                Long dbId = binding.getPluginId();
+                // 覆盖前段（SHARED 或祖先路由）的同定义插件
+                if (dbId != null && indexByPluginDbId.containsKey(dbId)) {
+                    ordered.set(indexByPluginDbId.get(dbId), null);
+                }
+                String effectiveCfg = EffectiveConfigs.merge(
+                        plugin != null ? plugin.getConfig() : null, binding.getBindingConfig());
+                String pid = plugin != null && !isBlank(plugin.getPluginId())
+                        ? plugin.getPluginId()
+                        : (dbId != null ? String.valueOf(dbId) : null);
+                int idx = ordered.size();
+                ordered.add(new TraceCandidate(dbId, pid,
+                        plugin != null ? plugin.getPluginName() : null,
+                        "ROUTE", String.valueOf(r.getId()), effectiveCfg));
+                if (dbId != null) {
+                    indexByPluginDbId.put(dbId, idx);
+                }
+            }
+        }
+
+        // 3. 对每条生效插件求值 bypassRules
+        List<Map<String, Object>> trace = new ArrayList<>();
+        for (TraceCandidate c : ordered) {
+            if (c == null) {
+                continue;
+            }
+            List<BypassRule> rules = RequestBypassEvaluator.parseEnabledRules(c.effectiveConfig());
+            java.util.Optional<BypassRule> hit = RequestBypassEvaluator.findMatchingRule(exchange, rules);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("plugin_id", c.pluginId());
+            item.put("plugin_name", c.pluginName());
+            item.put("scope", c.scope());
+            item.put("route_id", c.routeId());
+            item.put("decision", hit.isPresent() ? "BYPASS" : "EXECUTE");
+            item.put("matched_bypass_rule", hit.map(r -> isBlank(r.getName()) ? "unnamed" : r.getName()).orElse(null));
+            trace.add(item);
+        }
+        return trace;
     }
 
     private static boolean isBlank(String value) {

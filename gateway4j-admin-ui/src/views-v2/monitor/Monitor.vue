@@ -129,6 +129,17 @@
               <span class="up-name">{{ r.name }}</span>
               <span class="up-state" :class="{ 'is-bad': r.state === 'warn' }">{{ r.label }}</span>
               <span v-if="r.ms" class="up-ms">{{ r.ms }}</span>
+              <FcButton
+                variant="text"
+                size="sm"
+                class="up-locate-btn"
+                :title="t('v2.diagnostics.locateInTopology')"
+                :aria-label="t('v2.diagnostics.locateInTopology')"
+                :data-testid='"mon-up-locate-" + r.id'
+                @click="openRouteDetail(r.id)"
+              >
+                <FcIcon name="ri-node-tree" :size="13" />
+              </FcButton>
             </div>
             <div v-if="upBadN > 0" class="up-bad" data-testid="mon-up-bad">
               <FcIcon name="ri-error-warning-line" :size="13" />
@@ -198,6 +209,18 @@
           <span class="slow-bar" aria-hidden="true">
             <i v-if="r.barPct" class="slow-bar-fill" :class="r.cls" :data-testid='"mon-slow-pbar-" + r.id' :style="{ width: r.barPct }"></i>
           </span>
+          <FcButton
+            variant="text"
+            size="sm"
+            class="slow-locate-btn"
+            :title="t('v2.diagnostics.locateInTopology')"
+            :aria-label="t('v2.diagnostics.locateInTopology')"
+            :data-testid='"mon-slow-locate-" + r.id'
+            @click.stop="openRouteDetail(r.id)"
+          >
+            <FcIcon name="ri-node-tree" :size="13" />
+            <span class="slow-locate-label">{{ t('v2.diagnostics.locateInTopology') }}</span>
+          </FcButton>
         </div>
         <span v-if="!trafficFailed && !slowRows.length" class="mon-empty" data-testid="mon-slow-empty">{{ t('v2.monitor.slowEmpty') }}</span>
       </div>
@@ -212,7 +235,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { FcIcon, FcSection, FcSectionCard, FcSectionHeader, FcSegmented, FcSwitch, FcTag } from '@/components'
+import { FcButton, FcIcon, FcSection, FcSectionCard, FcSectionHeader, FcSegmented, FcSwitch, FcTag } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import MetricSourceBadge from '@/components-v2/feedback/MetricSourceBadge.vue'
 import RecentErrorLogsCard from './components/RecentErrorLogsCard.vue'
@@ -761,19 +784,21 @@ onUnmounted(() => {
   &.is-bad { color: var(--app-color-warning-text); }
 }
 .up-ms { flex: none; min-width: 52px; text-align: right; font-size: 11.5px; color: var(--app-text-tertiary); font-variant-numeric: tabular-nums; }
+.up-locate-btn { flex: none; padding: 2px 4px; }
 .up-bad { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-color-warning-text); }
 .pbar-track { height: 6px; overflow: hidden; background: var(--app-bg-muted); border-radius: var(--app-radius-full); }
 .pbar-fill { display: block; height: 100%; background: var(--app-primary); border-radius: var(--app-radius-full); }
 
 /* —— 慢路由 Top5 —— */
 .slow-row {
-  display: grid; grid-template-columns: 20px 170px minmax(0, 1fr) 70px 200px;
+  display: grid; grid-template-columns: 20px 170px minmax(0, 1fr) 70px 160px auto;
   align-items: center; gap: 10px; font-size: 12.5px;
   /* OPT-1：行可单击下钻，指针 + focus-ring token（Wizard wiz-chip 同款，无新样式体系） */
   cursor: pointer;
 
   &:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; }
 }
+.slow-locate-btn { padding: 2px 6px; font-size: 11.5px; gap: 4px; }
 .slow-rank { font-size: 11px; color: var(--app-text-tertiary); font-variant-numeric: tabular-nums; }
 .slow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--app-text); font-weight: 500; }
 .slow-path {
@@ -867,7 +892,7 @@ onUnmounted(() => {
    20px 序号/70px 耗值保留定宽 —— 内容仅数字符，且定宽让各行 pbar 左缘对齐）。 */
 @media (max-width: 1280px) {
   .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .slow-row { grid-template-columns: 20px minmax(0, 140px) minmax(0, 1fr) 70px minmax(0, 140px); }
+  .slow-row { grid-template-columns: 20px minmax(0, 140px) minmax(0, 1fr) 70px minmax(0, 120px) auto; }
 }
 /* 760 档（手机）：上游行名称改弹性（ellipsis 让位给状态/耗时）；慢路由行藏 pbar、
    path 折到名称下方第二行 —— 375 视口五列单行放不下（实测 464px 溢出根因）。
@@ -875,8 +900,9 @@ onUnmounted(() => {
 @media (max-width: 760px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .up-name { flex: 1 1 auto; width: auto; min-width: 0; }
-  .slow-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; }
+  .slow-row { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 8px; }
   .slow-bar { display: none; }
+  .slow-locate-label { display: none; }
   .slow-path { grid-column: 2; grid-row: 2; }
   .ts-charts { grid-template-columns: minmax(0, 1fr); }
   .ts-toolbar { flex-wrap: wrap; }

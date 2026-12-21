@@ -177,4 +177,51 @@ class RequestBypassEvaluatorTest {
         assertFalse(wrapped.skip(MockServerWebExchange.from(
                 MockServerHttpRequest.get("http://a.com/_dingtalk/login?redirect=/").build())));
     }
+
+    @Test
+    void findMatchingRuleAndMatchesRuleAndParseAllRules() {
+        String cfg = """
+                {
+                  "bypassRules": [
+                    {
+                      "name": "禁用规则",
+                      "enabled": false,
+                      "conditions": [{"type": "URL", "operator": "PREFIX", "value": "/health"}]
+                    },
+                    {
+                      "name": "健康检查",
+                      "enabled": true,
+                      "conditions": [{"type": "URL", "operator": "PREFIX", "value": "/health"}]
+                    },
+                    {
+                      "name": "静态资源",
+                      "enabled": true,
+                      "conditions": [{"type": "URL", "operator": "EXT", "value": ".js"}]
+                    }
+                  ]
+                }
+                """;
+        List<BypassRule> allRules = RequestBypassEvaluator.parseAllRules(cfg);
+        assertEquals(3, allRules.size());
+        assertFalse(allRules.get(0).isEnabled());
+
+        MockServerWebExchange healthReq = MockServerWebExchange.from(
+                MockServerHttpRequest.get("http://a.com/health/live").build());
+
+        // 禁用规则 matchesRule 返回 false
+        assertFalse(RequestBypassEvaluator.matchesRule(healthReq, allRules.get(0)));
+        // 启用规则 matchesRule 返回 true
+        assertTrue(RequestBypassEvaluator.matchesRule(healthReq, allRules.get(1)));
+        assertFalse(RequestBypassEvaluator.matchesRule(healthReq, allRules.get(2)));
+
+        // findMatchingRule 命中第一条启用规则
+        var matched = RequestBypassEvaluator.findMatchingRule(healthReq, allRules);
+        assertTrue(matched.isPresent());
+        assertEquals("健康检查", matched.get().getName());
+
+        // 无命中返回 Optional.empty()
+        MockServerWebExchange apiReq = MockServerWebExchange.from(
+                MockServerHttpRequest.get("http://a.com/api/orders").build());
+        assertTrue(RequestBypassEvaluator.findMatchingRule(apiReq, allRules).isEmpty());
+    }
 }

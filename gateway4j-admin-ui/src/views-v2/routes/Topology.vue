@@ -75,6 +75,16 @@
                 <FcIcon name="ri-upload-2-line" :size="13" />
                 <span>{{ t('common.import') }}</span>
               </FcButton>
+              <FcButton
+                v-if="!failed && draftCount > 0 && canEditRoutePerm"
+                variant="primary"
+                size="sm"
+                data-testid="rt-pending-publish-btn"
+                @click="pendingPublishOpen = true"
+              >
+                <FcIcon name="ri-rocket-line" :size="13" />
+                <span>{{ t('v2.pendingPublish.triggerBtn', { n: draftCount }) }}</span>
+              </FcButton>
               <SyncStatusChip v-if="!failed" ref="syncRef" />
             </span>
           </div>
@@ -85,7 +95,7 @@
                appearance squeezed the toolbar into a second line (+38px) and the map jumped
                on every save. It is now an overlay inside the map card (see below), so this
                row's height never changes with save state. -->
-          <div v-if="!failed" class="rt-toolbar-line">
+          <div v-if="!failed" class="rt-toolbar-line" @click="onToolbarClick" @keydown.enter="onToolbarEnter">
             <TopologyToolbar
               :can-edit="canEditRoutePerm"
               @create="goCreateRoute"
@@ -158,6 +168,15 @@
             :data-state="layoutSyncState"
             role="status"
           >{{ layoutSyncText }}</div>
+          <!-- #1 全链路演练结果卡片浮层（左下角，不遮挡工具条与右下缩放条） -->
+          <div v-if="simulating || dryRunResult" class="rt-dryrun-overlay" data-testid="rt-dryrun-overlay">
+            <DryRunResultCard
+              :result="dryRunResult"
+              :loading="simulating"
+              @select-route="onDryRunSelectRoute"
+              @close="closeDryRun"
+            />
+          </div>
           <!-- S27-W1: undo bar for pending deletes (same semantics as the list page:
                optimistic removal here, real delete after the 5s window, restore on undo).
                S29-U1: the auto-layout undo row lives in the same bottom-left column (first
@@ -299,6 +318,14 @@
                   />
                 </div>
               </section>
+
+              <!-- 分栏 5：历史版本与一键回滚 -->
+              <RouteVersionPanel
+                v-if="selectedRoute"
+                :route-id="selectedRoute.id"
+                :can-edit="canEditRoutePerm"
+                @rolled-back="reloadAll"
+              />
             </div>
           </template>
           <!-- S26-F4b: gateway selection = shared plugin-chain panel (shared-segment writes only) -->
@@ -346,14 +373,53 @@
       :parent-at-max-depth="createParentAtMaxDepth"
       @created="onRouteCreated"
     />
-    <!-- 缺口①：发布确认弹窗（支持可选变更说明，落审计日志 change_description） -->
+    <!-- 缺口①：发布确认弹窗（含发布前变更对比 publish-diff + 可选变更说明） -->
     <FcDialog
       :open="publishDialog.open"
       :title="t('v2.routes.qaPublishConfirm', { name: publishDialog.name })"
-      width="440px"
+      width="520px"
       @update:open="(v) => { if (!publishDialog.submitting) publishDialog.open = v }"
     >
       <div class="rt-pub-body">
+        <div class="rt-pub-diff" data-testid="rt-publish-diff">
+          <div class="rt-pub-diff-head">{{ t('v2.publishDiff.title') }}</div>
+          <div v-if="publishDialog.diffLoading" class="rt-pub-diff-note" data-testid="rt-publish-diff-loading">
+            <FcIcon name="ri-loader-4-line" :size="14" class="rt-spin" />
+            <span>{{ t('v2.publishDiff.loading') }}</span>
+          </div>
+          <template v-else-if="publishDialog.diff">
+            <div v-if="publishDialog.diff.isFirstPublish" class="rt-pub-diff-note is-info" data-testid="rt-publish-diff-first">
+              <FcIcon name="ri-information-line" :size="14" />
+              <span>{{ t('v2.publishDiff.firstPublish') }}</span>
+            </div>
+            <div v-else-if="publishDialog.diff.changes.length === 0" class="rt-pub-diff-note" data-testid="rt-publish-diff-empty">
+              <FcIcon name="ri-check-line" :size="14" />
+              <span>{{ t('v2.publishDiff.noChanges') }}</span>
+            </div>
+            <ul v-if="publishDialog.diff.changes.length > 0" class="rt-pub-diff-list" data-testid="rt-publish-diff-list">
+              <li v-for="(item, idx) in publishDialog.diff.changes" :key="`${item.field}-${idx}`" class="rt-pub-diff-item">
+                <FcTag size="sm" :color="diffTypeColor(item.type)">
+                  {{ diffTypeLabel(item.type) }}
+                </FcTag>
+                <span class="rt-pub-diff-label">{{ item.label }}</span>
+                <span class="rt-pub-diff-vals">
+                  <template v-if="item.type === 'ADDED'">
+                    <code class="rt-pub-val is-after">{{ item.after ?? '-' }}</code>
+                  </template>
+                  <template v-else-if="item.type === 'REMOVED'">
+                    <code class="rt-pub-val is-before">{{ item.before ?? '-' }}</code>
+                  </template>
+                  <template v-else>
+                    <code class="rt-pub-val is-before">{{ item.before ?? '-' }}</code>
+                    <FcIcon name="ri-arrow-right-line" :size="12" class="rt-pub-arrow" />
+                    <code class="rt-pub-val is-after">{{ item.after ?? '-' }}</code>
+                  </template>
+                </span>
+              </li>
+            </ul>
+          </template>
+        </div>
+
         <label class="rt-pub-label" for="rt-pub-desc">{{ t('v2.routes.publishDescLabel') }}</label>
         <el-input
           id="rt-pub-desc"
@@ -400,6 +466,13 @@
       v-model:open="importDialogOpen"
       @imported="reloadAll"
     />
+    <PendingPublishDrawer
+      v-model="pendingPublishOpen"
+      :routes="routes"
+      :can-publish="canEditRoutePerm"
+      @published="onBulkPublished"
+      @select-route="onPendingSelectRoute"
+    />
   </div>
 </template>
 
@@ -428,10 +501,19 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcDialog, FcEmpty, FcIcon, FcSkeleton, toast } from '@/components'
+import { FcButton, FcDialog, FcEmpty, FcIcon, FcSkeleton, FcTag, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
-import { addCondition, deleteCondition, exportRoutes, listRoutes, sortRoutes, type RouteNode } from '@/api/routes'
+import {
+  addCondition,
+  deleteCondition,
+  exportRoutes,
+  getRoutePublishDiff,
+  getTopologyDiagnostics,
+  listRoutes,
+  sortRoutes,
+  type RouteNode
+} from '@/api/routes'
 import { toYaml } from '@/utils/yamlDump'
 import { fetchDecisionTree } from '@/api/v2'
 import { withTransientRetry } from '@/api/http'
@@ -441,7 +523,13 @@ import RoutePluginPanel from '@/views-v2/plugins/components/RoutePluginPanel.vue
 import SharedChainPanel from '@/views-v2/plugins/components/SharedChainPanel.vue'
 // S26-F1：拓扑地图共用件（布局 composable 配置模式 + 纯展示组件）；LaidNode 供节点事件签名
 import TopologyGraph from '@/components-v2/topology/TopologyGraph.vue'
-import { useTopologyLayout, type LaidNode, type LaidEdge, type TopologyRouteInfo } from '@/components-v2/topology/useTopologyLayout'
+import {
+  useTopologyLayout,
+  type DiagnosticItem,
+  type LaidNode,
+  type LaidEdge,
+  type TopologyRouteInfo
+} from '@/components-v2/topology/useTopologyLayout'
 // S27-W1：布局存储（服务端为主、本机缓存）与单条路由动作（列表页同语义）
 import { createServerTopologyLayoutStore } from '@/utils/topologyLayoutServerStore'
 import type { NodePosition } from '@/utils/topologyLayoutStore'
@@ -457,6 +545,9 @@ import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
 import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
 import RouteCreateDialog from '@/views-v2/routes/components/RouteCreateDialog.vue'
 import RouteImportDialog from '@/views-v2/routes/components/RouteImportDialog.vue'
+import DryRunResultCard, { type DryRunResult } from '@/views-v2/routes/components/DryRunResultCard.vue'
+import RouteVersionPanel from '@/views-v2/routes/components/RouteVersionPanel.vue'
+import PendingPublishDrawer from '@/views-v2/routes/components/PendingPublishDrawer.vue'
 const MAX_DISPATCH_DEPTH = 5
 import type { WhoResolvedPayload } from '@/views-v2/routes/components/whoSimulate'
 
@@ -473,6 +564,11 @@ const topoFailed = ref(false)
 const pluginsDegraded = ref(false)
 const routes = ref<RouteNode[]>([])
 const routesFailed = ref(false)
+const diagnosticsByRoute = ref<Record<string, DiagnosticItem[]>>({})
+const globalDiagnostics = ref<DiagnosticItem[]>([])
+const pendingPublishOpen = ref(false)
+const simulating = ref(false)
+const dryRunResult = ref<DryRunResult | null>(null)
 
 /** 两份都成功才画图；任一失败 → 单一错误条（重试重拉两份，口径同票面） */
 const failed = computed(() => topoFailed.value || routesFailed.value)
@@ -557,7 +653,7 @@ function applyPendingSelect(): void {
 
 async function initLoad(): Promise<void> {
   loading.value = true
-  await Promise.all([loadTopology(), loadRoutes(), layout.load()])
+  await Promise.all([loadTopology(), loadRoutes(), loadDiagnostics(), layout.load()])
   applyPendingSelect()
   // 无 ?select= 深链且拓扑就绪时，默认选中集群网关节点
   if (!disposed && !failed.value && sel.value == null && !hasPendingSelectQuery() && topoNodes.value.length > 0) {
@@ -565,6 +661,25 @@ async function initLoad(): Promise<void> {
   }
   refitAfterLayoutLands() // S27-W1-D1：布局位置落地后补一次适应（修复首图 fit 与位置落地的竞速）
   loading.value = false
+  // #1：支持 ?simulateUrl=... 深链自动填充「谁会接」并触发全链路演练
+  const simUrl = typeof route.query.simulateUrl === 'string' ? route.query.simulateUrl.trim() : ''
+  if (simUrl && !disposed && !failed.value) {
+    const simMethod = typeof route.query.simulateMethod === 'string' && route.query.simulateMethod.trim()
+      ? route.query.simulateMethod.trim().toUpperCase()
+      : 'GET'
+    await nextTick()
+    const input = rootEl.value?.querySelector<HTMLInputElement>('[data-testid="rt-who-input"]')
+    if (input) {
+      input.value = simUrl
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const select = rootEl.value?.querySelector<HTMLSelectElement>('[data-testid="rt-who-method"]')
+    if (select && simMethod) {
+      select.value = simMethod
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    void runDryRun(simUrl, simMethod)
+  }
 }
 
 onMounted(() => {
@@ -649,13 +764,44 @@ async function loadRoutes() {
   }
 }
 
+/** 主动护栏诊断（非致命：失败或旧后端时静默置空） */
+async function loadDiagnostics() {
+  try {
+    const res = (await getTopologyDiagnostics()) as any
+    if (res && typeof res === 'object' && (res.by_route || res.global)) {
+      diagnosticsByRoute.value = res.by_route && typeof res.by_route === 'object' ? res.by_route : {}
+      globalDiagnostics.value = Array.isArray(res.global) ? res.global : []
+    } else if (Array.isArray(res?.issues)) {
+      const byRoute: Record<string, DiagnosticItem[]> = {}
+      const globalList: DiagnosticItem[] = []
+      for (const item of res.issues) {
+        if (item?.route_id) {
+          const key = String(item.route_id)
+          if (!byRoute[key]) byRoute[key] = []
+          byRoute[key].push(item)
+        } else {
+          globalList.push(item)
+        }
+      }
+      diagnosticsByRoute.value = byRoute
+      globalDiagnostics.value = globalList
+    } else {
+      diagnosticsByRoute.value = {}
+      globalDiagnostics.value = []
+    }
+  } catch {
+    diagnosticsByRoute.value = {}
+    globalDiagnostics.value = []
+  }
+}
+
 /**
  * 面板 changed / 错误条重试 / 操作类动作收尾共用：两份各重拉一次（互不拖垮，各自落各自的失败位）。
  * 落定后依次：S27-W1-L4 收敛 removedIds 残留（真删成功后拓扑里已消失的 id；重拉前不清，避免节点闪回）、
  * S27-W1-L8 刷新布局（flush 欠账 + 拉服务端）、S27-W1-N1(e) 补选地址栏 select 还没命中的路由。
  */
 async function reloadBoth(): Promise<void> {
-  await Promise.all([loadTopology(), loadRoutes()])
+  await Promise.all([loadTopology(), loadRoutes(), loadDiagnostics()])
   pruneRemovedIds()
   refreshLayout()
   applyPendingSelect()
@@ -749,6 +895,15 @@ const routeById = computed(() => {
   return map
 })
 
+/** #3：待发布草稿数（拍平路由树统计 status === 'DRAFT'） */
+const draftCount = computed(() => {
+  let count = 0
+  for (const r of routeById.value.values()) {
+    if (r.status === 'DRAFT') count += 1
+  }
+  return count
+})
+
 // ── S26-F3 追加 B/C：gateway 起点模式（无客户端/插件链节点，网关→根路由合成边）+ 紧凑节点 ──
 // S27-W1（A）：positions 选项与组件 prop 同源（见上），连线与画布包围盒跟着覆盖位置走。
 const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
@@ -761,7 +916,9 @@ const { nodes, edges, canvasW, canvasH } = useTopologyLayout({
   positions,
   globalChain,
   globalBypassCount,
-  globalBypassNames
+  globalBypassNames,
+  diagnosticsByRoute,
+  globalDiagnostics
 })
 
 // ── S27-W1（D）：删除撤销期的乐观移除（节点先从地图拿掉，撤销 / 失败回滚放回）──────
@@ -1168,6 +1325,79 @@ function onWhoResolved(p: WhoResolvedPayload): void {
   pulseFocus(n.key)
 }
 
+/** #1：读取工具条当前输入的路径/方法并触发全链路演练结果卡 */
+function readToolbarSimulateInputs(): { path: string; method: string } {
+  const path = rootEl.value?.querySelector<HTMLInputElement>('[data-testid="rt-who-input"]')?.value?.trim() ?? ''
+  const method = rootEl.value?.querySelector<HTMLSelectElement>('[data-testid="rt-who-method"]')?.value || 'GET'
+  return { path, method }
+}
+
+function onToolbarClick(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null
+  if (!target?.closest('[data-testid="rt-who-go"], [data-testid="rt-who-retry"]')) return
+  const { path, method } = readToolbarSimulateInputs()
+  if (path) void runDryRun(path, method)
+}
+
+function onToolbarEnter(e: KeyboardEvent): void {
+  const target = e.target as HTMLElement | null
+  if (!target?.closest('[data-testid="rt-who-input"]')) return
+  const { path, method } = readToolbarSimulateInputs()
+  if (path) void runDryRun(path, method)
+}
+
+async function runDryRun(path: string, method = 'GET'): Promise<void> {
+  const trimmed = path.trim()
+  if (!trimmed || simulating.value) return
+  simulating.value = true
+  try {
+    const { routeSimulate } = await import('@/api/debug')
+    const res = await routeSimulate({ path: trimmed, method, headers: {}, query: {} })
+    if (disposed) return
+    if (res && typeof res === 'object') {
+      dryRunResult.value = res as DryRunResult
+      if (res.matched) {
+        const rid = res.dispatch?.resolved_target?.id || res.route?.id || (res as any).route_id
+        if (rid) {
+          const n = nodes.value.find((x) => x.routeId != null && x.routeId === String(rid))
+          if (n) {
+            selectRouteNode(String(rid))
+            pulseFocus(n.key)
+          }
+        }
+      }
+    } else {
+      dryRunResult.value = null
+    }
+  } catch {
+    if (!disposed) dryRunResult.value = null
+  } finally {
+    if (!disposed) simulating.value = false
+  }
+}
+
+function onDryRunSelectRoute(routeId: string): void {
+  if (!routeId) return
+  selectRouteNode(routeId)
+  const n = nodes.value.find((x) => x.routeId != null && x.routeId === routeId)
+  if (n) pulseFocus(n.key)
+}
+
+function closeDryRun(): void {
+  dryRunResult.value = null
+}
+
+/** #3：待发布抽屉定位路由 / 批量发布收尾 */
+function onPendingSelectRoute(routeId: string): void {
+  pendingPublishOpen.value = false
+  onDryRunSelectRoute(routeId)
+}
+
+function onBulkPublished(): void {
+  reloadAll()
+  syncRef.value?.restartSync()
+}
+
 // ══ S27-W1（B）：「＋」创建入口 → S28-U4b：弹两项菜单，选中后页内弹「新建窗体」═════
 //（URL 不变不跳页；S30-U1 起工具条两钮 / 空状态按钮同走页内窗体 = 共用 openCreateDialog 一份）
 
@@ -1555,19 +1785,83 @@ function onRouteAction(key: string, row: RouteNode): void {
   }
 }
 
+interface NormalizedDiffItem {
+  field: string
+  label: string
+  type: 'ADDED' | 'REMOVED' | 'CHANGED'
+  before: string | null
+  after: string | null
+}
+
+interface NormalizedPublishDiff {
+  isFirstPublish: boolean
+  changes: NormalizedDiffItem[]
+}
+
 const publishDialog = reactive({
   open: false,
   id: '',
   name: '',
   desc: '',
-  submitting: false
+  submitting: false,
+  diffLoading: false,
+  diff: null as NormalizedPublishDiff | null
 })
+
+function diffTypeColor(type: NormalizedDiffItem['type']): 'success' | 'danger' | 'warning' {
+  if (type === 'ADDED') return 'success'
+  if (type === 'REMOVED') return 'danger'
+  return 'warning'
+}
+
+function diffTypeLabel(type: NormalizedDiffItem['type']): string {
+  if (type === 'ADDED') return t('v2.publishDiff.added')
+  if (type === 'REMOVED') return t('v2.publishDiff.removed')
+  return t('v2.publishDiff.changed')
+}
 
 function openPublishDialog(id: string, name: string): void {
   publishDialog.id = id
   publishDialog.name = name || id
   publishDialog.desc = ''
+  publishDialog.diff = null
+  publishDialog.diffLoading = true
   publishDialog.open = true
+  void loadPublishDiff(id)
+}
+
+async function loadPublishDiff(id: string): Promise<void> {
+  try {
+    const raw = (await getRoutePublishDiff(id)) as any
+    if (publishDialog.id !== id || !publishDialog.open) return
+    const isFirstPublish = Boolean(raw?.is_first_publish)
+    const rawList = Array.isArray(raw?.changes) ? raw.changes : Array.isArray(raw?.fields) ? raw.fields : []
+    const changes: NormalizedDiffItem[] = rawList.map((item: any) => {
+      const before = item?.before !== undefined ? item.before : (item?.from ?? null)
+      const after = item?.after !== undefined ? item.after : (item?.to ?? null)
+      const rawType = String(item?.type ?? '').toUpperCase()
+      const type: NormalizedDiffItem['type'] =
+        rawType === 'ADDED' || rawType === 'REMOVED' || rawType === 'CHANGED'
+          ? rawType
+          : before == null && after != null
+            ? 'ADDED'
+            : before != null && after == null
+              ? 'REMOVED'
+              : 'CHANGED'
+      return {
+        field: String(item?.field ?? ''),
+        label: String(item?.label ?? item?.field ?? ''),
+        type,
+        before: before == null ? null : String(before),
+        after: after == null ? null : String(after)
+      }
+    })
+    publishDialog.diff = { isFirstPublish, changes }
+  } catch {
+    if (publishDialog.id === id) publishDialog.diff = null
+  } finally {
+    if (publishDialog.id === id) publishDialog.diffLoading = false
+  }
 }
 
 async function confirmPublishDialog(): Promise<void> {
@@ -1715,6 +2009,120 @@ function onOverviewAction(key: string): void {
 }
 .rt-skeleton {
   padding: 16px;
+}
+
+/* #1 全链路演练结果卡片浮层（左下角，不遮挡工具条与右下缩放条） */
+.rt-dryrun-overlay {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 7;
+  width: min(460px, calc(100% - 24px));
+  max-height: 62%;
+  overflow-y: auto;
+  border-radius: var(--app-radius-md);
+  box-shadow: var(--app-shadow-lg);
+}
+
+/* #2 发布前变更对比区块（发布确认弹窗内） */
+.rt-pub-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rt-pub-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+}
+.rt-pub-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--app-bg-muted);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-md);
+}
+.rt-pub-diff-head {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
+.rt-pub-diff-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+
+  &.is-info {
+    color: var(--app-primary);
+  }
+}
+.rt-spin {
+  animation: rt-rotate 1s linear infinite;
+}
+@keyframes rt-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rt-pub-diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.rt-pub-diff-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-sm);
+  font-size: 12px;
+}
+.rt-pub-diff-label {
+  font-weight: 500;
+  color: var(--app-text-primary);
+}
+.rt-pub-diff-vals {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+  max-width: 100%;
+}
+.rt-pub-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: var(--app-radius-sm);
+  word-break: break-all;
+
+  &.is-before {
+    color: var(--app-color-danger-text-on-tint);
+    background: color-mix(in srgb, var(--app-color-danger) 10%, transparent);
+    text-decoration: line-through;
+  }
+  &.is-after {
+    color: var(--app-color-success-text);
+    background: color-mix(in srgb, var(--app-color-success) 10%, transparent);
+  }
+}
+.rt-pub-arrow {
+  color: var(--app-text-tertiary);
 }
 
 /* S27-W1：删除撤销条 —— 地图卡底部浮层（列表页同语义；真删在途时撤销钮禁用） */

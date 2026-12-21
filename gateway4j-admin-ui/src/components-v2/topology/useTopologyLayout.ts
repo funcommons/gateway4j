@@ -12,6 +12,18 @@ import type { NodePosition } from '@/utils/topologyLayoutStore'
 /** i18n 文案函数（vue-i18n Composer t 同形；不新增文案 key） */
 export type TopologyText = (key: string, named?: Record<string, unknown>) => string
 
+/** 主动护栏诊断单条告警（后端 /v1/routes/diagnostics 返回） */
+export interface DiagnosticItem {
+  code?: string
+  severity: 'ERROR' | 'WARN' | 'INFO' | string
+  route_id?: string | null
+  plugin_id?: string | null
+  title?: string | null
+  detail?: string | null
+  message?: string | null
+  suggestion?: string | null
+}
+
 /** S26-F2 配置模式数据源：listRoutes() 展平后的路由信息索引 */
 export interface TopologyRouteInfo {
   name?: string
@@ -70,6 +82,12 @@ export interface LaidNode {
   /** 当前节点启用放行规则数（全插件聚合，仅 > 0 时在节点显性展示） */
   bypassCount?: number
   bypassTitle?: string
+  /** 主动护栏诊断告警数（仅 > 0 时在节点展示） */
+  diagnosticCount?: number
+  /** 主动护栏诊断最高严重级 */
+  diagnosticSeverity?: 'ERROR' | 'WARN'
+  /** 主动护栏诊断悬停明细（多行：[title] detail -> suggestion） */
+  diagnosticTitle?: string
   /** S17-U3 S-10：草稿路由（topology.route_status==='DRAFT'，可选字段旧后端缺省 → false）
    *  —— 节点降饱和 + 「草稿」角标；草稿未注册到网关，画成同样执行节点会误导 */
   draft: boolean
@@ -283,6 +301,10 @@ interface TopologyLayoutOptions {
   globalBypassCount?: Ref<number>
   /** 网关全局插件链启用的放行规则名称列表（悬停提示） */
   globalBypassNames?: Ref<string[]>
+  /** 按路由 ID 分组的主动护栏诊断告警 */
+  diagnosticsByRoute?: Ref<Record<string, DiagnosticItem[]>>
+  /** 全局（共享段 / 网关级）主动护栏诊断告警 */
+  globalDiagnostics?: Ref<DiagnosticItem[]>
 }
 interface TopologyLayoutResult { nodes: ComputedRef<LaidNode[]>; edges: ComputedRef<LaidEdge[]>; canvasW: ComputedRef<number>; canvasH: ComputedRef<number> }
 
@@ -330,23 +352,45 @@ export function useTopologyLayout(
     const base = (p: Partial<LaidNode> & Pick<LaidNode, 'key' | 'eid' | 'kind' | 'name' | 'icon'>): LaidNode =>
       ({ typeLabel: '', meta: '', showStats: false, qpsText: '', p95Text: '', up: null, routeId: null, plugins: null, draft: false, routeStatus: null, x: colX(0), y: TOP_PAD, w: KIND_W.client, h: 40, ...p })
 
+    const summarizeDiagnostics = (
+      items?: DiagnosticItem[] | null
+    ): Pick<LaidNode, 'diagnosticCount' | 'diagnosticSeverity' | 'diagnosticTitle'> => {
+      if (!Array.isArray(items) || items.length === 0) return {}
+      const hasError = items.some((d) => String(d.severity ?? '').toUpperCase() === 'ERROR')
+      const lines = items.map((d) => {
+        const title = (d.title ?? d.code ?? '').trim()
+        const detail = (d.detail ?? d.message ?? '').trim()
+        const suggestion = (d.suggestion ?? '').trim()
+        const head = title ? `[${title}] ${detail}` : detail
+        return suggestion ? `${head} -> ${suggestion}` : head
+      })
+      return {
+        diagnosticCount: items.length,
+        diagnosticSeverity: hasError ? 'ERROR' : 'WARN',
+        diagnosticTitle: lines.join('\n')
+      }
+    }
+
     const gwChain = options.globalChain?.value
     const gwBypassCount = Number(options.globalBypassCount?.value ?? 0)
     const gwBypassNames: string[] = Array.isArray(options.globalBypassNames?.value)
       ? options.globalBypassNames.value
       : []
+    const gwDiag = summarizeDiagnostics(options.globalDiagnostics?.value)
+    const diagMap = options.diagnosticsByRoute?.value
     const laid: LaidNode[] = gwOrigin
       // S26-F3 追加 B：gateway 起点 —— 唯一固定节点「网关集群」（传入 globalChain 时展示插件数，h=52 紧凑对齐）
       ? [
           base({
             key: 'gateway', eid: 'gw', kind: 'gateway', name: text('v2.overview.nodeGateway'), icon: 'ri-cpu-line',
-            x: colX(0), w: KIND_W.gateway, h: (gwChain != null || gwBypassCount > 0) ? 52 : 40,
+            x: colX(0), w: KIND_W.gateway, h: (gwChain != null || gwBypassCount > 0 || (gwDiag.diagnosticCount ?? 0) > 0) ? 52 : 40,
             ...(gwChain != null
               ? { compact: true, pluginCount: gwChain.length, pluginTitle: gwChain.join(' → ') }
               : {}),
             ...(gwBypassCount > 0
               ? { compact: true, bypassCount: gwBypassCount, bypassTitle: gwBypassNames.join('\n') }
-              : {})
+              : {}),
+            ...((gwDiag.diagnosticCount ?? 0) > 0 ? { compact: true, ...gwDiag } : {})
           })
         ]
       : [
@@ -541,6 +585,7 @@ export function useTopologyLayout(
               bypassTitle: Array.isArray((raw as any).bypass_names) ? (raw as any).bypass_names.join('\n') : ''
             }
           : {}),
+        ...summarizeDiagnostics(diagMap?.[raw.id]),
         draft,
         routeStatus,
         // S27-F1a：遮蔽预警透传（配置模式 routeInfo 条目；无预警 / 指标模式 → undefined 不渲染）

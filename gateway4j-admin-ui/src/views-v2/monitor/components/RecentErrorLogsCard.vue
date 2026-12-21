@@ -43,6 +43,19 @@
             <span class="mon-err-time">{{ fmtTime(item.ts, item.ts_iso) }}</span>
             <span v-if="item.app" class="mon-err-app-tag">{{ shortApp(item.app) }}</span>
             <span class="mon-err-msg" :title="item.message">{{ item.message || item.logger }}</span>
+            <FcButton
+              v-if="hasTopologyTarget(item)"
+              variant="text"
+              size="sm"
+              class="mon-err-locate-btn"
+              :title="t('v2.diagnostics.locateInTopology')"
+              :aria-label="t('v2.diagnostics.locateInTopology')"
+              data-testid="mon-err-locate"
+              @click.stop="locateInTopology(item)"
+            >
+              <FcIcon name="ri-node-tree" :size="13" />
+              <span>{{ t('v2.diagnostics.locateInTopology') }}</span>
+            </FcButton>
             <button
               v-if="item.trace_id"
               type="button"
@@ -93,16 +106,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { FcButton, FcDialog, FcIcon, FcSection, FcSegmented } from '@/components'
 import { fetchRecentErrorLogs, fetchTraceLogs, type ErrorLogItem } from '@/api/v2'
 
+type ErrorLogRow = ErrorLogItem & {
+  uri?: string | null
+  path?: string | null
+  route_id?: string | number | null
+  routeId?: string | number | null
+}
+
 const { t } = useI18n()
+const router = useRouter()
 
 const level = ref<'ERROR' | 'WARN'>('ERROR')
 const app = ref<string>('')
 const keyword = ref('')
 const loading = ref(false)
-const logs = ref<ErrorLogItem[]>([])
+const logs = ref<ErrorLogRow[]>([])
 const expandedIdx = ref<number | null>(null)
 
 const traceOpen = ref(false)
@@ -141,6 +163,36 @@ async function loadLogs() {
 
 function toggleExpand(idx: number) {
   expandedIdx.value = expandedIdx.value === idx ? null : idx
+}
+
+function extractPathFromMessage(message?: string | null): string | undefined {
+  if (!message) return undefined
+  const kvMatch = message.match(/\b(?:uri|path)=([^\s,;)\]]+)/i)
+  if (kvMatch?.[1]) return kvMatch[1]
+  const httpMatch = message.match(/\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(\/[^\s,;)\]]+)/)
+  return httpMatch?.[1]
+}
+
+function buildTopologyQuery(item: ErrorLogRow): Record<string, string> | null {
+  const rawRouteId = item.route_id ?? item.routeId
+  const select = rawRouteId != null && String(rawRouteId).trim() ? String(rawRouteId).trim() : undefined
+  const rawUrl = item.uri || item.path || extractPathFromMessage(item.message)
+  const simulateUrl = rawUrl && rawUrl.trim() ? rawUrl.trim() : undefined
+  if (!select && !simulateUrl) return null
+  const query: Record<string, string> = {}
+  if (select) query.select = select
+  if (simulateUrl) query.simulateUrl = simulateUrl
+  return query
+}
+
+function hasTopologyTarget(item: ErrorLogRow): boolean {
+  return buildTopologyQuery(item) !== null
+}
+
+function locateInTopology(item: ErrorLogRow): void {
+  const query = buildTopologyQuery(item)
+  if (!query) return
+  void router.push({ path: '/v2/routes/topology', query })
 }
 
 async function openTrace(traceId: string) {
@@ -298,6 +350,13 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--app-text);
+}
+
+.mon-err-locate-btn {
+  flex: none;
+  padding: 2px 6px;
+  font-size: 11px;
+  gap: 4px;
 }
 
 .mon-err-trace-btn {

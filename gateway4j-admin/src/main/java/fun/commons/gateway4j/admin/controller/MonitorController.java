@@ -10,8 +10,12 @@ import fun.commons.gateway4j.admin.service.RouteSimulateService;
 import fun.commons.gateway4j.admin.service.RouteTrafficSummaryService;
 import fun.commons.gateway4j.admin.service.TopologyChainService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
+import fun.commons.gateway4j.admin.service.UpstreamPolicyGuard;
 import fun.commons.gateway4j.common.model.Route;
 import fun.commons.gateway4j.common.model.RouteCondition;
+import fun.commons.gateway4j.engine.plugin.chain.BypassRule;
+import fun.commons.gateway4j.engine.plugin.chain.RequestBypassEvaluator;
+import fun.commons.gateway4j.engine.route.simulate.SimulatedServerWebExchange;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -38,6 +42,14 @@ public class MonitorController {
     private final TopologyChainService topologyChainService;
     @Autowired(required = false)
     private RecentErrorLogService recentErrorLogService;
+    @Autowired(required = false)
+    private UpstreamPolicyGuard upstreamPolicyGuard;
+
+    private static final java.time.Duration PROBE_TIMEOUT = java.time.Duration.ofSeconds(3);
+    private static final java.net.http.HttpClient PROBE_HTTP_CLIENT = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(PROBE_TIMEOUT)
+            .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+            .build();
 
     public MonitorController(RouteService routeService,
                              RouteConditionMapper conditionMapper,
@@ -466,6 +478,265 @@ public class MonitorController {
         }
         return ApiResponse.success(recentErrorLogService.queryTraceLogs(traceId, level, keyword));
     }
+
+    /**
+     * 在线测试放行规则（Feature #4）：基于模拟请求逐条评估 bypassRules 命中情况。
+     */
+    @Operation(
+            summary = "在线测试插件放行规则（Bypass Rules）",
+            description = "根据提供的模拟请求（URL/方法/Host/请求头/查询参数/Cookie/客户端 IP），使用引擎同源求值器逐条评估放行规则是否命中。"
+    )
+    @fun.commons.framework4j.ratelimit.annotation.RateLimit(limit = 30, window = "1m", scope = "ip")
+    @PostMapping("/test-bypass")
+    public ApiResponse<Map<String, Object>> testBypass(@RequestBody TestBypassRequest request) {
+        List<BypassRule> rules = RequestBypassEvaluator.parseRulesFromList(
+                request != null ? request.rules() : null);
+
+        SimulatedServerWebExchange exchange = buildBypassTestExchange(request);
+
+        boolean anyMatched = false;
+        String matchedRuleName = null;
+        List<Map<String, Object>> results = new ArrayList<>(rules.size());
+        for (int i = 0; i < rules.size(); i++) {
+            BypassRule rule = rules.get(i);
+            boolean hit = RequestBypassEvaluator.matchesRule(exchange, rule);
+            if (hit && !anyMatched) {
+                anyMatched = true;
+                matchedRuleName = (rule.getName() != null && !rule.getName().isBlank())
+                        ? rule.getName() : ("Rule #" + (i + 1));
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("index", i);
+            item.put("name", rule.getName());
+            item.put("enabled", rule.isEnabled());
+            item.put("matched", hit);
+            results.add(item);
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("matched", anyMatched);
+        data.put("matched_rule", matchedRuleName);
+        data.put("results", results);
+        return ApiResponse.success(data);
+    }
+
+    /**
+     * 上游连通性即时探测（Feature #5）：经 SSRF 安全守卫校验后执行 3s 超时 HTTP HEAD（失败时回退 TCP 建连探测）。
+     */
+    @Operation(
+            summary = "上游服务连通性即时探测",
+            description = "支持直接传入 `upstream_url` 或按 `route_id` 查询路由上游地址，先经出站安全守卫（SSRF 防护）校验，再发起 3 秒超时轻量 HTTP HEAD 探测（协议异常时回退 TCP 建连检查）。"
+    )
+    @fun.commons.framework4j.ratelimit.annotation.RateLimit(limit = 30, window = "1m", scope = "ip")
+    @PostMapping("/upstream-probe")
+    public ApiResponse<Map<String, Object>> upstreamProbe(@RequestBody UpstreamProbeRequest request) {
+        String targetUrl = resolveProbeTargetUrl(request);
+        if (targetUrl == null || targetUrl.isBlank()) {
+            return ApiResponse.success(probeResponse(false, null, 0L,
+                    "缺少上游地址（请提供 upstream_url 或有效的 route_id）", null));
+        }
+
+        UpstreamPolicyGuard policy = upstreamPolicyGuard != null ? upstreamPolicyGuard : new UpstreamPolicyGuard();
+        if (policy.blocked(targetUrl)) {
+            return ApiResponse.success(probeResponse(false, null, 0L,
+                    "目标地址被安全策略禁止（SSRF 防护拦截）", targetUrl));
+        }
+
+        long startNanos = System.nanoTime();
+        java.net.URI uri;
+        try {
+            uri = java.net.URI.create(targetUrl);
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.success(probeResponse(false, null, 0L,
+                    "上游地址格式非法: " + e.getMessage(), targetUrl));
+        }
+
+        try {
+            java.net.http.HttpRequest headReq = java.net.http.HttpRequest.newBuilder(uri)
+                    .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody())
+                    .timeout(PROBE_TIMEOUT)
+                    .build();
+            java.net.http.HttpResponse<Void> resp = PROBE_HTTP_CLIENT.send(
+                    headReq, java.net.http.HttpResponse.BodyHandlers.discarding());
+            long latencyMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+            int status = resp.statusCode();
+            boolean reachable = status < 500;
+            return ApiResponse.success(probeResponse(reachable, status, latencyMs,
+                    reachable ? null : "上游返回 HTTP " + status, targetUrl));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            long latencyMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+            return ApiResponse.success(probeResponse(false, null, latencyMs, "探测被中断", targetUrl));
+        } catch (Exception headEx) {
+            // 非拒连/非域名解析失败时，回退轻量 TCP 建连探测（兼容非标准 HTTP/拒 HEAD 上游）
+            if (!isDefinitiveConnectFailure(headEx) && tryTcpConnect(uri)) {
+                long latencyMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+                return ApiResponse.success(probeResponse(true, null, latencyMs, null, targetUrl));
+            }
+            long latencyMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+            return ApiResponse.success(probeResponse(false, null, latencyMs,
+                    describeProbeError(headEx), targetUrl));
+        }
+    }
+
+    private SimulatedServerWebExchange buildBypassTestExchange(TestBypassRequest request) {
+        String rawUrl = request != null && request.url() != null ? request.url().trim() : "/";
+        String method = request != null && request.method() != null && !request.method().isBlank()
+                ? request.method().trim().toUpperCase(Locale.ROOT) : "GET";
+
+        String pathWithQuery = rawUrl.isEmpty() ? "/" : rawUrl;
+        String extractedHost = null;
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+            try {
+                java.net.URI uri = java.net.URI.create(rawUrl);
+                extractedHost = uri.getHost();
+                if (extractedHost != null && uri.getPort() > 0) {
+                    extractedHost = extractedHost + ":" + uri.getPort();
+                }
+                String rawPath = uri.getRawPath();
+                String rawQuery = uri.getRawQuery();
+                pathWithQuery = (rawPath == null || rawPath.isEmpty() ? "/" : rawPath)
+                        + (rawQuery != null && !rawQuery.isEmpty() ? "?" + rawQuery : "");
+            } catch (IllegalArgumentException ignored) {
+                // 保持原始 pathWithQuery
+            }
+        }
+
+        Map<String, String> headers = new LinkedHashMap<>();
+        if (request != null && request.headers() != null) {
+            headers.putAll(request.headers());
+        }
+        boolean hasHostHeader = headers.keySet().stream().anyMatch(k -> "Host".equalsIgnoreCase(k));
+        if (request != null && request.host() != null && !request.host().isBlank()) {
+            headers.keySet().removeIf(k -> "Host".equalsIgnoreCase(k));
+            headers.put("Host", request.host().trim());
+        } else if (!hasHostHeader && extractedHost != null && !extractedHost.isBlank()) {
+            headers.put("Host", extractedHost);
+        }
+
+        if (request != null && request.cookies() != null && !request.cookies().isEmpty()) {
+            StringBuilder cookieSb = new StringBuilder();
+            String existingCookieKey = headers.keySet().stream()
+                    .filter(k -> "Cookie".equalsIgnoreCase(k)).findFirst().orElse(null);
+            if (existingCookieKey != null && headers.get(existingCookieKey) != null
+                    && !headers.get(existingCookieKey).isBlank()) {
+                cookieSb.append(headers.get(existingCookieKey).trim());
+                headers.remove(existingCookieKey);
+            }
+            for (Map.Entry<String, String> e : request.cookies().entrySet()) {
+                if (e.getKey() == null || e.getKey().isBlank()) {
+                    continue;
+                }
+                if (cookieSb.length() > 0) {
+                    cookieSb.append("; ");
+                }
+                cookieSb.append(e.getKey().trim()).append('=')
+                        .append(e.getValue() == null ? "" : e.getValue());
+            }
+            if (cookieSb.length() > 0) {
+                headers.put("Cookie", cookieSb.toString());
+            }
+        }
+
+        Map<String, String> query = request != null && request.query() != null ? request.query() : Map.of();
+        String clientIp = request != null ? request.client_ip() : null;
+        return SimulatedServerWebExchange.create(pathWithQuery, method, headers, query, clientIp);
+    }
+
+    private String resolveProbeTargetUrl(UpstreamProbeRequest request) {
+        if (request == null) {
+            return null;
+        }
+        if (request.upstream_url() != null && !request.upstream_url().isBlank()) {
+            return request.upstream_url().trim();
+        }
+        Long routeId = parseLong(request.route_id());
+        if (routeId != null) {
+            Route route = routeService.getById(routeId);
+            if (route != null && route.getUpstreamUrl() != null && !route.getUpstreamUrl().isBlank()) {
+                return route.getUpstreamUrl().trim();
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, Object> probeResponse(boolean reachable, Integer statusCode,
+                                                     long latencyMs, String error, String upstreamUrl) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("reachable", reachable);
+        data.put("status_code", statusCode);
+        data.put("latency_ms", latencyMs);
+        data.put("error", error);
+        data.put("upstream_url", upstreamUrl);
+        return data;
+    }
+
+    private static boolean isDefinitiveConnectFailure(Throwable ex) {
+        for (Throwable cur = ex; cur != null; cur = cur.getCause()) {
+            if (cur instanceof java.net.ConnectException
+                    || cur instanceof java.net.UnknownHostException
+                    || cur instanceof java.nio.channels.UnresolvedAddressException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean tryTcpConnect(java.net.URI uri) {
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        int port = uri.getPort();
+        if (port <= 0) {
+            port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+        }
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress(host, port), (int) PROBE_TIMEOUT.toMillis());
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static String describeProbeError(Throwable ex) {
+        for (Throwable cur = ex; cur != null; cur = cur.getCause()) {
+            if (cur instanceof java.net.ConnectException) {
+                String msg = cur.getMessage();
+                return (msg == null || msg.isBlank()) ? "Connection refused" : msg;
+            }
+        }
+        for (Throwable cur = ex; cur != null; cur = cur.getCause()) {
+            String msg = cur.getMessage();
+            if (msg != null && !msg.isBlank()) {
+                return msg;
+            }
+        }
+        return ex.getClass().getSimpleName();
+    }
+
+    /** Package-private setter for unit tests injecting a custom SSRF guard. */
+    void setUpstreamPolicyGuard(UpstreamPolicyGuard upstreamPolicyGuard) {
+        this.upstreamPolicyGuard = upstreamPolicyGuard;
+    }
+
+    @Schema(description = "插件放行规则在线测试请求体")
+    public record TestBypassRequest(
+            @Schema(description = "待测试的放行规则列表（BypassRule JSON 结构）") List<Map<String, Object>> rules,
+            @Schema(description = "测试请求 URL 或路径（支持完整 http(s):// URL 或 /path?k=v）", example = "https://api.example.com/health?probe=1") String url,
+            @Schema(description = "HTTP 方法（默认 GET）", example = "GET") String method,
+            @Schema(description = "可选，显式覆盖 Host 头", example = "api.example.com") String host,
+            @Schema(description = "可选，模拟请求头") Map<String, String> headers,
+            @Schema(description = "可选，模拟查询参数") Map<String, String> query,
+            @Schema(description = "可选，模拟 Cookie 键值对") Map<String, String> cookies,
+            @Schema(description = "可选，模拟客户端来源 IP", example = "10.0.1.5") String client_ip
+    ) {}
+
+    @Schema(description = "上游服务连通性探测请求体（upstream_url 与 route_id 二选一）")
+    public record UpstreamProbeRequest(
+            @Schema(description = "待探测的上游地址", example = "http://user-service:8080") String upstream_url,
+            @Schema(description = "可选，按路由 ID 查找其 upstream_url 进行探测", example = "2133463966228357122") String route_id
+    ) {}
 
     /**
      * 路由模拟请求体（S13-B4 起全部可选）：path/method/headers/query 为模拟请求

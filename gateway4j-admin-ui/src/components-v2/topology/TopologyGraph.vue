@@ -104,7 +104,7 @@
           <span class="tn-host-text">{{ n.host }}</span>
         </div>
         <div v-if="n.remark" class="tn-remark" :data-testid="`topo-remark-${n.eid}`" :title="n.remark">{{ n.remark }}</div>
-        <div v-if="n.meta || (n.pluginCount ?? 0) > 0 || (n.filterCount ?? 0) > 0 || (n.predicateCount ?? 0) > 0 || (n.bypassCount ?? 0) > 0" class="tn-sub">
+        <div v-if="n.meta || (n.pluginCount ?? 0) > 0 || (n.filterCount ?? 0) > 0 || (n.predicateCount ?? 0) > 0 || (n.bypassCount ?? 0) > 0 || (n.diagnosticCount ?? 0) > 0" class="tn-sub">
           <span v-if="n.meta" class="tn-meta">{{ n.meta }}</span>
           <span
             v-if="(n.pluginCount ?? 0) > 0"
@@ -141,6 +141,16 @@
           >
             <FcIcon name="ri-shield-check-line" :size="10" />
             <span>{{ t('v2.routeTopology.bypassCount', { n: n.bypassCount }) }}</span>
+          </span>
+          <span
+            v-if="(n.diagnosticCount ?? 0) > 0"
+            class="tn-badge"
+            :class="n.diagnosticSeverity === 'ERROR' ? 'is-diag-error' : 'is-diag-warn'"
+            :data-testid="`topo-diag-count-${n.eid}`"
+            :title="n.diagnosticTitle || undefined"
+          >
+            <FcIcon name="ri-alert-line" :size="10" />
+            <span>{{ t('v2.diagnostics.badge', { n: n.diagnosticCount }) }}</span>
           </span>
         </div>
         <!-- S14-U2 / S23-U2: chain node body — one line for the single list (title = full
@@ -1469,6 +1479,14 @@ onBeforeUnmount(() => {
   &.is-bypass {
     color: var(--app-color-success);
     background: color-mix(in srgb, var(--app-color-success) 14%, transparent);
+  }
+  &.is-diag-error {
+    color: var(--app-color-danger);
+    background: color-mix(in srgb, var(--app-color-danger) 14%, transparent);
+  }
+  &.is-diag-warn {
+    color: var(--app-color-warning);
+    background: color-mix(in srgb, var(--app-color-warning) 16%, transparent);
   }
 }
 .tn-stats {

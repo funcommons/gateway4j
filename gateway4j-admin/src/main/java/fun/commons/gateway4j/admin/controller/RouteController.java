@@ -9,8 +9,10 @@ import fun.commons.framework4j.web.ApiResponse;
 import fun.commons.gateway4j.admin.service.ConfigSyncStatusService;
 import fun.commons.gateway4j.admin.service.RouteBindingService;
 import fun.commons.gateway4j.admin.service.RouteService;
+import fun.commons.gateway4j.admin.service.RouteVersionService;
 import fun.commons.gateway4j.admin.service.ScgRouteDefinitionSupport;
 import fun.commons.gateway4j.admin.service.ShadowCheckService;
+import fun.commons.gateway4j.admin.service.TopologyDiagnosticsService;
 import fun.commons.gateway4j.admin.service.UpstreamHealthProbe;
 import fun.commons.gateway4j.common.constant.ErrorCode;
 import fun.commons.gateway4j.common.exception.BusinessException;
@@ -60,6 +62,10 @@ public class RouteController {
     /** D6：删路由时同步清理 Redis gateway4j:upstream:health 对应 field（可选注入，兼容旧测试桩）。 */
     @Autowired(required = false)
     private UpstreamHealthProbe upstreamHealthProbe;
+    @Autowired(required = false)
+    private RouteVersionService routeVersionService;
+    @Autowired(required = false)
+    private TopologyDiagnosticsService topologyDiagnosticsService;
 
     private final ScgRouteDefinitionSupport scgSupport = new ScgRouteDefinitionSupport();
 
@@ -541,6 +547,49 @@ public class RouteController {
             @RequestBody SortBindingsRequest request) {
         // S23-B4a：body 只认 binding_ids（旧客户端多带的 plugin_phase 由 Jackson 忽略）
         routeBindingService.sortBindings(id, request.bindingIds());
+    }
+
+    @Operation(
+            summary = "拓扑主动护栏诊断（生产红线扫描）",
+            description = "扫描全部路由、分发条件与插件绑定，仅检测 4 条生产级高危红线：已发布路由指向草稿/下线目标（DRAFT_OR_OFFLINE_TARGET）、钉钉插件配置缺失或弱密钥（DINGTALK_INCOMPLETE_CONFIG）、放行规则全量覆盖导致插件失效（OVERLY_BROAD_BYPASS）、同级已发布路由路径遮蔽（PATH_SHADOWING）。"
+    )
+    @GetMapping("/diagnostics")
+    public ApiResponse<TopologyDiagnosticsService.DiagnosticsResult> diagnoseTopology() {
+        return ApiResponse.success(topologyDiagnosticsService.diagnose());
+    }
+
+    @Operation(
+            summary = "查询路由发布前变更对比（publish-diff）",
+            description = "将路由当前数据库配置（含 SCG 准入条件、过滤器、分发条件、路由级插件绑定及生效配置/放行规则）与最近一次已发布快照对比，返回中文可读的变更明细。若尚无历史发布记录则标记 `is_first_publish: true`。"
+    )
+    @GetMapping("/{id}/publish-diff")
+    public ApiResponse<RouteVersionService.PublishDiffResult> publishDiff(
+            @Parameter(description = "路由主键 ID", example = "2133463966228357122") @PathVariable Long id) {
+        return ApiResponse.success(routeVersionService.publishDiff(id));
+    }
+
+    @Operation(
+            summary = "查询路由历史版本列表",
+            description = "按版本号倒序返回指定路由的发布/下线/回滚版本快照历史（默认最近 20 条，最大 100 条）。"
+    )
+    @GetMapping("/{id}/versions")
+    public ApiResponse<List<Map<String, Object>>> listVersions(
+            @Parameter(description = "路由主键 ID", example = "2133463966228357122") @PathVariable Long id,
+            @Parameter(description = "可选，返回条数上限（1~100，默认 20）", example = "20") @RequestParam(defaultValue = "20") int limit) {
+        return ApiResponse.success(routeVersionService.listVersions(id, limit));
+    }
+
+    @Operation(
+            summary = "一键回滚路由至指定历史版本",
+            description = "按历史版本快照恢复路由基础字段、SCG 准入条件/过滤器、分发条件与路由级插件绑定，递增版本号并置为 PUBLISHED，同时记录一条 ROLLBACK 快照并触发数据面热更新。"
+    )
+    @RateLimit(limit = 10, window = "1m", scope = "ip")
+    @PostMapping("/{id}/versions/{version}/rollback")
+    @Auditable(action = "ROLLBACK_ROUTE_VERSION", targetType = "ROUTE", targetIdSpel = "#id")
+    public ApiResponse<Route> rollbackVersion(
+            @Parameter(description = "路由主键 ID", example = "2133463966228357122") @PathVariable Long id,
+            @Parameter(description = "目标历史版本号（config_version）", example = "2") @PathVariable Long version) {
+        return ApiResponse.success(routeVersionService.rollbackToVersion(id, version, resolveActor()));
     }
 
     @Operation(

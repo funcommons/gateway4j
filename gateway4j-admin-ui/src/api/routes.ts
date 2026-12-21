@@ -467,12 +467,16 @@ export interface RouteVersionDto {
   route_id: string
   /** 字符串数字（Long→String 契约） */
   config_version: string
-  /** 'CREATE' | 'PUBLISH' | 'OFFLINE'（其它值页面原样展示） */
+  /** 兼容别名（部分后端返回 version 字段） */
+  version?: string | number
+  /** 'CREATE' | 'PUBLISH' | 'OFFLINE' | 'ROLLBACK'（其它值页面原样展示） */
   change_type: string
   /** 发布时路由全量快照（含 conditions，灰度只读卡数据源） */
   snapshot_data?: Record<string, unknown> | null
   change_description?: string | null
   actor?: string
+  /** epoch ms 或 ISO 字符串 */
+  created_at?: number | string | null
   /** epoch ms */
   published_at?: number | null
 }
@@ -487,6 +491,16 @@ export interface RouteVersionDiffRow {
 /** 版本时间线：某路由全部版本（倒序） */
 export function getRouteVersions(id: string) {
   return envelope<RouteVersionDto[]>(http.get(`/v1/routes/${id}/versions`))
+}
+
+/** 别名：列出路由历史版本 */
+export const listRouteVersions = getRouteVersions
+
+/** 回滚路由到指定历史版本 */
+export function rollbackRoute(id: string, version: string | number) {
+  return envelope<RouteDetail>(
+    http.post(`/v1/routes/${id}/versions/${encodeURIComponent(String(version))}/rollback`)
+  )
 }
 
 /** 相邻版本快照 diff（from/to = config_version） */
@@ -679,4 +693,53 @@ export interface UpstreamProbeResult {
 
 export function probeRouteUpstream(id: string) {
   return envelope<UpstreamProbeResult>(http.post(`/v1/routes/${id}/upstream-probe`))
+}
+
+/** 发布前草稿与线上已发布版本的差异项 */
+export interface RoutePublishDiffField {
+  field: string
+  before?: unknown
+  after?: unknown
+  from?: string | null
+  to?: string | null
+}
+
+export interface RoutePublishDiff {
+  route_id: string
+  route_name?: string
+  has_changes?: boolean
+  is_first_publish?: boolean
+  published_version?: string | null
+  draft_version?: string | null
+  changes?: RoutePublishDiffField[]
+  fields?: RoutePublishDiffField[]
+  summary?: string | null
+}
+
+/** 查询草稿与当前已发布版本的字段差异 */
+export function getRoutePublishDiff(id: string) {
+  return envelope<RoutePublishDiff>(http.get(`/v1/routes/${id}/publish-diff`))
+}
+
+/** 拓扑全局诊断条目 */
+export interface TopologyDiagnosticItem {
+  id?: string
+  code?: string
+  severity: 'ERROR' | 'WARN' | 'INFO' | string
+  route_id?: string | null
+  route_name?: string | null
+  message: string
+  suggestion?: string | null
+}
+
+export interface TopologyDiagnosticsResponse {
+  healthy?: boolean
+  error_count?: number
+  warn_count?: number
+  issues: TopologyDiagnosticItem[]
+}
+
+/** 获取拓扑全局诊断报告（空节点、环路、遮蔽、不可达上游等） */
+export function getTopologyDiagnostics() {
+  return envelope<TopologyDiagnosticsResponse>(http.get('/v1/routes/diagnostics'))
 }

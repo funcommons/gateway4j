@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcButton, FcIcon, FcSegmented, FcSelect, FcSwitch, FcTag } from '@/components/sdk'
 import { validateGroovy } from '@/api/plugins'
+import { testBypassRules, type TestBypassResponse } from '@/api/monitor'
 
 export interface BypassConditionItem {
   type: 'URL' | 'HOST' | 'METHOD' | 'HEADER' | 'QUERY' | 'COOKIE' | 'CLIENT_IP' | 'SPEL' | 'GROOVY'
@@ -41,6 +42,23 @@ const { t } = useI18n()
 const expanded = ref(props.defaultExpanded || (props.modelValue?.length ?? 0) > 0)
 const groovyCheckMsg = ref<Record<string, { ok: boolean; msg: string }>>({})
 const groovyChecking = ref<Record<string, boolean>>({})
+
+const testUrl = ref('')
+const testMethod = ref('GET')
+const testing = ref(false)
+const testResult = ref<TestBypassResponse | null>(null)
+const testError = ref('')
+
+const testMethodOptions = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'] as const
+
+type BypassTemplateKey = 'static' | 'health' | 'intranet' | 'internalHeader'
+
+const templateOptions = computed<Array<{ key: BypassTemplateKey; label: string; icon: string }>>(() => [
+  { key: 'static', label: t('v2.bypass.tplStatic'), icon: 'ri-file-code-line' },
+  { key: 'health', label: t('v2.bypass.tplHealth'), icon: 'ri-heart-pulse-line' },
+  { key: 'intranet', label: t('v2.bypass.tplIntranet'), icon: 'ri-shield-user-line' },
+  { key: 'internalHeader', label: t('v2.bypass.tplInternalHeader'), icon: 'ri-key-2-line' },
+])
 
 const rules = computed<BypassRuleItem[]>(() => (Array.isArray(props.modelValue) ? props.modelValue : []))
 const enabledCount = computed(() => rules.value.filter((r) => r.enabled && (r.conditions?.length ?? 0) > 0).length)
@@ -141,7 +159,114 @@ function cloneRules(): BypassRuleItem[] {
 }
 
 function updateRules(next: BypassRuleItem[]) {
+  testResult.value = null
+  testError.value = ''
   emit('update:modelValue', next)
+}
+
+function buildTemplateRule(key: BypassTemplateKey): BypassRuleItem {
+  switch (key) {
+    case 'static':
+      return {
+        name: t('v2.bypass.tplStatic'),
+        enabled: true,
+        target: '*',
+        logic: 'AND',
+        conditions: [
+          {
+            type: 'URL',
+            operator: 'EXT',
+            value: '.js,.css,.png,.jpg,.jpeg,.gif,.svg,.ico,.woff,.woff2,.map',
+          },
+        ],
+      }
+    case 'health':
+      return {
+        name: t('v2.bypass.tplHealth'),
+        enabled: true,
+        target: '*',
+        logic: 'OR',
+        conditions: [
+          { type: 'URL', operator: 'PREFIX', value: '/actuator/health' },
+          { type: 'URL', operator: 'EXACT', value: '/healthz' },
+        ],
+      }
+    case 'intranet':
+      return {
+        name: t('v2.bypass.tplIntranet'),
+        enabled: true,
+        target: '*',
+        logic: 'AND',
+        conditions: [
+          {
+            type: 'CLIENT_IP',
+            operator: 'CIDR',
+            value: '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32',
+          },
+        ],
+      }
+    case 'internalHeader':
+      return {
+        name: t('v2.bypass.tplInternalHeader'),
+        enabled: true,
+        target: '*',
+        logic: 'AND',
+        conditions: [
+          { type: 'HEADER', key: 'X-Internal-Token', operator: 'EXISTS' },
+        ],
+      }
+  }
+}
+
+function addTemplate(key: BypassTemplateKey) {
+  expanded.value = true
+  const next = cloneRules()
+  next.push(buildTemplateRule(key))
+  updateRules(next)
+}
+
+async function runBypassTest() {
+  const url = testUrl.value.trim()
+  if (!url || testing.value) return
+  testing.value = true
+  testError.value = ''
+  try {
+    testResult.value = await testBypassRules({
+      rules: rules.value,
+      url,
+      method: testMethod.value,
+    })
+  } catch (e: unknown) {
+    testResult.value = null
+    testError.value = e instanceof Error ? e.message : t('v2.bypass.testFailed')
+  } finally {
+    testing.value = false
+  }
+}
+
+const testBypassed = computed(() =>
+  Boolean(testResult.value?.matched ?? testResult.value?.bypassed),
+)
+
+const testMatchedRuleName = computed(
+  () => testResult.value?.matched_rule ?? testResult.value?.matched_rule_name ?? '',
+)
+
+function ruleTestStatus(rIdx: number, rule: BypassRuleItem): 'hit' | 'miss' | null {
+  const res = testResult.value
+  if (!res) return null
+  const list = res.results ?? res.rule_results ?? res.details
+  if (Array.isArray(list) && list.length > 0) {
+    const byIdx = list.find((item) => (item.index ?? item.rule_index) === rIdx) ?? list[rIdx]
+    if (byIdx) return byIdx.matched ? 'hit' : 'miss'
+    const byName = list.find((item) => (item.name ?? item.rule_name) === rule.name)
+    if (byName) return byName.matched ? 'hit' : 'miss'
+  }
+  if (testBypassed.value) {
+    if (res.matched_rule_index != null) return res.matched_rule_index === rIdx ? 'hit' : 'miss'
+    if (testMatchedRuleName.value && testMatchedRuleName.value === rule.name) return 'hit'
+  }
+  return 'miss'
 }
 
 function addRule() {
@@ -256,8 +381,81 @@ async function checkGroovy(ruleIdx: number, condIdx: number, script: string) {
     </button>
 
     <div v-if="expanded" class="byp-body">
-      <div v-for="(rule, rIdx) in rules" :key="rIdx" class="byp-rule" :data-testid="`bypass-rule-${rIdx}`">
+      <div v-if="rules.length > 0" class="byp-test-bar" data-testid="bypass-test-bar">
+        <div class="byp-test-controls">
+          <FcSelect
+            v-model="testMethod"
+            size="small"
+            class="byp-test-method"
+            data-testid="bypass-test-method"
+          >
+            <el-option v-for="m in testMethodOptions" :key="m" :label="m" :value="m" />
+          </FcSelect>
+          <el-input
+            v-model="testUrl"
+            class="fc-input byp-test-url"
+            size="small"
+            :placeholder="t('v2.bypass.testUrlPlaceholder')"
+            data-testid="bypass-test-url"
+            @keyup.enter="runBypassTest"
+          />
+          <FcButton
+            variant="secondary"
+            size="sm"
+            :loading="testing"
+            :disabled="!testUrl.trim()"
+            data-testid="bypass-test-run"
+            @click="runBypassTest"
+          >
+            <FcIcon name="ri-play-line" :size="13" />
+            <span>{{ t('v2.bypass.testRun') }}</span>
+          </FcButton>
+        </div>
+
+        <div v-if="testResult || testError" class="byp-test-outcome" data-testid="bypass-test-result">
+          <FcTag v-if="testError" size="sm" color="danger">
+            {{ testError }}
+          </FcTag>
+          <FcTag v-else-if="testBypassed" size="sm" color="success">
+            {{
+              testMatchedRuleName
+                ? t('v2.bypass.testBypassed', { rule: testMatchedRuleName })
+                : t('v2.bypass.testBypassedNoName')
+            }}
+          </FcTag>
+          <FcTag v-else size="sm" color="gray">
+            {{ t('v2.bypass.testNotBypassed') }}
+          </FcTag>
+        </div>
+      </div>
+
+      <div
+        v-for="(rule, rIdx) in rules"
+        :key="rIdx"
+        class="byp-rule"
+        :class="{
+          'is-test-hit': ruleTestStatus(rIdx, rule) === 'hit',
+          'is-test-miss': ruleTestStatus(rIdx, rule) === 'miss',
+        }"
+        :data-testid="`bypass-rule-${rIdx}`"
+      >
         <div class="byp-rule-hd">
+          <FcTag
+            v-if="ruleTestStatus(rIdx, rule) === 'hit'"
+            size="sm"
+            color="success"
+            :data-testid="`bypass-rule-hit-${rIdx}`"
+          >
+            {{ t('v2.bypass.ruleHit') }}
+          </FcTag>
+          <FcTag
+            v-else-if="ruleTestStatus(rIdx, rule) === 'miss'"
+            size="sm"
+            color="gray"
+            :data-testid="`bypass-rule-miss-${rIdx}`"
+          >
+            {{ t('v2.bypass.ruleMiss') }}
+          </FcTag>
           <el-input
             :model-value="rule.name"
             class="fc-input byp-rule-name"
@@ -395,10 +593,33 @@ async function checkGroovy(ruleIdx: number, condIdx: number, script: string) {
         </div>
       </div>
 
-      <FcButton variant="secondary" size="sm" data-testid="bypass-add-rule" @click="addRule">
-        <FcIcon name="ri-add-line" :size="13" />
-        <span>{{ t('v2.bypass.addRule') }}</span>
-      </FcButton>
+      <div class="byp-actions">
+        <FcButton variant="secondary" size="sm" data-testid="bypass-add-rule" @click="addRule">
+          <FcIcon name="ri-add-line" :size="13" />
+          <span>{{ t('v2.bypass.addRule') }}</span>
+        </FcButton>
+
+        <el-dropdown trigger="click" @command="(cmd: BypassTemplateKey) => addTemplate(cmd)">
+          <FcButton variant="secondary" size="sm" data-testid="bypass-add-template">
+            <FcIcon name="ri-magic-line" :size="13" />
+            <span>{{ t('v2.bypass.addFromTemplate') }}</span>
+            <FcIcon name="ri-arrow-down-s-line" :size="13" />
+          </FcButton>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-for="tpl in templateOptions"
+                :key="tpl.key"
+                :command="tpl.key"
+                :data-testid="`bypass-tpl-${tpl.key}`"
+              >
+                <FcIcon :name="tpl.icon" :size="13" />
+                <span class="byp-tpl-lb">{{ tpl.label }}</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
     </div>
   </div>
 </template>
@@ -562,5 +783,57 @@ async function checkGroovy(ruleIdx: number, condIdx: number, script: string) {
 .byp-rule-foot {
   display: flex;
   justify-content: flex-start;
+}
+
+.byp-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.byp-tpl-lb {
+  margin-left: 6px;
+}
+
+.byp-test-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--app-bg-card);
+  border: 1px dashed var(--app-border-light);
+  border-radius: var(--app-radius-sm, 8px);
+}
+
+.byp-test-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.byp-test-method {
+  width: 96px;
+}
+
+.byp-test-url {
+  flex: 1;
+  min-width: 160px;
+}
+
+.byp-test-outcome {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.byp-rule.is-test-hit {
+  border-color: color-mix(in srgb, var(--app-color-success) 55%, transparent);
+  background: color-mix(in srgb, var(--app-color-success) 5%, var(--app-bg-card));
+}
+
+.byp-rule.is-test-miss {
+  opacity: 0.85;
 }
 </style>

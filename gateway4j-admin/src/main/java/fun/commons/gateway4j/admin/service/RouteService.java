@@ -38,6 +38,8 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
     private final RouteScgService routeScgService;
     private final UpstreamPolicyGuard upstreamPolicy;
     private final BuiltinPluginTypeRegistry builtinPluginTypeRegistry;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RouteVersionService routeVersionService;
 
     public RouteService(RouteConditionMapper conditionMapper,
                         RoutePluginBindingMapper bindingMapper,
@@ -597,6 +599,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         route.setStatus("PUBLISHED");
         route.setConfigVersion((route.getConfigVersion() != null ? route.getConfigVersion() : 0L) + 1);
         updateById(route);
+        if (routeVersionService != null) {
+            routeVersionService.recordSnapshot(route, "PUBLISH", changeDescription, actor);
+        }
         publishRouteChange(routeId, route.getConfigVersion(), "PUBLISH");
     }
 
@@ -613,6 +618,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         route.setStatus("OFFLINE");
         route.setConfigVersion((route.getConfigVersion() != null ? route.getConfigVersion() : 0L) + 1);
         updateById(route);
+        if (routeVersionService != null) {
+            routeVersionService.recordSnapshot(route, "OFFLINE", null, actor);
+        }
         publishRouteChange(routeId, route.getConfigVersion(), "OFFLINE");
     }
 

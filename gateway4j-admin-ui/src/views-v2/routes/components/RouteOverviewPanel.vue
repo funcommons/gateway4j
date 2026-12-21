@@ -53,15 +53,32 @@
 
       <div v-if="role === 'service'" class="ov-field">
         <label class="ov-label" for="ov-upstream">{{ t('v2.routeOverview.fieldUpstream') }}</label>
-        <el-input
-          id="ov-upstream"
-          v-model="draft.upstream_url"
-          class="fc-input"
-          size="small"
-          :disabled="!canSaveEdit"
-          placeholder="http://"
-          data-testid="rt-overview-upstream"
-        />
+        <div class="ov-upstream-row">
+          <el-input
+            id="ov-upstream"
+            v-model="draft.upstream_url"
+            class="fc-input"
+            size="small"
+            :disabled="!canSaveEdit"
+            placeholder="http://"
+            data-testid="rt-overview-upstream"
+          />
+          <FcButton
+            v-if="draft.upstream_url.trim()"
+            size="sm"
+            variant="secondary"
+            :loading="probing"
+            data-testid="rt-overview-probe"
+            @click="onProbeUpstream"
+          >
+            {{ probing ? t('v2.probe.probing') : t('v2.probe.btn') }}
+          </FcButton>
+        </div>
+        <div v-if="probeResult" class="ov-probe-res" data-testid="rt-overview-probe-result">
+          <FcTag size="sm" :color="probeResult.reachable ? 'success' : 'danger'">
+            {{ probeResultText }}
+          </FcTag>
+        </div>
       </div>
 
       <div class="ov-row-2">
@@ -158,6 +175,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FcButton, FcIcon, FcStatusBadge, FcTag, toast } from '@/components'
 import { updateRoute, type RouteNode } from '@/api/routes'
+import { probeUpstream, type MonitorUpstreamProbeResult } from '@/api/monitor'
 import { canEditRoute } from '@/composables/useRouteActions'
 import { buildRouteMenu } from './routeMenu'
 
@@ -219,6 +237,43 @@ const draft = reactive({
 
 const baseline = reactive({ ...draft })
 const saving = ref(false)
+const probing = ref(false)
+const probeResult = ref<MonitorUpstreamProbeResult | null>(null)
+
+const probeResultText = computed(() => {
+  const r = probeResult.value
+  if (!r) return ''
+  const ms = Number(r.latency_ms ?? 0)
+  const msVal = Number.isFinite(ms) ? Math.round(ms) : 0
+  if (r.reachable) {
+    if (r.status_code != null && Number(r.status_code) > 0) {
+      return t('v2.probe.ok', { status: r.status_code, ms: msVal })
+    }
+    return t('v2.probe.okTcp', { ms: msVal })
+  }
+  return t('v2.probe.fail', { err: r.error || '-' })
+})
+
+async function onProbeUpstream(): Promise<void> {
+  const url = draft.upstream_url.trim()
+  if (!url || probing.value) return
+  probing.value = true
+  probeResult.value = null
+  try {
+    probeResult.value = await probeUpstream({ upstream_url: url, route_id: props.route.id })
+  } catch (e: unknown) {
+    probeResult.value = {
+      reachable: false,
+      error: e instanceof Error ? e.message : String(e)
+    }
+  } finally {
+    probing.value = false
+  }
+}
+
+watch(() => props.route.id, () => {
+  probeResult.value = null
+})
 
 function syncFromProps(): void {
   const next = {
@@ -381,6 +436,19 @@ function onAction(key: string) {
 .ov-label {
   font-size: 11.5px;
   color: var(--app-text-secondary);
+}
+.ov-upstream-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  :deep(.el-input) {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.ov-probe-res {
+  margin-top: 3px;
 }
 .ov-save-bar {
   display: flex;
