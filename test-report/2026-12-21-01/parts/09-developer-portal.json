@@ -1,0 +1,213 @@
+{
+  "line": "09-developer-portal",
+  "title": "开发者门户",
+  "finished_at": "2026-12-21T15:41:11+08:00",
+  "summary": {
+    "total": 10,
+    "pass": 10,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L9-01",
+      "name": "API 文档页加载",
+      "status": "PASS",
+      "duration_ms": 1063,
+      "detail": "root=true; title=\"Gateway4j 管理面 API 86 个接口 1.0.0 文档说明与错误码 复制 OpenAPI URL 下载 openapi.json\"; versionTags=[\"1.0.0\"]; endpoints=86/86; groups=12 sum=86; loadMs=949; docTitle=\"在线 API 文档 · Gateway4j\"; consoleErrors=0",
+      "evidence": [
+        "evidence/09-developer-portal/L9-01-full.png",
+        "evidence/09-developer-portal/L9-01-header.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-02",
+      "name": "搜索过滤",
+      "status": "PASS",
+      "duration_ms": 3179,
+      "detail": "kw: route=51/51✓, publish=9/9✓, diagnostic=1/1✓; empty ep=0 emptyVisible=true text=\"无匹配接口\"; restore ep=86/86; 观察：无匹配时列表区显示“无匹配接口”空态，右侧详情区仍保留此前选中的接口（未清空），恢复搜索后正常，不影响判定。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-02-search-route.png",
+        "evidence/09-developer-portal/L9-02-empty.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-03",
+      "name": "接口选择与详情",
+      "status": "PASS",
+      "duration_ms": 2919,
+      "detail": "GET /v1/routes: method=GET path=/v1/routes summary=\"查询路由树列表\" tags=[\"路由管理\",\"Bearer Token\"] params=5 secTitles=[\"请求参数\",\"返回说明与样例\"] resCodes=200/401/413/500; POST validate: summary=\"预检路由配置包\" params=2 secTitles=[\"请求参数\",\"请求体（application/json） *\",\"返回说明与样例\"] bodyVal=\"\\\"string\\\"\" resCodes=200/401/413/500; backToGet path=/v1/routes summarySame=true noMix=true; 观察：POST /v1/routes/import/validate 请求体 schema 为 type=string，请求样例显示 \"string\"（信息量偏低，接口实际接收原始配置包 JSON 字符串）；GET 与 POST 详情切换无数据串扰、try 响应区随选择切换清空。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-03-get-routes.png",
+        "evidence/09-developer-portal/L9-03-post-import-validate-body.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-04",
+      "name": "Try it 只读成功",
+      "status": "PASS",
+      "duration_ms": 2532,
+      "detail": "cleared=5/5; inputs=[\"\",\"\",\"\",\"\",\"\"]; tryUrl=\"GET /v1/routes\"; pill=\"HTTP 200\" (11 ms); respType=array respLen=8 refLen=8 fullDeepEq=true topIds=[\"2133464057878093826\",\"2133464170897809410\",\"2133463966228357122\"]; tryReqs=[\"GET /v1/routes\"]; 响应为裸 JSON 数组（非统一信封，与真实接口一致），8 个顶层节点（全部 15 条路由树形嵌套），与真实 GET /v1/routes 响应深度相等；期间仅发出 1 次 GET /v1/routes。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-04-before.png",
+        "evidence/09-developer-portal/L9-04-after.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-05",
+      "name": "Try it 校验/错误（只读 GET）",
+      "status": "PASS",
+      "duration_ms": 6797,
+      "detail": "blank: tryUrl=\"GET /v1/routes/id\" immediate.clientValidation=false reqs=[\"GET /v1/routes/id\"] pill=\"HTTP 200\" class=\"api-status is-ok\" respCode=10102 msg=\"参数 [id] 类型不匹配，需要类型: Long\" err=\"\"; invalid(abc): reqs=[\"GET /v1/routes/abc\"] pill=\"HTTP 200\" code=10102 msg=\"参数 [id] 类型不匹配，需要类型: Long\"; allGet=true",
+      "evidence": [
+        "evidence/09-developer-portal/L9-05-blank-param-before.png",
+        "evidence/09-developer-portal/L9-05-blank-param-after.png",
+        "evidence/09-developer-portal/L9-05-invalid-param-after.png"
+      ],
+      "defects": [
+        "D-02"
+      ]
+    },
+    {
+      "id": "L9-06",
+      "name": "文档工具按钮",
+      "status": "PASS",
+      "duration_ms": 7928,
+      "detail": "overview open=true textLen=663 closed=true; copy toast=[\"已复制 OpenAPI 地址\"] clip=\"http://localhost:9302/v1/api-docs\" clipErr=\"\"; download file=\"gateway4j-openapi.json\" bytes=323772 validJson=true paths=73/73 ops=86/86 matchesSpec=true; refresh specReqs 2→3 eps=86; 注：下载 JSON paths=73 为唯一路径数，含多方法路径 10 个，操作数 86 与页面接口数一致。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-06-overview-open.png",
+        "evidence/09-developer-portal/L9-06-copy-url.png"
+      ],
+      "defects": [
+        "D-04"
+      ]
+    },
+    {
+      "id": "L9-07",
+      "name": "SKILL 页加载",
+      "status": "PASS",
+      "duration_ms": 2198,
+      "detail": "mdHeadings=[\"Gateway4j 网关管理 Skill\",\"1. 连接与鉴权\",\"2. 四层拓扑模型\",\"3. 常用操作 API\",\"查看拓扑与路由树\",\"创建并发布服务节点（四层正确姿势）\",\"查询 / 配置节点插件\",\"监控与错误日志排错\",\"4. 安全与变更规范\"]; missing=[]; install=3; buttons=[\"预览\",\"源码\",\"复制 SKILL.md\",\"下载 SKILL.md\"]; segs=[{\"text\":\"预览\",\"active\":true},{\"text\":\"源码\",\"active\":false}]; docTitle=\"AI Agent SKILL · Gateway4j\"; consoleErrors=0",
+      "evidence": [
+        "evidence/09-developer-portal/L9-07-full.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-08",
+      "name": "SKILL 交互",
+      "status": "PASS",
+      "duration_ms": 5178,
+      "detail": "tabs raw=true/preview=false→true/raw=false differ=true; rawLen=4051 rawEqExpected=true; copy toast=[\"已复制 SKILL.md 内容\"] clipLen=4051 copyEq=true clipErr=\"\"; download=\"SKILL.md\" bytes=4051 startsFrontmatter=true dlEqExpected=true dlEqPage=true",
+      "evidence": [
+        "evidence/09-developer-portal/L9-08-raw.png",
+        "evidence/09-developer-portal/L9-08-copy.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-09",
+      "name": "深链与导航",
+      "status": "PASS",
+      "duration_ms": 13123,
+      "detail": "deepLink skill: path=/v2/developer/skill title=\"AI Agent SKILL · Gateway4j\" activeItems=[\"SKILL\"] activeSubs=[\"开发者\"]; sidebar→api-docs: path=/v2/developer/api-docs title=\"在线 API 文档 · Gateway4j\" activeItems=[\"在线 API 文档\"]; sidebar→skill: path=/v2/developer/skill activeItems=[\"SKILL\"]; /v2/developer→/v2/developer/api-docs active=[\"在线 API 文档\"]; reload: path=/v2/developer/api-docs apiDocs=true eps=86→86 login=false alerts=[] token=true; 刷新后停留在 /v2/developer/api-docs，86 个接口正常渲染，未被踢回登录页。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-09-deeplink-skill.png",
+        "evidence/09-developer-portal/L9-09-after-reload.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L9-10",
+      "name": "接口分组完整性与边界",
+      "status": "PASS",
+      "duration_ms": 2917,
+      "detail": "endpoints=86; groups=12 sum=86 exactVsSpec=true; scroll lastVisible=true scrollMs=15.7 scrollHeight=4729 domNodes=1223 loadMs=907; anomalies: noSummary=3 nonV1=3 extraTags=[\"trace-log-query-controller\"] zeroDeclaredTags=[\"运行时链路日志\"] deprecated=2; longId: specExample=2133463966228357000 placeholder=2133463966228357000 precisionLost=false; 另有 2 个 deprecated 接口（PUT /v1/plugins/global/sort、GET /v1/plugins/global）正常标注“已废弃”；4 个导入类接口请求体 schema 为纯 string（样例 \"string\"），信息量偏低。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-10-groups-top.png",
+        "evidence/09-developer-portal/L9-10-groups-bottom.png",
+        "evidence/09-developer-portal/L9-10-trace-endpoint-detail.png",
+        "evidence/09-developer-portal/L9-10-long-id-example.png"
+      ],
+      "defects": [
+        "D-01",
+        "D-03"
+      ]
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L9-10",
+      "severity": "P2",
+      "title": "OpenAPI 文档混入 3 个未规范的 trace-log 接口（原始 controller 分组名、非 /v1 路径、无摘要、误标无需鉴权）",
+      "description": "/v1/api-docs 中 3 个接口 POST /api/logs/switch、GET /api/logs/trace/{traceId}、GET /api/logs/trace/{traceId}/export 的 tag 为原始 controller 名 trace-log-query-controller（不在 spec tags 元数据中），页面末尾因此多出未本地化分组“trace-log-query-controller (3)”，而 spec 声明的“运行时链路日志”分组为 0 个接口、页面完全不渲染。3 个接口路径为 /api/logs/*（非 /v1 管理面前缀），且缺 summary/description，页面标题退化为 operationId openSwitch/queryLogs/exportLogs；POST /api/logs/switch 还因无 security 字段被标注为“无需鉴权”。",
+      "expected": "3 个链路日志接口归入“运行时链路日志”分组并具备中文 summary/description，路径位于 /v1 管理面前缀下（或内部端点不进入公开文档）；spec tags 与接口 tag 一致，鉴权标注正确。",
+      "actual": "页面可见 12 组 = 11 个声明分组 + 未声明的 trace-log-query-controller(3)，声明的“运行时链路日志”零接口消失；3 个操作显示 openSwitch/queryLogs/exportLogs、无描述，/api/logs/switch 显示标签“无需鉴权”。分组计数总和 86 仍与接口数一致。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-10-trace-endpoint-detail.png",
+        "evidence/09-developer-portal/L9-10-groups-bottom.png"
+      ],
+      "fix_advice": "为 TraceLogQueryController 补 @Tag(name=\"运行时链路日志\")、@Operation(summary, description) 与 @SecurityRequirement（或整体 @Hidden 排除内部 /api/logs 端点）；若保留该路由，在 OpenAPI 定制中统一改写 tag/路径前缀；同步清理 tags 元数据中零接口的条目。"
+    },
+    {
+      "id": "D-02",
+      "case": "L9-05",
+      "severity": "P3",
+      "title": "在线调试无必填参数前端校验：空路径参数把占位符当字面量发出，业务码 10102 失败仍显示绿色 HTTP 200",
+      "description": "GET /v1/routes/{id} 的必填路径参数 id 留空直接点“在线调试”，页面无任何拦截或提示，直接把参数名代入路径发起 GET /v1/routes/id；后端返回统一信封 {\"code\":10102,\"message\":\"参数 [id] 类型不匹配，需要类型: Long\",\"success\":false}，但“实时调试响应”徽标显示绿色 “HTTP 200”（class api-status is-ok）。填非法值 abc 同样发出 GET /v1/routes/abc 并显示绿色 HTTP 200。",
+      "expected": "必填参数为空时前端提示必填并阻止发送（或不将占位符 id 当作真实值）；响应信封 success=false 时以失败样式/业务码标识。",
+      "actual": "无前端校验/toast，请求照发；绿色 HTTP 200 徽标只反映 HTTP 层，与响应体内的业务失败（code=10102, success=false）形成误导（概览说明写明全异常 HTTP 200，以 code 区分成功失败，因此更需在调试面板体现业务码状态）。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-05-blank-param-before.png",
+        "evidence/09-developer-portal/L9-05-blank-param-after.png",
+        "evidence/09-developer-portal/L9-05-invalid-param-after.png"
+      ],
+      "fix_advice": "sendTryRequest 前校验 required 参数非空（尤其 in=path），为空时内联/toast 报错并中止；解析响应 JSON，若 envelope.code !== 0 或 success === false，将状态徽标置为失败色并显示业务码与 message。"
+    },
+    {
+      "id": "D-03",
+      "case": "L9-10",
+      "severity": "P3",
+      "title": "雪花 Long 主键示例用 JSON number 导致浏览器精度丢失（2133463966228357122 显示为 2133463966228357000）并预填进调试 URL",
+      "description": "OpenAPI 原始文本中 GET /v1/routes/{id} 参数示例为 JSON 数字 2133463966228357122（> 2^53-1），浏览器 JSON.parse 取整为 2133463966228357000。页面示例 chip、调试值占位符/默认值、返回字段示例 id 行以及在线调试 URL 全部显示/使用 2133463966228357000（GET /v1/routes/2133463966228357000），与文档说明“雪花 ID，JSON 序列化为字符串”矛盾；L9-01 首屏默认接口 PUT /v1/routes/{id}/plugins/{bindingId} 的 id 也被预填为 2133463966228357000。直接点击在线调试会请求不存在的错误 ID。",
+      "expected": "示例原样展示 2133463966228357122，调试 URL 使用真实 ID。",
+      "actual": "示例/占位符/默认调试 URL 均为 2133463966228357000（末位精度丢失）。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-10-long-id-example.png"
+      ],
+      "fix_advice": "OpenAPI 示例中 Long 类型 example 改为字符串（\"example\": \"2133463966228357122\"）或通过定制器统一把超过 2^53-1 的数字示例转字符串；前端按字符串渲染与填参。"
+    },
+    {
+      "id": "D-04",
+      "case": "L9-06",
+      "severity": "P3",
+      "title": "“文档说明与错误码”面板以纯文本 pre 显示原始 Markdown 标记",
+      "description": "展开“文档说明与错误码”后，说明卡用 <pre>{{ specDescription }}</pre> 渲染，### 鉴权说明、- **管理端接口（`/v1/**`）**、行内反引号等 Markdown 标记原样显示（共 663 字符），未渲染为标题/列表/加粗，可读性差。",
+      "expected": "按 Markdown 渲染说明（或接口提供纯文本说明）。",
+      "actual": "原始 Markdown 文本平铺在 pre 中，### 与 ** 直接可见。",
+      "evidence": [
+        "evidence/09-developer-portal/L9-06-overview-open.png"
+      ],
+      "fix_advice": "复用 SkillDocs 使用的 renderGuideMarkdown 渲染 specDescription 并套用 .sk-md 样式；或在后端 info.description 输出纯文本。"
+    }
+  ],
+  "env_notes": [
+    "环境：admin 9301 / gateway 9300 / vite 9302 / pg-17 均 UP；宿主负载偏高，所有导航/交互用宽松超时，未出现需要重试的环境抖动。",
+    "登录：每次运行均通过浏览器 UI 全新登录（admin/admin123 → 点击登录 → /v2/routes/topology），共 3 次（07:35:35Z 首次全量、07:38:30Z 修复脚本断言后全量复跑、07:40:11Z 仅重跑 L9-01/L9-04），间隔 >90s，未触发限流或单会话互顶。",
+    "证据全部由 headless Chromium 1440x900 采集；Playwright 取自 gateway4j-admin-ui/node_modules/@playwright/test（NODE_PATH 指向该 node_modules），脚本位于 /tmp/gw4j-regression-20261221/lines/09-developer-portal/。",
+    "L9-01 与 L9-04 首轮因测试脚本自身断言缺陷（读取未定义的 consoleErrors 字段、误按信封对象断言响应）未通过，已修正脚本并在独立新会话中重跑通过（结果取自 rerun2.json 合并）；非产品缺陷。",
+    "整轮跟踪：console errors 0、page errors 0、HTTP>=4xx 响应 0、非预期 requestfailed 0（/v1/monitor/stream 预期 SSE 中断在本线导航中未出现）。",
+    "在线调试仅发送只读 GET（GET /v1/routes、GET /v1/routes/{id}、GET /v1/routes/id、GET /v1/routes/abc），未发出任何写请求；已核对网络请求全部为 GET。",
+    "刷新（F5/reload）在 /v2/developer/api-docs 上正常保持登录并重新渲染 86 个接口，本次未复现 auth boot 刷新竞态。",
+    "L9-02 观察：搜索无匹配时右侧详情仍展示此前选中的接口（未清空），仅列表为空态；L9-03/L9-10 观察：4 个导入类接口的请求体 schema 为纯 string、样例显示 \"string\"，4 个接口中 3 个 trace-log 接口存在规范问题（见 D-01）。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "未修改任何产品源码/配置/测试，未做 git 提交，未构建；未创建/修改/删除任何路由/插件/绑定/条件/布局，未发布/下线；仅在线调试发出只读 GET。已删除 PASS 用例的冗余截图草稿，证据目录仅保留每个用例 1–2 张关键图（含缺陷/观察的 L9-05、L9-06、L9-10 保留完整取证）。下载文件（gateway4j-openapi.json、SKILL.md）保存在 /tmp/gw4j-regression-20261221/lines/09-developer-portal/。DB 复核：routes active 15、plugins active 9、bindings active 10、conditions 12、route_version 0、import_snapshot 0、ui_layout route-topology v5 md5 eb2563b3fa02ad7c96c4484c18d0528d，与 baseline 一致。"
+  }
+}

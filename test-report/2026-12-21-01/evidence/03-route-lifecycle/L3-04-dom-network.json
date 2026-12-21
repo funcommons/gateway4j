@@ -1,0 +1,183 @@
+{
+  "obs": {
+    "tabs": [
+      {
+        "tid": "rt-tab-overview",
+        "visible": true
+      },
+      {
+        "tid": "rt-tab-predicates",
+        "visible": true
+      },
+      {
+        "tid": "rt-tab-filters",
+        "visible": true
+      },
+      {
+        "tid": "rt-tab-plugins",
+        "visible": true
+      }
+    ],
+    "domBefore": {
+      "sideButtons": [
+        {
+          "text": "概览",
+          "testid": "rt-tab-overview"
+        },
+        {
+          "text": "发布",
+          "testid": "rt-act-quickPublish"
+        },
+        {
+          "text": "复制配置",
+          "testid": "rt-act-copy"
+        },
+        {
+          "text": "删除",
+          "testid": "rt-act-delete"
+        },
+        {
+          "text": "准入条件",
+          "testid": "rt-tab-predicates"
+        },
+        {
+          "text": "添加准入条件",
+          "testid": "rfp-pred-add"
+        },
+        {
+          "text": "过滤器",
+          "testid": "rt-tab-filters"
+        },
+        {
+          "text": "添加过滤器",
+          "testid": "rfp-add"
+        },
+        {
+          "text": "插件",
+          "testid": "rt-tab-plugins"
+        },
+        {
+          "text": "添加插件",
+          "testid": "rpp-add"
+        },
+        {
+          "text": "历史版本",
+          "testid": "route-version-toggle"
+        }
+      ],
+      "panelText": "暂未配置准入条件 添加准入条件",
+      "panelTestids": [
+        "rfp-pred-empty",
+        "rfp-pred-add"
+      ],
+      "visibleDialogs": [],
+      "portTitle": "拖动连线建立域名 → 路径 → 服务关系",
+      "sideSelectCount": 0,
+      "sideText": "概览 /reg21-dispatch/** 草稿 路径/条件 路径 排序 标签 描述 发布 复制配置 删除 准入条件 暂未配置准入条件 添加准入条件 过滤器 暂未配置过滤器 添加过滤器 插件 这条路由还没有路由段插件 添加插件 历史版本"
+    },
+    "hasConditionEditorControls": false,
+    "drag": {
+      "method": "mouse",
+      "preview": 1,
+      "targetClass": "topo-node is-backend is-role-service is-drillable is-draft is-connect-target is-compact",
+      "geo": {
+        "sx": 644.3889465332031,
+        "sy": 445.3551483154297,
+        "dx": 566.0557556152344,
+        "dy": 382.9598693847656,
+        "pr": {
+          "x": 639,
+          "y": 440,
+          "w": 10,
+          "h": 10
+        },
+        "tr": {
+          "x": 491,
+          "y": 359,
+          "w": 149,
+          "h": 47
+        }
+      }
+    },
+    "visibleDialogsDuringConnect": [],
+    "conditionRows": [
+      {
+        "id": 96,
+        "route_id": "2134878972276576258",
+        "target_route_id": "2134878964567445506",
+        "condition_type": "PATH",
+        "operator": "CONTAINS",
+        "condition_key": "/reg21-dispatch",
+        "condition_value": "/reg21-dispatch",
+        "priority": 1
+      }
+    ],
+    "edgeAttached": true,
+    "toastsAfterConnect": [
+      "操作成功"
+    ],
+    "edgeHover": {
+      "hoverPt": {
+        "hx": 680,
+        "hy": 357,
+        "dx": 680,
+        "dy": 357
+      },
+      "style": {
+        "opacity": "1",
+        "pointerEvents": "auto"
+      }
+    },
+    "edgeDelete": {
+      "clickMethod": "mouse",
+      "confirmAppeared": false,
+      "toasts": [
+        "操作成功",
+        "操作成功"
+      ],
+      "conditionGone": true,
+      "edgeStillInDom": false,
+      "edgeStillInDomAfterReload": false,
+      "mutations": [
+        {
+          "at": "2026-12-21T05:09:48.432Z",
+          "method": "POST",
+          "url": "/v1/routes/2134878972276576258/conditions",
+          "status": 200,
+          "reqBody": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/reg21-dispatch\",\"condition_value\":\"/reg21-dispatch\",\"target_route_id\":\"2134878964567445506\",\"priority\":1}",
+          "respBody": "{\"id\":\"96\",\"route_id\":\"2134878972276576258\",\"target_route_id\":\"2134878964567445506\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/reg21-dispatch\",\"condition_value\":\"/reg21-dispatch\",\"priority\":1,\"created_at\":null}",
+          "case": "L3-04"
+        },
+        {
+          "at": "2026-12-21T05:09:50.673Z",
+          "method": "DELETE",
+          "url": "/v1/routes/2134878972276576258/conditions/96",
+          "status": 200,
+          "reqBody": null,
+          "respBody": "",
+          "case": "L3-04"
+        }
+      ]
+    }
+  },
+  "mutations": [
+    {
+      "at": "2026-12-21T05:09:48.432Z",
+      "method": "POST",
+      "url": "/v1/routes/2134878972276576258/conditions",
+      "status": 200,
+      "reqBody": "{\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/reg21-dispatch\",\"condition_value\":\"/reg21-dispatch\",\"target_route_id\":\"2134878964567445506\",\"priority\":1}",
+      "respBody": "{\"id\":\"96\",\"route_id\":\"2134878972276576258\",\"target_route_id\":\"2134878964567445506\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/reg21-dispatch\",\"condition_value\":\"/reg21-dispatch\",\"priority\":1,\"created_at\":null}",
+      "case": "L3-04"
+    },
+    {
+      "at": "2026-12-21T05:09:50.673Z",
+      "method": "DELETE",
+      "url": "/v1/routes/2134878972276576258/conditions/96",
+      "status": 200,
+      "reqBody": null,
+      "respBody": "",
+      "case": "L3-04"
+    }
+  ]
+}

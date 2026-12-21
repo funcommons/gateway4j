@@ -1,0 +1,269 @@
+{
+  "line": "04-publish-versions",
+  "title": "发布 / 批量发布 / 版本 / 回滚",
+  "finished_at": "2026-12-21T05:27:41+00:00",
+  "summary": {
+    "total": 13,
+    "pass": 13,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L4-01",
+      "name": "建立测试路由（reg21_pub_01 / reg21_pub_02）",
+      "status": "PASS",
+      "duration_ms": 10280,
+      "detail": "经工具栏「服务」入口创建 2 条 BACKEND 路由：reg21_pub_01 id=2134882716871495682（upstream=http://localhost:8081，remark=reg21 基线备注，toast「路由已创建」）；reg21_pub_02 id=2134882724144418818（upstream=http://localhost:8082，remark=reg21 批量发布路由，toast「路由已创建」）。DB 核对：均为 type=BACKEND status=DRAFT config_version=0 metadata={\"node_role\": \"SERVICE\"}。拓扑节点 topo-node-backend-2134882716871495682/2134882724144418818 均出现（1/1）；待发布按钮文案「待发布 (5)」；DB DRAFT 总数=5（3 种子 + 2 新建）。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-01-created.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L4-02",
+      "name": "首次发布确认弹窗与 diff",
+      "status": "PASS",
+      "duration_ms": 6007,
+      "detail": "对 DRAFT 路由 reg21_pub_01（id=2134882716871495682，操作区=[\"rt-act-quickPublish\",\"rt-act-copy\",\"rt-act-delete\"]）点 rt-act-quickPublish → 弹窗标题「确定发布路由「reg21_pub_01」？」；包含 rt-publish-diff（标题「本次发布变更对比」）与首次发布提示「首次发布（无历史线上快照）」；diff 列表共 5 项：[{\"tag\":\"新增\",\"label\":\"路由名称\",\"before\":\"\",\"after\":\"reg21_pub_01\"},{\"tag\":\"新增\",\"label\":\"上游地址\",\"before\":\"\",\"after\":\"http://localhost:8081\"},{\"tag\":\"新增\",\"label\":\"优先级\",\"before\":\"\",\"after\":\"1\"},{\"tag\":\"新增\",\"label\":\"备注\",\"before\":\"\",\"after\":\"reg21 基线备注\"},{\"tag\":\"新增\",\"label\":\"扩展元数据\",\"before\":\"\",\"after\":\"{\\\"node_role\\\":\\\"SERVICE\\\"}\"}]（服务路由仅对实际有值的字段出 diff：名称/上游/备注/扩展元数据；类型与路径未在 diff 字段集内）。描述标签「变更说明（可选）」，placeholder「简述本次发布改动，将记入审计日志（≤200 字）」，maxlength=200，按钮=[\"取消\",\"发布\"]。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-02-publish-diff.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L4-03",
+      "name": "取消发布无副作用",
+      "status": "PASS",
+      "duration_ms": 2292,
+      "detail": "在发布确认弹窗点「取消」→ 弹窗关闭=true；期间写请求 0 个、其中 publish 相关=0；DB 路由 status=DRAFT config_version=0；gw_route_version 行数=0；待发布按钮仍为「待发布 (5)」；概览操作区=[\"rt-act-quickPublish\",\"rt-act-copy\",\"rt-act-delete\"]（仍为 DRAFT 可发布）。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-03-after-cancel.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L4-04",
+      "name": "发布描述校验（空描述 / 超长描述）",
+      "status": "PASS",
+      "duration_ms": 8940,
+      "detail": "描述字段标签「变更说明（可选）」（非必填），maxlength=200，字数计数=0 / 200。超长：键盘逐字键入 230 字符 → 实际输入值长度=200，计数「200 / 200」（原生 maxlength 在输入期截断至 200，无法提交 >200 字符；DB 列 varchar(200) 同限）。空描述：清空后确认按钮 disabled=false（仍可用）、字段错误数=0（无必填校验）。单条发布/批量发布实际共用 POST /v1/routes/bulk-publish，空描述实际提交行为在 L4-12（批量描述缺失）实测。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-04-overlong.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L4-05",
+      "name": "确认发布 → PUBLISHED + v1 PUBLISH 快照",
+      "status": "PASS",
+      "duration_ms": 3503,
+      "detail": "在发布弹窗填描述「首次发布：reg21 回归基线」后点 rt-publish-confirm → toast「已发布「reg21_pub_01」」，弹窗关闭；DB status=PUBLISHED config_version=1；概览状态「已发布」、操作区=[\"rt-act-offline\",\"rt-act-copy\"]；gw_route_version 行=[{\"config_version\":1,\"change_type\":\"PUBLISH\",\"change_description\":\"首次发布：reg21 回归基线\",\"actor\":\"system\"}]（v1 PUBLISH，描述一致；actor=system —— UI 单条发布实际走 bulk-publish 端点，见 D-05）。历史版本面板 = [{\"testid\":\"route-version-item-1\",\"tags\":[\"v1\",\"PUBLISH\"],\"desc\":\"首次发布：reg21 回归基线\"}]。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-05-published.png",
+        "evidence/04-publish-versions/L4-05-version-panel.png"
+      ],
+      "defects": [
+        "D-05"
+      ]
+    },
+    {
+      "id": "L4-06",
+      "name": "下线编辑后二次发布：diff 仅列变更字段 + 新 PUBLISH 快照",
+      "status": "PASS",
+      "duration_ms": 18692,
+      "detail": "下线：确认框「确定下线此路由？」（danger=true，buttons=[\"取消\",\"确认\"]）→ toast「路由已下线」→ DB status=OFFLINE（OFFLINE「已下线」而非 DRAFT）config_version=2，新增 [{\"v\":1,\"t\":\"PUBLISH\"},{\"v\":2,\"t\":\"OFFLINE\"}]；概览操作区=[\"rt-act-quickPublish\",\"rt-act-copy\",\"rt-act-delete\"]。编辑 upstream→http://localhost:8089、remark→reg21 二改备注（保存栏可见=true）→ 保存 toast「操作成功」→ DB 落库（upstream=http://localhost:8089 remark=reg21 二改备注）。再次 rt-act-quickPublish：首次发布提示数=0，diff 共 2 项：[{\"tag\":\"变更\",\"label\":\"上游地址\",\"before\":\"http://localhost:8081\",\"after\":\"http://localhost:8089\"},{\"tag\":\"变更\",\"label\":\"备注\",\"before\":\"reg21 基线备注\",\"after\":\"reg21 二改备注\"}]（仅列出实际变更的上游地址与备注，未变更字段不出现）。确认发布 → toast「已发布「reg21_pub_01」」→ DB status=PUBLISHED config_version=3（下线占 v2、二次发布为 v3；每次发布/下线/回滚均递增 config_version 并记快照），快照=[{\"v\":1,\"t\":\"PUBLISH\",\"d\":\"首次发布：reg21 回归基线\"},{\"v\":2,\"t\":\"OFFLINE\",\"d\":null},{\"v\":3,\"t\":\"PUBLISH\",\"d\":\"二次发布：调整上游与备注\"}]。发布后已展开的历史版本面板是否自动刷新：否（仍为旧列表 [\"route-version-item-1\"]，需折叠重开才刷新）；折叠重开后=[{\"testid\":\"route-version-item-3\",\"tags\":[\"v3\",\"PUBLISH\"],\"desc\":\"二次发布：调整上游与备注\"},{\"testid\":\"route-version-item-2\",\"tags\":[\"v2\",\"OFFLINE\"],\"desc\":\"无变更说明\"},{\"testid\":\"route-version-item-1\",\"tags\":[\"v1\",\"PUBLISH\"],\"desc\":\"首次发布：reg21 回归基线\"}]。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-06-edited.png",
+        "evidence/04-publish-versions/L4-06-diff-v2.png",
+        "evidence/04-publish-versions/L4-06-version-list.png"
+      ],
+      "defects": [
+        "D-03"
+      ]
+    },
+    {
+      "id": "L4-07",
+      "name": "历史版本面板展示（版本号/时间/描述/change_type）",
+      "status": "PASS",
+      "duration_ms": 6717,
+      "detail": "展开 route-version-toggle 后 route-version-panel：toggle 文案「历史版本 3」，条目 3 条（倒序）：[{\"testid\":\"route-version-item-3\",\"tags\":[\"v3\",\"PUBLISH\"],\"time\":\"2026-12-21 13:25\",\"desc\":\"二次发布：调整上游与备注\",\"rollback\":\"route-version-rollback-3\"},{\"testid\":\"route-version-item-2\",\"tags\":[\"v2\",\"OFFLINE\"],\"time\":\"2026-12-21 13:25\",\"desc\":\"无变更说明\",\"rollback\":\"route-version-rollback-2\"},{\"testid\":\"route-version-item-1\",\"tags\":[\"v1\",\"PUBLISH\"],\"time\":\"2026-12-21 13:25\",\"desc\":\"首次发布：reg21 回归基线\",\"rollback\":\"route-version-rollback-1\"}]。v3=PUBLISH「二次发布：调整上游与备注」、v2=OFFLINE「无变更说明」、v1=PUBLISH「首次发布：reg21 回归基线」，时间均为 YYYY-MM-DD HH:mm；每条均带「回滚到此版本」按钮（route-version-rollback-<version>）。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-07-version-panel.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L4-08",
+      "name": "回滚到 v1：确认交互 → 字段恢复 + ROLLBACK 快照",
+      "status": "PASS",
+      "duration_ms": 10162,
+      "detail": "回滚前版本=[\"route-version-item-3\",\"route-version-item-2\",\"route-version-item-1\"]；点 route-version-rollback-1 → 确认框标题「确认回滚到 v1？」正文「将把当前路由配置恢复为版本 v1 的快照内容，请确认是否继续。」按钮=[\"取消\",\"回滚到此版本\"] danger=true（testid route-version-rollback-confirm 命中=0，截图时确认框可见数=1）→ 点「回滚到此版本」→ toast「已回滚到版本 v1」；DB status=PUBLISHED config_version=4 upstream_url=http://localhost:8081 remark=reg21 基线备注（恢复为 v1 快照值）；概览回显 upstream=http://localhost:8081 remark=reg21 基线备注 status=「已发布」；新增版本行=[{\"v\":1,\"t\":\"PUBLISH\",\"d\":\"首次发布：reg21 回归基线\",\"actor\":\"system\"},{\"v\":2,\"t\":\"OFFLINE\",\"d\":null,\"actor\":\"admin\"},{\"v\":3,\"t\":\"PUBLISH\",\"d\":\"二次发布：调整上游与备注\",\"actor\":\"system\"},{\"v\":4,\"t\":\"ROLLBACK\",\"d\":\"回滚至版本 v1\",\"actor\":\"admin\"}]；面板自动刷新为新列表=[{\"testid\":\"route-version-item-4\",\"tags\":[\"v4\",\"ROLLBACK\"],\"desc\":\"回滚至版本 v1\"},{\"testid\":\"route-version-item-3\",\"tags\":[\"v3\",\"PUBLISH\"],\"desc\":\"二次发布：调整上游与备注\"},{\"testid\":\"route-version-item-2\",\"tags\":[\"v2\",\"OFFLINE\"],\"desc\":\"无变更说明\"},{\"testid\":\"route-version-item-1\",\"tags\":[\"v1\",\"PUBLISH\"],\"desc\":\"首次发布：reg21 回归基线\"}]。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-08-rollback-confirm.png",
+        "evidence/04-publish-versions/L4-08-after-rollback.png",
+        "evidence/04-publish-versions/L4-08-version-list.png"
+      ],
+      "defects": [
+        "D-04"
+      ]
+    },
+    {
+      "id": "L4-09",
+      "name": "回滚二次确认：取消不执行",
+      "status": "PASS",
+      "duration_ms": 8867,
+      "detail": "点 route-version-rollback-3 → 弹出二次确认框标题「确认回滚到 v3？」正文「将把当前路由配置恢复为版本 v3 的快照内容，请确认是否继续。」按钮=[\"取消\",\"回滚到此版本\"] danger=true；点「取消」→ 弹窗关闭（截图时确认框可见数=1），期间 rollback 写请求=0，无「已回滚」toast（0）；DB 未变：status=PUBLISHED config_version=4（前 4）upstream=http://localhost:8081，版本行数=4（前 4）；概览回显 upstream=http://localhost:8081 remark=reg21 基线备注。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-09-confirm.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L4-10",
+      "name": "待发布抽屉清单（自有草稿 + 3 种子草稿）",
+      "status": "PASS",
+      "duration_ms": 2216,
+      "detail": "点 rt-pending-publish-btn（文案「待发布 (4)」）打开 pending-publish-drawer（标题「待发布草稿」）：共 4 项 = 自有 [2134882724144418818] + 种子 [\"-203\",\"-303\",\"-304\"]；条目：[{\"id\":\"2134882724144418818\",\"type\":\"BACKEND\",\"name\":\"reg21_pub_02\",\"sub\":\"http://localhost:8082\",\"checked\":true},{\"id\":\"-203\",\"type\":\"DISPATCH\",\"name\":\"/api/pay/**\",\"sub\":\"/api/pay/**\",\"checked\":true},{\"id\":\"-303\",\"type\":\"BACKEND\",\"name\":\"payment_service\",\"sub\":\"http://localhost:8084\",\"checked\":true},{\"id\":\"-304\",\"type\":\"BACKEND\",\"name\":\"search_service\",\"sub\":\"http://localhost:8085\",\"checked\":true}]。每项含类型徽标（BACKEND/DISPATCH）、名称与副标题（上游/路径）；无逐条状态文字标签（抽屉仅列 DRAFT 草稿，状态由抽屉语义隐含）。截图可见：抽屉打开时默认全选（已选计数「已选 4 / 4 条」，全选框 checked=true），含 3 条种子草稿 —— 见 D-01。未点全选/未提交，仅取消关闭；期间写请求=0，reg21_pub_02 版本行=0。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-10-drawer.png"
+      ],
+      "defects": [
+        "D-01"
+      ]
+    },
+    {
+      "id": "L4-11",
+      "name": "批量发布：仅勾选自有路由 + 描述 → PUBLISHED",
+      "status": "PASS",
+      "duration_ms": 5134,
+      "detail": "抽屉打开默认全选（已选 4 / 4 条）；逐条取消 3 条种子勾选（未点全选、未勾选种子）后仅保留自有 reg21_pub_02：计数「已选 1 / 4 条」、提交钮「一键批量发布 (1)」disabled=false、提交前种子勾选=[]；填描述「批量发布：reg21 回归」→ 提交 → toast「已成功发布 1 条路由」，抽屉关闭=true；DB reg21_pub_02 status=PUBLISHED config_version=1，版本行=[{\"v\":1,\"t\":\"PUBLISH\",\"d\":\"批量发布：reg21 回归\",\"actor\":\"system\"}]；种子 -203/-303/-304 仍 [\"-304:DRAFT:v0\",\"-303:DRAFT:v0\",\"-203:DRAFT:v0\"]，种子版本行=0；按钮回「待发布 (3)」；面板=[{\"testid\":\"route-version-item-1\",\"tags\":[\"v1\",\"PUBLISH\"],\"desc\":\"批量发布：reg21 回归\"}]。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-11-before-submit.png",
+        "evidence/04-publish-versions/L4-11-after-submit.png",
+        "evidence/04-publish-versions/L4-11-version-panel.png"
+      ],
+      "defects": [
+        "D-05"
+      ]
+    },
+    {
+      "id": "L4-12",
+      "name": "批量发布交互细节：0 选中禁用 / 描述缺失可提交",
+      "status": "PASS",
+      "duration_ms": 6865,
+      "detail": "新建 reg21_pub_03 id=2134883064151478273（DRAFT，按钮「待发布 (4)」）。打开抽屉默认全选（已选 4 / 4 条，全选 checked=true）；取消全部 4 项后：计数「已选 0 / 4 条」、提交钮「一键批量发布 (0)」disabled=true，强制 DOM 点击禁用钮无请求（publish 写请求=0）、抽屉保持打开=true（无额外提示，仅禁用）。随后仅勾选自有一条、描述留空（value=\"\"）→ 提交 → toast「已成功发布 1 条路由」，DB status=PUBLISHED config_version=1，版本行=[{\"v\":1,\"t\":\"PUBLISH\",\"d\":null,\"actor\":\"system\"}]（描述缺失=非必填，成功发布且 change_description 为 null）；种子仍 [\"-304:DRAFT\",\"-303:DRAFT\",\"-203:DRAFT\"]；按钮回「待发布 (3)」。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-12-zero-selected.png",
+        "evidence/04-publish-versions/L4-12-no-desc.png",
+        "evidence/04-publish-versions/L4-12-after-no-desc.png"
+      ],
+      "defects": [
+        "D-01"
+      ]
+    },
+    {
+      "id": "L4-13",
+      "name": "只读保护 → 下线可编辑 → 再发布",
+      "status": "PASS",
+      "duration_ms": 19194,
+      "detail": "已发布只读保护：状态「已发布」，只读提示「已发布状态为只读，如需修改请先下线」，概览输入 disabled：name=true/upstream=true/remark=true，操作区=[\"rt-act-offline\",\"rt-act-copy\"]（无删除/发布）。下线：确认框「确定下线此路由？」→ toast「路由已下线」→ DB status=OFFLINE（OFFLINE，非 DRAFT）config_version=5；只读提示消失（「」），输入可编辑（disabled=false），操作区=[\"rt-act-quickPublish\",\"rt-act-copy\",\"rt-act-delete\"]。编辑 remark→reg21 下线后再编辑 保存 toast「操作成功」DB remark=reg21 下线后再编辑（config_version 仍 5）。再发布 diff=[{\"tag\":\"变更\",\"label\":\"备注\",\"before\":\"reg21 基线备注\",\"after\":\"reg21 下线后再编辑\"}]；确认（描述「再发布：下线后编辑备注」）→ toast「已发布「reg21_pub_01」」→ DB status=PUBLISHED config_version=6；版本行=[{\"v\":1,\"t\":\"PUBLISH\",\"d\":\"首次发布：reg21 回归基线\"},{\"v\":2,\"t\":\"OFFLINE\",\"d\":null},{\"v\":3,\"t\":\"PUBLISH\",\"d\":\"二次发布：调整上游与备注\"},{\"v\":4,\"t\":\"ROLLBACK\",\"d\":\"回滚至版本 v1\"},{\"v\":5,\"t\":\"OFFLINE\",\"d\":null},{\"v\":6,\"t\":\"PUBLISH\",\"d\":\"再发布：下线后编辑备注\"}]；版本面板刷新后可见=[\"route-version-item-6/v6,PUBLISH\",\"route-version-item-5/v5,OFFLINE\",\"route-version-item-4/v4,ROLLBACK\",\"route-version-item-3/v3,PUBLISH\",\"route-version-item-2/v2,OFFLINE\"]（共 6 行仅见 5 条，v1 被截断 → D-02）。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-13-published-readonly.png",
+        "evidence/04-publish-versions/L4-13-offline-editable.png",
+        "evidence/04-publish-versions/L4-13-republish-diff.png",
+        "evidence/04-publish-versions/L4-13-version-truncated.png"
+      ],
+      "defects": [
+        "D-02"
+      ]
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L4-10",
+      "title": "待发布抽屉打开即默认全选全部草稿（含种子草稿 -203/-303/-304），且批量发布无二次确认，存在误发布风险",
+      "severity": "P2",
+      "description": "PendingPublishDrawer.vue 的 watch(modelValue) 在抽屉打开时调用 syncDefaultSelection()，把全部 DRAFT 路由预选为选中状态（实测 4/4，全选框 checked=true），种子草稿 -203/-303/-304 默认处于勾选状态；onBulkPublish 直接调用 bulkPublishRoutes，没有任何二次确认。用户打开抽屉后若直接点「一键批量发布 (N)」，会把包括种子草稿在内的所有待发布路由一起发布。L4-12 中同时确认：取消全部勾选后提交钮禁用（无提示文案）；描述留空可直接提交成功（描述为非必填，change_description 落 NULL）。",
+      "expected": "打开抽屉默认不勾选任何项（或仅用户主动勾选的项），批量发布前弹出危险操作二次确认，明确列出将发布的路由数量/名称。",
+      "actual": "打开抽屉即默认全选 N/N（含 3 条种子草稿 -203/-303/-304），「一键批量发布 (N)」可直接点击且无确认框。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-10-drawer.png",
+        "evidence/04-publish-versions/L4-11-before-submit.png",
+        "evidence/04-publish-versions/L4-12-zero-selected.png"
+      ],
+      "fix_advice": "移除/反转 syncDefaultSelection（默认空选；若想减少操作，只预选当前会话刚创建的路由而非全部 DRAFT）；并在 onBulkPublish 前用 useFcConfirm({ variant: 'danger', title: '确认批量发布 N 条路由？', content: <列出路由名> }) 二次确认。"
+    },
+    {
+      "id": "D-02",
+      "case": "L4-13",
+      "title": "历史版本面板硬截断为最近 5 条且数量徽标失真，更早版本（含 v1）不可见、无法从 UI 回滚",
+      "severity": "P2",
+      "description": "RouteVersionPanel.vue 的 loadVersions 执行 versions.value = Array.isArray(list) ? list.slice(0, 5) : []，无分页/「加载更多」；后端 GET /v1/routes/{id}/versions 默认返回 20 条。实测 reg21_pub_01 经 6 次发布/下线/回滚后 gw_route_version 共 6 行（v1..v6），面板只显示 v6..v2，v1 条目与「回滚到此版本」按钮消失；toggle 数量徽标显示截断后的 5 而非真实总数 6。",
+      "expected": "展示全部历史版本（至少与后端默认 limit=20 一致）或提供分页/加载更多；数量徽标反映真实总数。",
+      "actual": "6 条版本仅显示 5 条（v6..v2），v1 被隐藏且无法在 UI 回滚；徽标显示 5。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-13-version-truncated.png",
+        "evidence/04-publish-versions/L4-08-version-list.png"
+      ],
+      "fix_advice": "去掉 slice(0, 5) 或改为按页加载（如 visibleCount 递增 + 「加载更多」按钮），toggle 徽标使用接口返回的总数（可让后端返回 total 或一次拉取完整列表）。"
+    },
+    {
+      "id": "D-03",
+      "case": "L4-06",
+      "title": "已展开的历史版本面板在发布/下线后不自动刷新，显示过期版本列表",
+      "severity": "P3",
+      "description": "L4-06 中在 v1 发布后展开 route-version-panel（显示 v1）；随后下线（v2 OFFLINE）+ 编辑 + 二次发布（v3 PUBLISH）成功，已展开面板仍停留在旧列表 [\"route-version-item-1\"]，直到折叠重开才显示 v3/v2/v1。RouteVersionPanel 仅在 toggle 展开、routeId 变化和自身回滚后调用 loadVersions，不响应路由状态/config_version 变化；发布/下线成功后 Topology.reloadAll 只重拉拓扑与路由，面板不刷新。",
+      "expected": "发布/下线/回滚成功后，若版本面板处于展开状态应自动重拉版本列表。",
+      "actual": "展开状态下发布成功后仍显示旧版本列表，需手动折叠再展开才更新。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-06-diff-v2.png",
+        "evidence/04-publish-versions/L4-06-version-list.png"
+      ],
+      "fix_advice": "RouteVersionPanel 增加 watch(() => props.route?.status / configVersion) 或由 Topology 传入一个 reloadKey（发布/下线成功后 +1）触发 expanded 时 loadVersions()。"
+    },
+    {
+      "id": "D-04",
+      "case": "L4-08",
+      "title": "回滚确认框契约 testid（route-version-rollback-confirm）未渲染到 DOM",
+      "severity": "P3",
+      "description": "RouteVersionPanel.onRollback 调用 useFcConfirm().confirm({..., testid: 'route-version-rollback-confirm'})，useFcConfirm 注释声明「S17-U2 D-8：透传 FcConfirm 内容根 data-testid（关键确认框的可定位契约）」；但 FcConfirm.vue 未声明 testid prop 也未显式透传 $attrs。实测回滚确认框打开时 document.querySelectorAll('[data-testid=\"route-version-rollback-confirm\"]').length === 0（确认框本身可见，标题/正文/按钮正常），自动化与监控只能退回 .fc-confirm-dialog 类选择器。",
+      "expected": "确认框 DOM 上存在 data-testid=\"route-version-rollback-confirm\"。",
+      "actual": "DOM 中不存在该 data-testid（命中数 0）。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-08-rollback-confirm.png"
+      ],
+      "fix_advice": "在 FcConfirm.vue 声明 testid prop 并绑定到内容根（如 .fc-confirm__content）或 FcDialog 根元素上；或将 useFcConfirm 传入的 testid 绑定到 FcConfirm 根 divider。"
+    },
+    {
+      "id": "D-05",
+      "case": "L4-05",
+      "title": "管理台发布/批量发布的版本快照 actor 恒为 system，下线/回滚却记真实账号 admin（审计归因不一致）",
+      "severity": "P3",
+      "description": "前端单条发布（useRouteActions.quickPublish）与批量发布（PendingPublishDrawer.onBulkPublish）均调用 POST /v1/routes/bulk-publish；RouteBulkController.bulkPublish 固定以 \"system\" 作为 actor 调 routeService.publishRoute(id, changeDescription, \"system\")。实测 reg21_pub_01 版本行：v1/v3/v6 PUBLISH actor=system，而 v2/v5 OFFLINE、v4 ROLLBACK actor=admin（单条 offline/rollback 端点用 resolveActor()）。gw_route_version.actor 对全部 UI 发布均失去真实用户归因。",
+      "expected": "批量/单条发布快照记录当前登录用户（与 offline/rollback 一致使用 resolveActor()）。",
+      "actual": "所有 PUBLISH 快照 actor=system；OFFLINE/ROLLBACK 为 admin。",
+      "evidence": [
+        "evidence/04-publish-versions/L4-05-version-panel.png",
+        "evidence/04-publish-versions/L4-08-version-list.png"
+      ],
+      "fix_advice": "RouteBulkController.bulkPublish 改为传入 resolveActor()（与 RouteController.publishRoute 同源），或由前端单条发布改走 POST /v1/routes/{id}/publish。"
+    }
+  ],
+  "env_notes": [
+    "正式结果取第 2 次运行（UTC 05:24:36–05:27:41），headless chromium 1440×900，浏览器 UI 登录 1 次、被踢 0 次；console error 0、pageerror 0、HTTP≥400 0、requestfailed 0、业务错误码 0。",
+    "第 1 次运行（UTC 05:20:31–05:23:01）13 例亦全 PASS，但确认框截图抓在 el-dialog 入场动画早期（与 03 线 L3-11-confirm-dialog.png 同样的未显示现象），缺确认框画面，按脚本问题作废并整线重跑；attempt 1 结果与日志归档在 /tmp/gw4j-regression-20261221/lines/04-publish-versions/attempt1/。两次登录间隔 >4 分钟，无 429。",
+    "UI 实际语义：单条「发布」也走 POST /v1/routes/bulk-publish（见 D-05）；下线后状态为 OFFLINE（「已下线」）而非 DRAFT，可编辑/再发布/删除；每次发布/下线/回滚均递增 config_version 并插入 gw_route_version 快照，因此「下线→编辑→二次发布」产生 v2 OFFLINE + v3 PUBLISH（任务描述中的 version=2 行实际为 OFFLINE 快照，PUBLISH 行是 v3）。",
+    "首次发布 publish-diff 字段：路由名称/上游地址/优先级/备注/扩展元数据（新建 BACKEND 路由 sort_order 自动为 1；diff 字段集不含路由类型与路径）；二次发布 diff 仅列出变更的上游地址/备注；回滚后再次发布 diff 仅列出变更的备注。",
+    "描述字段非必填（标签「变更说明（可选）」），maxlength=200 在输入期截断（键入 230 字符 → 200 / 200 计数）；空描述提交成功且 change_description 为 NULL；批量抽屉 0 选中时提交钮 disabled 且无文字提示（仅禁用，无额外 toast）。",
+    "待发布抽屉条目仅显示类型徽标（BACKEND/DISPATCH）+ 名称 + 副标题（上游/路径），无逐条状态文字标签（抽屉只列 DRAFT 草稿，状态由抽屉语义隐含）。",
+    "回滚确认框为 danger 变体，文案「确认回滚到 vN？」/「将把当前路由配置恢复为版本 vN 的快照内容，请确认是否继续。」，按钮「取消」/「回滚到此版本」；取消不发请求、无副作用；确认后服务端恢复快照字段并新增 ROLLBACK 快照（description=「回滚至版本 vN」，config_version 递增，状态置 PUBLISHED）。",
+    "拓扑画布：新建的游离 BACKEND 节点自动布局位置与种子节点/根节点重叠（与 03 线观察一致，功能无影响）；全程未拖拽，gw_ui_layout 未写。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "UI 下线→删除 reg21_pub_01/02/03（正式运行 3 条 + 作废首跑 3 条均已软删 is_deleted=1，删除确认「确认删除该路由？」+ 5s 撤销窗口）；psql 仅按自有 id（校验 route_name 以 reg21_pub_ 开头）删除 gw_route_version 11 行（正式运行 8 行 + 清理下线 3 行；首跑 11 行已在首跑清理时删除），binding/filter/predicate/condition 残留均 0；作废首跑遗留 3 条 reg21_pub_ 软删路由行（产品保留软删行，未硬删）。最终：routes active 15（all 156 = 基线 147 + 03 线 3 + 本线 6 条 reg21_pub_ 软删）、plugins active 9、bindings active 10、conditions 12、route_version 0、filters 4/38、predicates 1/24、种子 -203/-303/-304 仍 DRAFT(v0)、reg21_pub_ active 0、gw_ui_layout route-topology v5 且 positions/updated_at 与基线完全一致。",
+    "db_counts_after": "routes_active=15, routes_all=156, plugins_active=9, plugins_all=10, bindings_active=10, bindings_all=20, conditions=12, route_version=0, filters_active=4, filters_all=38, predicates_active=1, predicates_all=24, reg21_pub_all=6 (all is_deleted=1), reg21_pub_active=0, seeds=-203:DRAFT/-303:DRAFT/-304:DRAFT, ui_layout.version=5 unchanged"
+  }
+}

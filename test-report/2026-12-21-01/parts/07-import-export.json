@@ -1,0 +1,208 @@
+{
+  "line": "07-import-export",
+  "title": "导入导出",
+  "finished_at": "2026-12-21T07:14:30Z",
+  "summary": {
+    "total": 11,
+    "pass": 8,
+    "fail": 3,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L7-01",
+      "name": "导出 JSON（实际：直接下载文件 + toast，无预览对话框）",
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "点击 rt-export-json 不打开预览对话框（任务描述预期“对话框展示导出包”与实际不符），而是直接触发下载 gateway4j-topology-2026-12-21T07-12-09.json（11025B）+ 绿色 toast「已导出路由拓扑 JSON」。下载文件为合法 JSON：顶层键 version,exported_at,routes,environment；routes 顶层 8 条、含 children 扁平后共 15 条（DISPATCH 9 / BACKEND 6），全部 snake_case（camelCase 键=[]）；包含基线路由名称 api.example.com、*、/baidu/**、https://www.baidu.com、user_service 等。",
+      "evidence": [
+        "evidence/07-import-export/L7-01-export-toast.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-02",
+      "name": "导出内容完整性与下载验证",
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "导出包结构完整：节点键并集 [binding_config, children, condition_key, condition_type, condition_value, conditions, environment, exported_at, filters, host, metadata, operator, path, plugin_id, plugins, predicates, priority, remark, route_name, route_type, routes, sort_order, target_route_key, upstream_url, version]。核心字段 route_name/route_type/sort_order/conditions/plugins/children 齐备；SCG 三字段均存在（非空 predicates 1 节点、filters 4 节点、metadata 非空 15 节点）；conditions 9 节点/12 条；plugins 2 节点/3 条（路由 * 携带 watermark + dingtalk，binding_config 为 JSON 字符串）；children 5 节点。下载触发由 L7-01 的 download 事件与文件内容验证；JSON 导出区无独立复制按钮（仅 YAML 对话框提供复制/下载）。",
+      "evidence": [
+        "evidence/07-import-export/L7-01-export-toast.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-03",
+      "name": "查看 YAML（rt-yml-dialog 渲染 / 复制 / 下载 / 关闭）",
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "点击 rt-view-yml 打开 rt-yml-dialog（标题「路由拓扑配置（YAML）」）；YAML 8598B，用 yaml 库解析成功（顶层 version/exported_at/routes/environment，扁平 15 条路由，含 route_name/route_type/conditions/plugins/predicates/filters/metadata 与 api.example.com 等）。按钮：关闭 / 复制 YML / 下载 .yml。复制：剪贴板读取长度 8598、与对话框文本一致=true，toast「已复制 YAML 配置」。下载：download 事件文件名 gateway4j-topology-2026-12-21T07-12-11.yml（8598B），内容与对话框文本一致=true。点击「关闭」后对话框隐藏。",
+      "evidence": [
+        "evidence/07-import-export/L7-03-yml-dialog.png",
+        "evidence/07-import-export/L7-03-yml-copied.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-04",
+      "name": "导入对话框渲染与前端校验（空内容禁用 / 非法 JSON）",
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "点击 rt-import-json 打开 rid-dialog（含 rid-json textarea、rid-pick-file 按钮、冲突策略下拉默认「跳过冲突」、取消/导入按钮）。空内容时 rid-submit 为原生 disabled（文案「导入」）；文件 input accept=.json,application/json。输入 {broken 后提交按钮可用；点击导入后纯前端拦截（后端请求数=0），rid-error 显示「JSON 格式无效，请检查语法」。",
+      "evidence": [
+        "evidence/07-import-export/L7-04-import-dialog.png",
+        "evidence/07-import-export/L7-04-invalid-json-error.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-05",
+      "name": "导入校验规则（snake_case 严格 / 未知字段 / 非法 route_type）",
+      "status": "FAIL",
+      "duration_ms": 0,
+      "detail": "camelCase 键（routeName/routeType/sortOrder）：POST /import/validate 返回 10100，内联错误「导入包解析失败（未知字段或格式非法）: Unrecognized field \"routeName\"…」✓；未知字段 bogus_extra_field：同样 10100「Unrecognized field \"bogus_extra_field\"…」✓；非法 route_type=BOGUS：validate 返回 is_valid=true（无错误），import 返回 created=1，toast「导入完成：新增 1，更新 0，跳过 0」，DB 创建 reg21_imp_bogus(route_type=BOGUS, DRAFT)，且拓扑不渲染该节点（布局仅接受 DISPATCH/BACKEND），UI 无法查看/删除 → D-01。",
+      "evidence": [
+        "evidence/07-import-export/L7-05a-camelcase-error.png",
+        "evidence/07-import-export/L7-05b-unknown-field-error.png",
+        "evidence/07-import-export/L7-05c-illegal-route-type.png"
+      ],
+      "defects": [
+        "D-01"
+      ]
+    },
+    {
+      "id": "L7-06",
+      "name": "合法导入预览与字段校验（无独立预览步骤）",
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "由实际导出包选取 BACKEND 节点模板构造合法导入包（route_name=reg21_imp_01, route_type=BACKEND, path=/reg21-imp-01, upstream_url=http://localhost:8081, sort_order=50, remark=regression L7-07 import-export, conditions/plugins/children=[], predicates/filters=[], metadata=\"{}\"）。粘贴到 rid-json 后提交按钮可用、无错误提示。对话框可见按钮仅 选择 JSON 文件/取消/导入，无独立「校验/预览」按钮；预检 validate 在点击「导入」时自动先调用（见 L7-07）。",
+      "evidence": [
+        "evidence/07-import-export/L7-06-valid-pasted.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-07",
+      "name": "实际导入创建路由（reg21_imp_01 → DRAFT + 拓扑节点）",
+      "status": "PASS",
+      "duration_ms": 8992,
+      "detail": "点击 rid-submit 一次：先 POST /v1/routes/import/validate（is_valid=true）再 POST /v1/routes/import（created=1, errors=[]），均 HTTP 200；toast「导入完成：新增 1，更新 0，跳过 0」；对话框自动关闭；拓扑 reload 后出现节点 topo-node-backend-2134909835022372866（「草稿 reg21_imp_01 regression L7-07 import-export http://localhost:8081」），点击后右侧概览显示 reg21_imp_01/草稿/服务、上游 http://localhost:8081、排序 50、描述。DB 核对：id=2134909835022372866, route_name=reg21_imp_01, route_type=BACKEND, status=DRAFT, path=/reg21-imp-01, upstream_url=http://localhost:8081, sort_order=50, environment=default, remark=regression L7-07 import-export。",
+      "evidence": [
+        "evidence/07-import-export/L7-07-import-success.png",
+        "evidence/07-import-export/L7-07-node-selected.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-08",
+      "name": "同名冲突导入（默认跳过 + 遇冲突中止策略）",
+      "status": "FAIL",
+      "duration_ms": 7705,
+      "detail": "默认策略「跳过冲突」二次导入同名 reg21_imp_01：validate 返回 is_valid=true, conflicts=['reg21_imp_01']；import 返回 total=1, created=0, updated=0, skipped=1, errors=[]；弹绿色成功 toast「导入完成：新增 0，更新 0，跳过 1」并关闭对话框——未重复创建、未破坏原行（DB 行数 1→1、id 不变、仍 DRAFT），但提示仅含「跳过 1」无「冲突」字样。切换为「遇冲突中止」再提交：validate 仍返回 is_valid=true, conflicts=['reg21_imp_01']；前端未显示冲突错误，反而继续调用 POST /import，后端返回 created=0, updated=0, skipped=0, errors=[{route_name:'reg21_imp_01', message:'同名路由已存在'}]；前端忽略 res.errors，弹绿色成功 toast「导入完成：新增 0，更新 0，跳过 0」并关闭对话框 → D-03。",
+      "evidence": [
+        "evidence/07-import-export/L7-08-duplicate-skip-toast.png",
+        "evidence/07-import-export/L7-08-conflict-error.png"
+      ],
+      "defects": [
+        "D-03"
+      ]
+    },
+    {
+      "id": "L7-09",
+      "name": "文件选择上传（setInputFiles → 文本域自动填充 / 可提交）",
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "点击 rid-pick-file 触发 filechooser（accept=.json,application/json），通过 filechooser.setFiles 选择 /tmp/gw4j-regression-20261221/lines/07-import-export/upload-valid.json；文本域 rid-json 自动填充 487B 且内容与文件一致；按钮文案变为「upload-valid.json」；提交按钮可用；提交（默认跳过冲突）→ toast「导入完成：新增 0，更新 0，跳过 1」、对话框关闭，后端 validate+import 正常返回。",
+      "evidence": [
+        "evidence/07-import-export/L7-09-file-loaded.png",
+        "evidence/07-import-export/L7-09-file-submitted.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L7-10",
+      "name": "边界导入包（空数组 / 缺必填 / 超 200 条 / 重复）",
+      "status": "FAIL",
+      "duration_ms": 13716,
+      "detail": "(a) routes:[] 空数组：validate is_valid=true，import total=0/created=0，绿色成功 toast「导入完成：新增 0，更新 0，跳过 0」并关闭对话框（无错误/拒绝）→ D-02；(b) 缺 routes 键：内联错误「导入包不能为空」✓（validate 10100）；(c) 缺 route_name：内联错误「导入包路由名称不合法（不能为空、不含空白且不超过 255 字符）: null」✓；(d) 201 条路由：内联错误「导入包路由数量超上限（≤200）」✓（validate 10100，未建任何行）；(e) 包内同名 reg21_imp_01 ×2（SKIP）：validate conflicts=['reg21_imp_01','reg21_imp_01']，import skipped=2，toast「导入完成：新增 0，更新 0，跳过 2」，无新增行 ✓。DB 校验未创建 bulk/其他新行。",
+      "evidence": [
+        "evidence/07-import-export/L7-10a-empty-routes.png",
+        "evidence/07-import-export/L7-10b-missing-routes-error.png",
+        "evidence/07-import-export/L7-10c-missing-name-error.png",
+        "evidence/07-import-export/L7-10d-201-routes-error.png",
+        "evidence/07-import-export/L7-10e-duplicate-in-package.png"
+      ],
+      "defects": [
+        "D-02"
+      ]
+    },
+    {
+      "id": "L7-11",
+      "name": "清理删除 reg21_imp_01 + DB 基线/布局校验",
+      "status": "PASS",
+      "duration_ms": 26717,
+      "detail": "清理前活跃 reg21_imp_%：reg21_imp_bogus(2134909818299682818, BOGUS) 与 reg21_imp_01(2134909835022372866, BACKEND)。reg21_imp_01：拓扑点击节点→rt-act-delete→确认框「确认删除该路由？」点「确认」→出现 5s 撤销条 rt-undo-2134909835022372866→超时后自动 DELETE，is_deleted=1。reg21_imp_bogus：因 D-01 拓扑布局过滤未知 route_type，页面无其节点，无法 UI 删除；改用浏览器会话内 fetch DELETE /v1/routes/2134909818299682818（Bearer + Idempotency-Key，返回 200）完成清理。终态 DB：活跃 15|9|10|12|0|0（路由|插件|绑定|条件|版本|快照），活跃 reg21_imp_=0；软删残留 4 行（reg21_imp_bogus ×2、reg21_imp_01 ×2，逻辑删除按产品设计保留）；gw_ui_layout route-topology version=5, md5=eb2563b3fa02ad7c96c4484c18d0528d（与基线一致）；对话框均已关闭；终态拓扑截图 L7-11-final-topology.png。",
+      "evidence": [
+        "evidence/07-import-export/L7-11-final-topology.png"
+      ],
+      "defects": []
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L7-05",
+      "title": "导入未校验 route_type 枚举，非法类型可成功创建且在拓扑中隐身",
+      "severity": "P2",
+      "description": "RouteTransferService.checkPackageStructure/buildRoute 未校验 route_type 取值（创建端点 RouteController 有 @Pattern ^(DISPATCH|BACKEND)$，导入通道没有）。用 route_type=BOGUS 的合法 snake_case 包提交：validate 返回 is_valid=true，import 返回 created=1，DB 落库 gw_route(route_type='BOGUS', status='DRAFT') 并弹成功 toast；同时前端拓扑布局 useTopologyLayout.ts:417 过滤 raw.type !== 'DISPATCH' && raw.type !== 'BACKEND'，该路由在拓扑中完全不可见、无法选中/发布/删除（UI 清理不可行，只能走 API/DB）。",
+      "expected": "预检/导入应拒绝非 DISPATCH/BACKEND（或空）的 route_type，返回 10100 明确错误（如「导入包路由类型不合法（仅支持 DISPATCH/BACKEND）: BOGUS」），整单拒收、不写库。",
+      "actual": "validate 返回 is_valid=true；import 返回 created=1；DB 新增 route_type=BOGUS 的 DRAFT 路由；toast「导入完成：新增 1，更新 0，跳过 0」；拓扑无该节点（topoNodeCount 17，按库内路由应为 18）。",
+      "evidence": [
+        "evidence/07-import-export/L7-05c-illegal-route-type.png",
+        "evidence/07-import-export/L7-05a-camelcase-error.png",
+        "evidence/07-import-export/L7-05b-unknown-field-error.png"
+      ],
+      "fix_advice": "在 RouteTransferService.checkPackageStructure 的节点循环中增加 routeType 非空 + 仅允许 DISPATCH/BACKEND 的校验（与 RouteController @Pattern 同口径），抛 ApiException(PARAM_ERROR, \"导入包路由类型不合法（仅支持 DISPATCH/BACKEND）: \" + node.routeType())；validate/import 共享该入口自动生效；补单测覆盖 BOGUS 与 null route_type 的预检/导入拒收。"
+    },
+    {
+      "id": "D-02",
+      "case": "L7-10",
+      "title": "空路由包 routes:[] 未被拒绝，静默“成功”并提示新增 0",
+      "severity": "P3",
+      "description": "提交 {\"version\":\"1.0\",\"exported_at\":...,\"routes\":[]} 时，checkPackageStructure 对空列表直接返回，validateImport 给出 is_valid=true（其中「导入包为空」分支位于 checkPackageStructure 之后且仅判 routes==null，不可达），importRoutes 返回 total=0/created=0，前端弹绿色 toast「导入完成：新增 0，更新 0，跳过 0」并关闭对话框。与缺 routes 键时的「导入包不能为空」口径不一致，用户易误以为导入成功。",
+      "expected": "空路由包被明确拒绝并显示错误（如「导入包不能为空」），或至少不显示成功 toast。",
+      "actual": "validate is_valid=true，import total=0，绿色成功 toast「导入完成：新增 0，更新 0，跳过 0」，对话框关闭，无任何错误提示。",
+      "evidence": [
+        "evidence/07-import-export/L7-10a-empty-routes.png"
+      ],
+      "fix_advice": "在 RouteTransferService.checkPackageStructure（validate/import 共享入口）对 routes 为空列表同样抛 10100「导入包不能为空」；或让 validateImport 返回 is_valid=false 并给出原因；前端 onImport 对 total===0（或 created+updated+skipped===0 且 errors 为空）不弹 success toast，改为提示「包内没有可导入的路由」。"
+    },
+    {
+      "id": "D-03",
+      "case": "L7-08",
+      "title": "「遇冲突中止」策略被前端吞掉：后端已报同名冲突仍弹成功 toast「新增 0，更新 0，跳过 0」",
+      "severity": "P1",
+      "description": "RouteImportDialog.onImport 仅在 report.is_valid===false 时组装 reasons（其中含 strategy==='ERROR' && conflicts?.length 分支），而 validateImport 的 is_valid 只取决于 missingPlugins/missingTargets/cycleWarnings/invalidDefinitions，同名冲突时恒为 true → 冲突检查分支不可达。因此「遇冲突中止」仍继续调用 importRoutes；后端按 ERROR 策略返回 created=0/updated=0/skipped=0/errors=[{route_name:'reg21_imp_01', message:'同名路由已存在'}]（HTTP 200），前端忽略 res.errors，按 created/updated/skipped 弹绿色成功 toast「导入完成：新增 0，更新 0，跳过 0」并关闭对话框。数据未被破坏（无重复行、原行不变），但用户被告知“成功”，实际 0 条导入且已中止。",
+      "expected": "选择「遇冲突中止」且存在同名冲突时，UI 明确提示冲突（内联 rid-error 如「名称冲突: reg21_imp_01」或错误 toast），不弹成功 toast；import 返回 errors 非空时展示 errors 明细并保留对话框。",
+      "actual": "无内联错误；调用 POST /import 后弹绿色成功 toast「导入完成：新增 0，更新 0，跳过 0」并关闭对话框；后端 errors 内容被丢弃。",
+      "evidence": [
+        "evidence/07-import-export/L7-08-conflict-error.png",
+        "evidence/07-import-export/L7-08-duplicate-skip-toast.png"
+      ],
+      "fix_advice": "RouteImportDialog.onImport：(1) 把冲突判定移出 is_valid===false 分支——在调用 importRoutes 前先判 `if (strategy.value === 'ERROR' && report.conflicts?.length) { errorMsg = '名称冲突: ' + report.conflicts.join(', '); return }`（或将 reasons 组装与 is_valid 解耦）；(2) 对 importRoutes 返回的 res.errors 非空时展示错误明细（errorMsg 或 error toast），不要简单以 success toast 宣告完成；仅当 errors 为空时才弹成功 toast。补充前端单测覆盖 ERROR 冲突分支。"
+    }
+  ],
+  "env_notes": [
+    "环境健康、无 10001/timeout/429 重试；正式轮全程 consoleErrors=0 / pageErrors=0 / failedResponses=0 / requestFailed=0。",
+    "正式轮仅 1 次浏览器 UI 登录（admin/admin123，fresh login）；此前有 1 次探索轮（修正脚本雪花 id 精度）与 2 次 CLEANUP_ONLY 清理轮登录，均在限流内。",
+    "任务描述与实际差异：rt-export-json 不打开对话框，而是直接下载 gateway4j-topology-<ts>.json + toast（无独立复制按钮）；rt-view-yml 才打开 rt-yml-dialog（关闭/复制 YML/下载 .yml）；导入对话框无独立「校验/预览」按钮，validate 在提交时自动调用。",
+    "雪花 ID 为 19 位整数，JSON/JS 直接解析会丢精度；脚本改用 SQL id::text 核对拓扑节点 testid 与 DB。",
+    "导入 DRAFT 路由期间拓扑顶部「待发布 (N)」计数短暂增加（3→5→3），删除后恢复；布局 v5 未被改动。",
+    "测试创建路由删除后为逻辑删除（is_deleted=1），按产品设计保留 4 行软删残留（reg21_imp_bogus ×2、reg21_imp_01 ×2，含探索轮 2 行）。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "reg21_imp_01 经拓扑节点 → rt-act-delete → 确认框「确认」→ 5s 撤销窗口后自动提交 DELETE 删除（is_deleted=1）；reg21_imp_bogus 因 D-01 在拓扑不被渲染，无法 UI 删除，使用浏览器会话内 fetch DELETE /v1/routes/{id}（Bearer + Idempotency-Key，HTTP 200）兜底删除（is_deleted=1）。所有对话框已关闭。",
+    "db_counts_after": "15|9|10|12|0|0 (routes_active|plugins_active|bindings_active|conditions|route_versions|import_snapshots); reg21_imp_ active=0; gw_ui_layout route-topology version=5 md5=eb2563b3fa02ad7c96c4484c18d0528d"
+  }
+}

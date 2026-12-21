@@ -1,0 +1,348 @@
+{
+  "line": "06-plugins-bypass",
+  "title": "插件管理与旁路规则",
+  "finished_at": "2026-12-21T06:01:21.714Z",
+  "summary": {
+    "total": 14,
+    "pass": 12,
+    "fail": 2,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L6-01",
+      "name": "插件列表页加载",
+      "status": "PASS",
+      "duration_ms": 986,
+      "detail": "9 行（与 DB active=9 一致，id 集合与基线一致）；7 列：名称/标识/类型/阶段/位置/状态/操作；行操作按状态区分（ENABLED 无删除钮，DISABLED 有启用+删除）；无 console error。分页区: 共 9 条 20条/页 1 前往 页",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-01-list-full.png",
+        "evidence/06-plugins-bypass/L6-01-list-viewport.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-02",
+      "name": "视图切换（表格 ⇄ 分组）",
+      "status": "PASS",
+      "duration_ms": 721,
+      "detail": "表格→分组：1 组（plg-group-BUILTIN count=9）9 张卡片与表格 9 行 id 完全一致；按钮文案 分组视图⇄表格视图；再点切回表格 9 行、7 列齐全。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-02-grouped.png",
+        "evidence/06-plugins-bypass/L6-02-back-table.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-03",
+      "name": "筛选器（keyword/type/status/placement 及组合清空）",
+      "status": "FAIL",
+      "duration_ms": 11471,
+      "detail": "筛选选项（实测）：type=全部/内置/JAR 包/Groovy/分组；status=全部/已启用/已停用/已卸载；placement=全部/在共享段/有路由段/未放置。单筛（keyword/type/status/placement）均正确；异常 1：已生效的 keyword 在随后点击 type/status/placement 筛选时被丢弃（请求不带 keyword，UI 输入框仍显示 watermark，返回 3 行而非 1 行；先选 placement 再输 keyword 则正常）；异常 2：状态筛选「已卸载」恒 0 行。清空全部恢复 9 行。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-03-keyword-watermark.png",
+        "evidence/06-plugins-bypass/L6-03-type-groovy-empty.png",
+        "evidence/06-plugins-bypass/L6-03-status-uninstalled-empty.png",
+        "evidence/06-plugins-bypass/L6-03-placement-none-empty.png",
+        "evidence/06-plugins-bypass/L6-03-combo-keyword-then-placement.png",
+        "evidence/06-plugins-bypass/L6-03-combo-empty.png"
+      ],
+      "defects": [
+        "D-02",
+        "D-03"
+      ]
+    },
+    {
+      "id": "L6-04",
+      "name": "新建插件表单（渲染/必填校验/类型切换）",
+      "status": "PASS",
+      "duration_ms": 7130,
+      "detail": "新建态渲染齐全（默认类型 GROOVY）；空提交出现 ped-err-plugin_name/id（0 写请求）；名称 'a' 触发 2-50 位提示；类型切换 4 态区块/tab 正确（内置无专属区、JAR dropzone、分组选成员、Groovy 脚本区）。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-04-create-form.png",
+        "evidence/06-plugins-bypass/L6-04-validation-errors.png",
+        "evidence/06-plugins-bypass/L6-04-type-builtin.png",
+        "evidence/06-plugins-bypass/L6-04-type-jar.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-05",
+      "name": "创建测试 Groovy 插件 reg21_plg_01",
+      "status": "PASS",
+      "duration_ms": 132422,
+      "detail": "类型 GROOVY + 名称/标识 reg21_plg_01 + LEGIT_SCRIPT；ped-groovy-validate → 脚本校验通过；保存 toast「插件已保存」→ 跳回列表 10 行；DB gw_plugin id=2134891530173747201 GROOVY/DISABLED，gw_plugin_groovy 落脚本（len=630, md5=7c710f168b5acf1d29719706a6c49e71, compile_status=PENDING）。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-05-filled.png",
+        "evidence/06-plugins-bypass/L6-05-validated.png",
+        "evidence/06-plugins-bypass/L6-05-list-after-create.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-06",
+      "name": "配置表单 ⇄ JSON 切换与非法 JSON 校验",
+      "status": "PASS",
+      "duration_ms": 11340,
+      "detail": "自定义 GROOVY 插件无内置 schema：仅 JSON 编辑器（ped-config-no-schema 提示）；非法 JSON {'broken': → cde-error「1 第 1 行 JSON 解析失败」；保存被拦 ped-err-config「配置必须是合法的 JSON」、0 PATCH、DB config 保持 {}；恢复 {} 正常。内置 -21 只读验证表单⇄JSON：默认表单（21 控件）→ JSON 合法（21 键）→ 表单 → JSON 往返文本一致；零写请求。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-06-invalid-json.png",
+        "evidence/06-plugins-bypass/L6-06-watermark-form-mode.png",
+        "evidence/06-plugins-bypass/L6-06-watermark-json-mode.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-07",
+      "name": "测试插件启停切换",
+      "status": "PASS",
+      "duration_ms": 3279,
+      "detail": "启用：POST /v1/plugins/2134891530173747201/enable → toast 插件已启用、行已启用、DB ENABLED；停用：确认框「停用后插件立即从链路摘除，确认停用该插件？」取消 → 0 写请求保持 ENABLED；再次确认 → toast 插件已停用、行已停用、DB DISABLED。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-07-enabled.png",
+        "evidence/06-plugins-bypass/L6-07-confirm-disable.png",
+        "evidence/06-plugins-bypass/L6-07-disabled.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-08",
+      "name": "共享段绑定（scp-panel / scp-add 选择器 / 位置配置弹窗 / 移除）",
+      "status": "FAIL",
+      "duration_ms": 38676,
+      "detail": "共享段弹窗正常：scp-panel 7 张种子卡（1,2,3,4,5,6,9）、scp-add 选择器列出 30 个内置目录项；但选择器数据源仅 listBuiltinTypes()，搜索 reg21_plg_01 为空（\"暂无可添加的内置插件\"），无法把自定义 GROOVY 插件加入共享段（加/移除流程均无法执行）。位置配置弹窗（种子 metrics 绑定 9）渲染正常、取消 0 写请求。bindings active 保持 10，种子绑定未变。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-08-shared-dialog.png",
+        "evidence/06-plugins-bypass/L6-08-picker-no-custom.png",
+        "evidence/06-plugins-bypass/L6-08-placecfg-dialog.png"
+      ],
+      "defects": [
+        "D-01"
+      ]
+    },
+    {
+      "id": "L6-09",
+      "name": "BypassRulesEditor 基础（展开/加规则/条件编辑交互）",
+      "status": "PASS",
+      "duration_ms": 10529,
+      "detail": "bypass-rules-editor 默认折叠（无规则无测试条）；展开→添加放行规则（默认 放行规则 1 / * / AND / URL 前缀空值，测试条出现）；条件类型切 HEADER 请求头出现键名输入、操作符 存在 隐藏值输入、切回 等于 恢复、键 X-Reg21/值 yes 写入 JSON；AND⇄OR 切换生效；删除条件 2 后 JSON = {name: reg21_自定义放行, URL PREFIX /reg21-bypass}，徽标 放行:1。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-09-collapsed.png",
+        "evidence/06-plugins-bypass/L6-09-expanded-empty.png",
+        "evidence/06-plugins-bypass/L6-09-rule-added.png",
+        "evidence/06-plugins-bypass/L6-09-rule-editor.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-10",
+      "name": "Bypass 四个模板（static/health/intranet/internalHeader）",
+      "status": "PASS",
+      "duration_ms": 5099,
+      "detail": "依次添加 4 模板（追加到规则 1..4）：static=放行静态资源/AND/URL EXT(.js,.css,.png,.jpg,.jpeg,.gif,.svg,.ico,.woff,.woff2,.map)；health=放行健康检查/OR/URL PREFIX /actuator/health + EXACT /healthz；intranet=放行内网网段/AND/CLIENT_IP CIDR 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32；internalHeader=放行内部调用头/AND/HEADER X-Internal-Token EXISTS（无值输入）。最终 5 规则、徽标 放行:5。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-10-tpl-static.png",
+        "evidence/06-plugins-bypass/L6-10-tpl-health.png",
+        "evidence/06-plugins-bypass/L6-10-tpl-intranet.png",
+        "evidence/06-plugins-bypass/L6-10-tpl-internalHeader.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-11",
+      "name": "Bypass live tester（命中/未命中）",
+      "status": "PASS",
+      "duration_ms": 7928,
+      "detail": "对 5 条规则实测：GET /reg21-bypass/demo → 已放行·命中「reg21_自定义放行」(rule0 命中)；GET /assets/app.js → 命中「放行静态资源」；GET /actuator/health/live → 命中「放行健康检查」；POST /healthz（方法切换 POST）→ 命中「放行健康检查」；GET /reg21-no-match → 未放行·将执行插件（5 规则全 miss）。UI 结果/规则命中标签与服务端 results[]、请求体（5 规则+url+method）逐项一致。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-11-hit-custom.png",
+        "evidence/06-plugins-bypass/L6-11-hit-static.png",
+        "evidence/06-plugins-bypass/L6-11-hit-health-prefix.png",
+        "evidence/06-plugins-bypass/L6-11-hit-health-exact-post.png",
+        "evidence/06-plugins-bypass/L6-11-miss.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-12",
+      "name": "Bypass 规则保存与回显（重进/刷新）",
+      "status": "PASS",
+      "duration_ms": 11209,
+      "detail": "保存含 5 条 bypassRules 的配置 → toast 插件已保存；DB config.bypassRules=5 且与 UI JSON 完全一致；保存后重拉回显 5 条（展开、放行:5）；退出重进一致；整页刷新正常且 5 条一致。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-12-after-save.png",
+        "evidence/06-plugins-bypass/L6-12-reenter.png",
+        "evidence/06-plugins-bypass/L6-12-reload.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-13",
+      "name": "内置插件 -21 只读查看与已删 id 加载错误态",
+      "status": "PASS",
+      "duration_ms": 1739,
+      "detail": "内置 -21 只读加载完整：安全水印插件/watermark/内置（禁用改）、位置「1 条路由」、阶段徽章 后置、配置表单 21 控件、配置指南入口、旁路编辑器折叠；零写请求。已删 id 2133041391103598594 → ped-load-error「插件加载失败 插件未找到」（code=10608），不渲染表单/保存钮。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-13-watermark-editor.png",
+        "evidence/06-plugins-bypass/L6-13-load-error.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L6-14",
+      "name": "配置指南抽屉（Markdown 渲染/切换/关闭）",
+      "status": "PASS",
+      "duration_ms": 5258,
+      "detail": "ped-config-guide 打开抽屉「插件配置指南」；默认 watermark 指南渲染：h1=安全水印插件（watermark）配置指南，h2 5 个、表格 2、代码块 3、文本 3717 字符；切 rate-limiter tab 后 h1=限流插件（rate-limiter）配置指南；关闭钮/Esc 关闭成功；零写请求。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-14-guide-drawer.png",
+        "evidence/06-plugins-bypass/L6-14-guide-drawer-ratelimiter.png"
+      ],
+      "defects": []
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L6-08",
+      "title": "共享段插件选择器仅列出内置目录，自定义（GROOVY 等）插件无法加入共享段",
+      "severity": "P2",
+      "description": "在拓扑 gateway 节点共享段面板（scp-panel）点击 scp-add 打开插件选择器时，列表与搜索仅来源于内置插件目录（listBuiltinTypes()，30 项），搜索刚创建的自定义 GROOVY 插件 reg21_plg_01 返回空态「暂无可添加的内置插件」；因此无法从 UI 把自定义插件加入共享段，后续位置配置/移除流程也无法执行。种子内置绑定渲染与取消无写入均正常。",
+      "expected": "共享段选择器应可选择已创建的全部启用插件（含 JAR/GROOVY 自定义插件），并完成绑定、位置配置与解绑。",
+      "actual": "选择器仅 30 个内置目录项；启动时自行创建的 GROOVY 插件 id=2134891530173747201 不可见、搜索为 0 行（见截图 L6-08-picker-no-custom.png）。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-08-shared-dialog.png",
+        "evidence/06-plugins-bypass/L6-08-picker-no-custom.png",
+        "evidence/06-plugins-bypass/L6-08-placecfg-dialog.png"
+      ],
+      "fix_advice": "将共享段选择器的候选集改为「内置目录 ∪ gw_plugin 中已创建且启用、尚未绑定到共享段的自定义插件」；或在弹窗提供「内置插件 / 我的插件」切换与统一搜索；同时核查路由段 rpp-add 选择器是否有相同限制；补充自定义插件共享段绑定的 E2E 用例。"
+    },
+    {
+      "id": "D-02",
+      "case": "L6-03",
+      "title": "插件列表组合筛选丢失 keyword 条件：输入框仍显示关键词但请求未携带，结果与界面不一致",
+      "severity": "P2",
+      "description": "先输入关键词 watermark 生效（1 行 -21），再点击位置「有路由段」时，请求仅为 page=1&page_size=20&placement=ROUTE，keyword 被丢弃，返回 3 行；但 UI 关键词输入框仍保留 watermark，用户看到的筛选条件与结果不一致（先选 placement 再输入 keyword 则正常）。",
+      "expected": "已生效 keyword 与其它筛选（type/status/placement）应按 AND 组合；任一条件变化请求都应携带全部当前条件。",
+      "actual": "keyword→placement 顺序下 keyword 从请求 query 消失，结果 3 行（-21,-20,-3），输入框仍显示 watermark（见 L6-03-combo-keyword-then-placement.png）。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-03-combo-keyword-then-placement.png",
+        "evidence/06-plugins-bypass/L6-03-keyword-watermark.png"
+      ],
+      "fix_advice": "统一筛选状态源（如 reactive filters 对象），所有筛选变更都从同一对象序列化 query；或在点击 placement/type/status 时不要重置 keyword 状态；补组合筛选方向的 E2E 用例（keyword 先行与后行）。"
+    },
+    {
+      "id": "D-03",
+      "case": "L6-03",
+      "title": "状态筛选「已卸载」恒为空，选项语义与后端数据/接口不匹配",
+      "severity": "P3",
+      "description": "插件列表状态筛选项含「已卸载」，但选择后始终 0 行（空态）；当前项目其他状态为 ENABLED/DISABLED，软删记录未暴露为该筛选语义，界面未解释该选项来源或可查询条件。",
+      "expected": "「已卸载」筛选应能查出对应状态记录，或该选项不应出现/应给出与当前数据模型一致的说明。",
+      "actual": "选择「已卸载」返回 0 行（见 L6-03-status-uninstalled-empty.png），与可用状态枚举不一致。",
+      "evidence": [
+        "evidence/06-plugins-bypass/L6-03-status-uninstalled-empty.png"
+      ],
+      "fix_advice": "与后端对齐状态字典：若存在 UNINSTALLED 状态则查询映射正确；否则移除该筛选项或改为「已删除（软删）」并明确是否展示软删记录；列表空态文案补充当前筛选说明。"
+    }
+  ],
+  "env_notes": [
+    "全程浏览器 UI 1 次登录；consoleErrors=1 / failedResponses=1 为创建插件保存瞬间触发写接口限流 429（10500 Too Many Requests），脚本已按 429 退避重试后成功；非产品缺陷。",
+    "共享段绑定未实际落库（自定义插件无法被选择器选中，属产品缺陷 D-01）；种子绑定 1-10,36,37 与种子插件配置均未修改。",
+    "清理：UI 删除测试插件 reg21_plg_01（2134891530173747201），产品保留 gw_plugin 与 gw_plugin_groovy 软删行各 1；DB 复核 routes active=15、plugins active=9（all=11）、bindings active=10（all=20）、conditions=12、route_version=0、layout route-topology v5 md5 未变。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "UI 删除 reg21_plg_01（取消→保持 active；确认→toast「插件已删除」→列表回到 9 行）。deletePlugin 逻辑删除 gw_plugin(id=2134891530173747201) 与 gw_plugin_groovy（均 is_deleted=1 保留为软删行，未硬删）；本插件无绑定行（0）。无 psql 残留需清理。",
+    "steps": [],
+    "residue": "gw_plugin 软删 1 行(id=2134891530173747201, reg21_plg_01)；gw_plugin_groovy 软删 1 行；绑定 0 行",
+    "summary": {
+      "pluginId": "2134891530173747201",
+      "deleteConfirm": {
+        "title": "确认删除该插件？",
+        "body": "删除后插件实例及其配置将被移除，相关路由的插件绑定随之失效；此操作不可撤销。",
+        "buttons": [
+          "取消",
+          "确认"
+        ]
+      },
+      "cancel": {
+        "dbStatus": "DISABLED",
+        "isDeleted": 0,
+        "rows": 10
+      },
+      "deleteToast": "插件已删除",
+      "after": {
+        "rows": 9,
+        "rowIds": [
+          "-21",
+          "-20",
+          "-6",
+          "-5",
+          "-4",
+          "-3",
+          "-2",
+          "-1",
+          "202610280001"
+        ]
+      },
+      "dbPost": {
+        "is_deleted": 1,
+        "status": "DISABLED"
+      },
+      "groovyPost": [
+        {
+          "id": 8,
+          "is_deleted": 1,
+          "script_md5": "7c710f168b5acf1d29719706a6c49e71"
+        }
+      ],
+      "bindingsPost": 0,
+      "countsAfter": {
+        "routes_active": 15,
+        "routes_all": 156,
+        "plugins_active": 9,
+        "plugins_all": 11,
+        "bindings_active": 10,
+        "bindings_all": 20,
+        "conditions": 12,
+        "route_version": 0,
+        "import_snapshot": 0,
+        "groovy_active": 0,
+        "groovy_all": 6,
+        "reg21_active": 0,
+        "reg21_all": 1,
+        "reg21_bindings_all": 0,
+        "layout": "route-topology|5|eb2563b3fa02ad7c96c4484c18d0528d"
+      },
+      "activeRows": [
+        "-21|watermark|BUILTIN|ENABLED",
+        "-20|dingtalk|BUILTIN|ENABLED",
+        "-6|tracing|BUILTIN|ENABLED",
+        "-5|logging|BUILTIN|ENABLED",
+        "-4|sharing|BUILTIN|DISABLED",
+        "-3|rate-limiter|BUILTIN|DISABLED",
+        "-2|cache|BUILTIN|DISABLED",
+        "-1|security|BUILTIN|DISABLED",
+        "202610280001|metrics|BUILTIN|ENABLED"
+      ],
+      "activeBindings": [
+        "1|NULL|-1|0",
+        "2|NULL|-2|1",
+        "3|NULL|-3|2",
+        "4|NULL|-4|3",
+        "5|NULL|-5|4",
+        "6|NULL|-6|5",
+        "9|NULL|202610280001|8",
+        "10|-201|-3|0",
+        "36|2133463966228357122|-21|1",
+        "37|2133463966228357122|-20|0"
+      ],
+      "activeRowsOk": true,
+      "activeBindingsOk": true,
+      "layoutOk": true,
+      "seedOk": true,
+      "countsOk": true,
+      "seedDiff": null
+    }
+  }
+}

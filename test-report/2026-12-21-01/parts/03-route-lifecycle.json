@@ -1,0 +1,264 @@
+{
+  "line": "03-route-lifecycle",
+  "title": "路由生命周期与条件/过滤/绑定配置",
+  "finished_at": "2026-12-21T05:12:48+00:00",
+  "summary": {
+    "total": 12,
+    "pass": 11,
+    "fail": 1,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L3-01",
+      "name": "新建入口与必填校验",
+      "status": "PASS",
+      "duration_ms": 3485,
+      "detail": "工具栏三入口均可见（域名 路径 服务）。空表单：提交按钮 disabled，无字段错误提示（空点击无请求、弹窗保持打开）。SERVICE 必填 upstream 输入非法值( \"localhost:8081\" )后行内提示「上游地址须为 http(s):// 开头的完整地址」，提交仍 disabled；RULE 空路径 disabled，非法 path \"aaa\" 提示「路径须以 / 开头且不含空格」；DOMAIN 默认 host=\"*\" 合法可提交。对话框标题：新建服务 / 新建路径 / 新建域名。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-01-entries.png",
+        "evidence/03-route-lifecycle/L3-01-service-empty.png",
+        "evidence/03-route-lifecycle/L3-01-service-upstream-invalid.png",
+        "evidence/03-route-lifecycle/L3-01-rule-invalid.png",
+        "evidence/03-route-lifecycle/L3-01-domain.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-02",
+      "name": "创建 BACKEND 服务路由",
+      "status": "PASS",
+      "duration_ms": 1873,
+      "detail": "通过工具栏「服务」入口创建：upstream=http://localhost:8081，名称=reg21_backend_01，备注=reg21 regression backend。toast「路由已创建」；节点 topo-node-backend-2134878964567445506 出现；DB 行 id=2134878964567445506 type=BACKEND status=DRAFT upstream=http://localhost:8081 remark=reg21 regression backend metadata={\"node_role\": \"SERVICE\"} config_version=0；创建后自动选中并显示概览（name 输入框回显=reg21_backend_01）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-02-dialog-filled.png",
+        "evidence/03-route-lifecycle/L3-02-created.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-03",
+      "name": "创建 DISPATCH 路径分发路由",
+      "status": "PASS",
+      "duration_ms": 1906,
+      "detail": "工具栏「路径」入口（对话框标题「新建路径」，仅 path 字段，无名称字段，route_name 由后端取 path 值）输入 /reg21-dispatch/** 创建成功；toast「路由已创建」；节点 topo-node-dispatch-2134878972276576258 出现；DB 行 id=2134878972276576258 route_name=/reg21-dispatch/** type=DISPATCH status=DRAFT path=/reg21-dispatch/** metadata={\"node_role\": \"RULE\"} parent_route_id=null。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-03-dialog-filled.png",
+        "evidence/03-route-lifecycle/L3-03-created.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-04",
+      "name": "分发/条件规则配置（条件编辑器/拖线建边）",
+      "status": "FAIL",
+      "duration_ms": 5301,
+      "detail": "选侧栏：tabs=rt-tab-overview=true,rt-tab-predicates=true,rt-tab-filters=true,rt-tab-plugins=true。准入条件 tab 打开为 rt-predicate-panel（内容「暂未配置准入条件 添加准入条件」，testids=[\"rfp-pred-empty\",\"rfp-pred-add\"]）；侧栏内无分发条件规则编辑器控件（按钮=[\"概览\",\"发布\",\"复制配置\",\"删除\",\"准入条件\",\"添加准入条件\",\"过滤器\",\"添加过滤器\",\"插件\",\"添加插件\",\"历史版本\"]，select 数=0），仅有 SCG 谓词「添加准入条件」与过滤器。拖线连接：port title=「拖动连线建立域名 → 路径 → 服务关系」，结果 {\"method\":\"mouse\",\"preview\":1,\"target\":\"topo-node is-backend is-role-service is-drillable is-draft is-connect-target is-compact\"}；拖线期间/之后可见弹窗=[]（无规则配置弹窗）；toast=[\"操作成功\"]；新边 topo-edge-2134878972276576258-2134878964567445506 attached=true；DB gw_route_condition=[{\"id\":96,\"route_id\":\"2134878972276576258\",\"target_route_id\":\"2134878964567445506\",\"condition_type\":\"PATH\",\"operator\":\"CONTAINS\",\"condition_key\":\"/reg21-dispatch\",\"condition_value\":\"/reg21-dispatch\",\"priority\":1}]。删边：{\"clickMethod\":\"mouse\",\"confirmAppeared\":false,\"toasts\":[\"操作成功\",\"操作成功\"],\"conditionGone\":true,\"edgeStillInDom\":false,\"edgeStillInDomAfterReload\":false,\"mutations\":[{\"at\":\"2026-12-21T05:09:48.432Z\",\"method\":\"POST\",\"url\":\"/v1/routes/2134878972276576258/conditions\",\"status\":200,\"reqBody\":\"{\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/reg21-dispatch\\\",\\\"condition_value\\\":\\\"/reg21-dispatch\\\",\\\"target_route_id\\\":\\\"2134878964567445506\\\",\\\"priority\\\":1}\",\"respBody\":\"{\\\"id\\\":\\\"96\\\",\\\"route_id\\\":\\\"2134878972276576258\\\",\\\"target_route_id\\\":\\\"2134878964567445506\\\",\\\"condition_type\\\":\\\"PATH\\\",\\\"operator\\\":\\\"CONTAINS\\\",\\\"condition_key\\\":\\\"/reg21-dispatch\\\",\\\"condition_value\\\":\\\"/reg21-dispatch\\\",\\\"priority\\\":1,\\\"created_at\\\":null}\",\"case\":\"L3-04\"},{\"at\":\"2026-12-21T05:09:50.673Z\",\"method\":\"DELETE\",\"url\":\"/v1/routes/2134878972276576258/conditions/96\",\"status\":200,\"reqBody\":null,\"respBody\":\"\",\"case\":\"L3-04\"}]}（悬停显示 ×，点击直接删除，无二次确认）。结论：v2 UI 无分发条件规则编辑器——不能打开条件编辑器选择/保存 condition_type/operator/key/value，也不能编辑已有条件；仅能通过拖线自动生成一条固定的 PATH CONTAINS 条件（无配置弹窗，tooltip 宣称的「弹窗配置路由规则」不存在）；孤立组件 RouteEditForm.vue（含完整条件编辑表单）未被路由引用、不可达。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-04-01-dispatch-selected.png",
+        "evidence/03-route-lifecycle/L3-04-02-predicates-tab.png",
+        "evidence/03-route-lifecycle/L3-04-03-after-drag-connect.png",
+        "evidence/03-route-lifecycle/L3-04-04-after-drag-connect-full.png",
+        "evidence/03-route-lifecycle/L3-04-05-edge-delete-hover.png",
+        "evidence/03-route-lifecycle/L3-04-06-after-edge-delete.png",
+        "evidence/03-route-lifecycle/L3-04-dom-network.json"
+      ],
+      "defects": [
+        "D-01",
+        "D-02"
+      ]
+    },
+    {
+      "id": "L3-05",
+      "name": "重名校验",
+      "status": "PASS",
+      "duration_ms": 1147,
+      "detail": "再次用同名 reg21_backend_01 提交：对话框保持打开并在表单内显示错误「路由名称已存在」（businessErrors=[{\"case\":\"L3-05\",\"method\":\"POST\",\"url\":\"/v1/routes\",\"code\":10609,\"message\":\"路由名称已存在\",\"at\":\"2026-12-21T05:09:53.018Z\"}]）；DB 同名总行数 before=1 after=1，active=1（未产生第二行）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-05-duplicate-error.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-06",
+      "name": "概览只读/编辑与复制配置",
+      "status": "PASS",
+      "duration_ms": 27158,
+      "detail": "概览回显：name=reg21_backend_01 upstream=http://localhost:8081 remark=reg21 regression backend tags= type=服务 status=草稿；操作按钮=[\"rt-act-quickPublish:发布\",\"rt-act-copy:复制配置\",\"rt-act-delete:删除\"]。修改 remark/tags/name 后 rt-overview-save 出现并保存成功（toast「操作成功」；DB=> {\"route_name\":\"reg21_backend_01b\",\"remark\":\"reg21 remark updated\",\"tags\":\"reg21,qa\",\"upstream_url\":\"http://localhost:8081\",\"status\":\"DRAFT\"}）；改回原名再次保存（toast「操作成功」；DB=> {\"route_name\":\"reg21_backend_01\",\"remark\":\"reg21 remark updated\",\"tags\":\"reg21,qa\",\"upstream_url\":\"http://localhost:8081\",\"status\":\"DRAFT\"}）。复制配置 rt-act-copy 点击后 toast「已复制路由配置」，DB 生成副本 {\"id\":\"2134879067990593537\",\"route_name\":\"reg21_backend_01_copy\",\"route_type\":\"BACKEND\",\"status\":\"DRAFT\",\"upstream_url\":\"http://localhost:8081\",\"remark\":\"reg21 remark updated\",\"tags\":\"reg21,qa\",\"parent_route_id\":null}（DRAFT，名字加 _copy 后缀），副本节点出现；随后已通过 UI 删除该副本（is_deleted=1=true）。 注意：rt-act-copy「复制配置」并非只读动作——点击即 POST /v1/routes/{id}/duplicate，创建一条新的 DRAFT 副本路由（name 加 _copy 后缀，连带复制 remark/tags/条件/绑定等）；本次已核对副本并在随后经 UI 删除（软删）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-06-overview.png",
+        "evidence/03-route-lifecycle/L3-06-saved.png",
+        "evidence/03-route-lifecycle/L3-06-copy-created.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-07",
+      "name": "过滤器 tab 增改删（SCG filters）",
+      "status": "PASS",
+      "duration_ms": 10692,
+      "detail": "过滤器面板初始 empty=1；rfp-add 打开「添加过滤器」对话框（默认类型「剥离路径前缀 (StripPrefix)」，args 预填 1，弹窗文本「过滤器类型 剥离路径前缀 (StripPrefix) 转发前剥掉指定段数的前缀（/a/b/c 剥 2 段 → /c）。 剥离的路径段数（缺省 1）」），rfp-save 后 rfp-row-0=「剥离路径前缀 StripPrefix=1」，DB gw_route_filter=[{\"id\":41,\"definition\":\"StripPrefix=1\",\"sort_order\":0,\"is_deleted\":0}]。rfp-edit-0 打开「编辑过滤器」（原值 1）改为 2 保存 → rfp-row-0=「剥离路径前缀 StripPrefix=2」，DB active=[{\"id\":42,\"definition\":\"StripPrefix=2\",\"is_deleted\":0}]（replaceFilters 整体替换语义：旧行 41 软删 + 新行 42 插入）。rfp-del-0（无确认，整体替换为空）后行数=0、empty=1，DB 两行均 is_deleted=1（41、42）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-07-add-dialog.png",
+        "evidence/03-route-lifecycle/L3-07-added.png",
+        "evidence/03-route-lifecycle/L3-07-edit-dialog.png",
+        "evidence/03-route-lifecycle/L3-07-edited.png",
+        "evidence/03-route-lifecycle/L3-07-deleted.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-08",
+      "name": "准入条件/谓词 tab（Path 显示与 Method 谓词）",
+      "status": "PASS",
+      "duration_ms": 4182,
+      "detail": "rt-tab-predicates 仅对 rule 节点显示；打开后面板文本「暂未配置准入条件 添加准入条件」，行数=0、empty=1：Path 谓词按前端设计不列入行（Path 唯一定义来自路由 path 字段，概览 rt-overview-path=/reg21-dispatch/**）；DB 初始 gw_route_predicate=[]。点击「添加准入条件」（rfp-pred-add）打开「添加准入条件」（默认 Method，弹窗文本「条件类型 HTTP 方法 (Method) 请求方法在所选集合内才命中；多选即 Method=GET,POST 形态。 HTTP 方法（可多选） *」），填 GET 保存后 rfp-pred-row-0=「HTTP 方法 Method=GET」，DB=[{\"id\":25,\"definition\":\"Method=GET\",\"sort_order\":0,\"is_deleted\":0}]。删除行后行数=0、empty=1，DB=[{\"id\":25,\"definition\":\"Method=GET\",\"sort_order\":0,\"is_deleted\":1}]。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-08-predicates-initial.png",
+        "evidence/03-route-lifecycle/L3-08-add-predicate-dialog.png",
+        "evidence/03-route-lifecycle/L3-08-add-predicate-filled.png",
+        "evidence/03-route-lifecycle/L3-08-predicate-added.png",
+        "evidence/03-route-lifecycle/L3-08-predicate-deleted.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-09",
+      "name": "路由段插件绑定与解绑",
+      "status": "PASS",
+      "duration_ms": 9900,
+      "detail": "插件 tab 初始 empty=1；rpp-add 打开选择器（含 rpp-pick-logging=1），点「日志插件」后 DB 绑定行=[{\"id\":39,\"route_id\":\"2134878964567445506\",\"plugin_id\":-5,\"binding_config\":\"{}\",\"sort_order\":0,\"is_deleted\":0}]（plugin_id=-5 logging，binding_config={}，sort_order=0），卡片 rpp-card-39 显示「日志插件 前后」。点击 rpp-unbind-39 弹出确认框「确认解绑该插件？解绑后该路由不再执行此插件」（buttons=[\"取消\",\"确认\"]），确认后 DB is_deleted=1（true），卡片数=0，empty=1。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-09-picker.png",
+        "evidence/03-route-lifecycle/L3-09-bound.png",
+        "evidence/03-route-lifecycle/L3-09-unbound.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-10",
+      "name": "状态生命周期：发布→只读保护→下线→删除",
+      "status": "PASS",
+      "duration_ms": 17007,
+      "detail": "DRAFT 操作区=[\"rt-act-quickPublish\",\"rt-act-copy\",\"rt-act-delete\"]；rt-act-quickPublish 打开发布确认弹窗（标题「确定发布路由「reg21_backend_01」？」，首次发布提示=1，diff=「新增 路由名称 reg21_backend_01 新增 上游地址 http://localhost:8081 新增 优先级 1 新增 备注 reg21 remark updated 新增 标签 reg21,qa 新增 扩展元数据 {\"node_role\":\"SERVICE\"}」），填描述后 rt-publish-confirm → toast「已发布「reg21_backend_01」」，DB status=PUBLISHED config_version=1，概览状态=「已发布」。已发布只读保护：操作区=[\"rt-act-offline\",\"rt-act-copy\"]（无 rt-act-delete，删除按钮不可用），只读提示「已发布状态为只读，如需修改请先下线」，name 输入 disabled=true（后端另有 PUBLISHED_ROUTE_IMMUTABLE 10616 兜底）。rt-act-offline → 确认框「确定下线此路由？」→ toast「路由已下线」→ DB status=OFFLINE config_version=2，概览状态=「已下线」，操作区=[\"rt-act-quickPublish\",\"rt-act-copy\",\"rt-act-delete\"]（注意实际状态为 OFFLINE「已下线」而非 DRAFT）。再次 rt-act-delete → 确认框「确认删除该路由？」/「删除后路由及其条件、插件绑定将被移除，此操作不可撤销。」→ 确认后节点乐观消失=true、撤销条出现=1，约 5s 后真删：DB is_deleted=1=true、节点消失=true。发布/下线版本行=[{\"id\":3,\"route_id\":\"2134878964567445506\",\"config_version\":1,\"change_type\":\"PUBLISH\",\"change_description\":\"reg21 发布回归测试\",\"actor\":\"system\"}]；删除后版本行残留=[{\"id\":3,\"route_id\":\"2134878964567445506\",\"config_version\":1,\"change_type\":\"PUBLISH\"},{\"id\":4,\"route_id\":\"2134878964567445506\",\"config_version\":2,\"change_type\":\"OFFLINE\"}]（删除不级联 gw_route_version）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-10-publish-dialog.png",
+        "evidence/03-route-lifecycle/L3-10-published.png",
+        "evidence/03-route-lifecycle/L3-10-published-full.png",
+        "evidence/03-route-lifecycle/L3-10-offline.png",
+        "evidence/03-route-lifecycle/L3-10-deleted-undo-bar.png",
+        "evidence/03-route-lifecycle/L3-10-deleted.png"
+      ],
+      "defects": [
+        "D-04"
+      ]
+    },
+    {
+      "id": "L3-11",
+      "name": "删除确认交互（取消/确认）与清理",
+      "status": "PASS",
+      "duration_ms": 15489,
+      "detail": "对 /reg21-dispatch/**（dispatch-2134878972276576258）点 rt-act-delete 弹出确认框「确认删除该路由？」/「删除后路由及其条件、插件绑定将被移除，此操作不可撤销。」（buttons=[\"取消\",\"确认\"]）；点「取消」→ 节点仍在=true、DB 仍 active=true、无撤销条(0)。再次删除→「确认」→ 乐观移除（节点在=false，撤销条=1，撤销钮=1），约 5s 后真删 DB is_deleted=1=true；提交后节点在=false、撤销条=0、该路由条件残留=[]、谓词残留=[{\"id\":25,\"definition\":\"Method=GET\",\"is_deleted\":1}]。循环清理剩余 active reg21 路由=[] → 剩 active=[]。UI 已恢复网关共享段/占位面板=true。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-11-confirm-dialog.png",
+        "evidence/03-route-lifecycle/L3-11-after-cancel.png",
+        "evidence/03-route-lifecycle/L3-11-undo-bar.png",
+        "evidence/03-route-lifecycle/L3-11-after-delete.png",
+        "evidence/03-route-lifecycle/L3-11-topology-after-cleanup.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L3-12",
+      "name": "边界校验与表单字段切换",
+      "status": "PASS",
+      "duration_ms": 5195,
+      "detail": "RULE 表单字段=[\"匹配路径\",\"描述\"]：空 path 提交 disabled；\"reg21-no-slash\" → 提示「路径须以 / 开头且不含空格」；\"/reg21 with space\" → 「路径须以 / 开头且不含空格」；清空失焦 → 「匹配路径不能为空」；\"/reg21-ok/**\" → 错误数=0、disabled=false。SERVICE 字段=[\"上游地址\",\"服务名称\",\"描述\"]：\"ftp://bad\" → 「上游地址须为 http(s):// 开头的完整地址」（disabled=true）；名称 256 字符 → 「路由名称须为 2–50 位字母、数字或下划线」（disabled=true）；1 字符名称错误数=0/disabled=false（实际规则仅限 ≤255，nameInvalid 文案「2–50 位字母、数字或下划线」与实际不符）。DOMAIN 字段=[\"域名（Host）\",\"描述\"]：\"bad host\" → 「域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）」（disabled=true）。三类入口切换时表单字段与标题随类型变化正确（域名=host / 路径=path / 服务=upstream+name）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-12-rule-path-error.png",
+        "evidence/03-route-lifecycle/L3-12-rule-path-valid.png",
+        "evidence/03-route-lifecycle/L3-12-service-boundary.png",
+        "evidence/03-route-lifecycle/L3-12-domain-host-error.png"
+      ],
+      "defects": [
+        "D-03"
+      ]
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L3-04",
+      "title": "v2 管理台缺少分发条件规则编辑器（拖线仅静默生成固定 PATH CONTAINS，无法配置/编辑条件规则）",
+      "severity": "P2",
+      "description": "v2 路由拓扑页对路径/分发节点(RULE)提供 概览/准入条件/过滤器/插件/历史版本 五个分栏，其中「准入条件」是 SCG 谓词(gw_route_predicate)，不是分发条件规则(gw_route_condition)。侧栏内不存在任何条件规则编辑器入口（按钮仅 概览/发布/复制配置/删除/准入条件/添加准入条件/过滤器/添加过滤器/插件/添加插件/历史版本，无 select 控件）。唯一能写 gw_route_condition 的途径是拖线：从节点右侧锚点 topo-port-out 拖到目标节点松手，onEdgeConnect 直接 POST /v1/routes/{id}/conditions 一条固定的 PATH CONTAINS（condition_key=condition_value=目标 path 或源 path 去通配前缀，priority=1），全程无任何弹窗；锚点 title 为「拖动连线建立域名 → 路径 → 服务关系」，代码注释仍宣称「松开即弹窗配置路由规则」，但实际无该弹窗。已存在的条件行无法在 UI 中查看/编辑（不能改 condition_type/HEADER/QUERY/BODY/GROOVY/WEIGHT、operator、key、value、priority），只能通过悬停连线 × 删除。仓库中唯一含完整条件编辑表单的组件 views-v2/routes/RouteEditForm.vue（ref-section-conditions）未被任何路由或组件引用，属孤立文件，v2 路由表也只有 topology/plugins/monitor/developer 四类页面，无决策树/条件编辑页。",
+      "expected": "在分发/路径节点侧栏（或连线松手后）可打开分发条件规则编辑器：选择条件类型(PATH/HEADER/QUERY/BODY/GROOVY/WEIGHT)、算子(EQ/NE/CONTAINS/REGEX/EXISTS/GT/LT)、键/值/目标后置路由并保存；已保存的条件行可在 UI 回显、编辑、删除。",
+      "actual": "无分发条件规则编辑器：拖线一步直连仅自动写入一条 PATH CONTAINS 条件（无配置弹窗、无编辑入口）；侧栏「准入条件」只能增删 SCG 谓词(如 Method=GET)；条件规则无法在 UI 中编辑或自定义类型/算子/键值。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-04-01-dispatch-selected.png",
+        "evidence/03-route-lifecycle/L3-04-02-predicates-tab.png",
+        "evidence/03-route-lifecycle/L3-04-03-after-drag-connect.png",
+        "evidence/03-route-lifecycle/L3-04-04-after-drag-connect-full.png",
+        "evidence/03-route-lifecycle/L3-04-dom-network.json"
+      ],
+      "fix_advice": "为 v2 拓扑页补一个条件规则编辑弹窗（复用 POST/PUT /v1/routes/{id}/conditions 及 deleteCondition；schema 已具备 condition_type/operator/key/value/target_route_id/priority），入口二选一或并用：(1) 侧栏新增「分发条件」分栏，列出 gw_route_condition 行并支持新增/编辑/删除；(2) 拖线松手后先弹窗预填 PATH CONTAINS 前缀让用户确认/改算子再 POST。另将孤立组件 RouteEditForm.vue 接入路由或删除，避免双份条件编辑实现漂移。"
+    },
+    {
+      "id": "D-02",
+      "case": "L3-04",
+      "title": "悬停连线 × 删除分发条件无二次确认，点击即删除条件",
+      "severity": "P3",
+      "description": "悬停可编辑连线(topo-edge.is-editable)时显示红色 × (topo-edge-del)，点击即调用 onEdgeDisconnect → DELETE /v1/routes/{from}/conditions/{condId}，无任何 FcConfirm 确认框，仅 toast「操作成功」。条件边直接决定分发走向，误触即改变流量路径，且删除后无法撤销。DOM 中 confirmAppeared=false，网络记录 DELETE .../conditions/96 → 200，DB 行随即消失。",
+      "expected": "点击连线 × 删除分发条件前弹出危险操作确认框（与删除路由/解绑插件一致的 FcConfirm danger 语义），取消不发请求。",
+      "actual": "无确认直接删除条件并刷新拓扑，toast「操作成功」。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-04-05-edge-delete-hover.png",
+        "evidence/03-route-lifecycle/L3-04-06-after-edge-delete.png",
+        "evidence/03-route-lifecycle/L3-04-dom-network.json"
+      ],
+      "fix_advice": "在 Topology.vue onEdgeDisconnect 中先调用 useFcConfirm({ title: 断开连线确认文案, variant: 'danger' })，确认后再 deleteCondition；取消时直接返回。"
+    },
+    {
+      "id": "D-03",
+      "case": "L3-12",
+      "title": "服务名称校验文案与实际规则不一致（文案称 2–50 位字母数字下划线，实际允许空/1 字符/任意字符，仅 >255 报错）",
+      "severity": "P3",
+      "description": "新建服务对话框中 nameError 仅在长度 > 255 时展示 t('v2.routeCreate.nameInvalid')=「路由名称须为 2–50 位字母、数字或下划线」，但 canSubmit 仅要求 name.length ≤ 255；名称为空时 placeholder「可选，留空默认使用上游地址」且会被上游地址回填；1 字符或含空格/符号的名称均可提交；仅达到 256 字符时才出现与实际规则相矛盾的「2–50 位」文案。",
+      "expected": "校验规则与提示文案一致：要么按文案实施 2–50 位字母/数字/下划线校验并提示，要么把文案改为与实际规则一致（如「路由名称不能超过 255 个字符」且留空回退上游地址）。",
+      "actual": "名称 'x'（1 字符）无错误且提交按钮可用；名称 256 字符时提示「路由名称须为 2–50 位字母、数字或下划线」。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-12-service-boundary.png"
+      ],
+      "fix_advice": "统一口径：若保留「可选+回退上游地址」则改为 length>255 的文案「路由名称不能超过 255 个字符」；若要限制字符集则同步在 RouteCreateDialog.vue 校验 name 正则并在 en-US 同步 i18n。"
+    },
+    {
+      "id": "D-04",
+      "case": "L3-10",
+      "title": "删除路由不清理 gw_route_version 快照，发布/下线后删除会残留孤儿版本行",
+      "severity": "P3",
+      "description": "对 reg21_backend_01 发布(PUBLISH 快照 id=3)→下线(OFFLINE 快照 id=4)→删除(id is_deleted=1)后，gw_route_version 仍保留 2 条 route_id=已软删路由 id 的快照行；RouteService.deleteRoute 只级联软删 condition/binding/谓词/filter，不处理 gw_route_version。若属有意保留审计历史需明确策略，否则删除后版本面板已不可达，成为无主数据（本次已由 QA 在清理阶段按 route_id 归属删除这 2 行以恢复基线 0）。",
+      "expected": "删除路由后 gw_route_version 不残留指向已删除路由的孤儿行（或产品明确保留并在文档/清理任务中说明）。",
+      "actual": "删除后 gw_route_version 残留 2 条记录（PUBLISH/OFFLINE，route_id 指向 is_deleted=1 的路由）。",
+      "evidence": [
+        "evidence/03-route-lifecycle/L3-10-deleted.png"
+      ],
+      "fix_advice": "在 RouteService.deleteRoute 中同步删除或软标记该 route_id 的 gw_route_version（或增加按路由删除版本接口/定期清理任务）；若刻意保留审计，则在 ADR/数据库文档中声明并让版本查询按存活路由过滤。"
+    }
+  ],
+  "env_notes": [
+    "环境：admin-boot 9301 / gateway 9300 / vite 9302 / pg-17 均正常；浏览器 UI 登录 1 次（05:09:37 UTC，无 429、无被踢、无重登）。全程 console error=0、pageerror=0、HTTP>=400 响应=0、requestfailed=0；唯一业务错误信封为 L3-05 预期重名 10609「路由名称已存在」。",
+    "基线漂移记录：baseline.json 未收录 gw_route_filter/gw_route_predicate 计数；实测基线 filters active=4/all=38、predicates active=1/all=24，清理后与之一致。清理后 gw_route all=150（基线 147 + 本次 3 条 reg21 路由软删行，保留未硬删），active=15。",
+    "数据清理声明：仅用 psql 删除可证明属于本次 reg21 测试路由的残留行（route_id ∈ [2134878964567445506, 2134878972276576258, 2134879067990593537]，且已校验 route_name 均为 reg21_/reg21- 前缀）：gw_route_version 2 行（PUBLISH/OFFLINE 孤儿快照）、gw_route_plugin_binding 1 行（L3-09 解绑软删）、gw_route_filter 2 行（L3-07 增改删软删）、gw_route_predicate 1 行（L3-08 删谓词软删）、gw_route_condition 0 行。种子/用户数据（路由、绑定、条件、插件、gw_ui_layout v5 及 positions 三键）未触碰。",
+    "脚本侧说明：前两次运行因 QA 脚本自身缺陷（psql row_to_json 大整数被 JSON.parse 丢精度导致雪花 id 取错；psqlJson(...).then 误用；L3-08 填值命中 el-select 过滤输入框）作废并修正；aborted 运行遗留的 2 条 reg21 路由（经校验无任何依赖行）已按 id 硬删后重跑；正式结果取第三次运行。",
+    "观测（非缺陷，供拓扑/排版线参考）：新建的游离 BACKEND 节点与游离 RULE 节点在自动布局下落点几乎重叠（L3-10-published.png 中 reg21_backend_01 节点被 /reg21-dispatch/** 节点部分遮挡），功能无影响。",
+    "观测：下线后状态为 OFFLINE（概览显示「已下线」），不是 DRAFT；OFFLINE 可再次发布/编辑/删除（canEditRoute=DRAFT|OFFLINE）。L3-10 按实际状态记 PASS。",
+    "观测：rt-act-copy「复制配置」不是只读动作，点击即 POST /v1/routes/{id}/duplicate 生成新的 DRAFT 副本路由（<name>_copy，连带复制 remark/tags/条件/绑定/谓词/filter），L3-06 验证后已通过 UI 删除副本。",
+    "观测：准入条件(predicates)面板按前端设计不列出 Path 谓词（Path= 为 path 字段唯一真相源，在概览 path 字段显示 /reg21-dispatch/**）；初始空态显示「暂未配置准入条件」。",
+    "观测：删除确认后的 5s 撤销窗口内不会立刻落库，约 5s 后发 DELETE /v1/routes/{id}；L3-11 已覆盖「取消→仍 active」与「确认→乐观移除+撤销条→真删」两条路径。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "UI 删除 reg21 路由：[]；DB 清理前计数={\"routes_active\":15,\"routes_all\":150,\"plugins_active\":9,\"plugins_all\":10,\"bindings_active\":10,\"bindings_all\":21,\"conditions\":12,\"route_version\":2,\"filters_active\":4,\"filters_all\":40,\"predicates_active\":1,\"predicates_all\":25,\"import_snapshot\":0,\"ui_layout\":[{\"layout_key\":\"route-topology\",\"version\":5,\"layout_json\":{\"v\":1,\"positions\":{\"dispatch--100\":{\"x\":319,\"y\":417},\"dispatch--101\":{\"x\":330,\"y\":237},\"dispatch-2133463966228357122\":{\"x\":315,\"y\":58}}}}],\"reg21_active\":0,\"reg21_all\":3}；ourIds=[2134878964567445506,2134878972276576258,2134879067990593537] ownershipVerified=true；残留(清理前)={\"conditions\":[],\"filters\":[{\"id\":41,\"route_id\":\"2134878964567445506\",\"definition\":\"StripPrefix=1\",\"is_deleted\":1},{\"id\":42,\"route_id\":\"2134878964567445506\",\"definition\":\"StripPrefix=2\",\"is_deleted\":1}],\"predicates\":[{\"id\":25,\"route_id\":\"2134878972276576258\",\"definition\":\"Method=GET\",\"is_deleted\":1}],\"bindings\":[{\"id\":39,\"route_id\":\"2134878964567445506\",\"plugin_id\":-5,\"is_deleted\":1}],\"versions\":[{\"id\":3,\"route_id\":\"2134878964567445506\",\"config_version\":1,\"change_type\":\"PUBLISH\",\"change_description\":\"reg21 发布回归测试\"},{\"id\":4,\"route_id\":\"2134878964567445506\",\"config_version\":2,\"change_type\":\"OFFLINE\",\"change_description\":null}],\"layoutMention\":0}；psql 清理(仅 ourIds 行)=[{\"sql\":\"delete from gw_route_version where route_id in (2134878964567445506,2134878972276576258,2134879067990593537)\",\"out\":\"DELETE 2\"},{\"sql\":\"delete from gw_route_plugin_binding where route_id in (2134878964567445506,2134878972276576258,2134879067990593537)\",\"out\":\"DELETE 1\"},{\"sql\":\"delete from gw_route_filter where route_id in (2134878964567445506,2134878972276576258,2134879067990593537)\",\"out\":\"DELETE 2\"},{\"sql\":\"delete from gw_route_predicate where route_id in (2134878964567445506,2134878972276576258,2134879067990593537)\",\"out\":\"DELETE 1\"},{\"sql\":\"delete from gw_route_condition where route_id in (2134878964567445506,2134878972276576258,2134879067990593537) or target_route_id in (2134878964567445506,2134878972276576258,2134879067990593537)\",\"out\":\"DELETE 0\"}]；最终计数={\"routes_active\":15,\"routes_all\":150,\"plugins_active\":9,\"plugins_all\":10,\"bindings_active\":10,\"bindings_all\":20,\"conditions\":12,\"route_version\":0,\"filters_active\":4,\"filters_all\":38,\"predicates_active\":1,\"predicates_all\":24,\"import_snapshot\":0,\"ui_layout\":[{\"layout_key\":\"route-topology\",\"version\":5,\"layout_json\":{\"v\":1,\"positions\":{\"dispatch--100\":{\"x\":319,\"y\":417},\"dispatch--101\":{\"x\":330,\"y\":237},\"dispatch-2133463966228357122\":{\"x\":315,\"y\":58}}}}],\"reg21_active\":0,\"reg21_all\":3}；gw_route 软删行保留（reg21 共 3 行，其中 active=0），未硬删路由本体；",
+    "db_counts_after": "routes active=15 (all=150, +3 soft-deleted reg21 rows kept), plugins active=9 (all=10), bindings active=10 (all=20), conditions=12, route_version=0, filters active=4/all=38, predicates active=1/all=24, reg21 active=0 (all=3), ui_layout version=5"
+  }
+}

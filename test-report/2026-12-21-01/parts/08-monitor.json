@@ -1,0 +1,266 @@
+{
+  "line": "08-monitor",
+  "title": "监控大盘",
+  "finished_at": "2026-12-21T07:31:35Z",
+  "summary": {
+    "total": 13,
+    "pass": 9,
+    "fail": 4,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L8-01",
+      "name": "页面初始加载",
+      "status": "PASS",
+      "duration_ms": 86,
+      "detail": "mon-page 完整渲染，consoleErrors=0、pageErrors=0、HTTP>=400=0（仅 SSE 导航 abort 的 requestfailed，预期）。锚点 30/33 存在且可见；缺失：mon-refresh（控件不存在→L8-05/D-04）、mon-badges（无此容器，但 mon-badge-routes/errors/requests 三个徽标均存在）、mon-source-hint（仅 snapshot 行时渲染，当前 traffic 15 行全 source=prometheus，合理不显示）。实际值：KPI 近24h请求 0 / 当前 QPS 0 / 平均 P95 — / 错误率 — / 活跃连接 0 / 峰值 QPS 6 @ 12-20 15:25；实时摘要 路由数 15 / 异常路由 0 / 请求总量 0，状态「实时」；mon-ts-source「Prometheus 实时」；quantile-fallback 横幅可见；2 个 SVG 图渲染；donut 空态「暂无状态码数据」；上游 4 行（baidu 10ms、sina 8ms 可达；order_service、user_service 不可达；2 个上游不可达；pbar 50%）；慢路由 5 行（全部 暂无样本）；错误日志默认 ERROR 0 条空态；文档标题「监控大盘 · Gateway4j」。",
+      "evidence": [
+        "evidence/08-monitor/L8-01-full.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-02",
+      "name": "KPI 单位与数值格式",
+      "status": "FAIL",
+      "duration_ms": 666,
+      "detail": "6 张 KPI 卡 label/value：近 24h 请求=0、当前 QPS=0、平均 P95=—、错误率=—、活跃连接=0、峰值 QPS=6 @ 12-20 15:25；无 NaN/undefined/null/Infinity（badFormat=[]）。与 API 计算逐项一致：traffic-summary 15 行（leaf 10 行）sumHits=0/sumQps=0/meanP95=null/sumErr=0；routes/status 裸数组 15 行 sumConn=0；徽标 15/0/0 与 SSE metrics{routes_total:15,error_count:0,total_requests:0} 一致（见 L8-13）。缺陷 D-05：峰值 QPS 取 gateway/timeseries 桶 total_requests 最大值（24h/1h 桶=6）未换算 QPS，且 1440×900 下第 6 张卡 .kpi-v nowrap+ellipsis 截断为「6 @ 12-20 …」。",
+      "evidence": [
+        "evidence/08-monitor/L8-02-kpis.png",
+        "evidence/08-monitor/L8-02-header.png"
+      ],
+      "defects": [
+        "D-05"
+      ]
+    },
+    {
+      "id": "L8-03",
+      "name": "时间范围切换（近1小时/近24小时/近7天）",
+      "status": "PASS",
+      "duration_ms": 12390,
+      "detail": "mon-range-seg 三档依次切换：选中态 aria-checked=true + .is-active 正确互斥切换；请求参数分别为 time_range=1h&granularity=1m、24h&1h、7d&1h；API data_points 60/22/70，页面 QPS polyline 点数 60/22/70、延迟 3 条分位线均同步重绘；峰值卡 0 @ 14:26 → 6 @ 12-20 15:25 → 13 @ 12-17 17:25；每次 last-refresh 更新；quantile-fallback 横幅 1h 不显示（API quantile_fallback 未置真）、24h/7d 显示（true），与 API 一致；数据源恒 prometheus；无错误条。",
+      "evidence": [
+        "evidence/08-monitor/L8-03-range-1h.png",
+        "evidence/08-monitor/L8-03-range-7d.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-04",
+      "name": "自动刷新开关",
+      "status": "PASS",
+      "duration_ms": 16593,
+      "detail": "初始开（role=switch aria-checked=true，fc-switch is-active）。关闭后 aria-checked=false、is-active 移除；随后 8s 窗口 last-refresh 保持「最近刷新 15:25:34」不变，traffic-summary/routes/status/gateway/timeseries 请求 0 条。重新开启后 aria-checked=true；4.5s 后 last-refresh 变为 15:25:51，期间发出 3 条请求（traffic-summary、routes/status、gateway/timeseries?time_range=24h&granularity=1h）。",
+      "evidence": [
+        "evidence/08-monitor/L8-04-off.png",
+        "evidence/08-monitor/L8-04-on.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-05",
+      "name": "手动刷新",
+      "status": "FAIL",
+      "duration_ms": 4366,
+      "detail": "[data-testid=mon-refresh] 不存在（refreshCount=0）。头部 .mon-header-actions 仅含 时间范围分段(3 按钮) / Prometheus 实时 tag / 自动刷新开关；全页唯一含「刷新」的按钮是错误日志卡的 mon-err-refresh；Monitor.vue 模板无手动刷新控件。无法执行点击→loading→重新请求→last-refresh 更新。旁证：自动刷新开启时 last-refresh 仍按 5s 周期跳动（15:25:39→15:25:44，4.0s）。→ D-04。",
+      "evidence": [
+        "evidence/08-monitor/L8-05-no-refresh-control.png",
+        "evidence/08-monitor/L8-05-header-actions.png"
+      ],
+      "defects": [
+        "D-04"
+      ]
+    },
+    {
+      "id": "L8-06",
+      "name": "SSE 状态徽标",
+      "status": "PASS",
+      "duration_ms": 4335,
+      "detail": "mon-stream-badge 4s 采样（8 次/500ms）恒为 data-state=live、状态文案「实时」，完整文案「实时摘要 实时 路由数 15 异常路由 0 请求总量 0 最近刷新 15:25:44」。SSE 请求 GET /v1/monitor/stream?token=<REDACTED>，响应 200 Content-Type text/event-stream；初始 1 条连接，SPA 导航离开时被 abort（net::ERR_ABORTED，预期不计缺陷）。页面只实现「实时/轮询兜底」两态（未见 连接中/重连 文案）。安全观察：token 位于 query，为 431 字符三段式 JWT（前缀 eyJhbGciOi…），EventSource 无法自定义 Header 属设计限制，但存在访问日志/历史泄露面，建议后续改短期一次性 SSE ticket。",
+      "evidence": [
+        "evidence/08-monitor/L8-06-stream-badge.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-07",
+      "name": "数据源与退化提示",
+      "status": "PASS",
+      "duration_ms": 78,
+      "detail": "mon-ts-source「Prometheus 实时」data-state=prometheus，与 /v1/monitor/gateway/timeseries?time_range=24h&granularity=1h 的 source=prometheus 一致；mon-quantile-fallback 可见，文案「Prometheus 分位序列缺失，P50/P95/P99 暂按均值（avg）退化绘制」，与响应 quantile_fallback=true 一致；mon-source-hint 未显示，与 traffic-summary 15 行全 source=prometheus（snapshot 行 0、degraded 行 0）一致；mon-error/mon-ts-error/mon-degraded/mon-upstream-error 均未出现。",
+      "evidence": [
+        "evidence/08-monitor/L8-07-header-banners.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-08",
+      "name": "上游健康卡与定位",
+      "status": "PASS",
+      "duration_ms": 19554,
+      "detail": "上游卡 4 行：https://www.baidu.com 可达 10 ms(ok)、https://www.sina.com.cn 可达 6 ms(ok)、order_service 不可达(warn)、user_service 不可达(warn)；mon-up-bad「2 个上游不可达」；mon-up-pbar width 50%（264.75/529.5px=0.5=(4-2)/4）。与 /v1/monitor/routes/status（裸数组 15 行，upstream 非空 4 行）的 reachable/latency 逐项一致。定位：可达行 baidu 点 mon-up-locate-2133464170897809410 → /v2/routes/topology?select=2133464170897809410，节点 topo-node-backend-2133464170897809410 带 is-selected，rt-side 可见、概览 https://www.baidu.com（服务）；不可达行 order_service 点 mon-up-locate--302 → ?select=-302，节点 topo-node-backend--302 is-selected，概览 order_service；两次均无报错。",
+      "evidence": [
+        "evidence/08-monitor/L8-08-upstream.png",
+        "evidence/08-monitor/L8-08-locate-ok.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-09",
+      "name": "慢路由卡与定位",
+      "status": "PASS",
+      "duration_ms": 9410,
+      "detail": "慢路由卡 5 行（Top5 满额）：1 /demo/** (/demo/**) 暂无样本；2 user_service unknown 暂无样本；3 order_service unknown 暂无样本；4 payment_service unknown 暂无样本；5 search_service unknown 暂无样本；均无进度条（p95 全 null）。与 API 一致：traffic-summary 10 条 leaf 路由 p95_latency_ms 全为 null，排序前 5 即该 5 行；mon-slow-empty 未显示（有行时不显示，合理）。观察：BACKEND 路由 path 由后端下发为 \"unknown\" 原样展示。点击 mon-slow-locate--204 → /v2/routes/topology?select=-204，rt-side 可见、概览 /demo/**，无报错。",
+      "evidence": [
+        "evidence/08-monitor/L8-09-slow.png",
+        "evidence/08-monitor/L8-09-locate.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-10",
+      "name": "错误日志卡核心交互",
+      "status": "FAIL",
+      "duration_ms": 24664,
+      "detail": "默认「仅错误」：count 0、空态「暂无错误日志」（Redis 近24h 200 条全 WARN，无 ERROR）。切「告警+错误」→ GET /v1/monitor/error-logs?level=WARN&limit=50，50 行；「admin」→ ?level=WARN&app=admin&limit=50，37 行全 admin（与 API 37 一致）；「gateway」→ ?level=WARN&app=gateway&limit=50，50 行但混入 admin 行（前 8 行 app 标签均为 admin）→ D-01。搜索 \"type\"+Enter → ?level=WARN&keyword=type&limit=50，15 行全部含关键词；\"zzz_no_such_xyz_987\" → 0 行 + 空态「暂无错误日志」；清空恢复 50 行。刷新：请求重发，采样到 is-loading+disabled，恢复 50 行。D-02：50/50 行时间列显示「—」（API ts 为字符串 \"1797838049140\"，new Date(string)=Invalid Date）。",
+      "evidence": [
+        "evidence/08-monitor/L8-10-error-logs-error-empty.png",
+        "evidence/08-monitor/L8-10-level-warn.png",
+        "evidence/08-monitor/L8-10-app-gateway.png",
+        "evidence/08-monitor/L8-10-app-admin.png",
+        "evidence/08-monitor/L8-10-search-hit.png",
+        "evidence/08-monitor/L8-10-search-empty.png",
+        "evidence/08-monitor/L8-10-refresh.png"
+      ],
+      "defects": [
+        "D-01",
+        "D-02"
+      ]
+    },
+    {
+      "id": "L8-11",
+      "name": "错误日志行交互/定位/链路",
+      "status": "FAIL",
+      "duration_ms": 22745,
+      "detail": "「告警+错误」50 行下：点击首行展开 → Logger=fun.commons.gateway4j.admin.web.AdminGlobalExceptionHandler / Thread=http-nio-9301-exec-1 / Host=zhujiatiandeMacBook-Pro.local。trace 按钮（18 个）点 dd716ce1-e8a6-4cb6-b472-75fdc44c5471 → GET /v1/monitor/trace-logs/dd716ce1-…，对话框「链路日志 · dd716ce1-…」显示 1 行，但时间显示「01-01 00:00:00」且 app 标签缺失（原始日志 @timestamp=2026-12-21T15:12:51.630+08:00；后端 parseRow 未映射 @timestamp/logger_name/thread_name，ts=\"0\" 被 new Date(\"0\") 解析为 2000-01-01）→ D-03；Esc 后关闭。mon-err-locate（8 个）点首行 → /v2/routes/topology?simulateUrl=/v1/monitor/stream&select=2133463966228357122，rt-side 概览「*」，页面展示全链路演练结果（命中 /v1/monitor/stream），无报错。",
+      "evidence": [
+        "evidence/08-monitor/L8-11-row-expanded.png",
+        "evidence/08-monitor/L8-11-trace-dialog.png",
+        "evidence/08-monitor/L8-11-locate.png"
+      ],
+      "defects": [
+        "D-03"
+      ]
+    },
+    {
+      "id": "L8-12",
+      "name": "图表交互与空态",
+      "status": "PASS",
+      "duration_ms": 5635,
+      "detail": "QPS/延迟为静态 SVG（role=img，viewBox 0 0 320 120；QPS 1 条 polyline 22 点 + area path；延迟 P50/P95/P99 3 条 polyline 各 22 点，图例 P50/P95/P99）。在 SVG 上 hover 多个位置（含卡内 scoped 检查）：卡内无 tooltip、无 <title>、无圆点/pointer 监听，卡内 DOM/文本 before/after 完全一致、cursor=auto —— hover 无 tooltip/数据点提示（按实际记录，静态图无交互）。环图：当前 mon-ring 不渲染，显示 mon-donut-empty「暂无状态码数据」，与 traffic-summary 全部 leaf 行 status_codes 合计 0/0/0 一致（total<=0 走空态）；非空环图与三桶图例本次因 0 数据未覆盖；卡标题「状态码分布」/提示「近 24h 聚合」正常。",
+      "evidence": [
+        "evidence/08-monitor/L8-12-donut.png",
+        "evidence/08-monitor/L8-12-qps-hover.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L8-13",
+      "name": "数据一致性（页面内只读 fetch 比对）",
+      "status": "PASS",
+      "duration_ms": 3678,
+      "detail": "页面内 fetch 只读拉取 traffic-summary / routes/status / gateway/timeseries(24h,1h) / error-logs(ERROR) 并与显示比对：diff=[]。KPI 5 卡与 traffic-summary（leaf 10/15 行）及 status（15 行）计算一致；upstream 4 行 id/name/reachable 与 status 一致；slow 5 行与 p95 排序一致；错误日志 ERROR 0 行与 API 0 一致；ts-source=prometheus 一致；QPS polyline 22 点 = data_points 22；峰值前缀 6 = max(total_requests) 6；另以页面内 fetch 读 SSE 首帧 metrics{routes_total:15,error_count:0,total_requests:0,degraded:false} 与徽标 15/0/0 一致。无差异。",
+      "evidence": [
+        "evidence/08-monitor/L8-13-final.png"
+      ],
+      "defects": []
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L8-10",
+      "title": "错误日志按应用筛选 gateway 混入 admin（gateway4j-admin）行",
+      "severity": "P2",
+      "description": "RecentErrorLogService.listRecentErrors 的应用过滤使用子串包含：`str(item.get(\"app\")).toLowerCase().contains(appNorm)`。appNorm=gateway 时，gateway4j-gateway 与 gateway4j-admin 都包含 \"gateway\"（gateway4j- 前缀），导致 admin 行同时出现在「gateway」筛选结果里。UI 实测：选择 gateway 后请求 ?level=WARN&app=gateway&limit=50，返回 50 行，前 8 行 app 标签均为 admin；同一接口 app=admin 返回 37 行，全部=50 行，gateway 与 admin 两桶不互斥（admin 行被双计）。",
+      "expected": "app=gateway 仅返回 gateway4j-gateway 的行；app=admin 仅返回 gateway4j-admin 的行；两项互斥，行数分别与全部/子集口径自洽。",
+      "actual": "?level=WARN&app=gateway&limit=50 前 3 行 app 均为 gateway4j-admin；页面 gateway 筛选下 50 行含 admin 行（首行标签 admin）。",
+      "evidence": [
+        "evidence/08-monitor/L8-10-app-gateway.png",
+        "evidence/08-monitor/L8-10-app-admin.png",
+        "evidence/08-monitor/L8-10-level-warn.png"
+      ],
+      "fix_advice": "改为精确/去前缀匹配：appNorm 规整后比较 `a.equals(appNorm) || a.equals(\"gateway4j-\" + appNorm)`（或先把 gateway/admin 映射为 gateway4j-gateway/gateway4j-admin 再 equals）；补单测覆盖 gateway 过滤不含 gateway4j-admin。"
+    },
+    {
+      "id": "D-02",
+      "case": "L8-10",
+      "title": "错误日志列表时间列全部显示「—」",
+      "severity": "P2",
+      "description": "framework4j-web 将 Long 序列化为字符串：/v1/monitor/error-logs 返回 ts:\"1797838049140\"（typeof string），同时 ts_iso:\"2026-12-21T07:27:29.140Z\" 正常。RecentErrorLogsCard.fmtTime 直接 `new Date(ts)`：纯数字字符串被 V8 解析为 Invalid Date，函数返回「—」。WARN 列表 50/50 行时间列均显示「—」，用户无法判断日志发生时间。",
+      "expected": "每行时间列显示可读时间（如 12-21 15:27:29，MM-DD HH:mm:ss）。",
+      "actual": "全部行时间列显示「—」（50/50）。",
+      "evidence": [
+        "evidence/08-monitor/L8-10-level-warn.png",
+        "evidence/08-monitor/L8-10-search-hit.png"
+      ],
+      "fix_advice": "前端 fmtTime 兼容字符串时间戳并优先 ts_iso：`const t = typeof ts === 'string' && /^\\d+$/.test(ts) ? Number(ts) : ts; const d = t ? new Date(t) : iso ? new Date(iso) : null;`；或在 http.ts 对 /v1/monitor/error-logs 响应把 ts 归一为 number（类似 METRIC_NUMERIC_KEYS）；补组件单测（ts 为字符串、ts_iso 回退）。"
+    },
+    {
+      "id": "D-03",
+      "case": "L8-11",
+      "title": "链路日志对话框时间显示「01-01 00:00:00」且 app/logger/thread 缺失",
+      "severity": "P2",
+      "description": "TraceLogStore 原始行为 logstash JSON：含 @timestamp（2026-12-21T15:12:51.630+08:00）、logger_name、thread_name、LOG_FILE、traceId；而 RecentErrorLogService.parseRow 仅读取 ts/tsIso/logger/thread/app，均取不到 → ts=0L、ts_iso=\"\"、app=\"\"、logger=\"\"、thread=\"\"。经 Long→String 后 ts=\"0\"（truthy），前端 fmtTime 走 `new Date(\"0\")` 得到 2000-01-01 00:00:00。实测对话框「链路日志 · dd716ce1-…」唯一行显示「WARN 01-01 00:00:00 [业务异常] code=10100, message=导入包路由数量超上限（≤200）」，无 app 标签。",
+      "expected": "对话框显示真实日志时间（12-21 15:12:51）与来源 app（admin/gateway），与列表同口径。",
+      "actual": "时间显示「01-01 00:00:00」，app 标签缺失。",
+      "evidence": [
+        "evidence/08-monitor/L8-11-trace-dialog.png",
+        "evidence/08-monitor/L8-11-row-expanded.png"
+      ],
+      "fix_advice": "parseRow 增加兼容字段：`@timestamp`（解析为 epoch ms 并保留 ISO 到 ts_iso）、`logger_name`→logger、`thread_name`→thread；app 从 LOG_FILE/已知前缀（gateway4j-admin/gateway4j-gateway）推断或落原始 app 字段；前端 fmtTime 把 \"0\" 视为无效（`const t = typeof ts === 'string' ? Number(ts) : ts; const d = t ? new Date(t) : iso ? new Date(iso) : null`）；补 queryTraceLogs 单测（logstash 形态行）。"
+    },
+    {
+      "id": "D-04",
+      "case": "L8-05",
+      "title": "监控大盘缺少手动刷新控件（mon-refresh 锚点不存在）",
+      "severity": "P2",
+      "description": "Monitor.vue 模板无 mon-refresh 按钮/图标；头部 .mon-header-actions 只有时间范围分段（3 按钮）、Prometheus 实时 tag、自动刷新开关；DOM 中 [data-testid=mon-refresh] count=0，全页唯一含「刷新」的按钮是错误日志卡的 mon-err-refresh。用户无法立即刷新 KPI/时序/上游数据，只能等 5s 自动周期或拨动自动刷新开关。任务要求的手动刷新用例无法执行。",
+      "expected": "头部提供手动刷新按钮（data-testid=\"mon-refresh\"），点击触发 loadAll()（traffic-summary + routes/status + gateway/timeseries 重新请求），按钮有 loading/禁用态，完成后 mon-last-refresh 更新，无错误。",
+      "actual": "按钮不存在（refreshCount=0）；L8-05 无法执行。",
+      "evidence": [
+        "evidence/08-monitor/L8-05-no-refresh-control.png",
+        "evidence/08-monitor/L8-05-header-actions.png"
+      ],
+      "fix_advice": "在 .mon-header-actions 末尾新增 FcButton（variant=secondary size=sm data-testid=\"mon-refresh\" :loading=\"manualRefreshing\" @click=\"manualRefresh\"），manualRefresh 置 loading 后 `await Promise.all([loadTraffic(), loadStatus(), loadTimeseries()])` 再复位；为 loadX 返回 Promise；补单测断言点击后三接口各调用一次且 last-refresh 更新。"
+    },
+    {
+      "id": "D-05",
+      "case": "L8-02",
+      "title": "峰值 QPS 卡语义/单位不符且 1440 宽下文本截断",
+      "severity": "P3",
+      "description": "(1) 峰值卡 mon-kpi-peak 取 gateway/timeseries data_points 的 max(total_requests) 直接 formatHits，未按桶步长（1h/1m）换算：24h/1h 显示「6 @ 12-20 15:25」（实为小时桶总请求 6），7d 显示「13 @ 12-17 17:25」，1h/1m 显示「0 @ 14:26」；标签却是「峰值 QPS」（QPS 图同样直接画 total_requests）。(2) 1440×900 下第 6 张 KPI 卡 .kpi-v（nowrap + ellipsis）把「6 @ 12-20 15:25」截断为「6 @ 12-20 …」，峰值时间不可读。",
+      "expected": "「峰值 QPS」展示真实每秒速率（桶内请求数/桶秒数）或改标签为「峰值请求数」；1440 宽下峰值时间完整可读。",
+      "actual": "显示桶总请求数冒充 QPS；截图可见峰值卡文本以省略号截断。",
+      "evidence": [
+        "evidence/08-monitor/L8-02-kpis.png",
+        "evidence/08-monitor/L8-01-full.png"
+      ],
+      "fix_advice": "后端 gateway/timeseries 点为 total_requests，可在 peakText 中除以步长秒数（RANGE_PARAMS 对应 60s/3600s）并在 i18n 明确单位，或把标签改为「峰值请求」；同时调整 .kpi-grid/.kpi-v（缩小字号、允许换行或 peak 卡跨列）避免 1440 截断。"
+    }
+  ],
+  "env_notes": [
+    "只读监控大盘线；登录：浏览器 UI 新鲜登录 2 次（主跑 07:24:52Z，补采 header/原始 API 证据 07:28:5xZ，间隔 >3 分钟），未 curl 登录、未复用 state.json。",
+    "全程 consoleErrors=0、pageErrors=0、HTTP>=400=0、10001/timeout/429 未出现；requestfailed 仅为 SSE /v1/monitor/stream 在 SPA 导航/关闭时的 net::ERR_ABORTED（预期）。",
+    "观测：每次离开/刷新监控页，admin 侧记录 WARN「[客户端已断开] … path=/v1/monitor/stream」；WARN 近 50 行中首 8+ 行为该噪声，建议客户端断开降级为 DEBUG/INFO 或聚合去重，避免淹没真实告警。",
+    "安全观察：SSE 使用 /v1/monitor/stream?token=<431 字符 JWT>，EventSource 无法设 Header 属设计限制，但存在访问日志/浏览器历史泄露面，建议改用短期一次性 SSE ticket。",
+    "开发环境 Redis gateway4j:tracelog:recent_errors 计 200 条且全为 WARN（无 ERROR）：默认「仅错误」为空态；WARN 中 29 条带 trace_id（业务异常/导入校验等前序运行日志），5 条含 path=/v1/monitor/stream 可定位。",
+    "数据局限：traffic-summary p95 全 null（慢路由 10 leaf 全「暂无样本」，进度条/红档未覆盖）；status_codes 合计 0（donut 仅覆盖空态）；traffic 全 prometheus（snapshot 提示未覆盖）；SSE 仅观测 live 态（轮询降级/重连未覆盖）。",
+    "观测：traffic-summary 中 BACKEND 路由 path 字段为 \"unknown\"，慢路由卡原样展示；QPS/延迟为静态 SVG，无 hover tooltip/坐标轴数值（L8-12 按实际 PASS）。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "纯只读：未创建/编辑/删除/发布/下线任何路由/插件/绑定/条件/布局；DB 终态与 baseline.json 逐行比对完全一致（routes active 15、plugins 9、bindings 10、conditions 12、route_version 0、import_snapshot 0、ui_layout route-topology v5 md5 eb2563b3fa02ad7c96c4484c18d0528d）；浏览器已关闭，最后停留监控大盘页；已删除 PASS 用例多余截图。"
+  }
+}

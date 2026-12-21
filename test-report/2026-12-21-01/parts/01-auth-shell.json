@@ -1,0 +1,182 @@
+{
+  "line": "01-auth-shell",
+  "title": "认证登录与外壳导航",
+  "finished_at": "2026-12-21T04:38:16Z",
+  "summary": {
+    "total": 12,
+    "pass": 11,
+    "fail": 1,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L1-01",
+      "name": "未登录访问受保护页重定向到登录页",
+      "status": "PASS",
+      "duration_ms": 5299,
+      "detail": "未登录访问 /v2/routes/topology → 实际 URL=http://localhost:9302/login?redirect=/v2/routes/topology；已到登录页；redirect 参数保留 /v2/routes/topology；页面摘要: Gateway4j 企业级 API 网关控制台 欢迎回来 请登录以继续使用控制台 记住我 登录 Gateway4j 控制台",
+      "evidence": [
+        "evidence/01-auth-shell/L1-01-login-page.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-02",
+      "name": "登录页渲染完整性",
+      "status": "PASS",
+      "duration_ms": 2091,
+      "detail": "document.title=\"Gateway4j\", html lang=zh-CN; 渲染要素: 品牌=true, 欢迎语=true, 用户名输入=true, 密码输入=true, 记住我=true(默认勾选=true), 语言入口=true, 登录按钮=true, 忘记密码/帮助入口=false; 可见按钮=[\"aria:语言\",\"登录\"]; 输入框=[\"text:用户名\",\"password:密码\",\"checkbox:\"]; 标题链=[\"Gateway4j\",\"企业级 API 网关控制台\",\"欢迎回来\",\"请登录以继续使用控制台\",\"Gateway4j 控制台\"]. 全部必备要素可见，无可见渲染缺陷。 观察（不判缺陷）: 登录页无“忘记密码/帮助”入口。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-02-login-render.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-03",
+      "name": "登录校验与错误密码提示",
+      "status": "PASS",
+      "duration_ms": 10381,
+      "detail": "空用户名+空密码提交 → alerts=[请输入用户名和密码] url=http://localhost:9302/login?redirect=/v2/routes/topology；仅填用户名点击登录 → alerts=[请输入用户名和密码] url=http://localhost:9302/login?redirect=/v2/routes/topology；错误密码登录(1次) → alerts=[用户名或密码错误] url=http://localhost:9302/login?redirect=/v2/routes/topology gw4j_token=无 gw4j_refresh_ls=无。判定: 空提交提示=true, 空密码提示=true, 错误密码提示=true",
+      "evidence": [
+        "evidence/01-auth-shell/L1-03-01-empty-submit.png",
+        "evidence/01-auth-shell/L1-03-03-wrong-password.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-04",
+      "name": "正确登录与外壳渲染",
+      "status": "PASS",
+      "duration_ms": 5582,
+      "detail": "登录成功(尝试1次) 落地 URL=http://localhost:9302/v2/routes/topology, title=\"路由拓扑 · Gateway4j\", html lang=zh-CN; 侧栏叶子=[路由拓扑 / 插件管理 / 监控大盘 / 在线 API 文档 / SKILL]，分组=[开发者]; 缺失菜单=[]; 顶栏语言切换=true, 退出登录=true(\"退出登录\"); rt-root=true; token 存储: localStorage gw4j_token=<present len=431>, gw4j_refresh=<present len=369>; 本用例 console errors=0, pageerrors=0, failedResponses=[].",
+      "evidence": [
+        "evidence/01-auth-shell/L1-04-shell-topology.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-05",
+      "name": "「记住我」token 存储位置",
+      "status": "PASS",
+      "duration_ms": 29,
+      "detail": "A) 默认勾选“记住我”登录后: localStorage gw4j_token=true, gw4j_refresh=true, sessionStorage gw4j_refresh=false, sessionStorage gw4j_token=false → 符合预期(均写 localStorage); localStorage 键=[gw4j_token, gw4j_refresh, gw4j:ui-layout:route-topology]; sessionStorage 键=[]。B) 取消勾选“记住我”(checkbox 初始=true, 点击后=false) 登录成功落地 /v2/monitor; localStorage: gw4j_token=true, gw4j_refresh=false; sessionStorage: gw4j_token=false, gw4j_refresh=true; ls 键=[gw4j_token, gw4j:ui-layout:route-topology, gw4j_lang], ss 键=[gw4j_refresh]。结论: refresh token 按预期落 sessionStorage 且不写 localStorage（关闭标签页即失效）；观察：access token(gw4j_token) 仍固定写 localStorage（getToken/setToken 走 localStorage），未随“记住我”切换存储，属实现细节，不判缺陷。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-05-remember-checked.png",
+        "evidence/01-auth-shell/L1-05b-remember-unchecked.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-06",
+      "name": "已登录访问 /login 行为",
+      "status": "FAIL",
+      "duration_ms": 7694,
+      "detail": "已登录（remember=勾选，localStorage 持有有效 token）状态下直接 page.goto('/login'): 页面停留在登录页并渲染登录表单（URL=http://localhost:9302/login, title=\"Gateway4j\", hasLoginForm=true, hasShell=false），未自动跳回 /v2/routes/topology。截图为该步最终状态。已记录缺陷 D-01。随后手动回到 /v2/routes/topology 正常（session 未被这次访问破坏）。源码核对: router/index.ts 的 beforeEach 仅对 to.meta.requireAuth && !auth.isLogin 重定向，Login 路由无 meta.requireAuth，Login.vue onMounted 也未检查 auth.isLogin。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-06-login-while-authed.png"
+      ],
+      "defects": [
+        "D-01"
+      ]
+    },
+    {
+      "id": "L1-07",
+      "name": "侧栏导航：3 主页面 + 2 开发者叶子 + 插件编辑高亮",
+      "status": "PASS",
+      "duration_ms": 126310,
+      "detail": "侧栏导航序列（开发者分组默认折叠 open=false，点击其子项前先点击“开发者”展开）: 插件管理 → /v2/plugins, plg-page 可见, title=\"插件管理 · Gateway4j\", activeLeaves=[插件管理]；监控大盘 → /v2/monitor, mon-page 可见, title=\"监控大盘 · Gateway4j\", activeLeaves=[监控大盘]；在线 API 文档 → /v2/developer/api-docs, developer-api-docs 可见, title=\"在线 API 文档 · Gateway4j\", activeLeaves=[在线 API 文档], activeGroups=[开发者]；SKILL → /v2/developer/skill, developer-skill 可见, title=\"AI Agent SKILL · Gateway4j\", activeLeaves=[SKILL], activeGroups=[开发者]；路由拓扑 → /v2/routes/topology, rt-root 可见, title=\"路由拓扑 · Gateway4j\", activeLeaves=[路由拓扑]。插件编辑页 /v2/plugins/editor/-21（只读查看，未点击保存）: ped-page 可见, 内容加载完成, 插件名称=\"安全水印插件\", 插件标识=\"watermark\", title=\"插件编辑器 · Gateway4j\", 侧栏 activeLeaves=[插件管理](高亮插件管理=true), 基础信息页签/配置表单=True/配置指南=True/动态放行编辑器=True, loadError 为空, 保存按钮可见(未点击)。3 主页面 + 2 开发者叶子 + 插件编辑页的 URL/根 testid/当前菜单高亮/标题全部符合预期；本用例 console errors=0, failed responses=0（离开监控页时 1 次 monitor SSE ERR_ABORTED 属预期）。备注: 首次自动化尝试因脚本直接点击折叠子菜单中的隐藏项而超时（脚本问题，非产品缺陷），展开开发者分组后重跑通过，并用独立只读登录复核编辑器 DOM。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-07-api-docs.png",
+        "evidence/01-auth-shell/L1-07-editor--21.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-08",
+      "name": "未知路径 NotFound 页与返回首页",
+      "status": "PASS",
+      "duration_ms": 7036,
+      "detail": "访问 /v2/nonexistent-regression-path → URL=http://localhost:9302/v2/nonexistent-regression-path, title=\"Gateway4j\", hasShell=true; 内容: 404=true, “页面不存在”=true, 描述=true; 可见按钮=[\"退出登录\",\"返回首页\"]; 返回首页按钮可见=true, 点击后 URL=http://localhost:9302/v2/routes/topology, 回到拓扑页(rt-root)=true; 页面文本: Gateway4j 退出登录 路由拓扑 插件管理 监控大盘 开发者 在线 API 文档 SKILL 404 页面不存在 你访问的页面已被移动或删除 返回首页",
+      "evidence": [
+        "evidence/01-auth-shell/L1-08-notfound.png",
+        "evidence/01-auth-shell/L1-08-after-home.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-09",
+      "name": "多语言切换（zh-CN → en-US → zh-CN）与持久化",
+      "status": "PASS",
+      "duration_ms": 9272,
+      "detail": "切换前: lang=zh-CN, stored=null, title=\"路由拓扑 · Gateway4j\"; 切英文后: html lang=en-US, localStorage.gw4j_lang=en-US, title=\"Route Topology · Gateway4j\", 侧栏=[Route Topology / Plugin Management / Monitoring / API Docs / SKILL], 分组=[Developer], 退出按钮=\"Sign out\" → OK; 刷新后: url=http://localhost:9302/v2/routes/topology, lang=en-US, stored=en-US, title=\"Route Topology · Gateway4j\", 侧栏=[Route Topology / Plugin Management / Monitoring / API Docs / SKILL] → 英文保持且未被踢; 切回中文后: lang=zh-CN, stored=zh-CN, title=\"路由拓扑 · Gateway4j\", 侧栏=[路由拓扑 / 插件管理 / 监控大盘 / 在线 API 文档 / SKILL], 退出按钮=\"退出登录\" → OK。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-09-en-us.png",
+        "evidence/01-auth-shell/L1-09-zh-cn.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-10",
+      "name": "退出登录清理会话与受保护页访问控制",
+      "status": "PASS",
+      "duration_ms": 10864,
+      "detail": "点退出登录 → URL=/login; 退出后存储: ls=[gw4j:ui-layout:route-topology, gw4j_lang], ss=[] token/refresh 已清=true(ls.token=无, ls.refresh=无, ss.refresh=无, ss.token=无); 直接 goto /v2/routes/topology → /login?redirect=/v2/routes/topology (登录表单=true, 受保护内容可见=false) => 重定向正常; 后退测试: back1 → /login loginForm=true protectedVisible=false | back2 → /login?redirect=/v2/monitor loginForm=true protectedVisible=false; 后退出现受保护内容=false。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-10-after-logout.png",
+        "evidence/01-auth-shell/L1-10-protected-redirect.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-11",
+      "name": "已登录整页刷新稳定性（连续 reload 4 次）",
+      "status": "PASS",
+      "duration_ms": 20258,
+      "detail": "连续 reload 4 次结果: #1:/v2/routes/topology(rt-root=true,ce=0,fr=0,err=无); #2:/v2/routes/topology(rt-root=true,ce=0,fr=0,err=无); #3:/v2/routes/topology(rt-root=true,ce=0,fr=0,err=无); #4:/v2/routes/topology(rt-root=true,ce=0,fr=0,err=无)。全程未被踢回登录页。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-11-reload-final.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L1-12",
+      "name": "浏览器后退/前进与直接 URL 深链",
+      "status": "PASS",
+      "duration_ms": 23728,
+      "detail": "当前=/v2/monitor；后退1 → /v2/plugins active=[\"插件管理\"] => OK；后退2 → /v2/routes/topology active=[\"路由拓扑\"] => OK；前进1 → /v2/plugins active=[\"插件管理\"] => OK；前进2 → /v2/monitor active=[\"监控大盘\"] => OK；直接打开深链 /v2/monitor → /v2/monitor title=\"监控大盘 · Gateway4j\" active=[\"监控大盘\"] mon-page=true => OK。后退/前进/深链全部正常且菜单高亮正确。",
+      "evidence": [
+        "evidence/01-auth-shell/L1-12-deeplink-monitor.png"
+      ],
+      "defects": []
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-01",
+      "case": "L1-06",
+      "title": "已登录状态下访问 /login 仍停留在登录页，未自动跳回 /v2/routes/topology",
+      "severity": "P3",
+      "description": "已登录（持有有效 token）直接访问 /login，页面停留在登录页并渲染登录表单（URL=http://localhost:9302/login，标题=\"Gateway4j\"，hasLoginForm=true），未自动重定向到 /v2/routes/topology。用户误点/手输 /login 会看到空白登录表单，且再次提交登录会撤销当前会话（单会话互顶）。",
+      "expected": "已登录访问 /login 自动跳转到 /v2/routes/topology（或上次页）",
+      "actual": "停留在 http://localhost:9302/login，显示登录表单；页面摘要: Gateway4j 企业级 API 网关控制台 欢迎回来 请登录以继续使用控制台 记住我 登录 Gateway4j 控制台",
+      "evidence": [
+        "evidence/01-auth-shell/L1-06-login-while-authed.png"
+      ],
+      "fix_advice": "在 router.beforeEach 中对 to.name === \"Login\" 且 auth.isLogin 的情况 return { path: (route.query.redirect) || \"/v2/routes/topology\" }（可复用 Login.vue submit 的 redirect 白名单校验）；或 Login.vue onMounted 检测 auth.isLogin 后 router.replace。"
+    }
+  ],
+  "env_notes": [
+    "环境：admin-boot 9301 / vite 9302 / gateway 9300 均可用；高负载下全部导航在 60–90s 超时内完成，全程无 429 / 10001 / 10205 等环境错误。",
+    "登录预算：本轮共 4 次成功 UI 登录 + 1 次错误密码尝试（共 5 次 POST /v1/auth/login，分布于 04:32–04:37 UTC），未触发 10/min 登录限流；登录/登出、导航、语言切换与只读编辑器查看之外未做任何写操作。",
+    "已知整页刷新竞态（memory 记载）本轮未复现：L1-11 连续 reload 4 次 + L1-09 英文态 reload 1 次（共 5 次，remember=勾选）均保持登录，rt-root 正常、0 console error、0 failed response。",
+    "监控大盘 SSE /v1/monitor/stream 在离开监控页时产生 1 次 requestfailed net::ERR_ABORTED（预期行为，不计缺陷）。",
+    "开发者分组默认折叠（el-sub-menu open=false），需点击展开后才能点击「在线 API 文档 / SKILL」子项。",
+    "观察（不判缺陷）：登录页无“忘记密码/帮助”入口；L1-05 取消“记住我”时仅 refresh token 落 sessionStorage，access token(gw4j_token) 仍固定写 localStorage；英文态拓扑画布中插件名/路由描述等数据字段仍为中文（数据字段不随 i18n 切换）。",
+    "证据清理：PASS 用例每个仅保留 1–2 张关键截图，其余临时截图已删除；FAIL 用例 L1-06 保留最终状态截图 L1-06-login-while-authed.png。",
+    "L1-07 首次自动化运行因脚本直接点击折叠子菜单隐藏项超时（脚本问题，非产品缺陷），已展开分组重跑 + 独立只读 DOM 校验通过，异常截图已清理。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "浏览器上下文已登出并关闭（每个 headless context 独立，不污染用户浏览器）；语言保持 zh-CN（L1-09 已切回中文，新 context 默认 zh-CN）；未创建/修改/删除任何路由、插件、绑定、条件等种子数据，仅只读查看；DB 复核计数 15|9|20|12 与基线一致。"
+  }
+}

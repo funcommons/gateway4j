@@ -1,0 +1,730 @@
+{
+  "captured_at": "2026-12-21T12:20:23.275113+08:00",
+  "note": "read-only baseline before 2026-12-21-01 regression",
+  "routes": [
+    {
+      "id": -304,
+      "route_name": "search_service",
+      "route_type": "BACKEND",
+      "status": "DRAFT",
+      "path": null,
+      "parent_route_id": null,
+      "upstream_url": "http://localhost:8085",
+      "sort_order": 14,
+      "is_deleted": 0
+    },
+    {
+      "id": -303,
+      "route_name": "payment_service",
+      "route_type": "BACKEND",
+      "status": "DRAFT",
+      "path": null,
+      "parent_route_id": -203,
+      "upstream_url": "http://localhost:8084",
+      "sort_order": 11,
+      "is_deleted": 0
+    },
+    {
+      "id": -302,
+      "route_name": "order_service",
+      "route_type": "BACKEND",
+      "status": "PUBLISHED",
+      "path": null,
+      "parent_route_id": -202,
+      "upstream_url": "http://localhost:8082",
+      "sort_order": 6,
+      "is_deleted": 0
+    },
+    {
+      "id": -301,
+      "route_name": "user_service",
+      "route_type": "BACKEND",
+      "status": "PUBLISHED",
+      "path": null,
+      "parent_route_id": -201,
+      "upstream_url": "http://localhost:8081",
+      "sort_order": 9,
+      "is_deleted": 0
+    },
+    {
+      "id": -204,
+      "route_name": "/demo/**",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/demo/**",
+      "parent_route_id": -101,
+      "upstream_url": null,
+      "sort_order": 5,
+      "is_deleted": 0
+    },
+    {
+      "id": -203,
+      "route_name": "/api/pay/**",
+      "route_type": "DISPATCH",
+      "status": "DRAFT",
+      "path": "/api/pay/**",
+      "parent_route_id": -100,
+      "upstream_url": null,
+      "sort_order": 13,
+      "is_deleted": 0
+    },
+    {
+      "id": -202,
+      "route_name": "/api/order/**",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/api/order/**",
+      "parent_route_id": -100,
+      "upstream_url": null,
+      "sort_order": 10,
+      "is_deleted": 0
+    },
+    {
+      "id": -201,
+      "route_name": "/api/user/**",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/api/user/**",
+      "parent_route_id": -100,
+      "upstream_url": null,
+      "sort_order": 8,
+      "is_deleted": 0
+    },
+    {
+      "id": -101,
+      "route_name": "*.demo.example.com",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/**",
+      "parent_route_id": null,
+      "upstream_url": null,
+      "sort_order": 7,
+      "is_deleted": 0
+    },
+    {
+      "id": -100,
+      "route_name": "api.example.com",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/**",
+      "parent_route_id": null,
+      "upstream_url": null,
+      "sort_order": 12,
+      "is_deleted": 0
+    },
+    {
+      "id": 2133463966228357122,
+      "route_name": "*",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/**",
+      "parent_route_id": null,
+      "upstream_url": null,
+      "sort_order": 2,
+      "is_deleted": 0
+    },
+    {
+      "id": 2133464057878093826,
+      "route_name": "/baidu/**",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/baidu/**",
+      "parent_route_id": null,
+      "upstream_url": null,
+      "sort_order": 0,
+      "is_deleted": 0
+    },
+    {
+      "id": 2133464170897809410,
+      "route_name": "https://www.baidu.com",
+      "route_type": "BACKEND",
+      "status": "PUBLISHED",
+      "path": null,
+      "parent_route_id": null,
+      "upstream_url": "https://www.baidu.com",
+      "sort_order": 1,
+      "is_deleted": 0
+    },
+    {
+      "id": 2133489790939701249,
+      "route_name": "/sina/**",
+      "route_type": "DISPATCH",
+      "status": "PUBLISHED",
+      "path": "/sina/**",
+      "parent_route_id": null,
+      "upstream_url": null,
+      "sort_order": 3,
+      "is_deleted": 0
+    },
+    {
+      "id": 2133490912433676289,
+      "route_name": "https://www.sina.com.cn",
+      "route_type": "BACKEND",
+      "status": "PUBLISHED",
+      "path": null,
+      "parent_route_id": null,
+      "upstream_url": "https://www.sina.com.cn",
+      "sort_order": 4,
+      "is_deleted": 0
+    }
+  ],
+  "plugins": [
+    {
+      "id": -21,
+      "plugin_name": "安全水印插件",
+      "plugin_id": "watermark",
+      "plugin_type": "BUILTIN",
+      "status": "ENABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -20,
+      "plugin_name": "钉钉认证插件",
+      "plugin_id": "dingtalk",
+      "plugin_type": "BUILTIN",
+      "status": "ENABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -6,
+      "plugin_name": "跟踪插件",
+      "plugin_id": "tracing",
+      "plugin_type": "BUILTIN",
+      "status": "ENABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -5,
+      "plugin_name": "日志插件",
+      "plugin_id": "logging",
+      "plugin_type": "BUILTIN",
+      "status": "ENABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -4,
+      "plugin_name": "共享插件",
+      "plugin_id": "sharing",
+      "plugin_type": "BUILTIN",
+      "status": "DISABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -3,
+      "plugin_name": "限流插件",
+      "plugin_id": "rate-limiter",
+      "plugin_type": "BUILTIN",
+      "status": "DISABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -2,
+      "plugin_name": "缓存插件",
+      "plugin_id": "cache",
+      "plugin_type": "BUILTIN",
+      "status": "DISABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": -1,
+      "plugin_name": "安全插件",
+      "plugin_id": "security",
+      "plugin_type": "BUILTIN",
+      "status": "DISABLED",
+      "config_version": 0,
+      "config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 202610280001,
+      "plugin_name": "指标采集插件",
+      "plugin_id": "metrics",
+      "plugin_type": "BUILTIN",
+      "status": "ENABLED",
+      "config_version": 0,
+      "config": {
+        "enabled": true,
+        "metricsPrefix": "gateway4j"
+      },
+      "is_deleted": 0
+    }
+  ],
+  "bindings": [
+    {
+      "id": 1,
+      "route_id": null,
+      "plugin_id": -1,
+      "sort_order": 0,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 2,
+      "route_id": null,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 3,
+      "route_id": null,
+      "plugin_id": -3,
+      "sort_order": 2,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 4,
+      "route_id": null,
+      "plugin_id": -4,
+      "sort_order": 3,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 5,
+      "route_id": null,
+      "plugin_id": -5,
+      "sort_order": 4,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 6,
+      "route_id": null,
+      "plugin_id": -6,
+      "sort_order": 5,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 9,
+      "route_id": null,
+      "plugin_id": 202610280001,
+      "sort_order": 8,
+      "binding_config": {},
+      "is_deleted": 0
+    },
+    {
+      "id": 10,
+      "route_id": -201,
+      "plugin_id": -3,
+      "sort_order": 0,
+      "binding_config": {
+        "max_requests": 100,
+        "window_seconds": 60
+      },
+      "is_deleted": 0
+    },
+    {
+      "id": 36,
+      "route_id": 2133463966228357122,
+      "plugin_id": -21,
+      "sort_order": 1,
+      "binding_config": {
+        "org": "旅划算",
+        "color": "rgba(200, 128, 64, 0.15)",
+        "width": 320,
+        "height": 180,
+        "rotate": -30,
+        "enabled": true,
+        "fontSize": 24,
+        "stripCsp": true,
+        "blindAlpha": 0.015,
+        "blindColor": "#0000ff",
+        "blindWidth": 180,
+        "blindHeight": 80,
+        "blindRotate": -10,
+        "blindEnabled": true,
+        "textTemplate": "#{#org}内部数据 严禁外泄",
+        "blindFontSize": 11,
+        "blindTemplate": "#{#header['X-User'] ?: #clientIp} #{#now}",
+        "subTextTemplate": "#{#maskName(#urlDecode(#header['X-User-Nick'])) ?: '访客'} #{#header['X-User-Mobile'] ?: ''} #{#daysSince2000} #{#crc16((#maskName(#urlDecode(#header['X-User-Nick'])) ?: '') + ' ' + (#header['X-User-Mobile'] ?: '') + ' ' + #daysSince2000)}"
+      },
+      "is_deleted": 0
+    },
+    {
+      "id": 37,
+      "route_id": 2133463966228357122,
+      "plugin_id": -20,
+      "sort_order": 0,
+      "binding_config": {
+        "appKey": "dingxl4ekqqhitmma77y",
+        "corpId": "ding2d5be0dfe42281aa35c2f4657eb6378f",
+        "enabled": true,
+        "appSecret": "KKCo-qRsnR8p4rhz3w9MXW-efwyUEZZG0BGycWX0o8lm76E0en1dsEx4jY_N9DxE",
+        "loginServer": "http://localhost:9300",
+        "excludeFileExt": [
+          ".japi",
+          ".yapi"
+        ]
+      },
+      "is_deleted": 0
+    }
+  ],
+  "bindings_all_rows": [
+    {
+      "id": 1,
+      "route_id": null,
+      "plugin_id": -1,
+      "sort_order": 0,
+      "is_deleted": 0
+    },
+    {
+      "id": 2,
+      "route_id": null,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "is_deleted": 0
+    },
+    {
+      "id": 3,
+      "route_id": null,
+      "plugin_id": -3,
+      "sort_order": 2,
+      "is_deleted": 0
+    },
+    {
+      "id": 4,
+      "route_id": null,
+      "plugin_id": -4,
+      "sort_order": 3,
+      "is_deleted": 0
+    },
+    {
+      "id": 5,
+      "route_id": null,
+      "plugin_id": -5,
+      "sort_order": 4,
+      "is_deleted": 0
+    },
+    {
+      "id": 6,
+      "route_id": null,
+      "plugin_id": -6,
+      "sort_order": 5,
+      "is_deleted": 0
+    },
+    {
+      "id": 7,
+      "route_id": null,
+      "plugin_id": -20,
+      "sort_order": 6,
+      "is_deleted": 1
+    },
+    {
+      "id": 8,
+      "route_id": null,
+      "plugin_id": -21,
+      "sort_order": 7,
+      "is_deleted": 1
+    },
+    {
+      "id": 9,
+      "route_id": null,
+      "plugin_id": 202610280001,
+      "sort_order": 8,
+      "is_deleted": 0
+    },
+    {
+      "id": 10,
+      "route_id": -201,
+      "plugin_id": -3,
+      "sort_order": 0,
+      "is_deleted": 0
+    },
+    {
+      "id": 11,
+      "route_id": -201,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "is_deleted": 1
+    },
+    {
+      "id": 12,
+      "route_id": -201,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "is_deleted": 1
+    },
+    {
+      "id": 15,
+      "route_id": null,
+      "plugin_id": 2132712243853225986,
+      "sort_order": 9,
+      "is_deleted": 1
+    },
+    {
+      "id": 17,
+      "route_id": null,
+      "plugin_id": 2132712244604006401,
+      "sort_order": 9,
+      "is_deleted": 1
+    },
+    {
+      "id": 19,
+      "route_id": null,
+      "plugin_id": 2132712243853225986,
+      "sort_order": 9,
+      "is_deleted": 1
+    },
+    {
+      "id": 31,
+      "route_id": -201,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "is_deleted": 1
+    },
+    {
+      "id": 33,
+      "route_id": -201,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "is_deleted": 1
+    },
+    {
+      "id": 35,
+      "route_id": -201,
+      "plugin_id": -2,
+      "sort_order": 1,
+      "is_deleted": 1
+    },
+    {
+      "id": 36,
+      "route_id": 2133463966228357122,
+      "plugin_id": -21,
+      "sort_order": 1,
+      "is_deleted": 0
+    },
+    {
+      "id": 37,
+      "route_id": 2133463966228357122,
+      "plugin_id": -20,
+      "sort_order": 0,
+      "is_deleted": 0
+    }
+  ],
+  "conditions": [
+    {
+      "id": 1,
+      "route_id": -100,
+      "target_route_id": -201,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/api/user",
+      "condition_value": "/api/user",
+      "priority": 1
+    },
+    {
+      "id": 2,
+      "route_id": -100,
+      "target_route_id": -202,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/api/order",
+      "condition_value": "/api/order",
+      "priority": 2
+    },
+    {
+      "id": 3,
+      "route_id": -100,
+      "target_route_id": -203,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/api/pay",
+      "condition_value": "/api/pay",
+      "priority": 3
+    },
+    {
+      "id": 4,
+      "route_id": -101,
+      "target_route_id": -204,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/demo",
+      "condition_value": "/demo",
+      "priority": 1
+    },
+    {
+      "id": 5,
+      "route_id": -201,
+      "target_route_id": -301,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/api/user",
+      "condition_value": "/api/user",
+      "priority": 1
+    },
+    {
+      "id": 8,
+      "route_id": -204,
+      "target_route_id": -302,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/demo",
+      "condition_value": "/demo",
+      "priority": 1
+    },
+    {
+      "id": 86,
+      "route_id": -203,
+      "target_route_id": -304,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/api/pay",
+      "condition_value": "/api/pay",
+      "priority": 1
+    },
+    {
+      "id": 87,
+      "route_id": -202,
+      "target_route_id": -303,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/api/order",
+      "condition_value": "/api/order",
+      "priority": 1
+    },
+    {
+      "id": 88,
+      "route_id": 2133463966228357122,
+      "target_route_id": 2133464057878093826,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/baidu",
+      "condition_value": "/baidu",
+      "priority": 1
+    },
+    {
+      "id": 89,
+      "route_id": 2133464057878093826,
+      "target_route_id": 2133464170897809410,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/baidu",
+      "condition_value": "/baidu",
+      "priority": 1
+    },
+    {
+      "id": 90,
+      "route_id": 2133489790939701249,
+      "target_route_id": 2133490912433676289,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/sina",
+      "condition_value": "/sina",
+      "priority": 1
+    },
+    {
+      "id": 91,
+      "route_id": 2133463966228357122,
+      "target_route_id": 2133489790939701249,
+      "condition_type": "PATH",
+      "operator": "CONTAINS",
+      "condition_key": "/sina",
+      "condition_value": "/sina",
+      "priority": 1
+    }
+  ],
+  "route_versions": [],
+  "import_snapshots": [],
+  "flyway": [
+    {
+      "version": "1.0.0",
+      "description": "init schema",
+      "type": "SQL",
+      "script": "V1.0.0__init_schema.sql",
+      "checksum": 2131364022,
+      "success": true,
+      "installed_on": "2026-12-15T10:55:44.657548"
+    },
+    {
+      "version": "1.1.0",
+      "description": "seed demo data",
+      "type": "SQL",
+      "script": "V1.1.0__seed_demo_data.sql",
+      "checksum": -1551139250,
+      "success": true,
+      "installed_on": "2026-12-15T10:55:44.769515"
+    },
+    {
+      "version": "1.2.0",
+      "description": "add route version",
+      "type": "SQL",
+      "script": "V1.2.0__add_route_version.sql",
+      "checksum": -939195084,
+      "success": true,
+      "installed_on": "2026-12-21T11:45:39.57904"
+    }
+  ],
+  "ui_layout": [
+    {
+      "layout_key": "route-topology",
+      "version": 5,
+      "updated_by": "admin",
+      "updated_at": "2026-12-18T05:46:18.18473+00:00",
+      "layout_json": {
+        "v": 1,
+        "positions": {
+          "dispatch--100": {
+            "x": 319,
+            "y": 417
+          },
+          "dispatch--101": {
+            "x": 330,
+            "y": 237
+          },
+          "dispatch-2133463966228357122": {
+            "x": 315,
+            "y": 58
+          }
+        }
+      }
+    }
+  ],
+  "soft_deleted_nonbuiltin_plugins": [
+    {
+      "id": 2133041391103598594,
+      "plugin_name": "e2e_bld4_groovy",
+      "plugin_id": "e2e_bld4_groovy",
+      "plugin_type": "GROOVY",
+      "status": "DISABLED",
+      "is_deleted": 1
+    }
+  ],
+  "counts": {
+    "gw_route": 147,
+    "gw_plugin": 10,
+    "gw_route_plugin_binding": 20,
+    "gw_route_condition": 12,
+    "gw_route_version": 0,
+    "gw_import_snapshot": 0,
+    "gw_config_push_log": 770,
+    "audit_log": 900,
+    "gw_plugin_groovy": 5,
+    "gw_plugin_jar": 0,
+    "gw_route_active(is_deleted=0)": 15,
+    "gw_plugin_active(is_deleted=0)": 9,
+    "gw_route_plugin_binding_active(is_deleted=0)": 10
+  },
+  "health": {
+    "admin-boot-9301": "{\"status\":\"UP\"}\nHTTP:200",
+    "gateway-9300": "{\"status\":\"UP\"}\nHTTP:200",
+    "vite-9302": "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n  <head>\n    <script type=\"module\" src=\"/@vite/client\"></script>\n\n    <meta charset=\"UTF-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n    <title>Gateway4j Console</title>\n  </head>\n  <body>\n    <div id=\"app\"></div>\n    <script type=\"module\" src=\"/src/main.ts?t=1797825120334\"></script>\n  </body>\n</html>\n\nHTTP:200"
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "line": "02-topology-canvas",
+  "title": "路由拓扑与画布交互",
+  "finished_at": "2026-12-21T04:49:30.589Z",
+  "summary": {
+    "total": 12,
+    "pass": 12,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "L2-01",
+      "name": "拓扑页初始渲染",
+      "status": "PASS",
+      "duration_ms": 53,
+      "detail": "URL=http://localhost:9302/v2/routes/topology; title=\"路由拓扑 · Gateway4j\"; rt-root/canvas/toolbar/zoom-toolbar 全可见=true; 节点=16(gateway=true, dispatch=9, backend=6, 预期=16: 1+9+6); 连线(edge)=15(预期=12 conditions + gw→根路由 3 = 15); 连线列表=[\"topo-edge-gw-2133463966228357122\",\"topo-edge-gw--101\",\"topo-edge-gw--100\",\"topo-edge--100--201\",\"topo-edge--100--202\",\"topo-edge--100--203\",\"topo-edge--101--204\",\"topo-edge--201--301\",\"topo-edge--204--302\",\"topo-edge--203--304\",\"topo-edge--202--303\",\"topo-edge-2133463966228357122-2133464057878093826\",\"topo-edge-2133464057878093826-2133464170897809410\",\"topo-edge-2133489790939701249-2133490912433676289\",\"topo-edge-2133463966228357122-2133489790939701249\"]; 缩放级别=68%; 自动排版钮={\"visible\":true,\"disabled\":false,\"text\":\"自动排版\",\"title\":\"自动排版\"}; 标签可读(全部 16 个非空/字号≥10/可见)=true; stage.transform=translate(14.4358px, 161.302px) scale(0.678209); consoleErrors=0, pageErrors=0, failedResponses=0, requestFailed=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-01-initial-full.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-02",
+      "name": "节点选择与侧栏概览联动",
+      "status": "PASS",
+      "duration_ms": 1622,
+      "detail": "-100: name=api.example.com | status=已发布 | type=域名 | host=api.example.com | path=null | acts=rt-act-offline,rt-act-copy | selected=true; -301: name=user_service | status=已发布 | type=服务 | upstream=http://localhost:8081 | path=null | selected(点击后)=true; -203: name=/api/pay/** | status=草稿 | type=路径/条件 | path=/api/pay/** | selected=true | 节点角标={\"tid\":\"topo-status-tag\",\"state\":\"DRAFT\",\"text\":\"草稿\"} | acts=rt-act-quickPublish,rt-act-copy,rt-act-delete; 联动切换: 点 -203 后 -203 selected=true, -301 selected=null, -100 selected=null; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-02-01-node--100.png",
+        "evidence/02-topology-canvas/L2-02-03-node--203.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-03",
+      "name": "画布缩放按钮与节点可选性",
+      "status": "PASS",
+      "duration_ms": 2701,
+      "detail": "缩放级别: 初始=68%, in×1=85%, in×2=106%, out×1=85%, fit=68%(预期回68%); stage.transform: 初始=\"translate(14.4358px, 161.302px) scale(0.678209)\", in×1=\"translate(-89.3302px, 116.54px) scale(0.847762)\", in×2=\"translate(-219.038px, 55.9251px) scale(1.0597)\", out×1=\"translate(-89.3302px, 116.54px) scale(0.847762)\", fit=\"translate(14.4358px, 161.302px) scale(0.678209)\"; 放大态选中最近可见节点={\"tid\":\"topo-node-dispatch--101\",\"selected\":\"true\",\"overviewName\":\"*.demo.example.com\"}; fit 后点选 -100: selected=true, overviewName=api.example.com; 节点 -100 几何: 初始 left/top=319px/417px → fit left/top=319px/417px; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-03-01-zoom-in.png",
+        "evidence/02-topology-canvas/L2-03-02-zoom-fit.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-04",
+      "name": "画布空白处拖拽平移",
+      "status": "PASS",
+      "duration_ms": 2987,
+      "detail": "[fit 缩放 68% 下拖拽(+90,+56)] 空白点={\"x\":284,\"y\":291,\"tag\":\"topo-viewport\"}, 节点视口位移 dx=-2,dy=4(舞台完全适应视口时按 clamp 居中/限位，属设计行为，仅微移); [放大到 132% 后拖拽(+90,+56)] 空白点={\"x\":671,\"y\":291,\"tag\":\"topo-stage\"}; 节点视口位移: dispatch--100 dx=90, dy=56; gateway dx=90, dy=56; stage.transform \"translate(-383.822px, -19.8436px) scale(1.32463)\" → \"translate(-293.822px, 36.1564px) scale(1.32463)\"; 节点舞台 left/top 不变=true(319px/417px → 319px/417px); 期间写请求数=0; 点 fit 后 -100 left/top=319px/417px, 缩放=68%; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-04-01-panned.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-05",
+      "name": "自动排版与 10s 撤销（布局写请求拦截 mock）",
+      "status": "PASS",
+      "duration_ms": 2765,
+      "detail": "点击 topo-auto-layout → rt-undo-bar/rt-layout-undo 出现(text=\"已自动排版 10s 撤销\", countdown=\"10s\", btn=\"撤销\"); 被拦截请求#1: DELETE http://localhost:9302/v1/ui/layouts/route-topology body=null; 节点舞台坐标变化: dispatch--100, dispatch--101, dispatch-2133463966228357122 (dispatch--100: 319px,417px→348px,390px | dispatch--101: 330px,237px→348px,206px | dispatch-2133463966228357122: 315px,58px→348px,66px); 点击撤销 → 被拦截请求#2: PATCH http://localhost:9302/v1/ui/layouts/route-topology payload={\"positions\":{\"dispatch--100\":{\"x\":319,\"y\":417},\"dispatch--101\":{\"x\":330,\"y\":237},\"dispatch-2133463966228357122\":{\"x\":315,\"y\":58}}}; 撤销后位置恢复=true (dispatch--100: 319px,417px | dispatch--101: 330px,237px | dispatch-2133463966228357122: 315px,58px | dispatch--201: 676px,298px); undo bar 消失=true; 撤销后 sync=null; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-05-01-auto-layout.png",
+        "evidence/02-topology-canvas/L2-05-02-undone.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-06",
+      "name": "节点慢速拖动与布局保存请求拦截",
+      "status": "PASS",
+      "duration_ms": 3512,
+      "detail": "节点 dispatch--203 拖拽前 stage(676px,482px) 视口(714,671); 12 步慢拖 (+96,+72); 拖动中={\"dragging\":true,\"left\":\"747px\",\"top\":\"535px\",\"rx\":762,\"ry\":707}; rt-layout-sync(pending)={\"text\":\"布局保存中…\",\"state\":\"pending\"}, 落定后=null; 松手后 stage(818px,588px) 视口(810,743); 被拦截 PATCH: PATCH http://localhost:9302/v1/ui/layouts/route-topology payload={\"positions\":{\"dispatch--203\":{\"x\":818,\"y\":588}}}; sort 请求(已 mock)={\"route_ids\":[\"2133464057878093826\",\"2133464170897809410\",\"2133463966228357122\",\"2133489790939701249\",\"2133490912433676289\",\"-204\",\"-302\",\"-101\",\"-201\",\"-301\",\"-202\",\"-303\",\"-100\",\"-304\",\"-203\"]}; toast=[]; reload 后 stage(676px,482px)（基线=676px,482px，kicked=false）; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-06-01-dragged.png",
+        "evidence/02-topology-canvas/L2-06-02-after-drop.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-07",
+      "name": "节点/工具条新增入口与创建窗体（仅打开+取消）",
+      "status": "PASS",
+      "duration_ms": 5036,
+      "detail": "gateway 选中后 topo-node-add-gateway 出现并打开窗体: title=\"新建域名\", fields=[\"rcd-host\",\"rcd-remark\"], 默认值={\"host\":\"*\",\"path\":null,\"upstream\":null,\"name\":null}; 清空 host → 错误=\"域名格式不合法（支持 *、*.example.com 或合法域名，不含空格/中文）\"(visible=true), submitDisabled=true; 填合法 host 后 submitDisabled=false; rt-create → title=\"新建域名\", fields=[\"rcd-host\",\"rcd-remark\"]; rt-create-rule → title=\"新建路径\", fields=[\"rcd-path\",\"rcd-remark\"], 空 path submitDisabled=true, 填 bad-path blur → 错误=\"路径须以 / 开头且不含空格\"(visible=true), submitDisabled=true; rt-create-service → title=\"新建服务\", fields=[\"rcd-upstream\",\"rcd-name\",\"rcd-remark\"], 空 upstream submitDisabled=true; 取消后全部关闭=true; 期间写请求=[]; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-07-02-rcd-domain.png",
+        "evidence/02-topology-canvas/L2-07-03-rcd-rule.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-08",
+      "name": "节点徽标与侧栏数据一致性",
+      "status": "PASS",
+      "duration_ms": 1896,
+      "detail": "全部节点徽标 DOM 快照(节选 -100/-101/-201/-202/-203/* /gw): {\"gw\":{\"key\":\"gateway\",\"plugin\":\"插件:3\",\"filter\":null,\"predicate\":null,\"bypass\":null,\"diag\":null,\"routePlugins\":null,\"titles\":{\"plugin\":\"日志插件 → 跟踪插件 → 指标采集插件\"}},\"2133463966228357122\":{\"key\":\"dispatch-2133463966228357122\",\"plugin\":\"插件:2\",\"filter\":null,\"predicate\":null,\"bypass\":null,\"diag\":\"告警:1\",\"routePlugins\":\"路由段 钉钉认证插件 安全水印插件\",\"titles\":{\"plugin\":\"钉钉认证插件 → 安全水印插件\",\"diag\":\"[钉钉认证插件配置不完整或密钥过弱] 路由「*」上的「钉钉认证插件」密钥缺失或强度不足: jwtSecret, stateSecret。 -> 请补齐 loginServer / corpId / appKey / appSecret，并配置不少于 16 位的高强度随机 jwtSecret 与 stateSecret。\"}},\"-101\":{\"key\":\"dispatch--101\",\"plugin\":null,\"filter\":null,\"predicate\":null,\"bypass\":null,\"diag\":\"告警:1\",\"routePlugins\":null,\"titles\":{\"diag\":\"[路径被同级高优先级路由遮蔽] 同级已发布路由「*」(path=/**, sort_order=2) 优先级高于当前路由「*.demo.example.com」(path=/**, sort_order=7)，将抢先拦截本路由流量。 -> 请调小当前路由的 sort_order 使其优先于「*」，或收窄前者的路径通配范围。\"}},\"-201\":{\"key\":\"dispatch--201\",\"plugin\":null,\"filter\":\"过滤:1\",\"predicate\":null,\"bypass\":null,\"diag\":null,\"routePlugins\":null,\"titles\":{}},\"-202\":{\"key\":\"dispatch--202\",\"plugin\":null,\"filter\":null,\"predicate\":\"条件:1\",\"bypass\":null,\"diag\":\"告警:1\",\"routePlugins\":null,\"titles\":{\"diag\":\"[分发目标路由未发布] 已发布路由「/api/order/**」的分发条件指向草稿 (DRAFT)状态的目标路由「payment_service」，线上流量命中该分支将返回 50202。 -> 请先发布目标路由「payment_service」，或调整/移除指向该目标的分发条件。\"}},\"-100\":{\"key\":\"dispatch--100\",\"plugin\":null,\"filter\":null,\"predicate\":null,\"bypass\":null,\"diag\":\"告警:2\",\"routePlugins\":null,\"titles\":{\"diag\":\"[分发目标路由未发布] 已发布路由「api.example.com」的分发条件指向草稿 (DRAFT)状态的目标路由「/api/pay/**」，线上流量命中该分支将返回 50202。 -> 请先发布目标路由「/api/pay/**」，或调整/移除指向该目标的分发条件。\\n[路径被同级高优先级路由遮蔽] 同级已发布路由「*」(path=/**, sort_order=2) 优先级高于当前路由「api.example.com」(path=/**, sort_order=12)，将抢先拦截本路由流量。 -> 请调小当前路由的 sort_order 使其优先于「*」，或收窄前者的路径通配范围。\"}},\"-203\":{\"key\":\"dispatch--203\",\"plugin\":null,\"filter\":\"过滤:1\",\"predicate\":null,\"bypass\":null,\"diag\":null,\"routePlugins\":null,\"titles\":{}}}; 与数据源比对(/v1/routes + /v1/monitor/topology + /v1/routes/diagnostics): {\"-100\":{\"got\":{\"predicate\":0,\"filter\":0,\"plugin\":0,\"bypass\":0,\"diag\":2,\"routePluginsChips\":0},\"expect\":{\"predicate\":0,\"filter\":0,\"plugin\":0,\"bypass\":0,\"diag\":2},\"ok\":true,\"badgesShown\":[{\"tid\":\"topo-diag-count--100\",\"text\":\"告警:2\",\"cls\":\"tn-badge is-diag-error\"}]},\"-101\":{\"got\":{\"predicate\":0,\"filter\":0,\"plugin\":0,\"bypass\":0,\"diag\":1,\"routePluginsChips\":0},\"expect\":{\"predicate\":0,\"filter\":0,\"plugin\":0,\"bypass\":0,\"diag\":1},\"ok\":true,\"badgesShown\":[{\"tid\":\"topo-diag-count--101\",\"text\":\"告警:1\",\"cls\":\"tn-badge is-diag-warn\"}]},\"-201\":{\"got\":{\"predicate\":0,\"filter\":1,\"plugin\":0,\"bypass\":0,\"diag\":0,\"routePluginsChips\":0},\"expect\":{\"predicate\":0,\"filter\":1,\"plugin\":0,\"bypass\":0,\"diag\":0},\"ok\":true,\"badgesShown\":[{\"tid\":\"topo-filter-count--201\",\"text\":\"过滤:1\",\"cls\":\"tn-badge is-filter\"}]},\"-202\":{\"got\":{\"predicate\":1,\"filter\":0,\"plugin\":0,\"bypass\":0,\"diag\":1,\"routePluginsChips\":0},\"expect\":{\"predicate\":1,\"filter\":0,\"plugin\":0,\"bypass\":0,\"diag\":1},\"ok\":true,\"badgesShown\":[{\"tid\":\"topo-predicate-count--202\",\"text\":\"条件:1\",\"cls\":\"tn-badge is-predicate\"},{\"tid\":\"topo-diag-count--202\",\"text\":\"告警:1\",\"cls\":\"tn-badge is-diag-error\"}]},\"-203\":{\"got\":{\"predicate\":0,\"filter\":1,\"plugin\":0,\"bypass\":0,\"diag\":0,\"routePluginsChips\":0},\"expect\":{\"predicate\":0,\"filter\":1,\"plugin\":0,\"bypass\":0,\"diag\":0},\"ok\":true,\"badgesShown\":[{\"tid\":\"topo-filter-count--203\",\"text\":\"过滤:1\",\"cls\":\"tn-badge is-filter\"}]},\"2133463966228357122\":{\"got\":{\"predicate\":0,\"filter\":0,\"plugin\":2,\"bypass\":0,\"diag\":1,\"routePluginsChips\":2},\"expect\":{\"predicate\":0,\"filter\":0,\"plugin\":2,\"bypass\":0,\"diag\":1},\"ok\":true,\"badgesShown\":[{\"tid\":\"topo-plugin-count-2133463966228357122\",\"text\":\"插件:2\",\"cls\":\"tn-badge is-plugin\"},{\"tid\":\"topo-diag-count-2133463966228357122\",\"text\":\"告警:1\",\"cls\":\"tn-badge is-diag-warn\"}],\"routePluginsText\":\"路由段 钉钉认证插件 安全水印插件\"}}; 网关共享段: panel=true, count=\"7\", cards=7([\"scp-card-5\",\"scp-card-6\",\"scp-card-9\",\"scp-card-1\",\"scp-card-2\",\"scp-card-3\",\"scp-card-4\"]), 网关节点徽标={\"plugin\":{\"text\":\"插件:3\",\"title\":\"日志插件 → 跟踪插件 → 指标采集插件\"},\"bypass\":null,\"diag\":null}; -201 侧栏插件 tab cards=[{\"tid\":\"rpp-card-10\",\"text\":\"限流插件 前置\"}]; * 侧栏插件 tab cards=[{\"tid\":\"rpp-card-37\",\"text\":\"钉钉认证插件 前置\"},{\"tid\":\"rpp-card-36\",\"text\":\"安全水印插件 后置\"}]; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-08-01-node--201-plugins.png",
+        "evidence/02-topology-canvas/L2-08-02-node--star-plugins.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-09",
+      "name": "谁会接这个 URL（rt-who 工具条）",
+      "status": "PASS",
+      "duration_ms": 3850,
+      "detail": "查询1 GET /baidu/hello: goDisabled=false, result=\"GET /baidu/hello → https://www.baidu.com （经分发路由 /baidu/**）\", name=\"https://www.baidu.com\", via=\"（经分发路由 /baidu/**）\", noTarget=null, none=null, error=null, 清旧结果=true, dryrunOverlay=true(text=\"全链路演练结果 已命中 1 路由命中链 网关 /baidu/** https://www.baidu.com 2 URL 变换预览 原始路径 /baidu/hello 生效过滤器 StripPrefix=1 上游地址 https://www.baidu.com/hello 3 插件链预演 3 1 日志插件 SHARED 执行 2 跟踪插件 SHARED 执行 3 指标采集插件 SHARED 执行\"), 选中高亮=[\"topo-node-backend-2133464170897809410\"], 侧栏=https://www.baidu.com; 查询2 GET /api/user/1（纯路径模拟、无 Host 头，根通配 * 路由 path=/** 命中且其分发条件 /baidu、/sina 均不匹配 → 显式提示「分发路由未解析到后置路由」，与列表页/演练结果一致，非报错）: result=\"GET /api/user/1 → * （分发路由未解析到后置路由）\", name=\"*\", via=\"null\", noTarget=（分发路由未解析到后置路由）, none=null, error=null, 清旧结果=true, dryrunOverlay=true(text=\"全链路演练结果 已命中 1 路由命中链 网关 * 2 URL 变换预览 原始路径 /api/user/1 生效过滤器 无路径改写过滤器 上游地址 /api/user/1 3 插件链预演 5 1 日志插件 SHARED 执行 2 跟踪插件 SHARED 执行 3 指标采集插件 SHARED 执行 4 钉钉认证插件 ROUTE 执行 5 安全水印插件 ROUTE 执行\"), 选中高亮=[\"topo-node-dispatch-2133463966228357122\"], 侧栏=*; 查询3 POST /nonexistent/regression/path: result=\"POST /nonexistent/regression/path → * （分发路由未解析到后置路由）\", name=\"*\", via=\"null\", noTarget=（分发路由未解析到后置路由）, none=null, error=null, 清旧结果=true, dryrunOverlay=true(text=\"全链路演练结果 已命中 1 路由命中链 网关 * 2 URL 变换预览 原始路径 /nonexistent/regression/path 生效过滤器 无路径改写过滤器 上游地址 /nonexistent/regression/path 3 插件链预演 5 1 日志插件 SHARED 执行 2 跟踪插件 SHARED 执行 3 指标采集插件 SHARED 执行 4 钉钉认证插件 ROUTE 执行 5 安全水印插件 ROUTE 执行\"), 选中高亮=[\"topo-node-dispatch-2133463966228357122\"], 侧栏=*; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-09-01-who-baidu.png",
+        "evidence/02-topology-canvas/L2-09-02-who-user.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-10",
+      "name": "端口与连线悬停删除按钮（只悬停不点击）",
+      "status": "PASS",
+      "duration_ms": 1747,
+      "detail": "可编辑边数=12, 边列表=[\"topo-edge--100--201\",\"topo-edge--100--202\",\"topo-edge--100--203\",\"topo-edge--101--204\",\"topo-edge--201--301\",\"topo-edge--204--302\",\"topo-edge--203--304\",\"topo-edge--202--303\",\"topo-edge-2133463966228357122-2133464057878093826\",\"topo-edge-2133464057878093826-2133464170897809410\",\"topo-edge-2133489790939701249-2133490912433676289\",\"topo-edge-2133463966228357122-2133489790939701249\"]; 拖动端口 topo-port-out-dispatch-* 数量=9(预期 9 dispatch), 全部可见=true, 端口=(10x10, title=\"\"); 悬停 -202 后端口={\"w\":10,\"h\":10,\"vis\":\"visible\",\"disp\":\"block\",\"op\":\"1\",\"cursor\":\"crosshair\",\"title\":\"拖动连线建立域名 → 路径 → 服务关系\"}; 悬停边 topo-edge--100--201(中点屏幕坐标={\"x\":670.1609055101871,\"y\":624.4991839375052}): 删除按钮 topo-edge-del--100--201 悬停前={\"opacity\":\"0\",\"pointerEvents\":\"none\"} → 悬停后={\"opacity\":\"1\",\"pointerEvents\":\"auto\",\"rect\":{\"x\":664,\"y\":618,\"w\":12,\"h\":12},\"edgeStroke\":\"rgb(0, 113, 227)\"}; 未点击删除、写请求=0; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-10-01-edge-hover.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-11",
+      "name": "草稿状态角标与待发布抽屉",
+      "status": "PASS",
+      "duration_ms": 1434,
+      "detail": "节点角标: statusTags={\"statusTags\":[{\"node\":\"topo-node-backend--303\",\"text\":\"草稿\",\"state\":\"DRAFT\",\"visible\":true},{\"node\":\"topo-node-dispatch--203\",\"text\":\"草稿\",\"state\":\"DRAFT\",\"visible\":true},{\"node\":\"topo-node-backend--304\",\"text\":\"草稿\",\"state\":\"DRAFT\",\"visible\":true}],\"draftTags\":[],\"pendingBtn\":{\"text\":\"待发布 (3)\",\"visible\":true}}（DRAFT 节点=[\"topo-node-backend--303\",\"topo-node-backend--304\",\"topo-node-dispatch--203\"], 预期=[\"topo-node-backend--303\",\"topo-node-backend--304\",\"topo-node-dispatch--203\"]; topo-draft-tag 数=0）; rt-pending-publish-btn 文案=\"待发布 (3)\"; 抽屉: visible=true, rect={\"x\":980,\"y\":0,\"w\":460,\"h\":900}, items=[{\"tid\":\"pending-publish-item--203\",\"text\":\"DISPATCH /api/pay/** /api/pay/**\"},{\"tid\":\"pending-publish-item--303\",\"text\":\"BACKEND payment_service http://localhost:8084\"},{\"tid\":\"pending-publish-item--304\",\"text\":\"BACKEND search_service http://localhost:8085\"}], submit={\"text\":\"一键批量发布 (3)\",\"disabled\":false}, selectAll=true, desc=true, text=\"待发布草稿 全选 已选 3 / 3 条 DISPATCH /api/pay/** /api/pay/** BACKEND payment_service http://localhost:8084 BACKEND search_service http://localhost:8085 统一变更说明（可选） 取消 一键批量发布 (3)\"; 关闭方式=cancel-btn, 关闭成功=true, 写请求=0; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-11-01-pending-drawer.png",
+        "evidence/02-topology-canvas/L2-11-02-drawer-closed.png"
+      ],
+      "defects": []
+    },
+    {
+      "id": "L2-12",
+      "name": "直接访问 /v2/routes/topology 刷新与加载耗时",
+      "status": "PASS",
+      "duration_ms": 1158,
+      "detail": "深链 goto /v2/routes/topology: DOMContentLoaded=110ms; 时间线(相对 goto 完成) root=74ms, firstNode=136ms, all16Nodes=136ms, skeletonGone=136ms, baselinePosApplied=136ms, 采样=9 次(骨架可见样本=1, 空白样本=0); URL=http://localhost:9302/v2/routes/topology; title=\"路由拓扑 · Gateway4j\"; 节点=16, 边=15; 几何: -100={\"left\":\"319px\",\"top\":\"417px\"}, -101={\"left\":\"330px\",\"top\":\"237px\"}, *={\"left\":\"315px\",\"top\":\"58px\"}, -203={\"left\":\"676px\",\"top\":\"482px\"}; rt-error=false; pendingBtn=\"待发布 (3)\"; kicked=false; 问题=[]; errors ce=0, pe=0, fr=0.",
+      "evidence": [
+        "evidence/02-topology-canvas/L2-12-01-deeplink-reload.png"
+      ],
+      "defects": []
+    }
+  ],
+  "defects": [],
+  "env_notes": [
+    "布局写路径（PATCH/DELETE /v1/ui/layouts/route-topology）与节点拖动后的排序写路径（PUT /v1/routes/sort）均以 Playwright context.route 拦截并 mock 成功响应验证（未落库，保护用户布局与种子 sort_order）；其余非 GET 写请求统一 guard mock，全程 guarded=0。",
+    "服务端布局与数据保护复核（psql，执行前后一致）：gw_ui_layout layout_key=route-topology version=5、md5(layout_json::text)=eb2563b3fa02ad7c96c4484c18d0528d；DB 计数 active routes/plugins/bindings=15|9|10、conditions=12（与 baseline.json 一致），未创建/修改/删除任何种子数据。",
+    "登录：浏览器 UI 单次登录（loginCount=1，2026-12-21T04:48:22Z），未调用 /v1/auth/login；L2-06 与 L2-12 两次整页 reload/goto 均正常完成 refresh 轮换，未触发已知 auth 竞态踢出（kicked=false）。",
+    "平移观察（非缺陷）：fit 缩放 68% 时舞台完整适应视口，按 clamp 居中/限位，空白拖拽仅微移（dx=-2,dy=4）；放大到 132% 后空白拖拽 (+90,+56) 精确生效（节点视口位移 dx=90,dy=56，舞台 left/top 不变、0 写请求）。落在连线 16px 透明 hit 区上的 pointerdown 会被边交互 @pointerdown.stop 拦截而不平移（设计行为）。",
+    "L2-05/L2-06 的请求拦截验证边界：撤销与拖动保存只验证到前端发出的请求 URL/method/payload 与本地视图/同步提示，真实服务端合并与 version 递增未在本线落库验证；reload 后服务端基线覆盖本地缓存已实测通过。",
+    "旁路徽标：/v1/monitor/topology 数据源各路由 bypass_count 均为 0、global_bypass_count=0，故无 topo-bypass-count-* 节点徽标（与数据一致，非缺失）。",
+    "L2-08 一致性：节点徽标（条件/过滤/插件/告警）与 /v1/routes + /v1/monitor/topology + /v1/routes/diagnostics 数据逐项一致；-201 侧栏路由段 1 张卡（rpp-card-10 限流插件）=节点 插件:1；* 节点侧栏 2 张卡（钉钉认证/安全水印）=节点 插件:2 + 路由段 2 chips；网关共享段侧栏 7 卡（全部绑定），节点 插件:3（仅 3 个启用插件：日志/跟踪/指标采集）。",
+    "L2-09 观察（非缺陷）：rt-who 仅按路径+方法模拟（无 Host 输入）。GET /baidu/hello → https://www.baidu.com（经分发路由 /baidu/**），高亮并选中 backend 2133464170897809410；GET /api/user/1 与 POST /nonexistent/regression/path 均命中根通配路由 *（path=/**，sort_order=2）并显式提示「分发路由未解析到后置路由」，同时触发全链路演练结果卡，两处结论一致，无报错。",
+    "L2-12 加载观测：深链 goto 后 DOMContentLoaded≈110ms，rt-root/16 节点/基线布局就位≈136ms，骨架屏可见样本 1 次、空白样本 0 次，无闪空白、无 rt-error。",
+    "本线所有用例期间 consoleErrors=0、pageErrors=0、failedResponses=0、requestFailed=0。"
+  ],
+  "cleanup": {
+    "done": true,
+    "notes": "未修改任何种子数据或产品配置；布局/排序写请求全部拦截 mock，psql 复核 gw_ui_layout version=5 md5=eb2563b3fa02ad7c96c4484c18d0528d 及 DB 计数 15|9|10|12 与基线完全一致；所有对话框/抽屉已关闭；已删除通过用例的多余过程截图，每用例保留 1–2 张关键证据（共 20 张）。"
+  }
+}
