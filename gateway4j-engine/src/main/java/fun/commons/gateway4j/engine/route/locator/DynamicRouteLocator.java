@@ -147,14 +147,27 @@ public class DynamicRouteLocator implements RouteLocator {
         return Flux.fromIterable(scgRoutes);
     }
 
-    /** 与 SCG route order 同口径：DISPATCH 恒在 BACKEND 之前；具体路径 DISPATCH 优先于通配 /** DISPATCH。 */
+    /**
+     * 与 SCG route order 同口径：DISPATCH 恒在 BACKEND 之前；
+     * 顶层显式域名 DISPATCH > 顶层具体路径 DISPATCH > 顶层兜底 * 通配 DISPATCH > 子级 DISPATCH，
+     * 确保流量先经过域名/顶层入口（插件链与分发规则按 4 层模型自上而下执行），且显式域名优先于兜底 *。
+     */
     private static int routeOrder(Route route) {
         int sortOrder = route.getSortOrder() != null ? route.getSortOrder() : 0;
         if (!TYPE_DISPATCH.equals(route.getRouteType())) {
             return sortOrder;
         }
-        boolean catchAll = "/**".equals(route.getPath() != null ? route.getPath().trim() : "");
-        return DISPATCH_ORDER_BASE + (catchAll ? 500_000 : 0) + sortOrder;
+        if (route.getParentRouteId() != null) {
+            return DISPATCH_ORDER_BASE + 500_000 + sortOrder;
+        }
+        String h = route.getHost() != null ? route.getHost().trim() : "";
+        boolean explicitHost = !h.isEmpty() && !"*".equals(h);
+        if (explicitHost) {
+            return DISPATCH_ORDER_BASE + sortOrder;
+        }
+        String p = route.getPath() != null ? route.getPath().trim() : "";
+        boolean catchAll = p.isEmpty() || "/**".equals(p);
+        return DISPATCH_ORDER_BASE + (catchAll ? 200_000 : 100_000) + sortOrder;
     }
 
     /** id 升序兜底（sort_order 相同时的确定性 tiebreak）。 */

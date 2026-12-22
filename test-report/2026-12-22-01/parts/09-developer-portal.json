@@ -1,0 +1,187 @@
+{
+  "line": "09-developer-portal",
+  "title": "开发者门户",
+  "round": "2026-12-22-01 retest",
+  "finished_at": "2026-12-22T04:05:54.720Z",
+  "summary": {
+    "total": 5,
+    "pass": 4,
+    "fail": 1,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R9-01",
+      "name": "API 文档 trace-log 分组规范与鉴权标注",
+      "line": "09-developer-portal",
+      "status": "PASS",
+      "duration_ms": 2813,
+      "detail": "分组「运行时链路日志」3 个接口；无原始 controller 分组；详情鉴权标签正常",
+      "evidence": [
+        "evidence/09-developer-portal/R9-01-trace-log-group.png",
+        "evidence/09-developer-portal/R9-01-trace-log-detail.png"
+      ],
+      "fixes": [
+        {
+          "defect": "09-D-01",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R9-02",
+      "name": "文档说明 Markdown 渲染",
+      "line": "09-developer-portal",
+      "status": "FAIL",
+      "duration_ms": 135,
+      "detail": "渲染标签 h1=0 h2=0 h3=2 table=0 li=5 code=20 strong=3；innerText 残留 ** 次数=2；样例=\"Gateway4j 网关管理面 REST API，覆盖路由全生命周期管理、插件配置与共享链编排、监控指标与拓扑查询、SCG 诊断模拟及三方开放接口。\n\n鉴权说明\n管理端接口（/v1/）**：需携带 Authorization: Bearer\"",
+      "evidence": [
+        "evidence/09-developer-portal/R9-02-overview-markdown.png",
+        "evidence/09-developer-portal/R9-02-fail-full.png"
+      ],
+      "fixes": [
+        {
+          "defect": "09-D-04",
+          "status": "UNFIXED",
+          "note": "markdown not rendered: {\"h1\":0,\"h2\":0,\"table\":0,\"li\":5,\"rawMarkdown\":true,\"text\":\"Gateway4j 网关管理面 REST API，覆盖路由全生命周期管理、插件配置与共享链编排、监控指标与拓扑查询、SCG 诊断模拟及三方开放接口。\\n\\n鉴权说明\\n管理端接口（/v1/）**：需携带 Authorization: Bearer <access_token> 请求头（通过 POST /v1/auth/log\"}"
+        }
+      ],
+      "error": "residual raw ** in overview text (count=2) — bold regex fails when content includes ** inside inline code (e.g. /v1/**)"
+    },
+    {
+      "id": "R9-03",
+      "name": "雪花 Long 示例保持字符串不丢精度",
+      "line": "09-developer-portal",
+      "status": "PASS",
+      "duration_ms": 1838,
+      "detail": "publish 接口示例/输入完整保留 2133463966228357122（tryUrl=\"POST /v1/open/routes/2133463966228357122/publish\"）",
+      "evidence": [
+        "evidence/09-developer-portal/R9-03-long-id-precision.png"
+      ],
+      "fixes": [
+        {
+          "defect": "09-D-03",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R9-04",
+      "name": "Try it 必填参数校验与业务码错误态",
+      "line": "09-developer-portal",
+      "status": "PASS",
+      "duration_ms": 4646,
+      "detail": "空必填参数拦截（err=\"请先填写必填参数：id\"，无请求发出）；非法 id 业务失败状态={\"text\":\"HTTP 200 · 业务码 10102 · 参数 [id] 类型不匹配，需要类型: Long\",\"cls\":\"api-status is-err\"}",
+      "evidence": [
+        "evidence/09-developer-portal/R9-04-required-param-validation.png",
+        "evidence/09-developer-portal/R9-04-business-error-status.png"
+      ],
+      "fixes": [
+        {
+          "defect": "09-D-02",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R9-05",
+      "name": "API 搜索与 SKILL 页回归",
+      "line": "09-developer-portal",
+      "status": "PASS",
+      "duration_ms": 2133,
+      "detail": "API 搜索 publish 命中 9 条；SKILL 页标题与内容正常",
+      "evidence": [
+        "evidence/09-developer-portal/R9-05-search-filter.png",
+        "evidence/09-developer-portal/R9-05-skill-page.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "09-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "OpenAPI 文档混入 3 个未规范的 trace-log 接口（原始 controller 分组名、非 /v1 路径、无摘要、误标无需鉴权）",
+      "status": "FIXED",
+      "case": "R9-01",
+      "evidence": [
+        "evidence/09-developer-portal/R9-01-trace-log-group.png",
+        "evidence/09-developer-portal/R9-01-trace-log-detail.png"
+      ],
+      "note": "",
+      "old_fix_advice": "为 TraceLogQueryController 补 @Tag(name=\"运行时链路日志\")、@Operation(summary, description) 与 @SecurityRequirement（或整体 @Hidden 排除内部 /api/logs 端点）；若保留该路由，在 OpenAPI 定制中统一改写 tag/路径前缀；同步清理 tags 元数据中零接口的条目。"
+    },
+    {
+      "defect": "09-D-02",
+      "old_id": "D-02",
+      "severity": "P3",
+      "title": "在线调试无必填参数前端校验：空路径参数把占位符当字面量发出，业务码 10102 失败仍显示绿色 HTTP 200",
+      "status": "FIXED",
+      "case": "R9-04",
+      "evidence": [
+        "evidence/09-developer-portal/R9-04-required-param-validation.png",
+        "evidence/09-developer-portal/R9-04-business-error-status.png"
+      ],
+      "note": "",
+      "old_fix_advice": "sendTryRequest 前校验 required 参数非空（尤其 in=path），为空时内联/toast 报错并中止；解析响应 JSON，若 envelope.code !== 0 或 success === false，将状态徽标置为失败色并显示业务码与 message。"
+    },
+    {
+      "defect": "09-D-03",
+      "old_id": "D-03",
+      "severity": "P3",
+      "title": "雪花 Long 主键示例用 JSON number 导致浏览器精度丢失（2133463966228357122 显示为 2133463966228357000）并预填进调试 URL",
+      "status": "FIXED",
+      "case": "R9-03",
+      "evidence": [
+        "evidence/09-developer-portal/R9-03-long-id-precision.png"
+      ],
+      "note": "",
+      "old_fix_advice": "OpenAPI 示例中 Long 类型 example 改为字符串（\"example\": \"2133463966228357122\"）或通过定制器统一把超过 2^53-1 的数字示例转字符串；前端按字符串渲染与填参。"
+    },
+    {
+      "defect": "09-D-04",
+      "old_id": "D-04",
+      "severity": "P3",
+      "title": "“文档说明与错误码”面板以纯文本 pre 显示原始 Markdown 标记",
+      "status": "PARTIAL",
+      "case": "R9-02",
+      "evidence": [
+        "evidence/09-developer-portal/R9-02-overview-markdown.png",
+        "evidence/09-developer-portal/R9-02-fail-full.png"
+      ],
+      "note": "Markdown 标题/列表/代码已渲染，但 renderInline 粗体正则 [^*]+ 在内容含 inline code 的通配符（/v1/**）时失配，残留 ** 字面量",
+      "old_fix_advice": "复用 SkillDocs 使用的 renderGuideMarkdown 渲染 specDescription 并套用 .sk-md 样式；或在后端 info.description 输出纯文本。"
+    }
+  ],
+  "residual_defects": [
+    {
+      "id": "R2-01",
+      "case": "R9-02",
+      "title": "API 概述 Markdown 渲染残留 **：renderInline 粗体正则遇到含通配符的 inline code 失配",
+      "severity": "P3",
+      "original_defect": "09-D-04",
+      "description": "API 文档「文档说明与错误码」面板已改为 HTML 渲染（h3=2、li=5、code=20、strong=3），但 renderInline 使用 /\\*\\*([^*]+)\\*\\*/g 处理粗体；当粗体文本中包含 `/v1/**` 这类含星号的 inline code 时，正则被内部 ** 提前截断/终止，导致「管理端接口（/v1/**）」等粗体渲染失败且界面残留 ** 字符（innerText 中残留 ** ×2）。",
+      "expected": "粗体、行内代码与标题/列表全部正常渲染，界面不出现原始 Markdown 标记。",
+      "actual": "标题/列表/代码块已渲染，但粗体文本含 /v1/** 的行残留 ** 字面量（见截图）。",
+      "evidence": [
+        "evidence/09-developer-portal/R9-02-overview-markdown.png",
+        "evidence/09-developer-portal/R9-02-fail-full.png"
+      ],
+      "fix_advice": "调整 renderInline：先识别行内代码占位并在粗体匹配时跳过代码片段，或用非贪婪且允许代码片段内含星号的解析（先替换 code -> 占位符，再处理 ** -> <strong>，最后还原 code）；补 renderGuideMarkdown 单测覆盖「**接口（`/v1/**`）**」用例。"
+    }
+  ],
+  "env_notes": [
+    "R9-02 为 09-D-04 的部分修复：Markdown 已渲染，粗体正则对含 /v1/** 的行内代码失配。"
+  ],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}

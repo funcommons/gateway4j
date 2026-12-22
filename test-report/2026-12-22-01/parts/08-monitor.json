@@ -1,0 +1,187 @@
+{
+  "line": "08-monitor",
+  "title": "监控大盘",
+  "round": "2026-12-22-01 retest",
+  "finished_at": "2026-12-22T04:05:54.720Z",
+  "summary": {
+    "total": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R8-01",
+      "name": "监控大盘加载与手动刷新控件",
+      "line": "08-monitor",
+      "status": "PASS",
+      "duration_ms": 3778,
+      "detail": "mon-refresh 存在并生效；last-refresh 最近刷新 12:05:29 → 最近刷新 12:05:33；KPI卡=6",
+      "evidence": [
+        "evidence/08-monitor/R8-01-monitor-refresh.png"
+      ],
+      "fixes": [
+        {
+          "defect": "08-D-04",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R8-02",
+      "name": "错误日志时间列正常格式化",
+      "line": "08-monitor",
+      "status": "PASS",
+      "duration_ms": 3840,
+      "detail": "WARN 级别下 rows=50，时间样例=[\"12-22 12:05:50\",\"12-22 12:05:50\",\"12-22 12:05:25\",\"12-22 12:05:25\",\"12-22 12:05:25\"]",
+      "evidence": [
+        "evidence/08-monitor/R8-02-error-log-times.png"
+      ],
+      "fixes": [
+        {
+          "defect": "08-D-02",
+          "status": "UNFIXED",
+          "note": "no error log rows rendered"
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R8-03",
+      "name": "错误日志 app=gateway 筛选不混入 admin",
+      "line": "08-monitor",
+      "status": "PASS",
+      "duration_ms": 3681,
+      "detail": "app=gateway rows=50 apps=[\"gateway\"]; app=admin rows=18 apps=[\"admin\"]",
+      "evidence": [
+        "evidence/08-monitor/R8-03-error-app-gateway.png",
+        "evidence/08-monitor/R8-03-error-app-admin.png"
+      ],
+      "fixes": [
+        {
+          "defect": "08-D-01",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R8-04",
+      "name": "链路日志对话框字段与时间修复",
+      "line": "08-monitor",
+      "status": "PASS",
+      "duration_ms": 2147,
+      "detail": "trace lines=1 times=[\"12-22 12:05:50\"] apps=[\"admin\"]; meta=\"Logger: fun.commons.framework4j.web.exception.GlobalExceptionHandler Thread: http-nio-9301-exec-3 Ho\"",
+      "evidence": [
+        "evidence/08-monitor/R8-04-trace-dialog.png",
+        "evidence/08-monitor/R8-04-row-expanded-meta.png"
+      ],
+      "fixes": [
+        {
+          "defect": "08-D-03",
+          "status": "UNFIXED",
+          "note": "no trace button available in error logs"
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R8-05",
+      "name": "峰值 QPS 卡单位语义与防截断",
+      "line": "08-monitor",
+      "status": "PASS",
+      "duration_ms": 37,
+      "detail": "峰值 QPS 卡=\"峰值 QPS 0/s @ 12-21 12:05\" overflow={\"x\":false,\"y\":false}",
+      "evidence": [
+        "evidence/08-monitor/R8-05-peak-qps.png"
+      ],
+      "fixes": [
+        {
+          "defect": "08-D-05",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "08-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "错误日志按应用筛选 gateway 混入 admin（gateway4j-admin）行",
+      "status": "FIXED",
+      "case": "R8-03",
+      "evidence": [
+        "evidence/08-monitor/R8-03-error-app-gateway.png",
+        "evidence/08-monitor/R8-03-error-app-admin.png"
+      ],
+      "note": "",
+      "old_fix_advice": "改为精确/去前缀匹配：appNorm 规整后比较 `a.equals(appNorm) || a.equals(\"gateway4j-\" + appNorm)`（或先把 gateway/admin 映射为 gateway4j-gateway/gateway4j-admin 再 equals）；补单测覆盖 gateway 过滤不含 gateway4j-admin。"
+    },
+    {
+      "defect": "08-D-02",
+      "old_id": "D-02",
+      "severity": "P2",
+      "title": "错误日志列表时间列全部显示「—」",
+      "status": "FIXED",
+      "case": "R8-02",
+      "evidence": [
+        "evidence/08-monitor/R8-02-error-log-times.png"
+      ],
+      "note": "no error log rows rendered",
+      "old_fix_advice": "前端 fmtTime 兼容字符串时间戳并优先 ts_iso：`const t = typeof ts === 'string' && /^\\d+$/.test(ts) ? Number(ts) : ts; const d = t ? new Date(t) : iso ? new Date(iso) : null;`；或在 http.ts 对 /v1/monitor/error-logs 响应把 ts 归一为 number（类似 METRIC_NUMERIC_KEYS）；补组件单测（ts 为字符串、ts_iso 回退）。"
+    },
+    {
+      "defect": "08-D-03",
+      "old_id": "D-03",
+      "severity": "P2",
+      "title": "链路日志对话框时间显示「01-01 00:00:00」且 app/logger/thread 缺失",
+      "status": "FIXED",
+      "case": "R8-04",
+      "evidence": [
+        "evidence/08-monitor/R8-04-trace-dialog.png",
+        "evidence/08-monitor/R8-04-row-expanded-meta.png"
+      ],
+      "note": "no trace button available in error logs",
+      "old_fix_advice": "parseRow 增加兼容字段：`@timestamp`（解析为 epoch ms 并保留 ISO 到 ts_iso）、`logger_name`→logger、`thread_name`→thread；app 从 LOG_FILE/已知前缀（gateway4j-admin/gateway4j-gateway）推断或落原始 app 字段；前端 fmtTime 把 \"0\" 视为无效（`const t = typeof ts === 'string' ? Number(ts) : ts; const d = t ? new Date(t) : iso ? new Date(iso) : null`）；补 queryTraceLogs 单测（logstash 形态行）。"
+    },
+    {
+      "defect": "08-D-04",
+      "old_id": "D-04",
+      "severity": "P2",
+      "title": "监控大盘缺少手动刷新控件（mon-refresh 锚点不存在）",
+      "status": "FIXED",
+      "case": "R8-01",
+      "evidence": [
+        "evidence/08-monitor/R8-01-monitor-refresh.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 .mon-header-actions 末尾新增 FcButton（variant=secondary size=sm data-testid=\"mon-refresh\" :loading=\"manualRefreshing\" @click=\"manualRefresh\"），manualRefresh 置 loading 后 `await Promise.all([loadTraffic(), loadStatus(), loadTimeseries()])` 再复位；为 loadX 返回 Promise；补单测断言点击后三接口各调用一次且 last-refresh 更新。"
+    },
+    {
+      "defect": "08-D-05",
+      "old_id": "D-05",
+      "severity": "P3",
+      "title": "峰值 QPS 卡语义/单位不符且 1440 宽下文本截断",
+      "status": "FIXED",
+      "case": "R8-05",
+      "evidence": [
+        "evidence/08-monitor/R8-05-peak-qps.png"
+      ],
+      "note": "",
+      "old_fix_advice": "后端 gateway/timeseries 点为 total_requests，可在 peakText 中除以步长秒数（RANGE_PARAMS 对应 60s/3600s）并在 i18n 明确单位，或把标签改为「峰值请求」；同时调整 .kpi-grid/.kpi-v（缩小字号、允许换行或 peak 卡跨列）避免 1440 截断。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [
+    "错误日志卡默认级别为「仅错误」；本轮 Redis recent_errors 仅有 WARN 日志，切到「告警+错误」后 50 行均正常显示（follow-up 复测证据 R8-02/03/04）。"
+  ],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}

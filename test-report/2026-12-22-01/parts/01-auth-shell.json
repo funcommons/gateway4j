@@ -1,0 +1,106 @@
+{
+  "line": "01-auth-shell",
+  "title": "认证登录与外壳导航",
+  "round": "2026-12-22-01 retest",
+  "finished_at": "2026-12-22T04:05:54.720Z",
+  "summary": {
+    "total": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R1-01",
+      "name": "未登录访问受保护页重定向到登录页",
+      "line": "01-auth-shell",
+      "status": "PASS",
+      "duration_ms": 233,
+      "detail": "未登录访问 /v2/monitor → http://localhost:9302/login?redirect=/v2/monitor",
+      "evidence": [
+        "evidence/01-auth-shell/R1-01-anon-redirect.png"
+      ],
+      "fixes": [],
+      "error": ""
+    },
+    {
+      "id": "R1-02",
+      "name": "登录成功、外壳侧栏 3+2 导航与页面切换",
+      "line": "01-auth-shell",
+      "status": "PASS",
+      "duration_ms": 1862,
+      "detail": "侧栏导航：路由拓扑 插件管理 监控大盘 开发者；插件/监控/拓扑切换成功",
+      "evidence": [
+        "evidence/01-auth-shell/R1-02-shell-nav.png"
+      ],
+      "fixes": [],
+      "error": ""
+    },
+    {
+      "id": "R1-03",
+      "name": "已登录访问 /login 自动跳回拓扑页",
+      "line": "01-auth-shell",
+      "status": "PASS",
+      "duration_ms": 168,
+      "detail": "已登录访问 /login → http://localhost:9302/v2/routes/topology",
+      "evidence": [
+        "evidence/01-auth-shell/R1-03-login-redirect.png"
+      ],
+      "fixes": [
+        {
+          "defect": "01-D-01",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R1-04",
+      "name": "退出登录清理会话与受保护页拦截",
+      "line": "01-auth-shell",
+      "status": "PASS",
+      "duration_ms": 2290,
+      "detail": "退出后 token=null；直接访问拓扑页被重定向 http://localhost:9302/login?redirect=/v2/routes/topology",
+      "evidence": [
+        "evidence/01-auth-shell/R1-04-after-logout.png",
+        "evidence/01-auth-shell/R1-04-protected-redirect.png"
+      ],
+      "fixes": [],
+      "error": ""
+    },
+    {
+      "id": "R1-05",
+      "name": "未知路径 404 与深链回归",
+      "line": "01-auth-shell",
+      "status": "PASS",
+      "duration_ms": 3646,
+      "detail": "未知路径展示 404 页面；返回拓扑正常",
+      "evidence": [
+        "evidence/01-auth-shell/R1-05-notfound.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "01-D-01",
+      "old_id": "D-01",
+      "severity": "P3",
+      "title": "已登录状态下访问 /login 仍停留在登录页，未自动跳回 /v2/routes/topology",
+      "status": "FIXED",
+      "case": "R1-03",
+      "evidence": [
+        "evidence/01-auth-shell/R1-03-login-redirect.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 router.beforeEach 中对 to.name === \"Login\" 且 auth.isLogin 的情况 return { path: (route.query.redirect) || \"/v2/routes/topology\" }（可复用 Login.vue submit 的 redirect 白名单校验）；或 Login.vue onMounted 检测 auth.isLogin 后 router.replace。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}

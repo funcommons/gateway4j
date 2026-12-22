@@ -166,9 +166,13 @@ public class RouteSimulateService {
         }
 
         // 路由级 SCG 定义串：恰好两条 IN 查询批量装载（禁 N+1）
+        Map<Long, Route> routeById = new LinkedHashMap<>();
         List<Long> routeIds = new ArrayList<>();
         for (Route route : published) {
             routeIds.add(route.getId());
+            if (route.getId() != null) {
+                routeById.put(route.getId(), route);
+            }
         }
         if (candidateRoute != null && candidateRoute.getId() != null) {
             routeIds.add(candidateRoute.getId());
@@ -187,7 +191,7 @@ public class RouteSimulateService {
         EntryPlan matchedPlan = null;
         List<Map<String, Object>> evaluated = new ArrayList<>();
         for (Route route : entries) {
-            EntryPlan plan = planOf(route, definitions, candidateRoute == route); // NOPMD CompareObjectsWithEquals 候选对象同一性判断（equals 会误合不同实例）
+            EntryPlan plan = planOf(route, definitions, routeById, candidateRoute == route); // NOPMD CompareObjectsWithEquals 候选对象同一性判断（equals 会误合不同实例）
             TruthTable truth = predicateTruth(plan, exchange);
             boolean canWin = plan.registered() && truth.allValidMatched();
             boolean winner = canWin && matched == null;
@@ -260,17 +264,28 @@ public class RouteSimulateService {
      * 「若发布，这个请求会归它吗」）。
      */
     private EntryPlan planOf(Route route, Map<Long, RouteScgService.ScgDefinitions> definitions,
-                             boolean isCandidate) {
-        List<String> predicates;
+                             Map<Long, Route> routeById, boolean isCandidate) {
+        List<String> rawPredicates;
         List<String> filters;
         if (isCandidate) {
-            predicates = route.getPredicates() == null ? List.of() : route.getPredicates();
+            rawPredicates = route.getPredicates() == null ? List.of() : route.getPredicates();
             filters = route.getFilters() == null ? List.of() : route.getFilters();
         } else {
             RouteScgService.ScgDefinitions defs =
                     definitions.getOrDefault(route.getId(), RouteScgService.ScgDefinitions.EMPTY);
-            predicates = defs.predicates();
+            rawPredicates = defs.predicates();
             filters = defs.filters();
+        }
+        // 与 DynamicRouteLocator#scgPredicates 同口径：把自身或祖先链上的非通配 Route.host 注入为 Host= 谓词
+        List<String> predicates = rawPredicates;
+        String effectiveHost = resolveEffectiveHost(route, routeById);
+        boolean hasExplicitHostDef = rawPredicates.stream()
+                .anyMatch(d -> d != null && d.trim().startsWith("Host="));
+        if (effectiveHost != null && !hasExplicitHostDef) {
+            List<String> merged = new ArrayList<>(rawPredicates.size() + 1);
+            merged.add("Host=" + effectiveHost);
+            merged.addAll(rawPredicates);
+            predicates = merged;
         }
 
         boolean registered = true;
@@ -642,7 +657,48 @@ public class RouteSimulateService {
 
     private int routeOrder(Route route) {
         int sortOrder = route.getSortOrder() != null ? route.getSortOrder() : 0;
-        return TYPE_DISPATCH.equals(route.getRouteType()) ? DISPATCH_ORDER_BASE + sortOrder : sortOrder;
+        if (!TYPE_DISPATCH.equals(route.getRouteType())) {
+            return sortOrder;
+        }
+        if (route.getParentRouteId() != null) {
+            return DISPATCH_ORDER_BASE + 500_000 + sortOrder;
+        }
+        String h = route.getHost() != null ? route.getHost().trim() : "";
+        boolean explicitHost = !h.isEmpty() && !"*".equals(h);
+        if (explicitHost) {
+            return DISPATCH_ORDER_BASE + sortOrder;
+        }
+        String p = route.getPath() != null ? route.getPath().trim() : "";
+        boolean catchAll = p.isEmpty() || "/**".equals(p);
+        return DISPATCH_ORDER_BASE + (catchAll ? 200_000 : 100_000) + sortOrder;
+    }
+
+    /** 与 DynamicRouteLocator#resolveEffectiveHost 同口径：自身或祖先链上的非 * host。 */
+    private static String resolveEffectiveHost(Route route, Map<Long, Route> routeById) {
+        if (route == null) {
+            return null;
+        }
+        if (route.getHost() != null && !route.getHost().isBlank()) {
+            String h = route.getHost().trim();
+            return "*".equals(h) ? null : h;
+        }
+        if (routeById == null || routeById.isEmpty()) {
+            return null;
+        }
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        Long parentId = route.getParentRouteId();
+        while (parentId != null && seen.add(parentId)) {
+            Route parent = routeById.get(parentId);
+            if (parent == null) {
+                break;
+            }
+            if (parent.getHost() != null && !parent.getHost().isBlank()) {
+                String h = parent.getHost().trim();
+                return "*".equals(h) ? null : h;
+            }
+            parentId = parent.getParentRouteId();
+        }
+        return null;
     }
 
     // ==================== DISPATCH 条件求值（引擎 matcher 委托） ====================

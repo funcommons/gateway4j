@@ -1,0 +1,131 @@
+{
+  "line": "07-import-export",
+  "title": "导入导出",
+  "round": "2026-12-22-01 retest",
+  "finished_at": "2026-12-22T04:05:54.720Z",
+  "summary": {
+    "total": 4,
+    "pass": 4,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R7-01",
+      "name": "导入拒绝非法 route_type 枚举（BOGUS）",
+      "line": "07-import-export",
+      "status": "PASS",
+      "duration_ms": 2937,
+      "detail": "导入 BOGUS route_type → rid-error=\"导入包路由类型不合法（仅支持 DISPATCH/BACKEND）: BOGUS\"，DB 无新增",
+      "evidence": [
+        "evidence/07-import-export/R7-01-illegal-route-type.png"
+      ],
+      "fixes": [
+        {
+          "defect": "07-D-01",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R7-02",
+      "name": "导入拒绝空包 routes: []",
+      "line": "07-import-export",
+      "status": "PASS",
+      "duration_ms": 2845,
+      "detail": "空包提交 → rid-error=\"导入包不能为空\"，无成功 toast",
+      "evidence": [
+        "evidence/07-import-export/R7-02-empty-package.png"
+      ],
+      "fixes": [
+        {
+          "defect": "07-D-02",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R7-03",
+      "name": "导入「遇冲突中止」策略返回错误且不弹成功",
+      "line": "07-import-export",
+      "status": "PASS",
+      "duration_ms": 6651,
+      "detail": "首次导入成功；二次选「遇冲突中止」→ rid-error=\"名称冲突：reg22_imp_conf_mxy6iraf\"，无成功 toast，DB 保持 1 行",
+      "evidence": [
+        "evidence/07-import-export/R7-03-conflict-abort-error.png"
+      ],
+      "fixes": [
+        {
+          "defect": "07-D-03",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R7-04",
+      "name": "YAML 预览与导出 JSON 下载回归",
+      "line": "07-import-export",
+      "status": "PASS",
+      "duration_ms": 3595,
+      "detail": "YAML 预览可见（6559 字符）；导出 JSON 下载 gateway4j-topology-2026-12-22T04-05-29.json 含 8 个顶层路由节点",
+      "evidence": [
+        "evidence/07-import-export/R7-04-yml-dialog.png",
+        "evidence/07-import-export/R7-04-export-done.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "07-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "导入未校验 route_type 枚举，非法类型可成功创建且在拓扑中隐身",
+      "status": "FIXED",
+      "case": "R7-01",
+      "evidence": [
+        "evidence/07-import-export/R7-01-illegal-route-type.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 RouteTransferService.checkPackageStructure 的节点循环中增加 routeType 非空 + 仅允许 DISPATCH/BACKEND 的校验（与 RouteController @Pattern 同口径），抛 ApiException(PARAM_ERROR, \"导入包路由类型不合法（仅支持 DISPATCH/BACKEND）: \" + node.routeType())；validate/import 共享该入口自动生效；补单测覆盖 BOGUS 与 null route_type 的预检/导入拒收。"
+    },
+    {
+      "defect": "07-D-02",
+      "old_id": "D-02",
+      "severity": "P3",
+      "title": "空路由包 routes:[] 未被拒绝，静默“成功”并提示新增 0",
+      "status": "FIXED",
+      "case": "R7-02",
+      "evidence": [
+        "evidence/07-import-export/R7-02-empty-package.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 RouteTransferService.checkPackageStructure（validate/import 共享入口）对 routes 为空列表同样抛 10100「导入包不能为空」；或让 validateImport 返回 is_valid=false 并给出原因；前端 onImport 对 total===0（或 created+updated+skipped===0 且 errors 为空）不弹 success toast，改为提示「包内没有可导入的路由」。"
+    },
+    {
+      "defect": "07-D-03",
+      "old_id": "D-03",
+      "severity": "P1",
+      "title": "「遇冲突中止」策略被前端吞掉：后端已报同名冲突仍弹成功 toast「新增 0，更新 0，跳过 0」",
+      "status": "FIXED",
+      "case": "R7-03",
+      "evidence": [
+        "evidence/07-import-export/R7-03-conflict-abort-error.png"
+      ],
+      "note": "",
+      "old_fix_advice": "RouteImportDialog.onImport：(1) 把冲突判定移出 is_valid===false 分支——在调用 importRoutes 前先判 `if (strategy.value === 'ERROR' && report.conflicts?.length) { errorMsg = '名称冲突: ' + report.conflicts.join(', '); return }`（或将 reasons 组装与 is_valid 解耦）；(2) 对 importRoutes 返回的 res.errors 非空时展示错误明细（errorMsg 或 error toast），不要简单以 success toast 宣告完成；仅当 errors 为空时才弹成功 toast。补充前端单测覆盖 ERROR 冲突分支。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}

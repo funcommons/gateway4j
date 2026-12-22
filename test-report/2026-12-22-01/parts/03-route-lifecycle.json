@@ -1,0 +1,154 @@
+{
+  "line": "03-route-lifecycle",
+  "title": "路由生命周期与条件/过滤/绑定配置",
+  "round": "2026-12-22-01 retest",
+  "finished_at": "2026-12-22T04:05:54.720Z",
+  "summary": {
+    "total": 4,
+    "pass": 4,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R3-01",
+      "name": "分发条件编辑器：新增/编辑/删边确认/删除",
+      "line": "03-route-lifecycle",
+      "status": "PASS",
+      "duration_ms": 15888,
+      "detail": "条件新增/编辑/删除持久化通过；删边确认弹窗=\"确认断开连线？ 将删除从〈reg22_cond_d_mxy6iraf〉到〈reg22_cond_c_mxy6iraf〉的分发条件，断开后流量\"；取消后条件保留",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-01-condition-dialog-filled.png",
+        "evidence/03-route-lifecycle/R3-01-condition-saved.png",
+        "evidence/03-route-lifecycle/R3-01-condition-edit-dialog.png",
+        "evidence/03-route-lifecycle/R3-01-edge-disconnect-confirm.png",
+        "evidence/03-route-lifecycle/R3-01-condition-deleted.png"
+      ],
+      "fixes": [
+        {
+          "defect": "03-D-01",
+          "status": "FIXED",
+          "note": ""
+        },
+        {
+          "defect": "03-D-02",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R3-02",
+      "name": "服务名称校验文案与实际规则一致（>255）",
+      "line": "03-route-lifecycle",
+      "status": "PASS",
+      "duration_ms": 3193,
+      "detail": "256 字符名称校验文案=\"路由名称不能超过 255 个字符\"（不再出现 2-50 文案）",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-02-service-name-validation.png"
+      ],
+      "fixes": [
+        {
+          "defect": "03-D-03",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R3-03",
+      "name": "删除路由级联清理版本快照",
+      "line": "03-route-lifecycle",
+      "status": "PASS",
+      "duration_ms": 2028,
+      "detail": "删除前版本行=2，删除后=0；路由已软删",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-03-after-delete-topology.png"
+      ],
+      "fixes": [
+        {
+          "defect": "03-D-04",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R3-04",
+      "name": "UI 创建服务路由并删除回归",
+      "line": "03-route-lifecycle",
+      "status": "PASS",
+      "duration_ms": 4267,
+      "detail": "UI 创建 reg22_ui_svc 成功 id=2135224938661888002 status=DRAFT 并已清理",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-04-created-node.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "03-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "v2 管理台缺少分发条件规则编辑器（拖线仅静默生成固定 PATH CONTAINS，无法配置/编辑条件规则）",
+      "status": "FIXED",
+      "case": "R3-01",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-01-condition-dialog-filled.png",
+        "evidence/03-route-lifecycle/R3-01-condition-saved.png"
+      ],
+      "note": "",
+      "old_fix_advice": "为 v2 拓扑页补一个条件规则编辑弹窗（复用 POST/PUT /v1/routes/{id}/conditions 及 deleteCondition；schema 已具备 condition_type/operator/key/value/target_route_id/priority），入口二选一或并用：(1) 侧栏新增「分发条件」分栏，列出 gw_route_condition 行并支持新增/编辑/删除；(2) 拖线松手后先弹窗预填 PATH CONTAINS 前缀让用户确认/改算子再 POST。另将孤立组件 RouteEditForm.vue 接入路由或删除，避免双份条件编辑实现漂移。"
+    },
+    {
+      "defect": "03-D-02",
+      "old_id": "D-02",
+      "severity": "P3",
+      "title": "悬停连线 × 删除分发条件无二次确认，点击即删除条件",
+      "status": "FIXED",
+      "case": "R3-01",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-01-condition-dialog-filled.png",
+        "evidence/03-route-lifecycle/R3-01-condition-saved.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 Topology.vue onEdgeDisconnect 中先调用 useFcConfirm({ title: 断开连线确认文案, variant: 'danger' })，确认后再 deleteCondition；取消时直接返回。"
+    },
+    {
+      "defect": "03-D-03",
+      "old_id": "D-03",
+      "severity": "P3",
+      "title": "服务名称校验文案与实际规则不一致（文案称 2–50 位字母数字下划线，实际允许空/1 字符/任意字符，仅 >255 报错）",
+      "status": "FIXED",
+      "case": "R3-02",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-02-service-name-validation.png"
+      ],
+      "note": "",
+      "old_fix_advice": "统一口径：若保留「可选+回退上游地址」则改为 length>255 的文案「路由名称不能超过 255 个字符」；若要限制字符集则同步在 RouteCreateDialog.vue 校验 name 正则并在 en-US 同步 i18n。"
+    },
+    {
+      "defect": "03-D-04",
+      "old_id": "D-04",
+      "severity": "P3",
+      "title": "删除路由不清理 gw_route_version 快照，发布/下线后删除会残留孤儿版本行",
+      "status": "FIXED",
+      "case": "R3-03",
+      "evidence": [
+        "evidence/03-route-lifecycle/R3-03-after-delete-topology.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 RouteService.deleteRoute 中同步删除或软标记该 route_id 的 gw_route_version（或增加按路由删除版本接口/定期清理任务）；若刻意保留审计，则在 ADR/数据库文档中声明并让版本查询按存活路由过滤。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}

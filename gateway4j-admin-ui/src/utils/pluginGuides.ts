@@ -54,9 +54,14 @@ function escapeHtml(s: string): string {
 }
 
 function renderInline(raw: string): string {
+  const codeSpans: string[] = []
   let s = escapeHtml(raw)
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+  s = s.replace(/`([^`]+)`/g, (_m, code: string) => {
+    const idx = codeSpans.push(`<code>${code}</code>`) - 1
+    return `\u0000CODE${idx}\u0000`
+  })
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  s = s.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx: string) => codeSpans[Number(idx)] ?? '')
   return s
 }
 

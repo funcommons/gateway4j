@@ -1,0 +1,119 @@
+{
+  "line": "06-plugins-bypass",
+  "title": "插件管理与旁路规则",
+  "round": "2026-12-22-01 retest",
+  "finished_at": "2026-12-22T04:05:54.720Z",
+  "summary": {
+    "total": 3,
+    "pass": 3,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R6-01",
+      "name": "插件列表组合筛选保留 keyword + 移除已卸载选项",
+      "line": "06-plugins-bypass",
+      "status": "PASS",
+      "duration_ms": 2080,
+      "detail": "状态筛选项=[\"全部\",\"已启用\",\"已停用\"]；组合筛选 rows=[\"plg-row--21\"] query=page=1&page_size=20&keyword=watermark&placement=ROUTE",
+      "evidence": [
+        "evidence/06-plugins-bypass/R6-01-combo-filter.png"
+      ],
+      "fixes": [
+        {
+          "defect": "06-D-02",
+          "status": "FIXED",
+          "note": ""
+        },
+        {
+          "defect": "06-D-03",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R6-02",
+      "name": "共享段选择器包含自定义 Groovy 插件（可添加/移除）",
+      "line": "06-plugins-bypass",
+      "status": "PASS",
+      "duration_ms": 2850,
+      "detail": "选择器搜索 reg22_plg_mxy6iraf 出现 GROOVY 自定义插件；添加产生 binding 45，移除后软删",
+      "evidence": [
+        "evidence/06-plugins-bypass/R6-02-picker-custom-plugin.png",
+        "evidence/06-plugins-bypass/R6-02-shared-bound.png",
+        "evidence/06-plugins-bypass/R6-02-shared-removed.png"
+      ],
+      "fixes": [
+        {
+          "defect": "06-D-01",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R6-03",
+      "name": "自定义插件编辑器与旁路编辑器渲染回归",
+      "line": "06-plugins-bypass",
+      "status": "PASS",
+      "duration_ms": 1193,
+      "detail": "插件编辑器加载正常，bypass-rules-editor 可见（33 字符）",
+      "evidence": [
+        "evidence/06-plugins-bypass/R6-03-plugin-editor-bypass.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "06-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "共享段插件选择器仅列出内置目录，自定义（GROOVY 等）插件无法加入共享段",
+      "status": "FIXED",
+      "case": "R6-02",
+      "evidence": [
+        "evidence/06-plugins-bypass/R6-02-picker-custom-plugin.png",
+        "evidence/06-plugins-bypass/R6-02-shared-bound.png"
+      ],
+      "note": "",
+      "old_fix_advice": "将共享段选择器的候选集改为「内置目录 ∪ gw_plugin 中已创建且启用、尚未绑定到共享段的自定义插件」；或在弹窗提供「内置插件 / 我的插件」切换与统一搜索；同时核查路由段 rpp-add 选择器是否有相同限制；补充自定义插件共享段绑定的 E2E 用例。"
+    },
+    {
+      "defect": "06-D-02",
+      "old_id": "D-02",
+      "severity": "P2",
+      "title": "插件列表组合筛选丢失 keyword 条件：输入框仍显示关键词但请求未携带，结果与界面不一致",
+      "status": "FIXED",
+      "case": "R6-01",
+      "evidence": [
+        "evidence/06-plugins-bypass/R6-01-combo-filter.png"
+      ],
+      "note": "",
+      "old_fix_advice": "统一筛选状态源（如 reactive filters 对象），所有筛选变更都从同一对象序列化 query；或在点击 placement/type/status 时不要重置 keyword 状态；补组合筛选方向的 E2E 用例（keyword 先行与后行）。"
+    },
+    {
+      "defect": "06-D-03",
+      "old_id": "D-03",
+      "severity": "P3",
+      "title": "状态筛选「已卸载」恒为空，选项语义与后端数据/接口不匹配",
+      "status": "FIXED",
+      "case": "R6-01",
+      "evidence": [
+        "evidence/06-plugins-bypass/R6-01-combo-filter.png"
+      ],
+      "note": "",
+      "old_fix_advice": "与后端对齐状态字典：若存在 UNINSTALLED 状态则查询映射正确；否则移除该筛选项或改为「已删除（软删）」并明确是否展示软删记录；列表空态文案补充当前筛选说明。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}
