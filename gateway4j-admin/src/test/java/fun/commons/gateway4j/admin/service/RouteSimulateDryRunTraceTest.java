@@ -174,6 +174,70 @@ class RouteSimulateDryRunTraceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void twoHopNestedDispatchResolvesFullChainAndAccumulatesStripPrefix() {
+        // 2-hop nested DISPATCH: * (10, DISPATCH) -> /sina/** (20, DISPATCH, StripPrefix=1) -> https://www.sina.com.cn (30, BACKEND)
+        Route wildcardDomain = Route.builder().id(10L).routeName("*").routeType("DISPATCH")
+                .host("*").path("/**").sortOrder(0).build();
+        Route sinaPathDispatch = Route.builder().id(20L).routeName("/sina/**").routeType("DISPATCH")
+                .parentRouteId(10L).path("/sina/**").sortOrder(10).build();
+        Route sinaBackend = Route.builder().id(30L).routeName("https://www.sina.com.cn").routeType("BACKEND")
+                .parentRouteId(20L).path("/sina-upstream/**").upstreamUrl("https://www.sina.com.cn")
+                .sortOrder(20).build();
+
+        when(routeService.listRoutes(eq(null), eq("PUBLISHED"), eq(null)))
+                .thenReturn(List.of(wildcardDomain, sinaPathDispatch, sinaBackend));
+        when(routeService.listRoutes(eq(null), eq(null), eq(null)))
+                .thenReturn(List.of(wildcardDomain, sinaPathDispatch, sinaBackend));
+
+        // Hop 1: * -> /sina/** (PATH CONTAINS /sina)
+        // Hop 2: /sina/** -> https://www.sina.com.cn (PATH CONTAINS /sina)
+        when(conditionMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(RouteCondition.builder().routeId(10L).targetRouteId(20L)
+                        .conditionType("PATH").operator("CONTAINS").conditionValue("/sina").priority(0).build()))
+                .thenReturn(List.of(RouteCondition.builder().routeId(20L).targetRouteId(30L)
+                        .conditionType("PATH").operator("CONTAINS").conditionValue("/sina").priority(0).build()));
+
+        // StripPrefix=1 attached on intermediate DISPATCH route (20L)
+        when(routeScgService.loadDefinitionsByRoute(any())).thenReturn(Map.of(
+                20L, new RouteScgService.ScgDefinitions(List.of(), List.of("StripPrefix=1"))
+        ));
+
+        Map<String, Object> result = service.simulate("/sina/news/tech", "GET", Map.of(), Map.of());
+
+        assertEquals(true, result.get("matched"));
+
+        // matched_chain: Gateway -> * -> /sina/** -> https://www.sina.com.cn
+        List<Map<String, Object>> chain = (List<Map<String, Object>>) result.get("matched_chain");
+        assertNotNull(chain);
+        assertEquals(4, chain.size());
+        assertEquals("gateway", chain.get(0).get("id"));
+        assertEquals("10", chain.get(1).get("id"));
+        assertEquals("*", chain.get(1).get("route_name"));
+        assertEquals("20", chain.get(2).get("id"));
+        assertEquals("/sina/**", chain.get(2).get("route_name"));
+        assertEquals("30", chain.get(3).get("id"));
+        assertEquals("https://www.sina.com.cn", chain.get(3).get("upstream_url"));
+
+        // dispatch.resolved_target points to terminal backend (30)
+        Map<String, Object> dispatch = (Map<String, Object>) result.get("dispatch");
+        assertNotNull(dispatch);
+        Map<String, Object> resolvedTarget = (Map<String, Object>) dispatch.get("resolved_target");
+        assertNotNull(resolvedTarget);
+        assertEquals("30", resolvedTarget.get("id"));
+        assertEquals("BACKEND", resolvedTarget.get("route_type"));
+        assertEquals("https://www.sina.com.cn", resolvedTarget.get("upstream_url"));
+
+        // url_transform accumulates StripPrefix=1 along full chain and uses terminal backend upstreamUrl
+        Map<String, Object> transform = (Map<String, Object>) result.get("url_transform");
+        assertNotNull(transform);
+        assertEquals("/sina/news/tech", transform.get("original_path"));
+        assertEquals("/news/tech", transform.get("rewritten_path"));
+        assertEquals(List.of("StripPrefix=1"), transform.get("applied_filters"));
+        assertEquals("https://www.sina.com.cn/news/tech", transform.get("final_upstream_url"));
+    }
+
+    @Test
     void applyPathFilterSupportsRewritePathAndSetPath() {
         assertEquals("/v2/users/42",
                 RouteSimulateService.applyPathFilter("/api/v1/users/42", "RewritePath=/api/v1/(?<seg>.*), /v2/$\\{seg}"));

@@ -142,16 +142,20 @@
             <FcIcon name="ri-shield-check-line" :size="10" />
             <span>{{ t('v2.routeTopology.bypassCount', { n: n.bypassCount }) }}</span>
           </span>
-          <span
+          <button
             v-if="(n.diagnosticCount ?? 0) > 0"
-            class="tn-badge"
+            type="button"
+            class="tn-badge tn-badge-btn"
             :class="n.diagnosticSeverity === 'ERROR' ? 'is-diag-error' : 'is-diag-warn'"
             :data-testid="`topo-diag-count-${n.eid}`"
+            :aria-label="t('v2.diagnostics.badgeAria', { n: n.diagnosticCount })"
             :title="n.diagnosticTitle || undefined"
+            @pointerdown.stop
+            @click.stop="onNodeClick(n)"
           >
             <FcIcon name="ri-alert-line" :size="10" />
             <span>{{ t('v2.diagnostics.badge', { n: n.diagnosticCount }) }}</span>
-          </span>
+          </button>
         </div>
         <!-- S14-U2 / S23-U2: chain node body — one line for the single list (title = full
              names on hover) / one degraded line -->
@@ -1487,6 +1491,21 @@ onBeforeUnmount(() => {
   &.is-diag-warn {
     color: var(--app-color-warning);
     background: color-mix(in srgb, var(--app-color-warning) 16%, transparent);
+  }
+}
+.tn-badge-btn {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.4;
+  transition: filter 0.12s ease;
+
+  &:hover {
+    filter: brightness(0.92);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--app-focus-ring);
+    outline-offset: 1px;
   }
 }
 .tn-stats {

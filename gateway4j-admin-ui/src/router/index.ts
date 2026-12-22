@@ -37,6 +37,16 @@ router.beforeEach(async (to) => {
     authInitialized = true
     await auth.init()
   }
+  if ((to.name === 'Login' || to.path === '/login') && auth.isLogin) {
+    const rawRedirect = typeof to.query.redirect === 'string' ? to.query.redirect : ''
+    const isSafeRedirect =
+      rawRedirect.startsWith('/') &&
+      !rawRedirect.startsWith('//') &&
+      rawRedirect !== '/login' &&
+      !rawRedirect.startsWith('/login?') &&
+      !rawRedirect.startsWith('/login/')
+    return isSafeRedirect ? rawRedirect : '/v2/routes/topology'
+  }
   if (to.meta.requireAuth && !auth.isLogin) {
     return { name: 'Login', query: { redirect: to.fullPath } }
   }

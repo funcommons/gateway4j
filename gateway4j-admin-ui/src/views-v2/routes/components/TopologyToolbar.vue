@@ -16,6 +16,14 @@
         :aria-label="t('v2.routeToolbar.whoPlaceholder')"
         @keydown.enter="runWho"
       />
+      <input
+        v-model="whoHost"
+        class="rt-who-host"
+        data-testid="rt-who-host"
+        :placeholder="t('v2.routeToolbar.whoHostPlaceholder')"
+        :aria-label="t('v2.routeToolbar.whoHostPlaceholder')"
+        @keydown.enter="runWho"
+      />
       <!-- Empty path keeps the button disabled: no silent no-op clicks -->
       <FcButton variant="secondary" size="sm" data-testid="rt-who-go" :disabled="whoRunning || !whoPath.trim()" @click="runWho">
         {{ t('v2.routeToolbar.whoGo') }}
@@ -115,12 +123,23 @@ function onPaletteDragStart(e: DragEvent, role: 'DOMAIN' | 'RULE' | 'SERVICE') {
 // routeSimulate 运行时走动态 import（见 runWho——List.vue S13-U8-E 同款）；形状归纳在 whoSimulate
 import { WHO_METHODS, summarizeWho, type WhoOutcome, type WhoResolvedPayload } from './whoSimulate'
 
+export interface ToolbarSimulatePayload {
+  path: string
+  method: string
+  host: string
+  query: Record<string, string>
+}
+
 interface Props {
   /** 是否可编辑（接线票传 canEdit('route')；false 时两个新建入口都不渲染） */
   canEdit: boolean
+  /** 委托父页面发起单次 routeSimulate（避免父子双发重复请求） */
+  delegateSimulate?: boolean
 }
 
-defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  delegateSimulate: false
+})
 
 const emit = defineEmits<{
   create: []
@@ -128,6 +147,7 @@ const emit = defineEmits<{
   createRule: []
   createService: []
   whoResolved: [payload: WhoResolvedPayload]
+  simulate: [payload: ToolbarSimulatePayload]
 }>()
 
 const { t } = useI18n()
@@ -135,9 +155,30 @@ const { t } = useI18n()
 // ── 左：「谁会接这个 URL」（只预测，不发真实流量）──
 const whoMethod = ref<string>('GET')
 const whoPath = ref('')
+const whoHost = ref('')
 const whoRunning = ref(false)
 const whoError = ref(false)
 const result = ref<WhoOutcome | null>(null)
+
+function parseSimulateTarget(rawPath: string, rawHost: string): { path: string; host: string; query: Record<string, string> } {
+  const trimmed = rawPath.trim()
+  let host = rawHost.trim()
+  let path = trimmed
+  const query: Record<string, string> = {}
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      if (!host) host = parsed.host
+      path = parsed.pathname || '/'
+      parsed.searchParams.forEach((v, k) => {
+        query[k] = v
+      })
+    } catch {
+      /* keep raw */
+    }
+  }
+  return { path, host, query }
+}
 
 /** 请求行「{method} {path} →」（箭头字形在 script 侧产出，模板不落裸文本——List.vue 先例） */
 const whoReqLine = computed(() => (result.value?.matched ? `${result.value.method} ${result.value.path} →` : ''))
@@ -148,7 +189,7 @@ function payloadOf(out: WhoOutcome): WhoResolvedPayload {
 }
 
 // 输入变化即清结果与错误（有上一轮结果时补发 routeId=null 让页面摘高亮；无结果时打字不发噪音事件）
-watch([whoPath, whoMethod], () => {
+watch([whoPath, whoHost, whoMethod], () => {
   const had = result.value !== null || whoError.value
   result.value = null
   whoError.value = false
@@ -157,15 +198,23 @@ watch([whoPath, whoMethod], () => {
 
 async function runWho() {
   if (whoRunning.value) return
-  const path = whoPath.value.trim()
-  if (!path) return
+  const rawPath = whoPath.value.trim()
+  if (!rawPath) return
+  const { path, host, query } = parseSimulateTarget(rawPath, whoHost.value)
+  if (props.delegateSimulate) {
+    whoError.value = false
+    result.value = null
+    emit('simulate', { path, method: whoMethod.value, host, query })
+    return
+  }
   whoRunning.value = true
   whoError.value = false
   result.value = null
   try {
     // 动态 import（List.vue 同款：测试零 mock 负担；只读接口，失败显式可重试）
     const { routeSimulate } = await import('@/api/debug')
-    const res = await routeSimulate({ path, method: whoMethod.value, headers: {}, query: {} })
+    const headers: Record<string, string> = host ? { Host: host } : {}
+    const res = await routeSimulate({ path, method: whoMethod.value, headers, query })
     // 非对象载荷按失败处理，绝不伪装成「没有路由会接住」——未命中只来自后端权威的 matched=false
     if (!res || typeof res !== 'object') throw new Error('simulate empty payload')
     const outcome = summarizeWho(path, whoMethod.value, res)
@@ -211,7 +260,8 @@ async function runWho() {
 }
 
 .rt-who-select,
-.rt-who-input {
+.rt-who-input,
+.rt-who-host {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
@@ -222,6 +272,15 @@ async function runWho() {
 }
 
 .rt-who-select { padding: 0 6px; }
+
+.rt-who-host {
+  flex: 0 1 156px;
+  width: 156px;
+  min-width: 100px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  &:focus { border-color: var(--app-primary); outline: none; }
+}
 
 .rt-who-input {
   /* S27-W1 fix M1: flex line breaking uses the flex BASE size (shrink never anticipates a

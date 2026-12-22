@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { FcButton, FcDrawer, FcEmpty, FcIcon, FcTag } from '@/components/sdk'
 import { bulkPublishRoutes, type RouteNode } from '@/api/routes'
+import { useFcConfirm } from '@/composables/useFcConfirm'
 
 const props = defineProps<{
   modelValue: boolean
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { confirm } = useFcConfirm()
 
 const selectedIds = ref<string[]>([])
 const changeDescription = ref('')
@@ -51,7 +53,7 @@ const indeterminate = computed(
 )
 
 function syncDefaultSelection() {
-  selectedIds.value = draftRoutes.value.map((r) => r.id)
+  selectedIds.value = []
 }
 
 watch(
@@ -107,6 +109,20 @@ function onJump(id: string) {
 
 async function onBulkPublish() {
   if (!props.canPublish || selectedIds.value.length === 0 || publishing.value) return
+  const selectedNames = draftRoutes.value
+    .filter((r) => selectedIds.value.includes(r.id))
+    .map((r) => r.route_name || r.path || r.id)
+  const routeNamesText = selectedNames.join('、')
+  const ok = await confirm({
+    variant: 'danger',
+    title: t('v2.pendingPublish.confirmTitle', { n: selectedIds.value.length }),
+    content: t('v2.pendingPublish.confirmBody', { routes: routeNamesText }),
+    confirmText: t('v2.pendingPublish.publishBtn', { n: selectedIds.value.length }),
+    cancelText: t('common.cancel'),
+    testid: 'pending-publish-confirm',
+  })
+  if (!ok) return
+
   publishing.value = true
   try {
     const desc = changeDescription.value.trim() || undefined
@@ -211,6 +227,9 @@ async function onBulkPublish() {
           </div>
 
           <div class="ppd-actions">
+            <span v-if="selectedIds.length === 0" class="ppd-empty-hint" data-testid="pending-publish-empty-hint">
+              {{ t('v2.pendingPublish.selectHint') }}
+            </span>
             <FcButton variant="secondary" :disabled="publishing" @click="close">
               {{ t('common.cancel') }}
             </FcButton>
@@ -343,8 +362,15 @@ async function onBulkPublish() {
 
 .ppd-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.ppd-empty-hint {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
 }
 
 .ppd-empty {

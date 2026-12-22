@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import fun.commons.framework4j.api.ApiCode;
 import fun.commons.framework4j.accesstoken.annotation.RequiresToken;
+import fun.commons.framework4j.accesstoken.context.TokenContext;
 import fun.commons.framework4j.audit.annotation.Auditable;
 import fun.commons.framework4j.ratelimit.annotation.RateLimit;
 import fun.commons.framework4j.web.ApiException;
@@ -87,8 +88,20 @@ public class RouteBulkController {
     @Auditable(action = "BULK_PUBLISH_ROUTES", targetType = "ROUTE")
     @RateLimit(limit = 30, window = "1m", scope = "ip")
     public Map<String, Object> bulkPublish(@RequestBody BulkIdsRequest request) {
+        String actor = resolveActor();
         return bulkExecute(request.ids(),
-                id -> routeService.publishRoute(id, request.changeDescription(), "system"));
+                id -> routeService.publishRoute(id, request.changeDescription(), actor));
+    }
+
+    /** 从现有身份设施取登录名；无登录态时回落 system。 */
+    private String resolveActor() {
+        try {
+            Object username = TokenContext.getClaim("username");
+            return username != null && !String.valueOf(username).isBlank()
+                    ? String.valueOf(username) : "system";
+        } catch (Exception e) {
+            return "system";
+        }
     }
 
     /** 批量下线（仅 PUBLISHED 可下线）。 */

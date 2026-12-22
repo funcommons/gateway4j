@@ -7,6 +7,16 @@
           <FcTag v-if="tsSource" size="sm" :color="tsSource === 'snapshot' ? 'warning' : 'success'" data-testid="mon-ts-source" :data-state="tsSource">
             {{ tsSource === 'snapshot' ? t('v2.monitor.sourceSnapshot') : t('v2.monitor.sourcePrometheus') }}
           </FcTag>
+          <FcButton
+            variant="secondary"
+            size="sm"
+            data-testid="mon-refresh"
+            :loading="manualRefreshing"
+            @click="manualRefresh"
+          >
+            <FcIcon name="ri-refresh-line" :size="13" />
+            <span>{{ t('common.refresh') }}</span>
+          </FcButton>
           <label class="mon-autorefresh" data-testid="mon-autorefresh-switch">
             <FcSwitch v-model="autoRefresh" size="small" />
             <span>{{ t('v2.monitor.autoRefresh') }}</span>
@@ -64,7 +74,10 @@
       </FcSectionCard>
       <FcSectionCard padding="md" shadow="sm" hover data-testid="mon-kpi-peak">
         <div class="kpi-lb"><FcIcon name="ri-arrow-up-line" :size="13" />{{ t('v2.monitor.peakQps') }}</div>
-        <div class="kpi-v">{{ peakText }}</div>
+        <div class="kpi-v kpi-v-peak">
+          <span>{{ peakInfo ? peakInfo.value : '—' }}</span>
+          <span v-if="peakInfo" class="kpi-peak-time">@ {{ peakInfo.time }}</span>
+        </div>
       </FcSectionCard>
     </div>
 
@@ -443,12 +456,20 @@ const tsSource = ref<'prometheus' | 'snapshot' | ''>('')
 const tsQuantileFallback = ref(false)
 const tsFailed = ref(false)
 const timeRange = ref('24h')
+const tsGranularity = ref('1h')
 
 /** 时间范围 → (time_range, granularity) 双参显式映射（后端既有档位，均 ≤ 500 点上限） */
 const RANGE_PARAMS: Record<string, [string, string]> = {
   '1h': ['1h', '1m'],
   '24h': ['24h', '1h'],
   '7d': ['7d', '1h']
+}
+
+const GRANULARITY_SECONDS: Record<string, number> = {
+  '1m': 60,
+  '5m': 300,
+  '1h': 3600,
+  '1d': 86400
 }
 
 const rangeOpts = computed(() => [
@@ -471,6 +492,7 @@ async function loadTimeseries() {
       tsPoints.value = res.data_points ?? []
       tsSource.value = res.source
       tsQuantileFallback.value = res.quantile_fallback === true
+      tsGranularity.value = granularity
       tsFailed.value = false
     }
   } catch {
@@ -549,8 +571,19 @@ function tsPeakTime(d: Date): string {
   return sameDay ? hm : `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${hm}`
 }
 
-const peakText = computed(() => {
-  if (tsFailed.value) return '—'
+function formatPeakQps(qps: number): string {
+  if (!Number.isFinite(qps) || qps < 0) return '—'
+  if (qps === 0) return '0/s'
+  if (qps >= 1000) return `${formatHits(Math.round(qps))}/s`
+  if (qps >= 10) return `${Math.round(qps)}/s`
+  if (qps >= 0.1) return `${trimUnit(qps)}/s`
+  if (qps >= 0.01) return `${qps.toFixed(2)}/s`
+  const fixed2 = qps.toFixed(2)
+  return Number(fixed2) > 0 ? `${fixed2}/s` : '<0.01/s'
+}
+
+const peakInfo = computed<{ value: string; time: string } | null>(() => {
+  if (tsFailed.value) return null
   let best: { v: number; d: Date } | null = null
   for (const p of tsPoints.value) {
     const v = toNum(p.total_requests)
@@ -559,11 +592,18 @@ const peakText = computed(() => {
     if (!Number.isFinite(v) || Number.isNaN(d.getTime())) continue
     if (!best || v > best.v) best = { v, d }
   }
-  return best ? `${formatHits(best.v)} @ ${tsPeakTime(best.d)}` : '—'
+  if (!best) return null
+  const stepSec = GRANULARITY_SECONDS[tsGranularity.value] ?? 3600
+  const qps = best.v / stepSec
+  return {
+    value: formatPeakQps(qps),
+    time: tsPeakTime(best.d)
+  }
 })
 
 // ── 实时化（P4b-3）：useMonitorStream 零改动复用，页面只消费回调与 ref ─────
 const autoRefresh = ref(true)
+const manualRefreshing = ref(false)
 const lastRefresh = ref('')
 const streamSummary = ref<MonitorStreamMetrics | null>(null)
 // ── S16-U3：SSE 指标降级（metrics 事件恒带 degraded；reason 映射表放前端展示层）──
@@ -596,6 +636,17 @@ function loadAll() {
   void loadTraffic()
   void loadStatus()
   void loadTimeseries()
+}
+
+async function manualRefresh() {
+  if (manualRefreshing.value) return
+  manualRefreshing.value = true
+  try {
+    await Promise.all([loadTraffic(), loadStatus(), loadTimeseries()])
+    lastRefresh.value = fmtClock(new Date())
+  } finally {
+    manualRefreshing.value = false
+  }
 }
 
 function setupAutoRefresh() {
@@ -758,6 +809,22 @@ onUnmounted(() => {
 }
 .kpi-lb { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--app-text-secondary); margin-bottom: 8px; }
 .kpi-v { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--app-text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-v-peak {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+.kpi-peak-time {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-tertiary);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
 
 .mon-card-hint { margin-left: auto; font-size: 11.5px; color: var(--app-text-tertiary); }
 .mon-card-b { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }

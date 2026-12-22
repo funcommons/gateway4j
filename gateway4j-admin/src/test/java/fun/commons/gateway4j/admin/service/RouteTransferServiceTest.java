@@ -147,7 +147,9 @@ class RouteTransferServiceTest {
 
     @Test
     void importInvalidStrategyThrows() {
-        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of());
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "b1", "BACKEND", "/api/a", "http://a:8080", 0, null, List.of(), List.of(), List.of());
+        RoutePackage pkg = new RoutePackage("1.0", 0L, List.of(node));
         // S20-B4 错误码卫生：取值非法 → PARAM_ERROR(10100)
         fun.commons.framework4j.web.ApiException e = assertThrows(
                 fun.commons.framework4j.web.ApiException.class,
@@ -419,11 +421,14 @@ class RouteTransferServiceTest {
                 "published_conflicts 只是提示，不算 invalid（拒收发生在导入侧）");
     }
 
-    /** 空包/旧包场景 published_conflicts 键恒在（空数组），前端渲染无需判缺失。 */
+    /** 无冲突包场景 published_conflicts 键恒在（空数组），前端渲染无需判缺失。 */
     @Test
     void validateImportAlwaysCarriesPublishedConflictsKey() {
+        RoutePackage.RouteNode node = new RoutePackage.RouteNode(
+                "clean_route", "BACKEND", "/api/clean", "http://clean:8080", 0, null, List.of(), List.of(), List.of());
+        when(routeService.getOne(any(LambdaQueryWrapper.class), eq(false))).thenReturn(null);
         Map<String, Object> result = transferService.validateImport(
-                new RoutePackage("1.0", 0L, List.of()));
+                new RoutePackage("1.0", 0L, List.of(node)));
         assertTrue(result.containsKey("published_conflicts"), "键恒在");
         assertTrue(((List<?>) result.get("published_conflicts")).isEmpty());
     }

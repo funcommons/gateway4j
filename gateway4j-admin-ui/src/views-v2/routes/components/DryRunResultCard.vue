@@ -140,9 +140,34 @@ const chainItems = computed<NormalizedChainItem[]>(() => {
   return fallback
 })
 
+const isNoTarget = computed(() =>
+  Boolean(
+    props.result?.matched &&
+      props.result?.route?.route_type === 'DISPATCH' &&
+      !props.result?.dispatch?.resolved_target,
+  ),
+)
+
+const statusTagColor = computed<'success' | 'warning'>(() =>
+  props.result?.matched && !isNoTarget.value ? 'success' : 'warning',
+)
+
+const statusTagText = computed(() => {
+  if (!props.result?.matched) return t('v2.dryRun.unmatched')
+  if (isNoTarget.value) return t('v2.dryRun.matchedNoTarget')
+  return t('v2.dryRun.matched')
+})
+
 const originalUrl = computed(() => {
   const ut = props.result?.url_transform
   return ut?.original_url || ut?.original_path || props.result?.route?.path || ''
+})
+
+const rewrittenPath = computed(() => {
+  const ut = props.result?.url_transform
+  const rw = (ut?.rewritten_path ?? '').trim()
+  const orig = (ut?.original_path || ut?.original_url || '').trim()
+  return rw && rw !== orig ? rw : ''
 })
 
 const appliedFilters = computed<string[]>(() => {
@@ -158,7 +183,6 @@ const finalUrl = computed(() => {
     ut?.final_url ||
     ut?.target_url ||
     ut?.upstream_url ||
-    ut?.rewritten_path ||
     props.result?.dispatch?.resolved_target?.upstream_url ||
     props.result?.route?.upstream_url ||
     ''
@@ -202,10 +226,10 @@ function decisionLabel(item: DryRunPluginTraceItem): string {
         <FcTag
           v-if="!loading && result"
           size="sm"
-          :color="result.matched ? 'success' : 'warning'"
+          :color="statusTagColor"
           data-testid="dry-run-status-tag"
         >
-          {{ result.matched ? t('v2.dryRun.matched') : t('v2.dryRun.unmatched') }}
+          {{ statusTagText }}
         </FcTag>
       </div>
       <FcButton
@@ -234,6 +258,11 @@ function decisionLabel(item: DryRunPluginTraceItem): string {
     </div>
 
     <div v-else class="dr-sections">
+      <div v-if="isNoTarget" class="dr-no-target-warn" data-testid="dry-run-no-target-warn" role="alert">
+        <FcIcon name="ri-error-warning-line" :size="14" />
+        <span>{{ t('v2.dryRun.noTargetWarning') }}</span>
+      </div>
+
       <!-- ① Route Match Chain -->
       <div class="dr-sec" data-testid="dry-run-chain">
         <div class="dr-sec-hd">
@@ -272,6 +301,10 @@ function decisionLabel(item: DryRunPluginTraceItem): string {
             <span class="dr-url-lb">{{ t('v2.dryRun.originalUrl') }}</span>
             <code class="dr-mono">{{ originalUrl || '-' }}</code>
           </div>
+          <div v-if="rewrittenPath" class="dr-url-row" data-testid="dry-run-rewritten-path">
+            <span class="dr-url-lb">{{ t('v2.dryRun.rewrittenPath') }}</span>
+            <code class="dr-mono">{{ rewrittenPath }}</code>
+          </div>
           <div class="dr-url-row">
             <span class="dr-url-lb">{{ t('v2.dryRun.appliedFilters') }}</span>
             <div v-if="appliedFilters.length > 0" class="dr-filter-list">
@@ -283,7 +316,8 @@ function decisionLabel(item: DryRunPluginTraceItem): string {
           </div>
           <div class="dr-url-row">
             <span class="dr-url-lb">{{ t('v2.dryRun.finalUrl') }}</span>
-            <code class="dr-mono is-target">{{ finalUrl || '-' }}</code>
+            <code v-if="finalUrl" class="dr-mono is-target">{{ finalUrl }}</code>
+            <span v-else class="dr-muted">{{ isNoTarget ? t('v2.dryRun.noBackendResolved') : '-' }}</span>
           </div>
         </div>
       </div>
@@ -378,6 +412,19 @@ function decisionLabel(item: DryRunPluginTraceItem): string {
 .dr-unmatched {
   color: var(--app-color-warning);
   background: color-mix(in srgb, var(--app-color-warning) 10%, transparent);
+}
+
+.dr-no-target-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--app-color-warning-text);
+  background: color-mix(in srgb, var(--app-color-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-color-warning) 35%, transparent);
+  border-radius: var(--app-radius-sm);
 }
 
 .dr-spin {

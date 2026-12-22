@@ -178,6 +178,14 @@ public class RouteVersionService {
         return row;
     }
 
+    /** 删除指定路由的全部版本快照（路由逻辑删除时级联清理，避免 gw_route_version 遗留孤儿行）。 */
+    public void deleteByRouteId(Long routeId) {
+        if (routeId == null) {
+            return;
+        }
+        routeVersionMapper.delete(new QueryWrapper<RouteVersion>().eq("route_id", routeId));
+    }
+
     // ==================== 版本列表 ====================
 
     /**

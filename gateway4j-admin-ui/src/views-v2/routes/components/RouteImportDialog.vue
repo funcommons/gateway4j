@@ -141,22 +141,40 @@ async function onImport(): Promise<void> {
   importing.value = true
   try {
     const report = await validateImport(pkg)
-    if (report && report.is_valid === false) {
+    if (report) {
       const reasons: string[] = []
-      if (report.published_conflicts?.length) reasons.push(`已发布冲突: ${report.published_conflicts.join(', ')}`)
-      if (report.conflicts?.length && strategy.value === 'ERROR') reasons.push(`名称冲突: ${report.conflicts.join(', ')}`)
-      if (report.missing_plugins?.length) reasons.push(`缺失插件: ${report.missing_plugins.join(', ')}`)
-      if (report.missing_targets?.length) reasons.push(`缺失目标: ${report.missing_targets.join(', ')}`)
-      if (report.cycle_warnings?.length) reasons.push(`环路检测: ${report.cycle_warnings.join(', ')}`)
+      if (strategy.value === 'ERROR' && report.conflicts?.length) {
+        reasons.push(`名称冲突：${report.conflicts.join('、')}`)
+      }
+      if (report.is_valid === false) {
+        if (report.published_conflicts?.length) reasons.push(`已发布冲突: ${report.published_conflicts.join(', ')}`)
+        if (report.missing_plugins?.length) reasons.push(`缺失插件: ${report.missing_plugins.join(', ')}`)
+        if (report.missing_targets?.length) reasons.push(`缺失目标: ${report.missing_targets.join(', ')}`)
+        if (report.cycle_warnings?.length) reasons.push(`环路检测: ${report.cycle_warnings.join(', ')}`)
+        if (reasons.length === 0 && report.reason) reasons.push(report.reason)
+      }
       if (reasons.length > 0) {
         errorMsg.value = reasons.join('；')
         return
       }
     }
     const res = await importRoutes(pkg, strategy.value)
+    if (res?.errors?.length) {
+      const detail = res.errors
+        .map((err) => (err.route_name ? `${err.route_name}: ${err.message}` : err.message))
+        .filter(Boolean)
+        .join('；')
+      errorMsg.value = detail || t('common.importFailed')
+      toast.error(errorMsg.value)
+      return
+    }
     const created = res?.created ?? 0
     const updated = res?.updated ?? 0
     const skipped = res?.skipped ?? 0
+    if (created + updated + skipped === 0) {
+      errorMsg.value = '包内没有可导入的路由'
+      return
+    }
     toast.success(t('v2.routeTransfer.importSuccess', { created, updated, skipped }))
     emit('imported')
     emit('update:open', false)

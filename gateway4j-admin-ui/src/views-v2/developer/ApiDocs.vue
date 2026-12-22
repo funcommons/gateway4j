@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { FcButton, FcEmpty, FcIcon, FcSection, FcSectionCard, FcSectionHeader, FcSidePanel, FcTag } from '@/components/sdk'
 import { toast } from '@/components'
 import { getToken } from '@/api/http'
+import { renderGuideMarkdown } from '@/utils/pluginGuides'
 
 interface OpenApiParam {
   name: string
@@ -79,6 +80,19 @@ const tryStatus = ref<number | null>(null)
 const tryDurationMs = ref<number | null>(null)
 const tryResponse = ref('')
 const tryError = ref('')
+const tryBizError = ref<{ code?: number | string; message?: string } | null>(null)
+
+const specDescriptionHtml = computed(() => renderGuideMarkdown(specDescription.value))
+
+const tryStatusLabel = computed(() => {
+  if (tryStatus.value === null) return ''
+  const base = t('v2.developer.httpStatus', { status: tryStatus.value })
+  if (!tryBizError.value) return base
+  const parts = [base]
+  if (tryBizError.value.code !== undefined) parts.push(`业务码 ${tryBizError.value.code}`)
+  if (tryBizError.value.message) parts.push(tryBizError.value.message)
+  return parts.join(' · ')
+})
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete']
 
@@ -103,13 +117,19 @@ function resolveRef(obj: any, depth = 0): any {
   return obj
 }
 
-function parseExampleValue(raw: unknown, schemaType?: string): unknown {
+function parseExampleValue(raw: unknown, schemaType?: string, schemaFormat?: string): unknown {
   if (raw === undefined || raw === null) return undefined
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
+    if (schemaType === 'string') {
+      return raw
+    }
     if (schemaType === 'integer' || schemaType === 'number') {
+      // Preserve Snowflake / int64 / 16+ digit ID strings to avoid JS precision loss
+      if (schemaFormat === 'int64' || /^-?\d{16,}$/.test(trimmed)) return raw
       const n = Number(trimmed)
-      if (!Number.isNaN(n)) return n
+      if (!Number.isNaN(n) && (schemaType === 'number' || Number.isSafeInteger(n))) return n
+      return raw
     }
     if (schemaType === 'boolean') {
       if (trimmed === 'true') return true
@@ -136,8 +156,8 @@ function buildSampleFromSchema(schema: any, depth = 0, seen = new Set<string>())
   const s = resolveRef(schema, depth)
   if (!s || typeof s !== 'object') return {}
   const tpe = Array.isArray(s.type) ? s.type.find((x: string) => x !== 'null') : s.type
-  if (s.example !== undefined) return parseExampleValue(s.example, tpe)
-  if (Array.isArray(s.examples) && s.examples.length > 0) return parseExampleValue(s.examples[0], tpe)
+  if (s.example !== undefined) return parseExampleValue(s.example, tpe, s.format)
+  if (Array.isArray(s.examples) && s.examples.length > 0) return parseExampleValue(s.examples[0], tpe, s.format)
   if (s.default !== undefined) return s.default
   if (Array.isArray(s.enum) && s.enum.length > 0) return s.enum[0]
   if (tpe === 'string') {
@@ -400,21 +420,35 @@ function resetBodySample() {
   }
 }
 
+function paramExample(p: OpenApiParam): string {
+  const resolved = resolveRef(p.schema)
+  const raw = p.example ?? p.schema?.example ?? resolved?.example
+  if (raw === undefined || raw === null) return ''
+  return typeof raw === 'string' ? raw : JSON.stringify(raw)
+}
+
 watch(selected, (ep) => {
   Object.keys(paramValues).forEach((k) => delete paramValues[k])
   tryStatus.value = null
   tryDurationMs.value = null
   tryResponse.value = ''
   tryError.value = ''
+  tryBizError.value = null
   if (!ep) {
     bodyDraft.value = ''
     return
   }
   for (const p of ep.parameters) {
     const key = `${p.in}:${p.name}`
-    const initial = p.example ?? p.schema?.example ?? p.schema?.default
-    if (initial !== undefined && initial !== null) {
-      paramValues[key] = String(initial)
+    const ex = paramExample(p)
+    if (ex !== '') {
+      paramValues[key] = ex
+    } else {
+      const resolved = resolveRef(p.schema)
+      const defVal = p.schema?.default ?? resolved?.default
+      if (defVal !== undefined && defVal !== null) {
+        paramValues[key] = typeof defVal === 'string' ? defVal : String(defVal)
+      }
     }
   }
   resetBodySample()
@@ -462,11 +496,25 @@ function buildCurlCommand(ep: EndpointItem): string {
 async function sendTryRequest() {
   const ep = selected.value
   if (!ep) return
+  const missingParams = ep.parameters
+    .filter((p) => (p.required || p.in === 'path') && !(paramValues[`${p.in}:${p.name}`] ?? '').trim())
+    .map((p) => p.name)
+  if (missingParams.length > 0) {
+    const msg = `请先填写必填参数：${missingParams.join('、')}`
+    tryStatus.value = null
+    tryDurationMs.value = null
+    tryResponse.value = ''
+    tryBizError.value = null
+    tryError.value = msg
+    toast.error(msg)
+    return
+  }
   sending.value = true
   tryStatus.value = null
   tryDurationMs.value = null
   tryResponse.value = ''
   tryError.value = ''
+  tryBizError.value = null
   const started = performance.now()
   try {
     const headers: Record<string, string> = { Accept: 'application/json' }
@@ -488,7 +536,18 @@ async function sendTryRequest() {
     tryDurationMs.value = Math.round(performance.now() - started)
     const text = await res.text()
     try {
-      tryResponse.value = JSON.stringify(JSON.parse(text), null, 2)
+      const parsed = JSON.parse(text)
+      tryResponse.value = JSON.stringify(parsed, null, 2)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const hasFailFlag = parsed.success === false
+        const hasErrCode = typeof parsed.code === 'number' && parsed.code !== 0
+        if (hasFailFlag || hasErrCode) {
+          tryBizError.value = {
+            code: parsed.code,
+            message: typeof parsed.message === 'string' ? parsed.message : undefined
+          }
+        }
+      }
     } catch {
       tryResponse.value = text
     }
@@ -577,7 +636,8 @@ onMounted(() => {
     </FcSectionHeader>
 
     <FcSectionCard v-if="showOverview && specDescription" padding="md" shadow="sm">
-      <pre class="api-overview-text">{{ specDescription }}</pre>
+      <!-- eslint-disable-next-line vue/no-v-html -->
+      <article class="api-overview-md" v-html="specDescriptionHtml" />
     </FcSectionCard>
 
     <div v-if="loadError" class="api-err" role="alert">
@@ -685,8 +745,8 @@ onMounted(() => {
                       <span v-if="p.schema?.default !== undefined" class="api-meta-chip">
                         {{ t('v2.developer.defaultVal', { val: String(p.schema.default) }) }}
                       </span>
-                      <span v-if="p.example !== undefined" class="api-meta-chip">
-                        {{ t('v2.developer.exampleVal', { val: String(p.example) }) }}
+                      <span v-if="paramExample(p)" class="api-meta-chip">
+                        {{ t('v2.developer.exampleVal', { val: paramExample(p) }) }}
                       </span>
                       <span v-if="Array.isArray(p.schema?.enum) && p.schema.enum.length > 0" class="api-meta-chip">
                         {{ t('v2.developer.enumVal', { val: p.schema.enum.join(' / ') }) }}
@@ -698,7 +758,7 @@ onMounted(() => {
                       v-model="paramValues[`${p.in}:${p.name}`]"
                       class="fc-input"
                       size="small"
-                      :placeholder="p.example !== undefined ? String(p.example) : (p.description || p.name)"
+                      :placeholder="paramExample(p) || p.description || p.name"
                     />
                   </td>
                 </tr>
@@ -802,9 +862,9 @@ onMounted(() => {
             <span
               v-if="tryStatus !== null"
               class="api-status"
-              :class="tryStatus >= 200 && tryStatus < 300 ? 'is-ok' : 'is-err'"
+              :class="tryStatus >= 200 && tryStatus < 300 && !tryBizError ? 'is-ok' : 'is-err'"
             >
-              {{ t('v2.developer.httpStatus', { status: tryStatus }) }}
+              {{ tryStatusLabel }}
             </span>
             <FcTag v-if="tryDurationMs !== null" size="sm" color="gray">
               {{ t('v2.developer.durationMs', { ms: tryDurationMs }) }}
@@ -891,14 +951,103 @@ onMounted(() => {
   min-height: 540px;
 }
 
-.api-overview-text {
-  margin: 0;
-  font-family: inherit;
+.api-overview-md {
   font-size: 13px;
   line-height: 1.65;
   color: var(--app-text-secondary);
-  white-space: pre-wrap;
   word-break: break-word;
+
+  :deep(h1),
+  :deep(h2),
+  :deep(h3) {
+    color: var(--app-text-primary);
+    font-weight: 600;
+  }
+
+  :deep(h1) {
+    margin: 0 0 10px;
+    font-size: 16px;
+  }
+
+  :deep(h2) {
+    margin: 14px 0 6px;
+    font-size: 14px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--app-border-extra-light);
+  }
+
+  :deep(h3) {
+    margin: 10px 0 4px;
+    font-size: 13px;
+  }
+
+  :deep(p) {
+    margin: 6px 0;
+  }
+
+  :deep(ul),
+  :deep(ol) {
+    margin: 6px 0;
+    padding-left: 20px;
+  }
+
+  :deep(li) {
+    margin: 2px 0;
+  }
+
+  :deep(pre) {
+    margin: 8px 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    border-radius: var(--app-radius-sm);
+    background: var(--app-bg-muted);
+    border: 1px solid var(--app-border-extra-light);
+    font-size: 12px;
+    line-height: 1.55;
+    font-family: var(--app-font-mono, ui-monospace, monospace);
+  }
+
+  :deep(code) {
+    font-family: var(--app-font-mono, ui-monospace, monospace);
+    font-size: 12px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--app-bg-muted);
+    color: var(--app-text-primary);
+  }
+
+  :deep(pre code) {
+    padding: 0;
+    background: transparent;
+  }
+
+  :deep(table) {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0;
+    font-size: 12.5px;
+  }
+
+  :deep(th),
+  :deep(td) {
+    padding: 6px 10px;
+    border: 1px solid var(--app-border-extra-light);
+    text-align: left;
+  }
+
+  :deep(th) {
+    background: var(--app-bg-muted);
+    color: var(--app-text-primary);
+    font-weight: 600;
+  }
+
+  :deep(blockquote) {
+    margin: 8px 0;
+    padding: 6px 12px;
+    border-left: 3px solid var(--app-primary);
+    background: var(--app-bg-muted);
+    border-radius: 0 var(--app-radius-sm) var(--app-radius-sm) 0;
+  }
 }
 
 .api-body {

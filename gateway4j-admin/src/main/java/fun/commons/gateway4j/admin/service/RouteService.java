@@ -567,6 +567,9 @@ public class RouteService extends ServiceImpl<RouteMapper, Route> {
         bindingMapper.delete(new LambdaQueryWrapper<RoutePluginBinding>()
                 .eq(RoutePluginBinding::getRouteId, routeId));
         routeScgService.deleteDefinitions(routeId);
+        if (routeVersionService != null) {
+            routeVersionService.deleteByRouteId(routeId);
+        }
         publishRouteChange(routeId, existing.getConfigVersion(), "DELETE");
     }
 

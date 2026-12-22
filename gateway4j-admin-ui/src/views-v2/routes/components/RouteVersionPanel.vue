@@ -10,6 +10,7 @@ import { useFcConfirm } from '@/composables/useFcConfirm'
 const props = defineProps<{
   routeId: string
   canEdit: boolean
+  reloadKey?: number
 }>()
 
 const emit = defineEmits<{
@@ -54,7 +55,7 @@ async function loadVersions() {
   loadError.value = ''
   try {
     const list = await listRouteVersions(props.routeId)
-    versions.value = Array.isArray(list) ? list.slice(0, 5) : []
+    versions.value = Array.isArray(list) ? list : []
   } catch (e: unknown) {
     versions.value = []
     loadError.value = e instanceof Error ? e.message : t('v2.routeVersion.loadFailed')
@@ -101,6 +102,15 @@ watch(
   () => {
     versions.value = []
     loadError.value = ''
+    if (expanded.value) {
+      void loadVersions()
+    }
+  },
+)
+
+watch(
+  () => props.reloadKey,
+  () => {
     if (expanded.value) {
       void loadVersions()
     }

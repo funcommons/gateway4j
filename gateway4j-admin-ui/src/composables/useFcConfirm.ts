@@ -92,6 +92,20 @@ export function useFcConfirm() {
         vnode.appContext = appContext
       }
       render(vnode, container)
+      if (options.testid) {
+        const tid = options.testid
+        const applyTestid = () => {
+          const dialogEl = container.querySelector('.fc-confirm-dialog, .el-dialog')
+          if (dialogEl) {
+            container.removeAttribute('data-testid')
+            dialogEl.setAttribute('data-testid', tid)
+          } else {
+            container.setAttribute('data-testid', tid)
+          }
+        }
+        applyTestid()
+        queueMicrotask(applyTestid)
+      }
     })
   }
 

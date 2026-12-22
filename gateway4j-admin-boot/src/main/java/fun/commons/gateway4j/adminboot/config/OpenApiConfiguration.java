@@ -11,6 +11,8 @@ import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
@@ -21,9 +23,16 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Gateway4j 管理面 OpenAPI 3.1 全局配置。
@@ -38,6 +47,8 @@ public class OpenApiConfiguration {
 
     public static final String SCHEME_BEARER = "bearerAuth";
     public static final String SCHEME_HMAC = "hmacAuth";
+    private static final long JS_MAX_SAFE_INTEGER = 9007199254740991L;
+    private static final BigInteger JS_MAX_SAFE_BIG = BigInteger.valueOf(JS_MAX_SAFE_INTEGER);
 
     @Bean
     public OpenAPI gateway4jOpenApi() {
@@ -119,12 +130,24 @@ public class OpenApiConfiguration {
     @Bean
     public OpenApiCustomizer gateway4jSchemaAndResponseEnricher() {
         return openApi -> {
+            Set<Schema<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
             if (openApi.getComponents() != null && openApi.getComponents().getSchemas() != null) {
-                openApi.getComponents().getSchemas().forEach(this::enrichSchema);
+                Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+                schemas.forEach((name, schema) -> {
+                    enrichSchema(name, schema);
+                    Schema<?> sanitized = sanitizeUnsafeLongSchema(schema, visited);
+                    if (sanitized != schema) {
+                        schemas.put(name, sanitized);
+                    }
+                });
             }
             if (openApi.getPaths() != null) {
-                openApi.getPaths().forEach(this::enrichPathItem);
+                openApi.getPaths().forEach((path, pathItem) -> {
+                    enrichPathItem(path, pathItem);
+                    sanitizePathItemUnsafeLongs(pathItem, visited);
+                });
             }
+            pruneUnusedTags(openApi);
         };
     }
 
@@ -240,24 +263,36 @@ public class OpenApiConfiguration {
     }
 
     private void enrichTraceLogPath(String path, PathItem pathItem) {
-        if (!path.startsWith("/api/tracelog")) {
+        if (!path.startsWith("/api/logs") && !path.startsWith("/api/tracelog")) {
             return;
         }
         pathItem.readOperations().forEach(op -> {
             op.setTags(List.of("运行时链路日志"));
-            if (path.endsWith("/logs") || path.contains("/logs/")) {
-                if (op.getSummary() == null || op.getSummary().isBlank()) {
-                    op.setSummary("查询运行时链路日志");
-                }
-                if (op.getDescription() == null || op.getDescription().isBlank()) {
-                    op.setDescription("按 traceId、级别或关键词检索 framework4j-tracelog 内存/Redis 环形缓冲中的实时日志。");
-                }
-            } else if (path.contains("/switch")) {
+            boolean hasBearer = op.getSecurity() != null && op.getSecurity().stream()
+                    .anyMatch(sr -> sr.containsKey(SCHEME_BEARER));
+            if (!hasBearer) {
+                op.addSecurityItem(new SecurityRequirement().addList(SCHEME_BEARER));
+            }
+            if (path.contains("/switch")) {
                 if (op.getSummary() == null || op.getSummary().isBlank()) {
                     op.setSummary("管理动态日志调试开关");
                 }
                 if (op.getDescription() == null || op.getDescription().isBlank()) {
-                    op.setDescription("免重启临时开启/查询/关闭指定 Trace、用户或 URI 的 DEBUG 日志采集，到期自动恢复。");
+                    op.setDescription("免重启临时开启/查询/关闭指定 Trace、用户、URI 或 Logger 的 DEBUG/TRACE 日志采集开关，到期自动恢复。");
+                }
+            } else if (path.endsWith("/export")) {
+                if (op.getSummary() == null || op.getSummary().isBlank()) {
+                    op.setSummary("导出运行时链路日志");
+                }
+                if (op.getDescription() == null || op.getDescription().isBlank()) {
+                    op.setDescription("按 traceId 导出完整运行时链路日志，便于离线排障与留档。");
+                }
+            } else if (path.contains("/trace/") || path.endsWith("/logs") || path.contains("/logs/")) {
+                if (op.getSummary() == null || op.getSummary().isBlank()) {
+                    op.setSummary("查询运行时链路日志");
+                }
+                if (op.getDescription() == null || op.getDescription().isBlank()) {
+                    op.setDescription("按 traceId、级别或关键词检索 framework4j-tracelog 内存/Redis 环形缓冲中的实时链路日志。");
                 }
             } else {
                 if (op.getSummary() == null || op.getSummary().isBlank()) {
@@ -268,6 +303,270 @@ public class OpenApiConfiguration {
                 }
             }
         });
+    }
+
+    /** DEF-15：移除没有任何接口引用的孤立 Tag，保证 spec tags 与前端可见分组 100% 一致。 */
+    private void pruneUnusedTags(OpenAPI openApi) {
+        if (openApi.getTags() == null || openApi.getPaths() == null) {
+            return;
+        }
+        Set<String> usedTags = new HashSet<>();
+        openApi.getPaths().values().forEach(pathItem -> {
+            if (pathItem != null && pathItem.readOperations() != null) {
+                pathItem.readOperations().forEach(op -> {
+                    if (op.getTags() != null) {
+                        usedTags.addAll(op.getTags());
+                    }
+                });
+            }
+        });
+        openApi.setTags(openApi.getTags().stream()
+                .filter(tag -> tag != null && usedTags.contains(tag.getName()))
+                .toList());
+    }
+
+    /** DEF-29：遍历路径下所有操作的参数、请求体与响应 Schema，防止超过 JS 安全整数的雪花 ID 示例精度丢失。 */
+    private void sanitizePathItemUnsafeLongs(PathItem pathItem, Set<Schema<?>> visited) {
+        if (pathItem == null || pathItem.readOperations() == null) {
+            return;
+        }
+        for (Operation op : pathItem.readOperations()) {
+            if (op.getParameters() != null) {
+                for (Parameter param : op.getParameters()) {
+                    sanitizeParameterUnsafeLong(param, visited);
+                }
+            }
+            if (op.getRequestBody() != null && op.getRequestBody().getContent() != null) {
+                op.getRequestBody().getContent().values().forEach(media -> {
+                    if (media != null && media.getSchema() != null) {
+                        media.setSchema(sanitizeUnsafeLongSchema(media.getSchema(), visited));
+                    }
+                });
+            }
+            if (op.getResponses() != null) {
+                op.getResponses().values().forEach(resp -> {
+                    if (resp != null && resp.getContent() != null) {
+                        resp.getContent().values().forEach(media -> {
+                            if (media != null && media.getSchema() != null) {
+                                media.setSchema(sanitizeUnsafeLongSchema(media.getSchema(), visited));
+                            }
+                        });
+                    }
+                });
+            }
+        }
+    }
+
+    private void sanitizeParameterUnsafeLong(Parameter param, Set<Schema<?>> visited) {
+        if (param == null) {
+            return;
+        }
+        String unsafeStr = asUnsafeIntegerString(param.getExample());
+        if (unsafeStr != null) {
+            param.setExample(null);
+            if (param.getSchema() != null) {
+                param.setSchema(convertIntegerSchemaToString(param.getSchema(), unsafeStr));
+            } else {
+                param.setExample(unsafeStr);
+            }
+        }
+        if (param.getSchema() != null) {
+            param.setSchema(sanitizeUnsafeLongSchema(param.getSchema(), visited));
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Schema<?> sanitizeUnsafeLongSchema(Schema<?> schema, Set<Schema<?>> visited) {
+        if (schema == null || !visited.add(schema)) {
+            return schema;
+        }
+        Schema<?> result = schema;
+        Object example = result.getExample();
+        if (example != null) {
+            String unsafeStr = asUnsafeIntegerString(example);
+            if (unsafeStr != null) {
+                result = convertIntegerSchemaToString(result, unsafeStr);
+                result.setExample(unsafeStr);
+            } else if (example instanceof List<?> list) {
+                boolean changed = false;
+                List<Object> converted = new ArrayList<>(list.size());
+                for (Object elem : list) {
+                    String elemUnsafe = asUnsafeIntegerString(elem);
+                    if (elemUnsafe != null) {
+                        converted.add(elemUnsafe);
+                        changed = true;
+                    } else {
+                        converted.add(elem);
+                    }
+                }
+                if (changed) {
+                    result.setExample(converted);
+                    if (result.getItems() != null) {
+                        result.setItems(convertIntegerSchemaToString(result.getItems(), null));
+                    }
+                }
+            } else if (example instanceof String s && s.trim().startsWith("[") && s.trim().endsWith("]")) {
+                List<String> parsedArray = parseUnsafeIntegerArrayString(s.trim());
+                if (parsedArray != null) {
+                    result.setExample(parsedArray);
+                    if (result.getItems() != null) {
+                        result.setItems(convertIntegerSchemaToString(result.getItems(), null));
+                    }
+                }
+            }
+        }
+        if (result.getExamples() != null && !result.getExamples().isEmpty()) {
+            boolean changed = false;
+            List<Object> converted = new ArrayList<>(result.getExamples().size());
+            for (Object ex : result.getExamples()) {
+                String unsafeStr = asUnsafeIntegerString(ex);
+                if (unsafeStr != null) {
+                    converted.add(unsafeStr);
+                    changed = true;
+                } else {
+                    converted.add(ex);
+                }
+            }
+            if (changed) {
+                result = convertIntegerSchemaToString(result, null);
+                ((Schema) result).setExamples(converted);
+            }
+        }
+        if (result.getProperties() != null) {
+            Map<String, Schema> props = result.getProperties();
+            Map<String, Schema> replacements = null;
+            for (Map.Entry<String, Schema> entry : props.entrySet()) {
+                Schema<?> propSchema = entry.getValue();
+                if (propSchema != null) {
+                    Schema<?> sanitized = sanitizeUnsafeLongSchema(propSchema, visited);
+                    if (sanitized != propSchema) {
+                        if (replacements == null) {
+                            replacements = new LinkedHashMap<>(props);
+                        }
+                        replacements.put(entry.getKey(), sanitized);
+                    }
+                }
+            }
+            if (replacements != null) {
+                result.setProperties(replacements);
+            }
+        }
+        if (result.getItems() != null) {
+            result.setItems(sanitizeUnsafeLongSchema(result.getItems(), visited));
+        }
+        if (result.getAdditionalProperties() instanceof Schema<?> addSchema) {
+            result.setAdditionalProperties(sanitizeUnsafeLongSchema(addSchema, visited));
+        }
+        if (result.getAllOf() != null) {
+            List<Schema> list = result.getAllOf();
+            for (int i = 0; i < list.size(); i++) {
+                list.set(i, sanitizeUnsafeLongSchema(list.get(i), visited));
+            }
+        }
+        if (result.getOneOf() != null) {
+            List<Schema> list = result.getOneOf();
+            for (int i = 0; i < list.size(); i++) {
+                list.set(i, sanitizeUnsafeLongSchema(list.get(i), visited));
+            }
+        }
+        if (result.getAnyOf() != null) {
+            List<Schema> list = result.getAnyOf();
+            for (int i = 0; i < list.size(); i++) {
+                list.set(i, sanitizeUnsafeLongSchema(list.get(i), visited));
+            }
+        }
+        return result;
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Schema<?> convertIntegerSchemaToString(Schema<?> schema, String stringExample) {
+        if (schema == null) {
+            return null;
+        }
+        boolean isIntegerType = "integer".equals(schema.getType())
+                || (schema.getTypes() != null && schema.getTypes().contains("integer"));
+        if (!isIntegerType) {
+            return schema;
+        }
+        // IntegerSchema#cast 会把 String 示例强转回 Long，必须替换为 StringSchema 才能输出 JSON 字符串
+        StringSchema copy = new StringSchema();
+        copy.setName(schema.getName());
+        copy.setTitle(schema.getTitle());
+        copy.setDescription(schema.getDescription());
+        copy.setFormat(schema.getFormat() != null && !schema.getFormat().isBlank() ? schema.getFormat() : "int64");
+        copy.setNullable(schema.getNullable());
+        copy.setDeprecated(schema.getDeprecated());
+        copy.setReadOnly(schema.getReadOnly());
+        copy.setWriteOnly(schema.getWriteOnly());
+        copy.setExample(stringExample != null ? stringExample
+                : (schema.getExample() != null ? String.valueOf(schema.getExample()) : null));
+        if (schema.getDefault() != null) {
+            copy.setDefault(String.valueOf(schema.getDefault()));
+        }
+        if (schema.getTypes() != null && !schema.getTypes().isEmpty()) {
+            Set<String> updated = new LinkedHashSet<>(schema.getTypes());
+            updated.remove("integer");
+            updated.add("string");
+            copy.setTypes(updated);
+        }
+        return copy;
+    }
+
+    private static String asUnsafeIntegerString(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof com.fasterxml.jackson.databind.JsonNode jn) {
+            if (jn.isIntegralNumber()) {
+                return asUnsafeIntegerString(jn.bigIntegerValue());
+            }
+            if (jn.isTextual()) {
+                return asUnsafeIntegerString(jn.asText());
+            }
+            return null;
+        }
+        if (value instanceof BigInteger bi) {
+            return bi.abs().compareTo(JS_MAX_SAFE_BIG) > 0 ? bi.toString() : null;
+        }
+        if (value instanceof Long || value instanceof Integer) {
+            long v = ((Number) value).longValue();
+            return (v > JS_MAX_SAFE_INTEGER || v < -JS_MAX_SAFE_INTEGER) ? String.valueOf(v) : null;
+        }
+        if (value instanceof String s) {
+            String trimmed = s.trim();
+            if (trimmed.matches("^-?\\d{16,}$")) {
+                try {
+                    BigInteger bi = new BigInteger(trimmed);
+                    if (bi.abs().compareTo(JS_MAX_SAFE_BIG) > 0) {
+                        return trimmed;
+                    }
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<String> parseUnsafeIntegerArrayString(String raw) {
+        String inner = raw.substring(1, raw.length() - 1).trim();
+        if (inner.isEmpty()) {
+            return null;
+        }
+        String[] parts = inner.split(",");
+        List<String> out = new ArrayList<>(parts.length);
+        boolean hasUnsafe = false;
+        for (String part : parts) {
+            String token = part.trim().replace("\"", "");
+            String unsafe = asUnsafeIntegerString(token);
+            if (unsafe != null) {
+                out.add(unsafe);
+                hasUnsafe = true;
+            } else {
+                out.add(token);
+            }
+        }
+        return hasUnsafe ? out : null;
     }
 
     private void enrichStandardErrorResponses(Operation op) {

@@ -40,7 +40,7 @@
         >
           <div class="mon-err-summary" @click="toggleExpand(idx)">
             <span class="mon-err-lv" :class="item.level === 'ERROR' ? 'is-err' : 'is-warn'">{{ item.level }}</span>
-            <span class="mon-err-time">{{ fmtTime(item.ts, item.ts_iso) }}</span>
+            <span class="mon-err-time">{{ fmtTime(item.ts, item.ts_iso || item['@timestamp']) }}</span>
             <span v-if="item.app" class="mon-err-app-tag">{{ shortApp(item.app) }}</span>
             <span class="mon-err-msg" :title="item.message">{{ item.message || item.logger }}</span>
             <FcButton
@@ -92,7 +92,7 @@
             <span class="mon-err-lv" :class="line.level === 'ERROR' ? 'is-err' : line.level === 'WARN' ? 'is-warn' : 'is-info'">
               {{ line.level }}
             </span>
-            <span class="mon-err-time">{{ fmtTime(line.ts, line.ts_iso) }}</span>
+            <span class="mon-err-time">{{ fmtTime(line.ts, line.ts_iso || line['@timestamp']) }}</span>
             <span v-if="line.app" class="mon-err-app-tag">{{ shortApp(line.app) }}</span>
             <span class="mon-trace-msg">{{ line.message }}</span>
             <pre v-if="line.exception" class="mon-err-stack">{{ line.exception }}</pre>
@@ -115,6 +115,7 @@ type ErrorLogRow = ErrorLogItem & {
   path?: string | null
   route_id?: string | number | null
   routeId?: string | number | null
+  '@timestamp'?: string | null
 }
 
 const { t } = useI18n()
@@ -130,7 +131,7 @@ const expandedIdx = ref<number | null>(null)
 const traceOpen = ref(false)
 const activeTraceId = ref('')
 const traceLoading = ref(false)
-const traceLogs = ref<ErrorLogItem[]>([])
+const traceLogs = ref<ErrorLogRow[]>([])
 
 const levelOpts = computed(() => [
   { value: 'ERROR', label: t('v2.monitor.errorLogsLevelError') },
@@ -214,8 +215,18 @@ function shortApp(name: string): string {
   return name.replace(/^gateway4j-/, '')
 }
 
-function fmtTime(ts: number, iso: string): string {
-  const d = ts ? new Date(ts) : iso ? new Date(iso) : null
+function fmtTime(ts: number | string | null | undefined, iso?: string | null): string {
+  let d: Date | null = null
+  const numTs = typeof ts === 'string' && /^\d+$/.test(ts.trim())
+    ? Number(ts.trim())
+    : typeof ts === 'number'
+      ? ts
+      : NaN
+  if (Number.isFinite(numTs) && numTs > 0) {
+    d = new Date(numTs)
+  } else if (iso && String(iso).trim()) {
+    d = new Date(String(iso).trim())
+  }
   if (!d || Number.isNaN(d.getTime())) return '—'
   const p = (n: number) => String(n).padStart(2, '0')
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`

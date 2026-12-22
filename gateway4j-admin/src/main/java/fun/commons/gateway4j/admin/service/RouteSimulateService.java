@@ -1,6 +1,7 @@
 package fun.commons.gateway4j.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import fun.commons.gateway4j.common.constant.GatewayConstants;
 import fun.commons.gateway4j.common.mapper.RouteConditionMapper;
 import fun.commons.gateway4j.common.mapper.RoutePluginBindingMapper;
 import fun.commons.gateway4j.common.model.Plugin;
@@ -202,6 +203,7 @@ public class RouteSimulateService {
         result.put("route", matched != null ? routeSummary(matched, candidateRoute == matched) : null); // NOPMD CompareObjectsWithEquals 同上：同一性判断
         result.put("evaluated", evaluated);
         Route resolvedDispatchTarget = null;
+        List<Route> dispatchHops = List.of();
         if (matched != null && TYPE_DISPATCH.equals(matched.getRouteType())) {
             if (candidateRoute == matched) { // NOPMD CompareObjectsWithEquals 候选同一性判断 // NOPMD CompareObjectsWithEquals 同上
                 result.put("dispatch", emptyDispatch());
@@ -209,6 +211,7 @@ public class RouteSimulateService {
                 DispatchResolution resolution = resolveDispatch(matched, exchange, remoteAddress);
                 result.put("dispatch", resolution.section());
                 resolvedDispatchTarget = resolution.targetRoute();
+                dispatchHops = resolution.hops();
             }
         }
         // S24-B3：plugins 单列表（共享段在前、路由段在后）+ 顶层 overridden（被本路由
@@ -228,7 +231,7 @@ public class RouteSimulateService {
         result.put("skipped_filters", skippedFilters);
 
         // Full Dry-Run Trace 诊断字段（matched_chain / url_transform / plugin_trace）
-        List<Route> matchedRouteChain = resolveMatchedRouteChain(matched, resolvedDispatchTarget, published);
+        List<Route> matchedRouteChain = resolveMatchedRouteChain(matched, dispatchHops, published);
         result.put("matched_chain", buildMatchedChain(matchedRouteChain, exchange, requestPath));
         result.put("url_transform", buildUrlTransform(matchedRouteChain, candidateRoute, definitions,
                 requestPath, exchange));
@@ -654,15 +657,11 @@ public class RouteSimulateService {
      * <p>返回 trace 段 + 解析到的目标子路由（S14-B4：插件装配段需要同一条
      * 解析结论，避免二次求值；targetRoute 为 null = 引擎将 404）。</p>
      */
-    private record DispatchResolution(Map<String, Object> section, Route targetRoute) {
+    private record DispatchResolution(Map<String, Object> section, Route targetRoute, List<Route> hops) {
     }
 
     private DispatchResolution resolveDispatch(Route dispatchRoute, SimulatedServerWebExchange exchange,
                                                String remoteAddress) {
-        List<RouteCondition> conditions = conditionMapper.selectList(
-                new LambdaQueryWrapper<RouteCondition>()
-                        .eq(RouteCondition::getRouteId, dispatchRoute.getId())
-                        .orderByAsc(RouteCondition::getPriority));
         List<Route> allPublished = routeService.listRoutes(null, "PUBLISHED", null);
         Map<Long, Route> publishedMap = new LinkedHashMap<>();
         for (Route route : allPublished) {
@@ -680,9 +679,47 @@ public class RouteSimulateService {
 
         List<Map<String, Object>> trace = new ArrayList<>();
         List<Map<String, Object>> weightCandidates = new ArrayList<>();
-        Map<String, Object> resolvedTarget = null;
-        Route resolvedTargetRoute = null;
+        List<Route> hops = new ArrayList<>();
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        if (dispatchRoute.getId() != null) {
+            visited.add(dispatchRoute.getId());
+        }
 
+        resolveDispatchRecursive(dispatchRoute, exchange, remoteAddress, publishedMap, nameById,
+                visited, 0, trace, weightCandidates, hops);
+
+        Route resolvedTargetRoute = hops.isEmpty() ? null : hops.get(hops.size() - 1);
+        Map<String, Object> resolvedTarget = resolvedTargetRoute != null
+                ? routeSummary(resolvedTargetRoute, false)
+                : null;
+
+        Map<String, Object> dispatch = new LinkedHashMap<>();
+        dispatch.put("conditions", trace);
+        dispatch.put("weight_candidates", weightCandidates);
+        dispatch.put("resolved_target", resolvedTarget);
+        return new DispatchResolution(dispatch, resolvedTargetRoute, hops);
+    }
+
+    /**
+     * 递归求值多跳 DISPATCH 分发链（DEF-05）：命中目标仍为 DISPATCH 时继续求值其条件，
+     * 与数据面语义对齐；含 {@code visited} 环保护与 {@link GatewayConstants#MAX_DISPATCH_DEPTH} 上限。
+     */
+    private void resolveDispatchRecursive(Route dispatchRoute,
+                                          SimulatedServerWebExchange exchange,
+                                          String remoteAddress,
+                                          Map<Long, Route> publishedMap,
+                                          Map<Long, String> nameById,
+                                          java.util.Set<Long> visited,
+                                          int depth,
+                                          List<Map<String, Object>> trace,
+                                          List<Map<String, Object>> weightCandidates,
+                                          List<Route> hops) {
+        List<RouteCondition> conditions = conditionMapper.selectList(
+                new LambdaQueryWrapper<RouteCondition>()
+                        .eq(RouteCondition::getRouteId, dispatchRoute.getId())
+                        .orderByAsc(RouteCondition::getPriority));
+
+        Route hopTarget = null;
         for (RouteCondition condition : conditions) {
             if ("WEIGHT".equals(condition.getConditionType())) {
                 Map<String, Object> candidate = conditionItem(condition, false,
@@ -700,24 +737,27 @@ public class RouteSimulateService {
                     ? nameById.getOrDefault(targetId, target != null ? target.getRouteName() : null)
                     : null);
             item.put("target_resolvable", target != null);
-            if (evaluation.matched() && resolvedTarget == null) {
+            if (evaluation.matched() && hopTarget == null) {
                 if (target == null) {
                     // S17-B2 后引擎真实出口：条件命中的未注册目标 → 502/50202（不再
                     // continue 到低优先级分支），预览 reason 与真实错误同口径。
                     item.put("reason", evaluation.reason() + "，但目标路由缺失/未发布（实际会 502/50202）");
                 } else {
-                    resolvedTarget = routeSummary(target, false);
-                    resolvedTargetRoute = target;
+                    hopTarget = target;
                 }
             }
             trace.add(item);
         }
 
-        Map<String, Object> dispatch = new LinkedHashMap<>();
-        dispatch.put("conditions", trace);
-        dispatch.put("weight_candidates", weightCandidates);
-        dispatch.put("resolved_target", resolvedTarget);
-        return new DispatchResolution(dispatch, resolvedTargetRoute);
+        if (hopTarget != null) {
+            hops.add(hopTarget);
+            if (TYPE_DISPATCH.equals(hopTarget.getRouteType())
+                    && depth + 1 < GatewayConstants.MAX_DISPATCH_DEPTH
+                    && (hopTarget.getId() == null || visited.add(hopTarget.getId()))) {
+                resolveDispatchRecursive(hopTarget, exchange, remoteAddress, publishedMap, nameById,
+                        visited, depth + 1, trace, weightCandidates, hops);
+            }
+        }
     }
 
     private Map<String, Object> conditionItem(RouteCondition condition, boolean matched, String reason) {
@@ -941,9 +981,9 @@ public class RouteSimulateService {
     /**
      * 解析命中路由的完整层级链（domain -> path -> service）：
      * 沿 {@code parentRouteId} 向上回溯祖先路由（含环保护），再拼入 {@code matched}
-     * 与 DISPATCH 解析出的 {@code resolvedDispatchTarget}。
+     * 与 DISPATCH 逐跳解析出的 {@code dispatchHops}。
      */
-    private List<Route> resolveMatchedRouteChain(Route matched, Route resolvedDispatchTarget,
+    private List<Route> resolveMatchedRouteChain(Route matched, List<Route> dispatchHops,
                                                  List<Route> published) {
         if (matched == null) {
             return List.of();
@@ -977,9 +1017,12 @@ public class RouteSimulateService {
 
         List<Route> chain = new ArrayList<>(ancestors);
         chain.add(matched);
-        if (resolvedDispatchTarget != null
-                && (resolvedDispatchTarget.getId() == null || !visited.contains(resolvedDispatchTarget.getId()))) {
-            chain.add(resolvedDispatchTarget);
+        if (dispatchHops != null) {
+            for (Route hop : dispatchHops) {
+                if (hop != null && (hop.getId() == null || visited.add(hop.getId()))) {
+                    chain.add(hop);
+                }
+            }
         }
         return chain;
     }

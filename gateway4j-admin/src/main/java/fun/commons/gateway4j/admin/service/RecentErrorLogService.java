@@ -12,6 +12,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -107,7 +109,7 @@ public class RecentErrorLogService {
             if (!matchLevel(str(item.get("level")), levelNorm)) {
                 continue;
             }
-            if (!appNorm.isEmpty() && !str(item.get("app")).toLowerCase(Locale.ROOT).contains(appNorm)) {
+            if (!appNorm.isEmpty() && !matchApp(str(item.get("app")), appNorm)) {
                 continue;
             }
             if (!kwNorm.isEmpty() && !matchKeyword(item, kwNorm)) {
@@ -165,7 +167,7 @@ public class RecentErrorLogService {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> parseRow(String json) {
+    static Map<String, Object> parseRow(String json) {
         if (json == null || json.isBlank()) {
             return null;
         }
@@ -174,21 +176,93 @@ public class RecentErrorLogService {
             if (raw == null) {
                 return null;
             }
+            String tsIso = firstNonBlank(raw, "tsIso", "ts_iso", "@timestamp");
+            long ts = resolveTimestamp(raw.get("ts"), tsIso);
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("ts", raw.getOrDefault("ts", 0L));
-            row.put("ts_iso", raw.getOrDefault("tsIso", raw.getOrDefault("ts_iso", "")));
-            row.put("level", raw.getOrDefault("level", "INFO"));
-            row.put("app", raw.getOrDefault("app", ""));
-            row.put("host", raw.getOrDefault("host", ""));
-            row.put("trace_id", raw.getOrDefault("traceId", raw.getOrDefault("trace_id", "")));
-            row.put("logger", raw.getOrDefault("logger", ""));
-            row.put("thread", raw.getOrDefault("thread", ""));
+            row.put("ts", ts);
+            row.put("ts_iso", tsIso);
+            row.put("level", firstNonBlankOrDefault(raw, "INFO", "level"));
+            row.put("app", resolveApp(raw));
+            row.put("host", firstNonBlankOrDefault(raw, "", "host"));
+            row.put("trace_id", firstNonBlank(raw, "traceId", "trace_id"));
+            row.put("logger", firstNonBlank(raw, "logger", "logger_name"));
+            row.put("thread", firstNonBlank(raw, "thread", "thread_name"));
             row.put("message", raw.getOrDefault("message", ""));
-            row.put("exception", raw.get("exception"));
+            Object exc = raw.get("exception");
+            row.put("exception", exc != null ? exc : raw.get("stack_trace"));
             return row;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static boolean matchApp(String actual, String appNorm) {
+        String a = actual.trim().toLowerCase(Locale.ROOT);
+        return a.equals(appNorm) || a.equals("gateway4j-" + appNorm);
+    }
+
+    private static long resolveTimestamp(Object rawTs, String tsIso) {
+        if (rawTs instanceof Number n && n.longValue() > 0L) {
+            return n.longValue();
+        }
+        if (rawTs instanceof String s && !s.isBlank()) {
+            try {
+                long parsed = Long.parseLong(s.trim());
+                if (parsed > 0L) {
+                    return parsed;
+                }
+            } catch (NumberFormatException ignored) {
+                // fallback to ISO parsing
+            }
+        }
+        if (tsIso != null && !tsIso.isBlank()) {
+            try {
+                return OffsetDateTime.parse(tsIso.trim()).toInstant().toEpochMilli();
+            } catch (Exception ignored) {
+                try {
+                    return Instant.parse(tsIso.trim()).toEpochMilli();
+                } catch (Exception ignored2) {
+                    return 0L;
+                }
+            }
+        }
+        return 0L;
+    }
+
+    private static String resolveApp(Map<String, Object> raw) {
+        String explicit = firstNonBlank(raw, "app", "app_name", "application");
+        if (!explicit.isEmpty()) {
+            return explicit;
+        }
+        String logFile = firstNonBlank(raw, "LOG_FILE", "log_file");
+        if (!logFile.isEmpty()) {
+            String lower = logFile.toLowerCase(Locale.ROOT);
+            if (lower.contains("admin")) {
+                return "gateway4j-admin";
+            }
+            if (lower.contains("gateway")) {
+                return "gateway4j-gateway";
+            }
+        }
+        return "";
+    }
+
+    private static String firstNonBlank(Map<String, Object> raw, String... keys) {
+        for (String key : keys) {
+            Object val = raw.get(key);
+            if (val != null) {
+                String s = String.valueOf(val);
+                if (!s.isBlank()) {
+                    return s;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String firstNonBlankOrDefault(Map<String, Object> raw, String defaultVal, String... keys) {
+        String v = firstNonBlank(raw, keys);
+        return v.isEmpty() ? defaultVal : v;
     }
 
     private static boolean matchLevel(String actual, String filter) {

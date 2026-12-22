@@ -191,14 +191,37 @@ async function reorderCards(nextIds: string[]) {
 const pickerOpen = ref(false)
 const pickerBusy = ref(false)
 
-const pickerItems = computed<PickerPluginItem[]>(() =>
-  builtinTypes.value.map((item) => ({
-    plugin_id: item.plugin_id,
-    plugin_name: item.plugin_name,
-    description: item.description,
-    state: defByPluginId(item.plugin_id) && bindings.value.some((b) => b.plugin_id === defByPluginId(item.plugin_id)?.id) ? 'added' : 'none'
-  }))
-)
+const boundIds = computed(() => new Set(bindings.value.map((b) => b.plugin_id)))
+
+const pickerItems = computed<PickerPluginItem[]>(() => {
+  const seen = new Set<string>()
+  const items: PickerPluginItem[] = []
+  for (const item of builtinTypes.value) {
+    if (seen.has(item.plugin_id)) continue
+    seen.add(item.plugin_id)
+    const row = defByPluginId(item.plugin_id)
+    items.push({
+      plugin_id: item.plugin_id,
+      plugin_name: item.plugin_name,
+      plugin_type: 'BUILTIN',
+      description: item.description,
+      state: row && boundIds.value.has(row.id) ? 'added' : 'none'
+    })
+  }
+  for (const row of rows.value) {
+    if (row.status !== 'ENABLED') continue
+    if (seen.has(row.plugin_id)) continue
+    seen.add(row.plugin_id)
+    items.push({
+      plugin_id: row.plugin_id,
+      plugin_name: row.plugin_name,
+      plugin_type: row.plugin_type,
+      description: row.remark || row.plugin_type,
+      state: boundIds.value.has(row.id) ? 'added' : 'none'
+    })
+  }
+  return items
+})
 
 function openPicker() {
   if (!canWrite.value) return
@@ -208,12 +231,13 @@ function openPicker() {
 
 async function onPick(pluginId: string) {
   if (!canWrite.value || pickerBusy.value) return
-  const item = builtinTypes.value.find((b) => b.plugin_id === pluginId)
-  if (!item) return
+  const builtin = builtinTypes.value.find((b) => b.plugin_id === pluginId)
+  const existing = defByPluginId(pluginId)
+  if (!builtin && !existing) return
   pickerBusy.value = true
   actionError.value = ''
   try {
-    const rowId = await ensureDefinitionRow(item)
+    const rowId = builtin ? await ensureDefinitionRow(builtin) : existing!.id
     await bindPlugin(props.routeId, { plugin_id: rowId, binding_config: '{}' })
     pickerOpen.value = false
     await loadPanel()

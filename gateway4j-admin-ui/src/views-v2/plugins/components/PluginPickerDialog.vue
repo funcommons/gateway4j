@@ -2,6 +2,7 @@
 export interface PickerPluginItem {
   plugin_id: string
   plugin_name: string
+  plugin_type?: string
   description?: string
   /** none = 可添加 / added = 已在本段（置灰无钮）/ override = 共享段定义未绑本路由（绑定即覆盖，可点） */
   state: 'none' | 'added' | 'override'
@@ -47,7 +48,7 @@ const filteredItems = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   if (!q) return props.items
   return props.items.filter((item) => {
-    const hay = `${item.plugin_name} ${item.plugin_id} ${item.description ?? ''}`.toLowerCase()
+    const hay = `${item.plugin_name} ${item.plugin_id} ${item.plugin_type ?? ''} ${item.description ?? ''}`.toLowerCase()
     return hay.includes(q)
   })
 })
@@ -98,6 +99,9 @@ function onCancel() {
           </div>
 
           <div class="picker-right">
+            <span v-if="item.plugin_type && item.plugin_type !== 'BUILTIN'" class="pick-flag">
+              {{ item.plugin_type }}
+            </span>
             <span v-if="item.state === 'override'" class="pick-flag is-warn" :data-testid="tid(`pick-override-${item.plugin_id}`)">
               <FcIcon name="ri-git-branch-line" :size="12" />
               <span>{{ t('v2.chain.pickOverrideTag') }}</span>

@@ -264,8 +264,7 @@ const typeOpts = computed(() => [
 const statusOpts = computed(() => [
   { value: 'ALL', label: t('v2.plugins.filterAll') },
   { value: 'ENABLED', label: t('v2.plugins.statusEnabled') },
-  { value: 'DISABLED', label: t('v2.plugins.statusDisabled') },
-  { value: 'UNINSTALLED', label: t('v2.plugins.statusUninstalled') }
+  { value: 'DISABLED', label: t('v2.plugins.statusDisabled') }
 ])
 // S24-U1：作用域筛选退场 → 位置筛选四项（全部 / 在共享段 / 有路由段 / 未放置）
 const placementOpts = computed(() => [
@@ -321,23 +320,24 @@ let loadEpoch = 0
 // 筛选/搜索路径的页码归 1 不再二次触发翻页重拉（sync 翻页 watcher 的一次性抑制位）
 let suppressPageReload = false
 
-function filterParams(withKeyword?: string) {
+function filterParams() {
+  const kw = keyword.value.trim()
   return {
     page: page.value,
     pageSize: pageSize.value,
-    keyword: withKeyword || undefined,
+    keyword: kw || undefined,
     pluginType: typeFilter.value === 'ALL' ? undefined : typeFilter.value,
     status: statusFilter.value === 'ALL' ? undefined : statusFilter.value,
     placement: placementFilter.value === 'ALL' ? undefined : placementFilter.value
   }
 }
 
-async function reload(withKeyword?: string) {
+async function reload() {
   const myEpoch = ++loadEpoch
   loading.value = true
   loadError.value = ''
   try {
-    const res = await listPlugins(filterParams(withKeyword))
+    const res = await listPlugins(filterParams())
     if (myEpoch !== loadEpoch) return
     rows.value = (res.records ?? []) as PluginRow[]
     total.value = res.total || 0
@@ -364,17 +364,16 @@ async function loadBuiltinTypes() {
 
 /**
  * 筛选/搜索变更：页码归 1 + 重拉。
- * keyword 只随搜索路径下发；翻页重拉不携带 keyword（挂起中的搜索词不随翻页发出
- * —— List.load-epoch「慢搜索挂起期间新加载先行生效」的语义前提），页码归 1 由
- * 抑制位保证只发一次请求。
+ * 统一从单一响应式筛选状态序列化查询参数，确保组合筛选不丢 keyword；
+ * 页码归 1 由抑制位保证只发一次请求。
  */
-function resetPageAndReload(withKeyword?: string) {
+function resetPageAndReload() {
   suppressPageReload = true
   page.value = 1
   suppressPageReload = false
-  void reload(withKeyword)
+  void reload()
 }
-watch(keyword, (kw) => resetPageAndReload(kw))
+watch(keyword, () => resetPageAndReload())
 watch([typeFilter, statusFilter, placementFilter], () => resetPageAndReload())
 
 // 翻页/改每页条数：sync 立即重拉（供筛选路径一次性抑制）

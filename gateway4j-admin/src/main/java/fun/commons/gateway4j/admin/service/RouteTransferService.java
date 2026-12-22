@@ -426,7 +426,7 @@ public class RouteTransferService {
     static final int MAX_PACKAGE_ROUTES = 200;
 
     public void checkPackageStructure(RoutePackage pkg) {
-        if (pkg == null || pkg.routes() == null) {
+        if (pkg == null || pkg.routes() == null || pkg.routes().isEmpty()) {
             throw new ApiException(ApiCode.PARAM_ERROR, "导入包不能为空");
         }
         int[] count = {0};
@@ -456,6 +456,11 @@ public class RouteTransferService {
                     || node.routeName().chars().anyMatch(Character::isWhitespace)) {
                 throw new ApiException(ApiCode.PARAM_ERROR,
                         "导入包路由名称不合法（不能为空、不含空白且不超过 255 字符）: " + node.routeName());
+            }
+            if (node.routeType() == null
+                    || (!"DISPATCH".equals(node.routeType()) && !"BACKEND".equals(node.routeType()))) {
+                throw new ApiException(ApiCode.PARAM_ERROR,
+                        "导入包路由类型不合法（仅支持 DISPATCH/BACKEND）: " + node.routeType());
             }
             if (node.path() != null && !node.path().isBlank() && !node.path().matches("^/\\S+$")) {
                 throw new ApiException(ApiCode.PARAM_ERROR,

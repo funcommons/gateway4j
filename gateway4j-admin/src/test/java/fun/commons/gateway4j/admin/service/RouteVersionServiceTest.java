@@ -292,4 +292,12 @@ class RouteVersionServiceTest {
                 () -> service.rollbackToVersion(100L, 99L, "admin"));
         assertEquals(ErrorCode.ROUTE_VERSION_NOT_FOUND, ex.getErrorCode());
     }
+
+    @Test
+    void deleteByRouteIdRemovesVersionRows() {
+        service.deleteByRouteId(100L);
+        verify(routeVersionMapper).delete(any());
+        service.deleteByRouteId(null);
+        verifyNoMoreInteractions(routeVersionMapper);
+    }
 }

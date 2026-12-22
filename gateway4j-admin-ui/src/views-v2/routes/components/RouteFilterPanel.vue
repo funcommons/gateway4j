@@ -1,6 +1,6 @@
 <template>
   <div class="rfp-panel" :data-testid="mode === 'predicates' ? 'rt-predicate-panel' : 'rt-filter-panel'">
-    <p v-if="readonlyReason" class="rfp-notice" role="status">
+    <p v-if="!hideReadonlyBanner && readonlyReason" class="rfp-notice" role="status">
       <FcIcon name="ri-information-line" :size="13" />
       <span>{{ readonlyReason }}</span>
     </p>
@@ -240,10 +240,12 @@ const props = withDefaults(
     nodeRole?: 'domain' | 'rule' | 'service'
     canEdit: boolean
     mode?: 'all' | 'predicates' | 'filters'
+    hideReadonlyBanner?: boolean
   }>(),
   {
     nodeRole: undefined,
-    mode: 'all'
+    mode: 'all',
+    hideReadonlyBanner: false
   }
 )
 

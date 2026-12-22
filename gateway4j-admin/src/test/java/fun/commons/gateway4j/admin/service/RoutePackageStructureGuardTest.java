@@ -125,4 +125,30 @@ class RoutePackageStructureGuardTest {
         RoutePackage pkg = new RoutePackage("1.0", null, many, null);
         assertDoesNotThrow(() -> service.checkPackageStructure(pkg));
     }
+
+    @Test
+    void emptyRoutesListIsRejected() {
+        RoutePackage pkg = new RoutePackage("1.0", null, List.of(), null);
+        ApiException e = assertThrows(ApiException.class, () -> service.checkPackageStructure(pkg));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("不能为空"), e.getMessage());
+    }
+
+    @Test
+    void bogusRouteTypeIsRejected() {
+        RoutePackage pkg = new RoutePackage("1.0", null,
+                List.of(node("ok_route", "BOGUS", "/x/**", "http://127.0.0.1:9300", null)), null);
+        ApiException e = assertThrows(ApiException.class, () -> service.checkPackageStructure(pkg));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("路由类型"), e.getMessage());
+    }
+
+    @Test
+    void nullRouteTypeIsRejected() {
+        RoutePackage pkg = new RoutePackage("1.0", null,
+                List.of(node("ok_route", null, "/x/**", "http://127.0.0.1:9300", null)), null);
+        ApiException e = assertThrows(ApiException.class, () -> service.checkPackageStructure(pkg));
+        assertEquals(10100, e.getCode());
+        assertTrue(e.getMessage().contains("路由类型"), e.getMessage());
+    }
 }

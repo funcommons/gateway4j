@@ -7,7 +7,7 @@
       <FcTag data-testid="rt-overview-type" color="gray" size="sm">{{ typeLabel }}</FcTag>
     </div>
 
-    <p v-if="canEdit && !editableLifecycle" class="ov-readonly-tip" role="status">
+    <p v-if="!hideReadonlyBanner && canEdit && !editableLifecycle" class="ov-readonly-tip" role="status">
       <FcIcon name="ri-information-line" :size="13" />
       <span>{{ t('v2.routeOverview.publishedReadonly') }}</span>
     </p>
@@ -187,9 +187,10 @@ interface Props {
   nodeRole?: 'domain' | 'rule' | 'service'
   canEdit: boolean
   busy?: boolean
+  hideReadonlyBanner?: boolean
 }
 
-const props = withDefaults(defineProps<Props>(), { busy: false, host: '', nodeRole: undefined })
+const props = withDefaults(defineProps<Props>(), { busy: false, host: '', nodeRole: undefined, hideReadonlyBanner: false })
 
 const emit = defineEmits<{
   action: [key: string]

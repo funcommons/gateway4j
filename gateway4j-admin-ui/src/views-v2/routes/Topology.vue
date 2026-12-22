@@ -95,14 +95,16 @@
                appearance squeezed the toolbar into a second line (+38px) and the map jumped
                on every save. It is now an overlay inside the map card (see below), so this
                row's height never changes with save state. -->
-          <div v-if="!failed" class="rt-toolbar-line" @click="onToolbarClick" @keydown.enter="onToolbarEnter">
+          <div v-if="!failed" class="rt-toolbar-line">
             <TopologyToolbar
               :can-edit="canEditRoutePerm"
+              delegate-simulate
               @create="goCreateRoute"
               @create-dispatch="goCreateDispatch"
               @create-rule="goCreateRule"
               @create-service="goCreateService"
               @who-resolved="onWhoResolved"
+              @simulate="onToolbarSimulate"
             />
           </div>
           <!-- Both sources must succeed before drawing (ticket contract). S27-W1 wiring:
@@ -218,8 +220,67 @@
              with the shared-chain entry button. -->
         <div class="rt-side" data-testid="rt-side" @keydown.esc="onSideEsc">
           <template v-if="sel?.kind === 'route'">
-            <!-- 可折叠分栏属性面板：概览 / SCG 谓词 / 过滤器 / 插件 -->
+            <!-- 可折叠分栏属性面板：只读横幅 / 诊断告警 / 概览 / 分发条件 / SCG 谓词 / 过滤器 / 插件 / 历史版本 -->
             <div class="rt-sections" data-testid="rt-sections">
+              <!-- 统一只读横幅（仅 PUBLISHED/不可编辑状态且有编辑权限时展示一次，附带快捷下线） -->
+              <div
+                v-if="selectedRoute && canEditRoutePerm && !canEditRoute(selectedRoute.status)"
+                class="rt-readonly-banner"
+                data-testid="rt-readonly-banner"
+                role="status"
+              >
+                <FcIcon name="ri-information-line" :size="14" class="rt-readonly-icon" />
+                <span class="rt-readonly-text">{{ t('v2.routeOverview.publishedReadonly') }}</span>
+                <FcButton
+                  v-if="selectedRoute.status === 'PUBLISHED'"
+                  variant="secondary"
+                  size="sm"
+                  :disabled="busy"
+                  data-testid="rt-readonly-offline"
+                  @click="onOverviewAction('offline')"
+                >
+                  {{ t('v2.routes.actOffline') }}
+                </FcButton>
+              </div>
+
+              <!-- 诊断告警区块（选中路由存在诊断告警时展示） -->
+              <section
+                v-if="selectedDiagnostics.length > 0"
+                class="rt-diag-panel"
+                data-testid="rt-diagnostics-section"
+              >
+                <div class="rt-diag-head">
+                  <FcIcon name="ri-alert-line" :size="14" />
+                  <span class="rt-diag-title">{{ t('v2.diagnostics.panelTitle') }}</span>
+                  <FcTag size="sm" :color="selectedDiagHasError ? 'danger' : 'warning'">
+                    {{ selectedDiagnostics.length }}
+                  </FcTag>
+                </div>
+                <ul class="rt-diag-list">
+                  <li
+                    v-for="(item, dIdx) in selectedDiagnostics"
+                    :key="`${item.code ?? 'diag'}-${dIdx}`"
+                    class="rt-diag-item"
+                    :data-testid="`rt-diag-item-${dIdx}`"
+                  >
+                    <div class="rt-diag-item-top">
+                      <FcTag size="sm" :color="diagSeverityColor(item.severity)">
+                        {{ String(item.severity || 'WARN').toUpperCase() }}
+                      </FcTag>
+                      <span v-if="item.title || item.code" class="rt-diag-item-title">
+                        {{ item.title || item.code }}
+                      </span>
+                    </div>
+                    <p v-if="item.detail || item.message" class="rt-diag-item-detail">
+                      {{ item.detail || item.message }}
+                    </p>
+                    <p v-if="item.suggestion" class="rt-diag-item-suggestion">
+                      {{ t('v2.diagnostics.suggestionPrefix') }}{{ item.suggestion }}
+                    </p>
+                  </li>
+                </ul>
+              </section>
+
               <!-- 分栏 1：概览（基础信息 + 生命周期操作） -->
               <section class="rt-sec" :class="{ 'is-open': secOpen.overview }">
                 <button
@@ -240,12 +301,38 @@
                     :node-role="selectedNodeRole"
                     :can-edit="canEditRoutePerm"
                     :busy="busy"
+                    hide-readonly-banner
                     @action="onOverviewAction"
                     @saved="reloadAll"
                   />
                   <div v-else class="rt-skeleton" data-testid="rt-overview-pending">
                     <FcSkeleton variant="text" :rows="3" />
                   </div>
+                </div>
+              </section>
+
+              <!-- 分栏 1.5：分发条件（仅 DISPATCH 节点展示） -->
+              <section v-if="selectedRoute && selectedRoute.route_type === 'DISPATCH'" class="rt-sec" :class="{ 'is-open': secOpen.conditions }">
+                <button
+                  type="button"
+                  class="rt-sec-head fc-button-ghost"
+                  :aria-expanded="secOpen.conditions"
+                  data-testid="rt-tab-conditions"
+                  @click="secOpen.conditions = !secOpen.conditions"
+                >
+                  <FcIcon :name="secOpen.conditions ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'" :size="15" />
+                  <span class="rt-sec-title">{{ t('v2.routeTopology.tabConditions') }}</span>
+                </button>
+                <div v-show="secOpen.conditions" class="rt-sec-body">
+                  <RouteConditionPanel
+                    :route="selectedRoute"
+                    :routes="routes"
+                    :can-edit="canEditRoutePerm"
+                    hide-readonly-banner
+                    :reload-key="conditionReloadKey"
+                    :fallback-edges="selectedRouteFallbackEdges"
+                    @changed="reloadAll"
+                  />
                 </div>
               </section>
 
@@ -267,6 +354,7 @@
                     :node-role="selectedNodeRole"
                     :can-edit="canEditRoutePerm"
                     mode="predicates"
+                    hide-readonly-banner
                     @changed="reloadAll"
                   />
                 </div>
@@ -290,6 +378,7 @@
                     :node-role="selectedNodeRole"
                     :can-edit="canEditRoutePerm"
                     mode="filters"
+                    hide-readonly-banner
                     @changed="reloadAll"
                   />
                 </div>
@@ -324,15 +413,51 @@
                 v-if="selectedRoute"
                 :route-id="selectedRoute.id"
                 :can-edit="canEditRoutePerm"
-                @rolled-back="reloadAll"
+                :reload-key="versionReloadKey"
+                @rolled-back="onVersionRolledBack"
               />
             </div>
           </template>
           <!-- S26-F4b: gateway selection = shared plugin-chain panel (shared-segment writes only) -->
-          <SharedChainPanel
-            v-else-if="sel?.kind === 'gateway'"
-            @changed="reloadAll"
-          />
+          <template v-else-if="sel?.kind === 'gateway'">
+            <section
+              v-if="selectedDiagnostics.length > 0"
+              class="rt-diag-panel"
+              data-testid="rt-diagnostics-section"
+            >
+              <div class="rt-diag-head">
+                <FcIcon name="ri-alert-line" :size="14" />
+                <span class="rt-diag-title">{{ t('v2.diagnostics.panelTitle') }}</span>
+                <FcTag size="sm" :color="selectedDiagHasError ? 'danger' : 'warning'">
+                  {{ selectedDiagnostics.length }}
+                </FcTag>
+              </div>
+              <ul class="rt-diag-list">
+                <li
+                  v-for="(item, dIdx) in selectedDiagnostics"
+                  :key="`${item.code ?? 'diag'}-${dIdx}`"
+                  class="rt-diag-item"
+                  :data-testid="`rt-diag-item-${dIdx}`"
+                >
+                  <div class="rt-diag-item-top">
+                    <FcTag size="sm" :color="diagSeverityColor(item.severity)">
+                      {{ String(item.severity || 'WARN').toUpperCase() }}
+                    </FcTag>
+                    <span v-if="item.title || item.code" class="rt-diag-item-title">
+                      {{ item.title || item.code }}
+                    </span>
+                  </div>
+                  <p v-if="item.detail || item.message" class="rt-diag-item-detail">
+                    {{ item.detail || item.message }}
+                  </p>
+                  <p v-if="item.suggestion" class="rt-diag-item-suggestion">
+                    {{ t('v2.diagnostics.suggestionPrefix') }}{{ item.suggestion }}
+                  </p>
+                </li>
+              </ul>
+            </section>
+            <SharedChainPanel @changed="reloadAll" />
+          </template>
           <div v-else class="rt-side-ph" data-testid="rt-side-placeholder">
             <FcIcon name="ri-cursor-line" :size="22" />
             <p>{{ t('v2.routeTopology.sidePlaceholder') }}</p>
@@ -473,6 +598,88 @@
       @published="onBulkPublished"
       @select-route="onPendingSelectRoute"
     />
+    <!-- 拖线连接确认/编辑分发条件弹窗（取消不写入） -->
+    <FcDialog
+      :open="connectDialog.open"
+      :title="t('v2.edgeRule.connectTitle')"
+      width="460px"
+      :show-close="!connectDialog.submitting"
+      @update:open="(v) => { if (!connectDialog.submitting) connectDialog.open = v }"
+    >
+      <div class="rt-conn-body" data-testid="rt-connect-dialog">
+        <p class="rt-conn-summary">
+          {{ t('v2.edgeRule.connectRouteSummary', { from: connectDialog.sourceName, to: connectDialog.targetName }) }}
+        </p>
+        <p v-if="connectDialog.oldServiceEdges.length > 0" class="rt-conn-warn" role="status">
+          <FcIcon name="ri-information-line" :size="13" />
+          <span>{{ t('v2.edgeRule.connectSwitchWarn') }}</span>
+        </p>
+        <div class="rt-conn-row-2">
+          <div class="rt-conn-field">
+            <label class="rt-conn-label">{{ t('v2.routeCondition.typeLabel') }}</label>
+            <FcSelect
+              v-model="connectDialog.condition_type"
+              :options="CONNECT_TYPE_OPTIONS"
+              data-testid="rt-conn-type"
+            />
+          </div>
+          <div class="rt-conn-field">
+            <label class="rt-conn-label">{{ t('v2.routeCondition.operatorLabel') }}</label>
+            <FcSelect
+              v-model="connectDialog.operator"
+              :options="CONNECT_OP_OPTIONS"
+              data-testid="rt-conn-operator"
+            />
+          </div>
+        </div>
+        <div class="rt-conn-field">
+          <label class="rt-conn-label" for="rt-conn-key">{{ t('v2.routeCondition.keyLabel') }}</label>
+          <el-input
+            id="rt-conn-key"
+            v-model="connectDialog.condition_key"
+            class="fc-input"
+            :placeholder="t('v2.routeCondition.keyPlaceholder')"
+            data-testid="rt-conn-key"
+          />
+        </div>
+        <div v-if="connectDialog.operator !== 'EXISTS'" class="rt-conn-field">
+          <label class="rt-conn-label" for="rt-conn-value">{{ t('v2.routeCondition.valueLabel') }}</label>
+          <el-input
+            id="rt-conn-value"
+            v-model="connectDialog.condition_value"
+            class="fc-input"
+            :placeholder="t('v2.routeCondition.valuePlaceholder')"
+            data-testid="rt-conn-value"
+          />
+        </div>
+        <div class="rt-conn-field">
+          <label class="rt-conn-label" for="rt-conn-priority">{{ t('v2.routeCondition.priorityLabel') }}</label>
+          <el-input-number
+            id="rt-conn-priority"
+            v-model="connectDialog.priority"
+            :min="0"
+            :max="9999"
+            controls-position="right"
+            style="width: 100%"
+            data-testid="rt-conn-priority"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <FcButton variant="secondary" :disabled="connectDialog.submitting" @click="connectDialog.open = false">
+          {{ t('common.cancel') }}
+        </FcButton>
+        <FcButton
+          variant="primary"
+          :loading="connectDialog.submitting"
+          :disabled="connectDialog.operator !== 'EXISTS' && !connectDialog.condition_value.trim()"
+          data-testid="rt-conn-confirm"
+          @click="confirmEdgeConnect"
+        >
+          {{ t('v2.edgeRule.connectConfirm') }}
+        </FcButton>
+      </template>
+    </FcDialog>
   </div>
 </template>
 
@@ -501,7 +708,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { FcButton, FcDialog, FcEmpty, FcIcon, FcSkeleton, FcTag, toast } from '@/components'
+import { FcButton, FcDialog, FcEmpty, FcIcon, FcSelect, FcSkeleton, FcTag, toast } from '@/components'
 import LoadErrorBar from '@/components-v2/feedback/LoadErrorBar.vue'
 import { getTopology, type TopologyNode, type TopologyEdge } from '@/api/misc'
 import {
@@ -512,6 +719,7 @@ import {
   getTopologyDiagnostics,
   listRoutes,
   sortRoutes,
+  type RouteConditionDto,
   type RouteNode
 } from '@/api/routes'
 import { toYaml } from '@/utils/yamlDump'
@@ -533,13 +741,15 @@ import {
 // S27-W1：布局存储（服务端为主、本机缓存）与单条路由动作（列表页同语义）
 import { createServerTopologyLayoutStore } from '@/utils/topologyLayoutServerStore'
 import type { NodePosition } from '@/utils/topologyLayoutStore'
-import { useRouteActions } from '@/composables/useRouteActions'
+import { canEditRoute, useRouteActions } from '@/composables/useRouteActions'
+import { useFcConfirm } from '@/composables/useFcConfirm'
 import { usePermission } from '@/composables/usePermission'
 // S27-F2/F3 零件：工具条 / 概览面板 / 右键菜单 / 菜单条目（显隐矩阵与列表页逐项对齐）
 // S27-X1：同步 chip 独立组件（卡头右端；发布成功后经其 expose 的 restartSync 重启轮询）
-import TopologyToolbar from '@/views-v2/routes/components/TopologyToolbar.vue'
+import TopologyToolbar, { type ToolbarSimulatePayload } from '@/views-v2/routes/components/TopologyToolbar.vue'
 import SyncStatusChip from '@/views-v2/routes/components/SyncStatusChip.vue'
 import RouteOverviewPanel from '@/views-v2/routes/components/RouteOverviewPanel.vue'
+import RouteConditionPanel from '@/views-v2/routes/components/RouteConditionPanel.vue'
 import RouteFilterPanel from '@/views-v2/routes/components/RouteFilterPanel.vue'
 import RouteNodeMenu from '@/views-v2/routes/components/RouteNodeMenu.vue'
 import { buildRouteMenu, type RouteMenuItem } from '@/views-v2/routes/components/routeMenu'
@@ -552,6 +762,7 @@ const MAX_DISPATCH_DEPTH = 5
 import type { WhoResolvedPayload } from '@/views-v2/routes/components/whoSimulate'
 
 const { t } = useI18n()
+const { confirm: fcConfirm } = useFcConfirm()
 const router = useRouter()
 const route = useRoute()
 
@@ -569,6 +780,8 @@ const globalDiagnostics = ref<DiagnosticItem[]>([])
 const pendingPublishOpen = ref(false)
 const simulating = ref(false)
 const dryRunResult = ref<DryRunResult | null>(null)
+const versionReloadKey = ref(0)
+const conditionReloadKey = ref(0)
 
 /** 两份都成功才画图；任一失败 → 单一错误条（重试重拉两份，口径同票面） */
 const failed = computed(() => topoFailed.value || routesFailed.value)
@@ -678,7 +891,22 @@ async function initLoad(): Promise<void> {
       select.value = simMethod
       select.dispatchEvent(new Event('change', { bubbles: true }))
     }
-    void runDryRun(simUrl, simMethod)
+    let simPath = simUrl
+    let simHost = ''
+    const simQuery: Record<string, string> = {}
+    if (/^https?:\/\//i.test(simUrl)) {
+      try {
+        const parsed = new URL(simUrl)
+        simHost = parsed.host
+        simPath = parsed.pathname || '/'
+        parsed.searchParams.forEach((v, k) => {
+          simQuery[k] = v
+        })
+      } catch {
+        /* fallback */
+      }
+    }
+    void runDryRun(simPath, simMethod, simHost, simQuery)
   }
 }
 
@@ -1223,23 +1451,35 @@ function normalizeConditionPrefix(raw?: string | null): string {
   return stripped && stripped !== '/' ? stripped : ''
 }
 
-// ── 拖线一步直连：域名 → 路径 / N 路径 → 1 服务（换绑自动替换旧服务连线） ───
-async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> {
+// ── 拖线连接：弹窗预填条件并由用户确认写入（取消不落库） ───────────────────
+const CONNECT_TYPE_OPTIONS = ['PATH', 'HEADER', 'QUERY', 'BODY', 'GROOVY', 'WEIGHT'].map((v) => ({ value: v, label: v }))
+const CONNECT_OP_OPTIONS = ['EQ', 'NE', 'CONTAINS', 'REGEX', 'EXISTS', 'GT', 'LT'].map((v) => ({ value: v, label: v }))
+
+const connectDialog = reactive({
+  open: false,
+  submitting: false,
+  sourceId: '',
+  sourceName: '',
+  targetId: '',
+  targetName: '',
+  condition_type: 'PATH',
+  operator: 'CONTAINS',
+  condition_key: '',
+  condition_value: '',
+  priority: 1,
+  oldServiceEdges: [] as LaidEdge[]
+})
+
+function onEdgeConnect(source: LaidNode, target: LaidNode): void {
   if (!canEditRoutePerm.value || !source.routeId || !target.routeId) return
   if (source.routeId === target.routeId) return
 
   const existingFromSource = edges.value.filter((e) => e.editable && e.from === source.routeId)
   if (existingFromSource.some((e) => e.to === target.routeId)) return
 
-  // 优先取目标路径（域名 → 路径）；目标无路径（如路径 → 服务）时继承源路径节点的前缀；
-  // 两者均无具体路径（如域名直接拖线到无路径服务）则拒绝静默兜 '/'，避免产生吞全流量的条件。
   const targetPrefix = normalizeConditionPrefix(routeInfo.value.get(target.routeId)?.path)
   const sourcePrefix = normalizeConditionPrefix(routeInfo.value.get(source.routeId)?.path)
   const conditionPath = targetPrefix || sourcePrefix
-  if (!conditionPath) {
-    toast.warning(t('v2.routeTopology.connectNeedPath'))
-    return
-  }
 
   // N 路径 → 1 服务：单条路径最多指向 1 个服务；连向新服务时自动替换旧服务连线。
   const isTargetService =
@@ -1251,24 +1491,44 @@ async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> 
       })
     : []
 
+  const maxPrio = existingFromSource.reduce((m, e) => Math.max(m, Number(e.priority ?? 0)), 0)
+
+  connectDialog.sourceId = source.routeId
+  connectDialog.sourceName = source.name || source.routeId
+  connectDialog.targetId = target.routeId
+  connectDialog.targetName = target.name || target.routeId
+  connectDialog.condition_type = 'PATH'
+  connectDialog.operator = 'CONTAINS'
+  connectDialog.condition_key = conditionPath
+  connectDialog.condition_value = conditionPath
+  connectDialog.priority = maxPrio + 1
+  connectDialog.oldServiceEdges = oldServiceEdges
+  connectDialog.submitting = false
+  connectDialog.open = true
+}
+
+async function confirmEdgeConnect(): Promise<void> {
+  if (connectDialog.submitting || !connectDialog.sourceId || !connectDialog.targetId) return
+  if (connectDialog.operator !== 'EXISTS' && !connectDialog.condition_value.trim()) return
+  connectDialog.submitting = true
   try {
-    await addCondition(source.routeId, {
-      condition_type: 'PATH',
-      operator: 'CONTAINS',
-      condition_key: conditionPath,
-      condition_value: conditionPath,
-      target_route_id: target.routeId,
-      priority: 1
+    await addCondition(connectDialog.sourceId, {
+      condition_type: connectDialog.condition_type as RouteConditionDto['condition_type'],
+      operator: connectDialog.operator as RouteConditionDto['operator'],
+      condition_key: connectDialog.condition_key.trim() || undefined,
+      condition_value: connectDialog.operator === 'EXISTS' ? undefined : connectDialog.condition_value.trim(),
+      target_route_id: connectDialog.targetId,
+      priority: Number(connectDialog.priority ?? 1)
     })
 
-    if (oldServiceEdges.length > 0) {
+    if (connectDialog.oldServiceEdges.length > 0) {
       let treeBranches: any[] | null = null
-      for (const oldEdge of oldServiceEdges) {
+      for (const oldEdge of connectDialog.oldServiceEdges) {
         let condId = oldEdge.conditionId
         if (!condId) {
           if (treeBranches == null) {
             try {
-              const tree = await fetchDecisionTree(source.routeId)
+              const tree = await fetchDecisionTree(connectDialog.sourceId)
               treeBranches = Array.isArray(tree?.children) ? tree.children : []
             } catch {
               treeBranches = []
@@ -1279,16 +1539,20 @@ async function onEdgeConnect(source: LaidNode, target: LaidNode): Promise<void> 
           if (rawId != null) condId = String(rawId)
         }
         if (condId) {
-          await deleteCondition(source.routeId, condId)
+          await deleteCondition(connectDialog.sourceId, condId)
         }
       }
       toast.success(t('v2.routeTopology.connectSwitched'))
     } else {
       toast.success(t('common.success'))
     }
-    await reloadAll()
+    connectDialog.open = false
+    conditionReloadKey.value += 1
+    await reloadBoth()
   } catch (e: any) {
     toast.error(e?.message || t('common.saveFailed'))
+  } finally {
+    connectDialog.submitting = false
   }
 }
 
@@ -1307,10 +1571,24 @@ async function onEdgeDisconnect(edge: LaidEdge): Promise<void> {
     }
   }
   if (!condId) return
+
+  const fromName = routeById.value.get(edge.from)?.route_name || nodes.value.find((n) => n.eid === edge.from)?.name || edge.from
+  const toName = routeById.value.get(edge.to)?.route_name || nodes.value.find((n) => n.eid === edge.to)?.name || edge.to
+  const ok = await fcConfirm({
+    variant: 'danger',
+    title: t('v2.edgeRule.disconnectConfirmTitle'),
+    content: t('v2.edgeRule.disconnectConfirmBody', { from: fromName, to: toName }),
+    confirmText: t('v2.edgeRule.disconnect'),
+    cancelText: t('common.cancel'),
+    testid: 'edge-disconnect-confirm'
+  })
+  if (!ok) return
+
   try {
     await deleteCondition(edge.from, condId)
     toast.success(t('common.success'))
-    await reloadAll()
+    conditionReloadKey.value += 1
+    await reloadBoth()
   } catch (e: any) {
     toast.error(e?.message || t('common.deleteFailed'))
   }
@@ -1325,34 +1603,24 @@ function onWhoResolved(p: WhoResolvedPayload): void {
   pulseFocus(n.key)
 }
 
-/** #1：读取工具条当前输入的路径/方法并触发全链路演练结果卡 */
-function readToolbarSimulateInputs(): { path: string; method: string } {
-  const path = rootEl.value?.querySelector<HTMLInputElement>('[data-testid="rt-who-input"]')?.value?.trim() ?? ''
-  const method = rootEl.value?.querySelector<HTMLSelectElement>('[data-testid="rt-who-method"]')?.value || 'GET'
-  return { path, method }
+/** #1：工具条委托触发单次全链路演练（消除双发重复请求） */
+function onToolbarSimulate(payload: ToolbarSimulatePayload): void {
+  void runDryRun(payload.path, payload.method, payload.host, payload.query)
 }
 
-function onToolbarClick(e: MouseEvent): void {
-  const target = e.target as HTMLElement | null
-  if (!target?.closest('[data-testid="rt-who-go"], [data-testid="rt-who-retry"]')) return
-  const { path, method } = readToolbarSimulateInputs()
-  if (path) void runDryRun(path, method)
-}
-
-function onToolbarEnter(e: KeyboardEvent): void {
-  const target = e.target as HTMLElement | null
-  if (!target?.closest('[data-testid="rt-who-input"]')) return
-  const { path, method } = readToolbarSimulateInputs()
-  if (path) void runDryRun(path, method)
-}
-
-async function runDryRun(path: string, method = 'GET'): Promise<void> {
+async function runDryRun(
+  path: string,
+  method = 'GET',
+  host = '',
+  query: Record<string, string> = {}
+): Promise<void> {
   const trimmed = path.trim()
   if (!trimmed || simulating.value) return
   simulating.value = true
   try {
     const { routeSimulate } = await import('@/api/debug')
-    const res = await routeSimulate({ path: trimmed, method, headers: {}, query: {} })
+    const headers: Record<string, string> = host.trim() ? { Host: host.trim() } : {}
+    const res = await routeSimulate({ path: trimmed, method, headers, query })
     if (disposed) return
     if (res && typeof res === 'object') {
       dryRunResult.value = res as DryRunResult
@@ -1394,8 +1662,14 @@ function onPendingSelectRoute(routeId: string): void {
 }
 
 function onBulkPublished(): void {
+  versionReloadKey.value += 1
   reloadAll()
   syncRef.value?.restartSync()
+}
+
+function onVersionRolledBack(): void {
+  versionReloadKey.value += 1
+  reloadAll()
 }
 
 // ══ S27-W1（B）：「＋」创建入口 → S28-U4b：弹两项菜单，选中后页内弹「新建窗体」═════
@@ -1727,6 +2001,7 @@ function onMenuSelect(key: string): void {
 // ══ S27-W1（C/D）：右栏可折叠分栏 + 操作执行 ══════════════════════════════════
 const secOpen = reactive({
   overview: true,
+  conditions: true,
   predicates: true,
   filters: true,
   plugins: true
@@ -1734,6 +2009,31 @@ const secOpen = reactive({
 
 /** 概览面板数据源：选中路由的配置行（拓扑到了清单未到的窗口期为 null，面板暂缺） */
 const selectedRoute = computed(() => (sel.value?.kind === 'route' ? routeById.value.get(sel.value.routeId) ?? null : null))
+
+/** 选中路由的拓扑出边（作为 RouteConditionPanel 的降级数据源） */
+const selectedRouteFallbackEdges = computed(() => {
+  if (sel.value?.kind !== 'route') return []
+  const rid = sel.value.routeId
+  return topoEdges.value.filter((e) => e.source_id === rid)
+})
+
+/** 选中节点（路由或网关）的诊断告警列表 */
+const selectedDiagnostics = computed<DiagnosticItem[]>(() => {
+  if (sel.value?.kind === 'route') return diagnosticsByRoute.value[sel.value.routeId] ?? []
+  if (sel.value?.kind === 'gateway') return globalDiagnostics.value
+  return []
+})
+
+const selectedDiagHasError = computed(() =>
+  selectedDiagnostics.value.some((d) => String(d.severity ?? '').toUpperCase() === 'ERROR')
+)
+
+function diagSeverityColor(sev?: string): 'danger' | 'warning' | 'gray' {
+  const upper = String(sev ?? '').toUpperCase()
+  if (upper === 'ERROR') return 'danger'
+  if (upper === 'WARN') return 'warning'
+  return 'gray'
+}
 
 // ── S27-W1（D）：单条路由动作（useRouteActions = 列表页同语义的确认 / toast / 撤销窗口）──
 const routeActions = useRouteActions({
@@ -1770,7 +2070,9 @@ function onRouteAction(key: string, row: RouteNode): void {
       openPublishDialog(id, row.route_name)
       break
     case 'offline':
-      void routeActions.offline(id)
+      void routeActions.offline(id).then((ok) => {
+        if (ok) versionReloadKey.value += 1
+      })
       break
     case 'copy':
       void routeActions.duplicate(id).then((ok) => {
@@ -1869,7 +2171,10 @@ async function confirmPublishDialog(): Promise<void> {
   publishDialog.submitting = true
   try {
     const ok = await routeActions.quickPublish(publishDialog.id, publishDialog.name, publishDialog.desc, true)
-    if (ok) publishDialog.open = false
+    if (ok) {
+      publishDialog.open = false
+      versionReloadKey.value += 1
+    }
   } finally {
     publishDialog.submitting = false
   }
@@ -2153,7 +2458,125 @@ function onOverviewAction(key: string): void {
   font-variant-numeric: tabular-nums;
 }
 
-/* 右栏可折叠分栏（概览 / 插件 / 过滤器） */
+/* 右栏可折叠分栏（概览 / 分发条件 / 插件 / 过滤器） */
+.rt-readonly-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--app-color-warning-text);
+  background: color-mix(in srgb, var(--app-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--app-warning) 35%, transparent);
+  border-radius: var(--app-radius-md);
+}
+.rt-readonly-icon {
+  flex: none;
+}
+.rt-readonly-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.rt-diag-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  background: color-mix(in srgb, var(--app-color-warning) 8%, var(--app-bg-muted));
+  border: 1px solid color-mix(in srgb, var(--app-color-warning) 30%, transparent);
+  border-radius: var(--app-radius-md);
+}
+.rt-diag-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
+.rt-diag-title {
+  flex: 1;
+}
+.rt-diag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rt-diag-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  background: var(--app-bg-card);
+  border: 1px solid var(--app-border-extra-light);
+  border-radius: var(--app-radius-sm);
+}
+.rt-diag-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rt-diag-item-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
+.rt-diag-item-detail {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--app-text-secondary);
+  word-break: break-word;
+}
+.rt-diag-item-suggestion {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--app-primary);
+  word-break: break-word;
+}
+.rt-conn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rt-conn-summary {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--app-text-primary);
+}
+.rt-conn-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  color: var(--app-color-warning-text);
+  background: color-mix(in srgb, var(--app-warning) 12%, transparent);
+  border-radius: var(--app-radius-md);
+}
+.rt-conn-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.rt-conn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.rt-conn-label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
 .rt-sections {
   display: flex;
   flex-direction: column;
