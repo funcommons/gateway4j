@@ -1,0 +1,197 @@
+{
+  "line": "04-publish-versions",
+  "title": "发布 / 批量发布 / 版本 / 回滚",
+  "round": "2026-12-22-02 retest",
+  "finished_at": "2026-12-22T07:02:15.923Z",
+  "summary": {
+    "total": 6,
+    "pass": 6,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R4-01",
+      "name": "待发布抽屉默认不选中 + 批量发布二次确认",
+      "line": "04-publish-versions",
+      "status": "PASS",
+      "duration_ms": 4982,
+      "detail": "待发布抽屉 items=4，默认 checked=0，提示可见；选择自有路由触发二次确认（含路由名），取消后仍 DRAFT",
+      "evidence": [
+        "evidence/04-publish-versions/R4-01-drawer-default-unselected.png",
+        "evidence/04-publish-versions/R4-01-bulk-confirm.png"
+      ],
+      "fixes": [
+        {
+          "defect": "04-D-01",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R4-02",
+      "name": "历史版本面板展示全部版本（不截断 5 条）",
+      "line": "04-publish-versions",
+      "status": "PASS",
+      "duration_ms": 3322,
+      "detail": "DB 版本数=9，面板条目=9，含 v1 且可回滚",
+      "evidence": [
+        "evidence/04-publish-versions/R4-02-version-panel-all.png"
+      ],
+      "fixes": [
+        {
+          "defect": "04-D-02",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R4-03",
+      "name": "展开的版本面板在发布/下线后自动刷新",
+      "line": "04-publish-versions",
+      "status": "PASS",
+      "duration_ms": 4170,
+      "detail": "下线操作后版本条目 9→10（新增 OFFLINE，无需手动折叠展开）",
+      "evidence": [
+        "evidence/04-publish-versions/R4-03-version-panel-auto-refresh.png"
+      ],
+      "fixes": [
+        {
+          "defect": "04-D-03",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R4-04",
+      "name": "回滚确认框 testid 契约",
+      "line": "04-publish-versions",
+      "status": "PASS",
+      "duration_ms": 1284,
+      "detail": "回滚确认框 testid route-version-rollback-confirm 渲染，文案=\"确认回滚到 v1？ 将把当前路由配置恢复为版本 v1 的快照内容，请确认是否继续。 取消 回滚到此版本\"；取消无副作用",
+      "evidence": [
+        "evidence/04-publish-versions/R4-04-rollback-confirm.png"
+      ],
+      "fixes": [
+        {
+          "defect": "04-D-04",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R4-05",
+      "name": "批量发布版本快照 actor 记录真实账号",
+      "line": "04-publish-versions",
+      "status": "PASS",
+      "duration_ms": 8164,
+      "detail": "批量发布快照 actor=[{\"v\":\"1\",\"type\":\"PUBLISH\",\"actor\":\"admin\"},{\"v\":\"1\",\"type\":\"PUBLISH\",\"actor\":\"admin\"}]",
+      "evidence": [
+        "evidence/04-publish-versions/R4-05-publish-version-list.png"
+      ],
+      "fixes": [
+        {
+          "defect": "04-D-05",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R4-06",
+      "name": "发布 diff 与确认发布回归",
+      "line": "04-publish-versions",
+      "status": "PASS",
+      "duration_ms": 3529,
+      "detail": "publish diff 弹窗展示后确认发布成功（route id=2135269420870635521）",
+      "evidence": [
+        "evidence/04-publish-versions/R4-06-publish-diff.png",
+        "evidence/04-publish-versions/R4-06-after-publish.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "04-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "待发布抽屉打开即默认全选全部草稿（含种子草稿 -203/-303/-304），且批量发布无二次确认，存在误发布风险",
+      "status": "FIXED",
+      "case": "R4-01",
+      "evidence": [
+        "evidence/04-publish-versions/R4-01-drawer-default-unselected.png",
+        "evidence/04-publish-versions/R4-01-bulk-confirm.png"
+      ],
+      "note": "",
+      "old_fix_advice": "移除/反转 syncDefaultSelection（默认空选；若想减少操作，只预选当前会话刚创建的路由而非全部 DRAFT）；并在 onBulkPublish 前用 useFcConfirm({ variant: 'danger', title: '确认批量发布 N 条路由？', content: <列出路由名> }) 二次确认。"
+    },
+    {
+      "defect": "04-D-02",
+      "old_id": "D-02",
+      "severity": "P2",
+      "title": "历史版本面板硬截断为最近 5 条且数量徽标失真，更早版本（含 v1）不可见、无法从 UI 回滚",
+      "status": "FIXED",
+      "case": "R4-02",
+      "evidence": [
+        "evidence/04-publish-versions/R4-02-version-panel-all.png"
+      ],
+      "note": "",
+      "old_fix_advice": "去掉 slice(0, 5) 或改为按页加载（如 visibleCount 递增 + 「加载更多」按钮），toggle 徽标使用接口返回的总数（可让后端返回 total 或一次拉取完整列表）。"
+    },
+    {
+      "defect": "04-D-03",
+      "old_id": "D-03",
+      "severity": "P3",
+      "title": "已展开的历史版本面板在发布/下线后不自动刷新，显示过期版本列表",
+      "status": "FIXED",
+      "case": "R4-03",
+      "evidence": [
+        "evidence/04-publish-versions/R4-03-version-panel-auto-refresh.png"
+      ],
+      "note": "",
+      "old_fix_advice": "RouteVersionPanel 增加 watch(() => props.route?.status / configVersion) 或由 Topology 传入一个 reloadKey（发布/下线成功后 +1）触发 expanded 时 loadVersions()。"
+    },
+    {
+      "defect": "04-D-04",
+      "old_id": "D-04",
+      "severity": "P3",
+      "title": "回滚确认框契约 testid（route-version-rollback-confirm）未渲染到 DOM",
+      "status": "FIXED",
+      "case": "R4-04",
+      "evidence": [
+        "evidence/04-publish-versions/R4-04-rollback-confirm.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在 FcConfirm.vue 声明 testid prop 并绑定到内容根（如 .fc-confirm__content）或 FcDialog 根元素上；或将 useFcConfirm 传入的 testid 绑定到 FcConfirm 根 divider。"
+    },
+    {
+      "defect": "04-D-05",
+      "old_id": "D-05",
+      "severity": "P3",
+      "title": "管理台发布/批量发布的版本快照 actor 恒为 system，下线/回滚却记真实账号 admin（审计归因不一致）",
+      "status": "FIXED",
+      "case": "R4-05",
+      "evidence": [
+        "evidence/04-publish-versions/R4-05-publish-version-list.png"
+      ],
+      "note": "",
+      "old_fix_advice": "RouteBulkController.bulkPublish 改为传入 resolveActor()（与 RouteController.publishRoute 同源），或由前端单条发布改走 POST /v1/routes/{id}/publish。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}

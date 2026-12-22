@@ -1,0 +1,187 @@
+{
+  "line": "05-debug-tools",
+  "title": "路由调试与诊断工具链",
+  "round": "2026-12-22-02 retest",
+  "finished_at": "2026-12-22T07:02:15.923Z",
+  "summary": {
+    "total": 5,
+    "pass": 5,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "R5-01",
+      "name": "嵌套分发链完整解析 + 单次 simulate 请求",
+      "line": "05-debug-tools",
+      "status": "PASS",
+      "duration_ms": 2746,
+      "detail": "GET /sina/foo → 已命中；链=/sina/** → https://www.sina.com.cn；simulate 请求=1",
+      "evidence": [
+        "evidence/05-debug-tools/R5-01-nested-chain-card.png",
+        "evidence/05-debug-tools/R5-01-nested-chain-overlay.png"
+      ],
+      "fixes": [
+        {
+          "defect": "05-D-01",
+          "status": "FIXED",
+          "note": ""
+        },
+        {
+          "defect": "05-D-02",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R5-02",
+      "name": "兜底分发无目标：警告态而非绿色已命中",
+      "line": "05-debug-tools",
+      "status": "PASS",
+      "duration_ms": 1539,
+      "detail": "兜底命中状态=\"已命中·未解析目标\"，警告条可见，simulate=1",
+      "evidence": [
+        "evidence/05-debug-tools/R5-02-no-target-warning.png"
+      ],
+      "fixes": [
+        {
+          "defect": "05-D-03",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R5-03",
+      "name": "dry-run 支持 Host 演练（host 路由）",
+      "line": "05-debug-tools",
+      "status": "PASS",
+      "duration_ms": 1598,
+      "detail": "Host=api.example.com GET /api/user/hello → 状态=\"已命中\"；simulate body={\"path\":\"/api/user/hello\",\"method\":\"GET\",\"headers\":{\"Host\":\"api.example.com\"},\"query\":{}}",
+      "evidence": [
+        "evidence/05-debug-tools/R5-03-host-route-card.png",
+        "evidence/05-debug-tools/R5-03-host-route-overlay.png"
+      ],
+      "fixes": [
+        {
+          "defect": "05-D-05",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R5-04",
+      "name": "诊断徽标可交互 + 侧栏结构化诊断",
+      "line": "05-debug-tools",
+      "status": "PASS",
+      "duration_ms": 3111,
+      "detail": "route=-100 eid=dispatch--100 items=2；徽标={\"tag\":\"BUTTON\",\"tabindex\":null,\"text\":\"告警:2\"}",
+      "evidence": [
+        "evidence/05-debug-tools/R5-04-diagnostics-sidebar.png"
+      ],
+      "fixes": [
+        {
+          "defect": "05-D-04",
+          "status": "FIXED",
+          "note": ""
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "R5-05",
+      "name": "上游测活 probe 回归",
+      "line": "05-debug-tools",
+      "status": "PASS",
+      "duration_ms": 1064,
+      "detail": "backend--301 测活结果=\"不可达：Connection refused\"",
+      "evidence": [
+        "evidence/05-debug-tools/R5-05-probe-result.png"
+      ],
+      "fixes": [],
+      "error": ""
+    }
+  ],
+  "fixes": [
+    {
+      "defect": "05-D-01",
+      "old_id": "D-01",
+      "severity": "P2",
+      "title": "dry-run 命中链与 URL 预览只解析一跳分发，嵌套分发（* → /sina/** → 后端）在第二跳 DISPATCH 截断且「上游地址」回退显示重写路径",
+      "status": "FIXED",
+      "case": "R5-01",
+      "evidence": [
+        "evidence/05-debug-tools/R5-01-nested-chain-card.png",
+        "evidence/05-debug-tools/R5-01-nested-chain-overlay.png"
+      ],
+      "note": "",
+      "old_fix_advice": "RouteSimulateService.resolveDispatch 在解析到 DISPATCH 目标（且非候选）后递归求值其 conditions（带访问集合与 ≤5 层深度上限，与数据面嵌套上限同口径），resolveMatchedRouteChain 追加完整节点链，buildUrlTransform 沿全链累积路径过滤器与最终 upstream_url；DryRunResultCard.finalUrl 去掉 rewritten_path 回退（见 D-03 一并修）。补嵌套分发单测（*→/sina/**→后端）。"
+    },
+    {
+      "defect": "05-D-02",
+      "old_id": "D-02",
+      "severity": "P3",
+      "title": "每次触发 dry-run 发出 2 个重复 POST /v1/monitor/route-simulate，且双处理器竞态选择不同节点",
+      "status": "FIXED",
+      "case": "R5-01",
+      "evidence": [
+        "evidence/05-debug-tools/R5-01-nested-chain-card.png",
+        "evidence/05-debug-tools/R5-01-nested-chain-overlay.png"
+      ],
+      "note": "",
+      "old_fix_advice": "收敛为单一入口：TopologyToolbar 不再自行调用 routeSimulate，改为 emit('who', {path, method})，由 Topology.vue 的 runDryRun 一次调用后同时派生结果卡与结果条摘要（或结果条并入结果卡）；删除 onToolbarClick/onToolbarEnter 对 rt-who-go 的重复监听（或只保留其一），统一选中目标路由规则并在 UI 测试中断言请求次数=1。"
+    },
+    {
+      "defect": "05-D-03",
+      "old_id": "D-03",
+      "severity": "P2",
+      "title": "dry-run 结果卡对「命中兜底分发但无后置目标」显示绿色「已命中」并把请求路径当作「上游地址」，卡内无未解析提示",
+      "status": "FIXED",
+      "case": "R5-02",
+      "evidence": [
+        "evidence/05-debug-tools/R5-02-no-target-warning.png"
+      ],
+      "note": "",
+      "old_fix_advice": "DryRunResultCard：新增 noTarget 判定（result.matched && result.route?.route_type==='DISPATCH' && !result.dispatch?.resolved_target），状态标签显示 warning「已命中·未解析目标」，卡内加说明行；finalUrl 移除 rewritten_path 回退，无上游时显示「- / 未解析到后端」，重写后路径单独展示；相应补 Vitest 用例。"
+    },
+    {
+      "defect": "05-D-04",
+      "old_id": "D-04",
+      "severity": "P3",
+      "title": "诊断明细仅有浏览器原生 title 悬浮提示，徽标不可交互、侧栏无诊断面板（键盘/触屏不可达）",
+      "status": "FIXED",
+      "case": "R5-04",
+      "evidence": [
+        "evidence/05-debug-tools/R5-04-diagnostics-sidebar.png"
+      ],
+      "note": "",
+      "old_fix_advice": "将徽标改为可聚焦 <button>（aria-label=\"诊断 N 条\"、aria-haspopup），点击打开 FcPopover 或侧栏新增「诊断」分栏列出 diagnosticsByRoute[id]（ERROR/WARN 标签 + detail + suggestion + 定位目标路由按钮）；保留 title 作降级；支持 Esc 关闭。"
+    },
+    {
+      "defect": "05-D-05",
+      "old_id": "D-05",
+      "severity": "P2",
+      "title": "dry-run 表单仅支持 method + path，请求体固定 headers:{} / query:{}，Host 谓词路由（-100/-101 子树）无法演练",
+      "status": "FIXED",
+      "case": "R5-03",
+      "evidence": [
+        "evidence/05-debug-tools/R5-03-host-route-card.png",
+        "evidence/05-debug-tools/R5-03-host-route-overlay.png"
+      ],
+      "note": "",
+      "old_fix_advice": "在干跑浮层/面板增加可选 Headers（含 Host 快捷项）、Query、Body 编辑器并透传；或当 path 以 http(s):// 开头时解析 host/path 填入 headers.Host；同步 Topology/TopologyToolbar 的 routeSimulate payload 与 whoSimulate 单测。"
+    }
+  ],
+  "residual_defects": [],
+  "env_notes": [
+    "R5-03 本轮 PASS：Host=api.example.com + GET /api/user/hello 命中 Host 路由并解析到最终上游（05-D-05 已在 dbc30a2 闭环）。"
+  ],
+  "cleanup": {
+    "notes": "测试数据自建自清；终态见总报告 5.2"
+  }
+}
